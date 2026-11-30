@@ -139,6 +139,8 @@ def canonical_projection(destination, through_stage):
     # Complete application trees are built by the normal guarded overlay.
     # This earlier fixture gate needs only real canonical Swift sources.
     native_headers = {'submodules/MtProtoKit/PublicHeaders/MtProtoKit/MTRpcError.h'} if through_stage in {'release_096_transcription_compatibility','release_096_font_node_compatibility','font_apply_node_lifecycle','video_audio_continuity','pip_preview_continuity','recording_start_recovery','selection_column_coordinates','selection_scroll_continuity','original_video_mode','feature_contract_consistency','transcription_cached_read','round_editor_quality','wide_portal_api'} else set()
+    if through_stage == 'counter_display':
+        native_headers.update({'build-system/GenerateStrings/GenerateStrings.py', 'Telegram/Telegram-iOS/en.lproj/Localizable.strings', 'Telegram/BUILD'})
     if through_stage == 'font_apply_glass':
         native_headers.add('submodules/UIKitRuntimeUtils/Source/UIKitRuntimeUtils/UIBarButtonItem+Proxy.h')
     if through_stage in {'snow_density_glass','settings_glass_sliders','round_bitrate_levels'}:
