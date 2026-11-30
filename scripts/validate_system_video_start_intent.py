@@ -46,30 +46,37 @@ def host(source, media, previous=False, apple=False):
     return fixture.replace('// PRODUCTION_STATE', state).replace('// PRODUCTION_METHODS', methods)
 
 
-def validate(source, swiftc, work):
-    plan = checked_plan(STAGE)
+def validate(source, swiftc, work, stage=STAGE):
+    plan = checked_plan(stage)
     for name, value in {**plan['guards'], **plan['outputs']}.items():
         assert digest(source / name) == value, name
     run([swiftc, '-frontend', '-parse', source / SYSTEM])
-    print('Guard checks:', len(guard_checks(source, STAGE, plan, work / 'guards')), flush=True)
+    print('Guard checks:', len(guard_checks(source, stage, plan, work / 'guards')), flush=True)
     current = (source / SYSTEM).read_text()
     media = (source / MEDIA).read_text()
     before = (OVERLAY / plan['previous'][SYSTEM]).read_text()
+    if stage == STAGE:
+        regressions = [('--seek-only', 'pending Play lost during seek'),
+                       ('--pause-only', 'buffer readiness overrode explicit pause')]
+        options = []
+    else:
+        regressions = [('--rewind-pending', 'Play duplicated the pending rewind'),
+                       ('--rewind-finished', 'Play repeated a completed rewind')]
+        options = ['--check-rewind']
     for previous, text in [(True, before), (False, current)]:
         path = work / 'Playback.swift'
-        path.write_text(host(text, media, previous))
+        path.write_text(host(text, media, previous=previous and stage == STAGE))
         for mode, flags in [('debug', []), ('optimized', ['-O'])]:
             binary = work / 'playback'
             run([swiftc, '-swift-version', '5', '-parse-as-library', '-warnings-as-errors',
                  '-module-cache-path', work / 'cache', *flags, path, '-o', binary])
             if previous:
-                for option, failure in [('--seek-only', 'pending Play lost during seek'),
-                                        ('--pause-only', 'buffer readiness overrode explicit pause')]:
+                for option, failure in regressions:
                     result = subprocess.run([binary, option], capture_output=True, text=True, timeout=30)
                     assert result.returncode == 91 and failure in result.stderr, (option, result)
                     print(mode, 'reproduced:', failure, flush=True)
             else:
-                print(mode, run([binary], timeout=30).stdout.strip(), flush=True)
+                print(mode, run([binary, *options], timeout=30).stdout.strip(), flush=True)
     if sys.platform == 'darwin':
         sdk = run(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path']).stdout.strip()
         path = work / 'AVPlayerStartup.swift'
@@ -78,7 +85,7 @@ def validate(source, swiftc, work):
              '-sdk', sdk, '-target', 'arm64-apple-ios15.0', '-module-cache-path', work / 'cache-ios', path])
 
 
-def main():
+def main(stage=STAGE):
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--source', type=Path)
@@ -90,8 +97,8 @@ def main():
         source = args.source
         if args.canonical:
             source = work / 'source'
-            canonical_projection(source, STAGE)
-        validate(source, args.swiftc, work)
+            canonical_projection(source, stage)
+        validate(source, args.swiftc, work, stage)
 
 
 if __name__ == '__main__':

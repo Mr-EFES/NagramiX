@@ -131,8 +131,69 @@ final class SystemBoundary: NSObject {
             check(video.player.rate == 1, "explicit Play after pause")
         }
     }
+    static func checkReplayRewind(resumeBeforeCompletion: Bool) {
+        let video = SystemBoundary()
+        var ends = 0
+        video.playbackCompletedListeners.callbacks = [{ ends += 1 }]
+        func postEnd() {
+            NotificationCenter.default.post(name: .AVPlayerItemDidPlayToEndTime, object: video.playerItem)
+        }
+        video.play()
+        video.audioSessionManager.grant()
+        video.playerItem.position = 30
+        postEnd()
+        video.play()
+        check(video.player.seeks.map { $0.0.seconds } == [0], "completed video needs one rewind")
+        video.pause()
+        if !resumeBeforeCompletion {
+            video.player.finishSeekIfPending()
+            check(video.playerItem.position == 0 && video.player.rate == 0, "rewind completion overrode Pause")
+        }
+        video.play()
+        if resumeBeforeCompletion {
+            check(video.player.seeks.count == 1, "Play duplicated the pending rewind")
+            postEnd()
+            video.player.finishSeekIfPending()
+        } else {
+            check(video.player.seeks.isEmpty, "Play repeated a completed rewind")
+        }
+        check(video.playerItem.position == 0 && video.player.rate == 1 && video.player.plays == 2 && ends == 1,
+              "replay must start once at zero")
+
+        video.playerItem.position = 29
+        video.pause()
+        video.play()
+        check(video.playerItem.position == 29 && video.player.rate == 1 && video.player.seeks.isEmpty, "partial pause changed position")
+        video.playerItem.position = 30
+        postEnd()
+        check(ends == 2 && video.player.rate == 0, "replayed video must still finish")
+        video.play()
+        video.pause()
+        video.player.finishSeekIfPending(completed: false)
+        video.play()
+        check(video.player.seeks.map { $0.0.seconds } == [0], "failed rewind must be retried on Play")
+        video.player.finishSeekIfPending()
+        check(video.playerItem.position == 0 && video.player.rate == 1, "retried rewind did not restart playback")
+    }
+
     static func main() {
         let cases = CommandLine.arguments
+        if cases.contains("--rewind-pending") { checkReplayRewind(resumeBeforeCompletion: true); return }
+        if cases.contains("--rewind-finished") { checkReplayRewind(resumeBeforeCompletion: false); return }
+        if cases.contains("--check-rewind") {
+            checkReplayRewind(resumeBeforeCompletion: true)
+            checkReplayRewind(resumeBeforeCompletion: false)
+            let reopened = SystemBoundary()
+            reopened.playerItem.position = 30
+            reopened.play()
+            reopened.pause()
+            reopened.play()
+            reopened.player.finishSeekIfPending()
+            check(reopened.player.seeks.isEmpty && reopened.player.rate == 0, "reopened video must wait for audio at zero")
+            check(reopened.audioSessionManager.grants.count == 1, "reopened video needs one audio request")
+            reopened.audioSessionManager.grant()
+            check(reopened.playerItem.position == 0 && reopened.player.plays == 1, "audio grant must start the replay once")
+        }
         if cases.contains("--seek-only") { checkSeekDuringPlay(); return }
         if cases.contains("--pause-only") { checkPauseBeforeReady(); return }
         checkSeekDuringPlay()
