@@ -177,6 +177,7 @@ LATE_SOURCE_STAGES = (
     'counter_display',
     'system_video_start_intent',
     'system_video_replay_rewind',
+    'attachment_caption_preservation',
 )
 TEMPORARY_INTERACTION_STAGE = 'temporary_message_interaction'
 TEMPORARY_REPLY_HELPER = 'submodules/TelegramUI/Sources/Chat/NagramiXTemporaryReplySend.swift'

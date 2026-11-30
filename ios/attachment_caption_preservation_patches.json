@@ -1,0 +1,77 @@
+{
+  "target_pin": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "overlay_base_pin": "279f89e4d4f63f17227bf877dc3d8990f22ecd58",
+  "required_previous_stage": "system_video_replay_rewind",
+  "inputs": {
+    "submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift": "33c6e84585bdc7655cd32c6df99717aae32098cbee6fcd8b1ae94e15e08297df",
+    "submodules/TelegramUI/Sources/ChatControllerNode.swift": "5b352c67b0b73c27cad7899fbec961c55976d0990881c11664a9ed9a5112209c",
+    "submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift": "ad45c7fbcf782b790a7da50babc01d809be8eebdf3393a1b916d27424debc5a0",
+    "submodules/TelegramUI/Sources/ChatController.swift": "44e6b59950464589d966fe34be5ec1d2829cd9503e4ba820dfb359c43e147767",
+    "submodules/TelegramCore/Sources/PendingMessages/RequestEditMessage.swift": "9ed6614c49304476c2ccefff01509b9cdca6bab5d009e5f3a1a51e289c688427",
+    "submodules/TelegramCore/Sources/ChatInputContent/ChatInputContentMedia.swift": "27005dd710661d41e374c01fdd3b7a7a90f3efd5da9efe46e98d23a54e376c0d",
+    "submodules/TelegramUI/Components/RichTextAttachmentScreen/Sources/RichTextAttachmentScreen.swift": "095fe548879ad2dfd77aca758b153ac624f5f9d8b7a8d538600d46a4fb02f030"
+  },
+  "outputs": {
+    "submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift": "f82c9791e6c76038e2d12c70867ef8cb7e5c87d77df0d0051032c3001a5232b7",
+    "submodules/TelegramUI/Sources/ChatControllerNode.swift": "b51fe1a94839069d23d43a71485733751887c831debb5fbcb70d53d396e2c252",
+    "submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift": "95ab2f9dba5a647dd6aabafe729de1f61ee1f5819a8873cab88eb1a10945d492",
+    "submodules/TelegramUI/Sources/ChatController.swift": "58588a1e4f404d3d56e254fe97812bd650149c8a99397e1fe13369b065abfbb1",
+    "submodules/TelegramCore/Sources/PendingMessages/RequestEditMessage.swift": "0fef5af8fe609d6e93ece6edd2831f5393449dadc5c2b55228405cc6d0995f3b",
+    "submodules/TelegramCore/Sources/ChatInputContent/ChatInputContentMedia.swift": "e8a1c4ed5cf0a09e91000a0d5aa0ff72c96aa8a61538336092d4a125bfb10ae5",
+    "submodules/TelegramUI/Components/RichTextAttachmentScreen/Sources/RichTextAttachmentScreen.swift": "a5c64132a062c3b33da07c503de66c74545599160d44f6408cd5d94107a0090e"
+  },
+  "previous": {
+    "submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift": "file_caption_wire_spacing/After1.inc",
+    "submodules/TelegramUI/Sources/ChatControllerNode.swift": "file_caption_wire_spacing/After2.inc",
+    "submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift": "author_selection_transition/After0.inc",
+    "submodules/TelegramUI/Sources/ChatController.swift": "deferred_reaction_alert/ChatController.swift.inc",
+    "submodules/TelegramCore/Sources/PendingMessages/RequestEditMessage.swift": "file_caption_wire_spacing/Guard6.inc",
+    "submodules/TelegramCore/Sources/ChatInputContent/ChatInputContentMedia.swift": "file_caption_consistency/Guard51.inc",
+    "submodules/TelegramUI/Components/RichTextAttachmentScreen/Sources/RichTextAttachmentScreen.swift": "file_caption_consistency/Guard78.inc"
+  },
+  "replacements": {
+    "submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift": "attachment_caption_preservation/ChatControllerOpenAttachmentMenu.swift.inc",
+    "submodules/TelegramUI/Sources/ChatControllerNode.swift": "attachment_caption_preservation/ChatControllerNode.swift.inc",
+    "submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift": "attachment_caption_preservation/ChatControllerLoadDisplayNode.swift.inc",
+    "submodules/TelegramUI/Sources/ChatController.swift": "attachment_caption_preservation/ChatController.swift.inc",
+    "submodules/TelegramCore/Sources/PendingMessages/RequestEditMessage.swift": "attachment_caption_preservation/RequestEditMessage.swift.inc",
+    "submodules/TelegramCore/Sources/ChatInputContent/ChatInputContentMedia.swift": "attachment_caption_preservation/ChatInputContentMedia.swift.inc",
+    "submodules/TelegramUI/Components/RichTextAttachmentScreen/Sources/RichTextAttachmentScreen.swift": "attachment_caption_preservation/RichTextAttachmentScreen.swift.inc"
+  },
+  "guards": {
+    "submodules/TelegramCore/Sources/ChatInputContent/ChatInputContentInstantPage.swift": "baa89444d0095e5f544386ce134415b6a16d2d0d18caadc6d2049d7d93249b2d",
+    "submodules/TelegramCore/Sources/PendingMessages/PendingMessageUploadedContent.swift": "7636bcac268d86457017ff367c7bb9fb7abd4a10926acbdd456086190dd97737",
+    "submodules/TelegramCore/Sources/PendingMessages/PendingUpdateMessageManager.swift": "7e6f0e7456c774da950eb3985d3adf9e9e3c082abce989460d7beae4cd448399",
+    "submodules/TelegramApi/swift_scheme.tl": "c55a3e2f3ae6bbb62f2e2bf72ad73dc0e7d067728a0418dbde187ab10c909c01"
+  },
+  "guard_sources": {
+    "submodules/TelegramCore/Sources/ChatInputContent/ChatInputContentInstantPage.swift": "upstream_13_2_release_pre/Native78.inc",
+    "submodules/TelegramCore/Sources/PendingMessages/PendingMessageUploadedContent.swift": "round_video_encoding/Guard9.inc",
+    "submodules/TelegramCore/Sources/PendingMessages/PendingUpdateMessageManager.swift": "upstream_13_2_release_pre/Native84.inc",
+    "submodules/TelegramApi/swift_scheme.tl": "upstream_13_2_release_pre/Native70.inc"
+  },
+  "copies": {},
+  "deletions": {},
+  "native_inputs": {},
+  "native_guards": {},
+  "templates": {
+    "attachment_caption_preservation/ChatControllerOpenAttachmentMenu.swift.inc": "f82c9791e6c76038e2d12c70867ef8cb7e5c87d77df0d0051032c3001a5232b7",
+    "file_caption_wire_spacing/After1.inc": "33c6e84585bdc7655cd32c6df99717aae32098cbee6fcd8b1ae94e15e08297df",
+    "attachment_caption_preservation/ChatControllerNode.swift.inc": "b51fe1a94839069d23d43a71485733751887c831debb5fbcb70d53d396e2c252",
+    "file_caption_wire_spacing/After2.inc": "5b352c67b0b73c27cad7899fbec961c55976d0990881c11664a9ed9a5112209c",
+    "attachment_caption_preservation/ChatControllerLoadDisplayNode.swift.inc": "95ab2f9dba5a647dd6aabafe729de1f61ee1f5819a8873cab88eb1a10945d492",
+    "author_selection_transition/After0.inc": "ad45c7fbcf782b790a7da50babc01d809be8eebdf3393a1b916d27424debc5a0",
+    "attachment_caption_preservation/ChatController.swift.inc": "58588a1e4f404d3d56e254fe97812bd650149c8a99397e1fe13369b065abfbb1",
+    "deferred_reaction_alert/ChatController.swift.inc": "44e6b59950464589d966fe34be5ec1d2829cd9503e4ba820dfb359c43e147767",
+    "attachment_caption_preservation/RequestEditMessage.swift.inc": "0fef5af8fe609d6e93ece6edd2831f5393449dadc5c2b55228405cc6d0995f3b",
+    "file_caption_wire_spacing/Guard6.inc": "9ed6614c49304476c2ccefff01509b9cdca6bab5d009e5f3a1a51e289c688427",
+    "attachment_caption_preservation/ChatInputContentMedia.swift.inc": "e8a1c4ed5cf0a09e91000a0d5aa0ff72c96aa8a61538336092d4a125bfb10ae5",
+    "file_caption_consistency/Guard51.inc": "27005dd710661d41e374c01fdd3b7a7a90f3efd5da9efe46e98d23a54e376c0d",
+    "attachment_caption_preservation/RichTextAttachmentScreen.swift.inc": "a5c64132a062c3b33da07c503de66c74545599160d44f6408cd5d94107a0090e",
+    "file_caption_consistency/Guard78.inc": "095fe548879ad2dfd77aca758b153ac624f5f9d8b7a8d538600d46a4fb02f030",
+    "upstream_13_2_release_pre/Native78.inc": "baa89444d0095e5f544386ce134415b6a16d2d0d18caadc6d2049d7d93249b2d",
+    "round_video_encoding/Guard9.inc": "7636bcac268d86457017ff367c7bb9fb7abd4a10926acbdd456086190dd97737",
+    "upstream_13_2_release_pre/Native84.inc": "7e6f0e7456c774da950eb3985d3adf9e9e3c082abce989460d7beae4cd448399",
+    "upstream_13_2_release_pre/Native70.inc": "c55a3e2f3ae6bbb62f2e2bf72ad73dc0e7d067728a0418dbde187ab10c909c01"
+  }
+}
