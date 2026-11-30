@@ -184,6 +184,7 @@ jobs:
           python3 scripts/validate_profile_expansion_labels.py --canonical --swiftc "$(xcrun --find swiftc)"
           python3 scripts/validate_pip_audio_handoff.py --canonical --swiftc "$(xcrun --find swiftc)"
           python3 scripts/validate_counter_display.py --canonical --swiftc "$(xcrun --find swiftc)"
+          python3 scripts/validate_system_video_start_intent.py --canonical --swiftc "$(xcrun --find swiftc)"
 
       - &node
         name: Подготовить Node для проверки встроенного JavaScript
@@ -815,6 +816,8 @@ jobs:
           python3 scripts/validate_pip_audio_handoff.py --source Telegram-iOS --swiftc "$(xcrun --find swiftc)"
           PYTHONPATH=ios python3 -c 'from pathlib import Path; from counter_display import apply_counter_display; apply_counter_display(Path("Telegram-iOS").resolve(), Path("ios").resolve())'
           python3 scripts/validate_counter_display.py --source Telegram-iOS --swiftc "$(xcrun --find swiftc)"
+          PYTHONPATH=ios python3 -c 'from pathlib import Path; from system_video_start_intent import apply_system_video_start_intent; apply_system_video_start_intent(Path("Telegram-iOS").resolve(), Path("ios").resolve())'
+          python3 scripts/validate_system_video_start_intent.py --source Telegram-iOS --swiftc "$(xcrun --find swiftc)"
 
   build:
     needs: [preflight, source_checks]

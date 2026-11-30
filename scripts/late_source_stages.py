@@ -175,6 +175,7 @@ LATE_SOURCE_STAGES = (
     'profile_expansion_labels',
     'pip_audio_handoff',
     'counter_display',
+    'system_video_start_intent',
 )
 TEMPORARY_INTERACTION_STAGE = 'temporary_message_interaction'
 TEMPORARY_REPLY_HELPER = 'submodules/TelegramUI/Sources/Chat/NagramiXTemporaryReplySend.swift'
