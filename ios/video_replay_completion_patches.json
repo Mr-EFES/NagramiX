@@ -1,0 +1,86 @@
+{
+  "target_pin": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "overlay_base_pin": "279f89e4d4f63f17227bf877dc3d8990f22ecd58",
+  "required_previous_stage": "youtube_watch_play_intent",
+  "previous": {
+    "submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift": "pip_playback_completion/UniversalVideoGalleryItem.swift.inc",
+    "submodules/MediaPlayer/Sources/ChunkMediaPlayerV2.swift": "youtube_background_continuity/Guard8.inc",
+    "submodules/MediaPlayer/Sources/MediaPlayer.swift": "pip_playback_focus/MediaPlayer.swift.inc",
+    "submodules/TelegramUniversalVideoContent/Sources/HLSVideoNativeContentNode.swift": "native_pip_refinement/Guard21.inc",
+    "submodules/TelegramUniversalVideoContent/Sources/NativeVideoContent.swift": "native_pip_refinement/Guard7.inc",
+    "submodules/TelegramUniversalVideoContent/Sources/SystemVideoContent.swift": "pip_playback_completion/SystemVideoContent.swift.inc"
+  },
+  "replacements": {
+    "submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift": "video_replay_completion/UniversalVideoGalleryItem.swift.inc",
+    "submodules/MediaPlayer/Sources/ChunkMediaPlayerV2.swift": "video_replay_completion/ChunkMediaPlayerV2.swift.inc",
+    "submodules/MediaPlayer/Sources/MediaPlayer.swift": "video_replay_completion/MediaPlayer.swift.inc",
+    "submodules/TelegramUniversalVideoContent/Sources/HLSVideoNativeContentNode.swift": "video_replay_completion/HLSVideoNativeContentNode.swift.inc",
+    "submodules/TelegramUniversalVideoContent/Sources/NativeVideoContent.swift": "video_replay_completion/NativeVideoContent.swift.inc",
+    "submodules/TelegramUniversalVideoContent/Sources/SystemVideoContent.swift": "video_replay_completion/SystemVideoContent.swift.inc"
+  },
+  "inputs": {
+    "submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift": "77296543665e40aa39e3ef6bdef9bfa30f020dfc8b893177ff8bfc5ab5ec95f1",
+    "submodules/MediaPlayer/Sources/ChunkMediaPlayerV2.swift": "c27fd95411b1f80eefc7c63da544635e84d5156aa3e87a2768024eed92c46fdb",
+    "submodules/MediaPlayer/Sources/MediaPlayer.swift": "68c47a9059e29c2fcafd543a05f9b0f6d6ec224144b4cdca93f9ace1b617e0b1",
+    "submodules/TelegramUniversalVideoContent/Sources/HLSVideoNativeContentNode.swift": "0fa0658a254c6970ae9a06946759d3c8ac8cfd33c742402653088dfff3d28361",
+    "submodules/TelegramUniversalVideoContent/Sources/NativeVideoContent.swift": "528f20337b832f9dcc01b58511a7639e54a757afffb7477ed2e8c054674bae10",
+    "submodules/TelegramUniversalVideoContent/Sources/SystemVideoContent.swift": "44f1c92af1a0d218815e1e5d6c53f703f2cf0c293443e5a0a0870fb2b80ca3cb"
+  },
+  "outputs": {
+    "submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift": "dee0e15f61ffa516158c78d2eafcc72c0cbcca88baf175960fc232d8c794785e",
+    "submodules/MediaPlayer/Sources/ChunkMediaPlayerV2.swift": "8147da307c34dd17f672bb6f05093f0374bbd48042e7222818212986cbb7d33a",
+    "submodules/MediaPlayer/Sources/MediaPlayer.swift": "29ebbd0246b94c0349a2fa7f9e5cf71971b00bb7eea4b5b9234150820fb1abd8",
+    "submodules/TelegramUniversalVideoContent/Sources/HLSVideoNativeContentNode.swift": "f37a43f0365376aef32b63d5e5f94ac1e85d6ac8f0bf170efa77df1976b74fac",
+    "submodules/TelegramUniversalVideoContent/Sources/NativeVideoContent.swift": "1ce0c1b0fbe59bd944e0885bdc4f9242214b937bfd84d95a1b175b5ed8f21a9c",
+    "submodules/TelegramUniversalVideoContent/Sources/SystemVideoContent.swift": "519d1a2bf71d7055a116ace29ccc99f4ac5bfc238e6792c686ce90ae612e4af3"
+  },
+  "guards": {
+    "submodules/AccountContext/Sources/UniversalVideoNode.swift": "15d0ef47496191f0e5e2f642cd9303fd457cc6771594312fad3c408f46028d8d",
+    "submodules/TelegramUniversalVideoContent/Sources/PlatformVideoContent.swift": "7fd13b6ce5f7816ffc8543f193caa9aa3598c9f59a6e6a5087404245d01053cf",
+    "submodules/GalleryUI/Sources/GalleryControllerNode.swift": "beacae2d3b3b96193957620dcc2a9cacb95f4a4cbf2ebe5fc3a213fd68e83d0f",
+    "submodules/TelegramUI/Resources/WebEmbed/Youtube.html": "a7c93b6ed1024655ffae899f25b90dd581216a2649d87a2b382e712ea7c48bc9",
+    "submodules/TelegramUI/Resources/WebEmbed/YoutubeUserScript.js": "0c705b61ae09f90f8b1e193f92327c1311bb841b5bcc0c55b70556542f79d939",
+    "submodules/TelegramUniversalVideoContent/Sources/WebEmbedPlayerNode.swift": "20bb924a0eb89ac13bf7406082379460caeb93945e3cffca560b677cd6e42f9d",
+    "submodules/TelegramUniversalVideoContent/Sources/WebEmbedVideoContent.swift": "b60dd3f8f422cb2ab172836bb3c7927799eb9f3c81fbc6abb587ba3e096cab9c",
+    "submodules/TelegramUniversalVideoContent/Sources/YoutubeEmbedImplementation.swift": "535f308e386bfa6920f3530b26e210c5e68492d1e7d775e43df117ed4e66aeea",
+    "submodules/SSignalKit/SwiftSignalKit/Source/Atomic.swift": "ad76eb0a708bdf77301d7d11787a06f33029c67412e6485616534c4faf2e8a9d"
+  },
+  "guard_sources": {
+    "submodules/AccountContext/Sources/UniversalVideoNode.swift": "system_web_picture_in_picture/After0.inc",
+    "submodules/TelegramUniversalVideoContent/Sources/PlatformVideoContent.swift": "pip_playback_focus/PlatformVideoContent.swift.inc",
+    "submodules/GalleryUI/Sources/GalleryControllerNode.swift": "gallery_header_layout/GalleryControllerNode.swift.inc",
+    "submodules/TelegramUI/Resources/WebEmbed/Youtube.html": "youtube_pip_readiness/Youtube.html.inc",
+    "submodules/TelegramUI/Resources/WebEmbed/YoutubeUserScript.js": "video_audio_continuity/Guard6.inc",
+    "submodules/TelegramUniversalVideoContent/Sources/WebEmbedPlayerNode.swift": "youtube_watch_play_intent/WebEmbedPlayerNode.swift.inc",
+    "submodules/TelegramUniversalVideoContent/Sources/WebEmbedVideoContent.swift": "youtube_watch_play_intent/WebEmbedVideoContent.swift.inc",
+    "submodules/TelegramUniversalVideoContent/Sources/YoutubeEmbedImplementation.swift": "youtube_watch_play_intent/YoutubeEmbedImplementation.swift.inc",
+    "submodules/SSignalKit/SwiftSignalKit/Source/Atomic.swift": "video_replay_completion/Atomic.swift.inc"
+  },
+  "copies": {},
+  "deletions": {},
+  "native_inputs": {},
+  "native_guards": {},
+  "templates": {
+    "pip_playback_completion/UniversalVideoGalleryItem.swift.inc": "77296543665e40aa39e3ef6bdef9bfa30f020dfc8b893177ff8bfc5ab5ec95f1",
+    "youtube_watch_play_intent/WebEmbedPlayerNode.swift.inc": "20bb924a0eb89ac13bf7406082379460caeb93945e3cffca560b677cd6e42f9d",
+    "native_pip_refinement/Guard7.inc": "528f20337b832f9dcc01b58511a7639e54a757afffb7477ed2e8c054674bae10",
+    "pip_playback_focus/MediaPlayer.swift.inc": "68c47a9059e29c2fcafd543a05f9b0f6d6ec224144b4cdca93f9ace1b617e0b1",
+    "youtube_pip_readiness/Youtube.html.inc": "a7c93b6ed1024655ffae899f25b90dd581216a2649d87a2b382e712ea7c48bc9",
+    "pip_playback_focus/PlatformVideoContent.swift.inc": "7fd13b6ce5f7816ffc8543f193caa9aa3598c9f59a6e6a5087404245d01053cf",
+    "gallery_header_layout/GalleryControllerNode.swift.inc": "beacae2d3b3b96193957620dcc2a9cacb95f4a4cbf2ebe5fc3a213fd68e83d0f",
+    "pip_playback_completion/SystemVideoContent.swift.inc": "44f1c92af1a0d218815e1e5d6c53f703f2cf0c293443e5a0a0870fb2b80ca3cb",
+    "native_pip_refinement/Guard21.inc": "0fa0658a254c6970ae9a06946759d3c8ac8cfd33c742402653088dfff3d28361",
+    "system_web_picture_in_picture/After0.inc": "15d0ef47496191f0e5e2f642cd9303fd457cc6771594312fad3c408f46028d8d",
+    "youtube_watch_play_intent/YoutubeEmbedImplementation.swift.inc": "535f308e386bfa6920f3530b26e210c5e68492d1e7d775e43df117ed4e66aeea",
+    "youtube_watch_play_intent/WebEmbedVideoContent.swift.inc": "b60dd3f8f422cb2ab172836bb3c7927799eb9f3c81fbc6abb587ba3e096cab9c",
+    "video_audio_continuity/Guard6.inc": "0c705b61ae09f90f8b1e193f92327c1311bb841b5bcc0c55b70556542f79d939",
+    "youtube_background_continuity/Guard8.inc": "c27fd95411b1f80eefc7c63da544635e84d5156aa3e87a2768024eed92c46fdb",
+    "video_replay_completion/Atomic.swift.inc": "ad76eb0a708bdf77301d7d11787a06f33029c67412e6485616534c4faf2e8a9d",
+    "video_replay_completion/UniversalVideoGalleryItem.swift.inc": "dee0e15f61ffa516158c78d2eafcc72c0cbcca88baf175960fc232d8c794785e",
+    "video_replay_completion/ChunkMediaPlayerV2.swift.inc": "8147da307c34dd17f672bb6f05093f0374bbd48042e7222818212986cbb7d33a",
+    "video_replay_completion/MediaPlayer.swift.inc": "29ebbd0246b94c0349a2fa7f9e5cf71971b00bb7eea4b5b9234150820fb1abd8",
+    "video_replay_completion/HLSVideoNativeContentNode.swift.inc": "f37a43f0365376aef32b63d5e5f94ac1e85d6ac8f0bf170efa77df1976b74fac",
+    "video_replay_completion/NativeVideoContent.swift.inc": "1ce0c1b0fbe59bd944e0885bdc4f9242214b937bfd84d95a1b175b5ed8f21a9c",
+    "video_replay_completion/SystemVideoContent.swift.inc": "519d1a2bf71d7055a116ace29ccc99f4ac5bfc238e6792c686ce90ae612e4af3"
+  }
+}
