@@ -1,0 +1,59 @@
+{
+  "target_pin": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "overlay_base_pin": "279f89e4d4f63f17227bf877dc3d8990f22ecd58",
+  "required_previous_stage": "video_replay_completion",
+  "inputs": {
+    "submodules/TelegramUI/Components/NavigationExpansionTransition/Sources/NavigationExpansionRendererImpl.swift": "68e9968e6c9c3178bf3a460ebe6ddaf7f2621d9c4f639a27dc8d80c28e6fc553"
+  },
+  "outputs": {
+    "submodules/TelegramUI/Components/NavigationExpansionTransition/Sources/NavigationExpansionRendererImpl.swift": "d7e351948ca9dd5343c9324aeae3b29f018fcc5e9a15937395258725a25e3475"
+  },
+  "previous": {
+    "submodules/TelegramUI/Components/NavigationExpansionTransition/Sources/NavigationExpansionRendererImpl.swift": "profile_expansion_labels/Before.swift.inc"
+  },
+  "replacements": {
+    "submodules/TelegramUI/Components/NavigationExpansionTransition/Sources/NavigationExpansionRendererImpl.swift": "profile_expansion_labels/After.swift.inc"
+  },
+  "guards": {
+    "submodules/TelegramUI/Components/NavigationExpansionTransition/Sources/ExpansionChoreography.swift": "a9588cdb79a5a0ee8909e90cbb12826c470ef1a9ae7c8fa3937550a376b6e6cd",
+    "submodules/TelegramUI/Components/NavigationExpansionTransition/Sources/ExpansionGeometry.swift": "8503b4002e1aa3d01bea26a777635586f109ac468d0627a5c148962daaa16c7f",
+    "submodules/TelegramUI/Components/NavigationExpansionTransition/Sources/ExpansionCurve.swift": "c76d734e85b6c3c0d159bce19c07a825bb2ac9593e9bfe2907d0d5e92aec7ce7",
+    "submodules/TelegramUI/Components/NavigationExpansionTransition/Sources/NavigationExpansionProviding.swift": "26bc87018ca788270f546ee93aa97ee90464afb44b84ab594bfd797532727125",
+    "submodules/TelegramUI/Components/NavigationExpansionTransition/BUILD": "d7c78f8a820de5a364fa27f41800be6717d8d69d12632e91d130ed22b88cde18",
+    "submodules/Display/Source/CALayerCornerRadii.swift": "2d9f1530af7ec2ce872e0eb11c53dc8e53fb91b4eb85852333992828e52ee1b2",
+    "submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift": "dee0e15f61ffa516158c78d2eafcc72c0cbcca88baf175960fc232d8c794785e"
+  },
+  "guard_sources": {
+    "submodules/TelegramUI/Components/NavigationExpansionTransition/Sources/ExpansionChoreography.swift": "profile_expansion_labels/ExpansionChoreography.swift.inc",
+    "submodules/TelegramUI/Components/NavigationExpansionTransition/Sources/ExpansionGeometry.swift": "profile_expansion_labels/ExpansionGeometry.swift.inc",
+    "submodules/TelegramUI/Components/NavigationExpansionTransition/Sources/ExpansionCurve.swift": "profile_expansion_labels/ExpansionCurve.swift.inc",
+    "submodules/TelegramUI/Components/NavigationExpansionTransition/Sources/NavigationExpansionProviding.swift": "profile_expansion_labels/NavigationExpansionProviding.swift.inc",
+    "submodules/TelegramUI/Components/NavigationExpansionTransition/BUILD": "profile_expansion_labels/NavigationExpansion.BUILD.inc",
+    "submodules/Display/Source/CALayerCornerRadii.swift": "profile_expansion_labels/CALayerCornerRadii.swift.inc",
+    "submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift": "video_replay_completion/UniversalVideoGalleryItem.swift.inc"
+  },
+  "copies": {},
+  "deletions": {},
+  "native_inputs": {
+    "submodules/TelegramUI/Components/NavigationExpansionTransition/Sources/NavigationExpansionRendererImpl.swift": "74e68b076d14c51e7f06806a8f84eace8900f60c"
+  },
+  "native_guards": {
+    "submodules/TelegramUI/Components/NavigationExpansionTransition/Sources/ExpansionChoreography.swift": "0a0cf22c44e2447fab1c46314948007f48b6d745",
+    "submodules/TelegramUI/Components/NavigationExpansionTransition/Sources/ExpansionGeometry.swift": "0bb9c1d58a194de108464f7a7efd98498ec7b27c",
+    "submodules/TelegramUI/Components/NavigationExpansionTransition/Sources/ExpansionCurve.swift": "e7cae32586e84c5d98af342d551c84315a3a9629",
+    "submodules/TelegramUI/Components/NavigationExpansionTransition/Sources/NavigationExpansionProviding.swift": "be8f755d5117e05c277f898a455ed43b9c304c56",
+    "submodules/TelegramUI/Components/NavigationExpansionTransition/BUILD": "1730187b1c66ad9f203fb1a3b4899213abc099c5",
+    "submodules/Display/Source/CALayerCornerRadii.swift": "b16df2993262b8518072d31faa0a3d84d69b913e"
+  },
+  "templates": {
+    "profile_expansion_labels/After.swift.inc": "d7e351948ca9dd5343c9324aeae3b29f018fcc5e9a15937395258725a25e3475",
+    "profile_expansion_labels/Before.swift.inc": "68e9968e6c9c3178bf3a460ebe6ddaf7f2621d9c4f639a27dc8d80c28e6fc553",
+    "profile_expansion_labels/CALayerCornerRadii.swift.inc": "2d9f1530af7ec2ce872e0eb11c53dc8e53fb91b4eb85852333992828e52ee1b2",
+    "profile_expansion_labels/ExpansionChoreography.swift.inc": "a9588cdb79a5a0ee8909e90cbb12826c470ef1a9ae7c8fa3937550a376b6e6cd",
+    "profile_expansion_labels/ExpansionCurve.swift.inc": "c76d734e85b6c3c0d159bce19c07a825bb2ac9593e9bfe2907d0d5e92aec7ce7",
+    "profile_expansion_labels/ExpansionGeometry.swift.inc": "8503b4002e1aa3d01bea26a777635586f109ac468d0627a5c148962daaa16c7f",
+    "profile_expansion_labels/NavigationExpansion.BUILD.inc": "d7c78f8a820de5a364fa27f41800be6717d8d69d12632e91d130ed22b88cde18",
+    "profile_expansion_labels/NavigationExpansionProviding.swift.inc": "26bc87018ca788270f546ee93aa97ee90464afb44b84ab594bfd797532727125",
+    "video_replay_completion/UniversalVideoGalleryItem.swift.inc": "dee0e15f61ffa516158c78d2eafcc72c0cbcca88baf175960fc232d8c794785e"
+  }
+}

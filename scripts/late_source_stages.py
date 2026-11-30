@@ -172,6 +172,7 @@ LATE_SOURCE_STAGES = (
     'pip_playback_completion',
     'youtube_watch_play_intent',
     'video_replay_completion',
+    'profile_expansion_labels',
 )
 TEMPORARY_INTERACTION_STAGE = 'temporary_message_interaction'
 TEMPORARY_REPLY_HELPER = 'submodules/TelegramUI/Sources/Chat/NagramiXTemporaryReplySend.swift'
