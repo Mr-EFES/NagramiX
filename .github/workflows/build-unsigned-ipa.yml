@@ -191,6 +191,7 @@ jobs:
           python3 scripts/validate_mtproto_socket_streams.py --canonical --clang "$(xcrun --find clang)"
           python3 scripts/validate_bulk_read_marker_storage.py --canonical --swiftc "$(xcrun --find swiftc)"
           python3 scripts/validate_attachment_edit_roundtrip.py --canonical --swiftc "$(xcrun --find swiftc)"
+          python3 scripts/validate_attachment_edit_identity.py --canonical --swiftc "$(xcrun --find swiftc)"
 
       - &node
         name: Подготовить Node для проверки встроенного JavaScript
@@ -836,6 +837,8 @@ jobs:
           python3 scripts/validate_bulk_read_marker_storage.py --source Telegram-iOS --swiftc "$(xcrun --find swiftc)"
           PYTHONPATH=ios python3 -c 'from pathlib import Path; from attachment_edit_roundtrip import apply_attachment_edit_roundtrip; apply_attachment_edit_roundtrip(Path("Telegram-iOS").resolve(), Path("ios").resolve())'
           python3 scripts/validate_attachment_edit_roundtrip.py --source Telegram-iOS --swiftc "$(xcrun --find swiftc)"
+          PYTHONPATH=ios python3 -c 'from pathlib import Path; from attachment_edit_identity import apply_attachment_edit_identity; apply_attachment_edit_identity(Path("Telegram-iOS").resolve(), Path("ios").resolve())'
+          python3 scripts/validate_attachment_edit_identity.py --source Telegram-iOS --swiftc "$(xcrun --find swiftc)"
 
   build:
     needs: [preflight, source_checks]

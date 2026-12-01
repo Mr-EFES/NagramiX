@@ -1,0 +1,32 @@
+{
+  "target_pin": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "overlay_base_pin": "279f89e4d4f63f17227bf877dc3d8990f22ecd58",
+  "required_previous_stage": "attachment_edit_roundtrip",
+  "inputs": {
+    "submodules/TelegramCore/Sources/PendingMessages/RequestEditMessage.swift": "601dc4eea2e0ac873aa7bd37950fdc130f0cf050faad74310c13cec9798f3f90"
+  },
+  "outputs": {
+    "submodules/TelegramCore/Sources/PendingMessages/RequestEditMessage.swift": "49d4e22d12d205715d9adaff0f04a7a92522adb2b779ae1cbf43587b0744115d"
+  },
+  "previous": {
+    "submodules/TelegramCore/Sources/PendingMessages/RequestEditMessage.swift": "attachment_edit_roundtrip/RequestEditMessage.swift.inc"
+  },
+  "replacements": {
+    "submodules/TelegramCore/Sources/PendingMessages/RequestEditMessage.swift": "attachment_edit_identity/RequestEditMessage.swift.inc"
+  },
+  "guards": {
+    "submodules/TelegramCore/Sources/PendingMessages/PendingMessageUploadedContent.swift": "7636bcac268d86457017ff367c7bb9fb7abd4a10926acbdd456086190dd97737"
+  },
+  "guard_sources": {
+    "submodules/TelegramCore/Sources/PendingMessages/PendingMessageUploadedContent.swift": "round_video_encoding/Guard9.inc"
+  },
+  "copies": {},
+  "deletions": {},
+  "native_inputs": {},
+  "native_guards": {},
+  "templates": {
+    "attachment_edit_roundtrip/RequestEditMessage.swift.inc": "601dc4eea2e0ac873aa7bd37950fdc130f0cf050faad74310c13cec9798f3f90",
+    "attachment_edit_identity/RequestEditMessage.swift.inc": "49d4e22d12d205715d9adaff0f04a7a92522adb2b779ae1cbf43587b0744115d",
+    "round_video_encoding/Guard9.inc": "7636bcac268d86457017ff367c7bb9fb7abd4a10926acbdd456086190dd97737"
+  }
+}
