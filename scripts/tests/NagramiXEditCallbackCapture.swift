@@ -41,12 +41,12 @@ private final class Controller {
     static func main() {
         let ready = Pending()
         var controller: Controller? = Controller(ready)
-        weak var held = controller
+        let held = { [weak controller] in controller }
         controller!.prepare(needsFullPost: false)
         controller = nil
-        precondition(held != nil)
+        precondition(held() != nil)
         ready.accept()
-        precondition(ready.opened == 1 && held == nil)
+        precondition(ready.opened == 1 && held() == nil)
 
         let loading = Pending()
         controller = Controller(loading)
@@ -58,9 +58,9 @@ private final class Controller {
 
         controller!.prepare(needsFullPost: true)
         loading.accept()
-        weak var closed = controller
+        let closed = { [weak controller] in controller }
         controller = nil
-        precondition(closed == nil)
+        precondition(closed() == nil)
         loading.fullPost?()
         precondition(loading.opened == 1)
         print("Verified alert lifetime, opening a full post and closing the chat during a fetch.")
