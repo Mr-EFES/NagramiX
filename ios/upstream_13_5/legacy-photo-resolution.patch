@@ -1,0 +1,117 @@
+diff --git a/submodules/Camera/CameraLegacy/Sources/CameraOutput.swift b/submodules/Camera/CameraLegacy/Sources/CameraOutput.swift
+index 919fd92ea4bf43a70c62c9ae3db10f449f39b699..a35ead96f2840802cca62642f079f6187b40076d 100644
+--- a/submodules/Camera/CameraLegacy/Sources/CameraOutput.swift
++++ b/submodules/Camera/CameraLegacy/Sources/CameraOutput.swift
+@@ -148,53 +148,43 @@ final class CameraOutput: NSObject {
+             }
+         }
+         
+-        if photo, case .photo = captureMode {
+-            self.configureHighResolutionPhoto(session: session, device: device)
+-        } else if self.hasHighResolutionPhoto {
+-            self.resetHighResolutionPhoto(device: device)
+-        }
+     }
+-    
+-    private func resetHighResolutionPhoto(device: CameraDevice) {
++
++    func updatePhotoResolution(device: CameraDevice) {
++        let requestsHighResolution = self.captureMode == .photo
++        guard requestsHighResolution || self.hasHighResolutionPhoto else { return }
+         self.hasHighResolutionPhoto = false
++        guard let connection = self.photoOutput.connection(with: .video) else { return }
++
+         if #available(iOS 16.0, *) {
+-            guard self.photoOutput.connection(with: .video) != nil, let format = device.videoDevice?.activeFormat else {
+-                return
+-            }
+-            let videoDimensions = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+-            let supported = format.supportedMaxPhotoDimensions
+-            if let matching = supported.first(where: { $0.width == videoDimensions.width && $0.height == videoDimensions.height }) {
+-                self.photoOutput.maxPhotoDimensions = matching
+-            } else if let smallest = supported.min(by: { Int64($0.width) * Int64($0.height) < Int64($1.width) * Int64($1.height) }) {
+-                self.photoOutput.maxPhotoDimensions = smallest
+-            }
+-        } else {
+-            if self.photoOutput.isHighResolutionCaptureEnabled {
+-                self.photoOutput.isHighResolutionCaptureEnabled = false
+-            }
+-        }
+-    }
+-    
+-    private func configureHighResolutionPhoto(session: CameraSession, device: CameraDevice) {
+-        guard session.session.outputs.contains(where: { $0 === self.photoOutput }), self.photoOutput.connection(with: .video) != nil else {
+-            return
+-        }
+-        if #available(iOS 16.0, *) {
+-            guard let photoDimensions = device.photoDimensions, let format = device.videoDevice?.activeFormat else {
+-                return
+-            }
+-            if format.supportedMaxPhotoDimensions.contains(where: { $0.width == photoDimensions.width && $0.height == photoDimensions.height }) {
+-                self.photoOutput.maxPhotoDimensions = photoDimensions
+-                self.hasHighResolutionPhoto = true
++            // Only the committed graph knows which device feeds this output.
++            guard let port = connection.inputPorts.first(where: { $0.mediaType == .video }),
++                  let input = port.input as? AVCaptureDeviceInput,
++                  let selectedDevice = device.videoDevice,
++                  input.device.uniqueID == selectedDevice.uniqueID else { return }
++            let format = input.device.activeFormat
++            let supported = format.supportedMaxPhotoDimensions.filter { $0.width > 0 && $0.height > 0 }
++            let dimensions: CMVideoDimensions
++            if requestsHighResolution {
++                guard let preferred = device.photoDimensions,
++                      supported.contains(where: { $0.width == preferred.width && $0.height == preferred.height }) else { return }
++                dimensions = preferred
++            } else {
++                let videoDimensions = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
++                guard let standard = supported.first(where: { $0.width == videoDimensions.width && $0.height == videoDimensions.height })
++                    ?? supported.min(by: { Int64($0.width) * Int64($0.height) < Int64($1.width) * Int64($1.height) }) else { return }
++                dimensions = standard
+             }
+-        } else {
+-            if self.photoOutput.isHighResolutionCaptureEnabled == false {
+-                self.photoOutput.isHighResolutionCaptureEnabled = true
++            let current = self.photoOutput.maxPhotoDimensions
++            if current.width != dimensions.width || current.height != dimensions.height {
++                self.photoOutput.maxPhotoDimensions = dimensions
+             }
+-            self.hasHighResolutionPhoto = true
++        } else if self.photoOutput.isHighResolutionCaptureEnabled != requestsHighResolution {
++            self.photoOutput.isHighResolutionCaptureEnabled = requestsHighResolution
+         }
++        self.hasHighResolutionPhoto = requestsHighResolution
+     }
+-        
++
+     func invalidate(for session: CameraSession, switchAudio: Bool = true) {
+         if #available(iOS 13.0, *) {
+             if let previewConnection = self.previewConnection {
+@@ -270,7 +260,10 @@ final class CameraOutput: NSObject {
+             let codecType: AVVideoCodecType = self.photoOutput.availablePhotoCodecTypes.contains(.hevc) ? .hevc : .jpeg
+             settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: codecType])
+             if #available(iOS 16.0, *) {
+-                settings.maxPhotoDimensions = self.photoOutput.maxPhotoDimensions
++                let dimensions = self.photoOutput.maxPhotoDimensions
++                if dimensions.width > 0 && dimensions.height > 0 {
++                    settings.maxPhotoDimensions = dimensions
++                }
+             } else {
+                 settings.isHighResolutionPhotoEnabled = self.photoOutput.isHighResolutionCaptureEnabled
+             }
+diff --git a/submodules/Camera/CameraLegacy/Sources/LegacyCamera.swift b/submodules/Camera/CameraLegacy/Sources/LegacyCamera.swift
+index e94fa3518f42188a98d17b9e1266469cdaae9568..637017b1c30b29eeae446314a003653c5dcaa52a 100644
+--- a/submodules/Camera/CameraLegacy/Sources/LegacyCamera.swift
++++ b/submodules/Camera/CameraLegacy/Sources/LegacyCamera.swift
+@@ -597,6 +597,12 @@ private final class CameraContext {
+         self.session.session.beginConfiguration()
+         f()
+         self.session.session.commitConfiguration()
++        if let mainDeviceContext = self.mainDeviceContext {
++            mainDeviceContext.output.updatePhotoResolution(device: mainDeviceContext.device)
++        }
++        if let additionalDeviceContext = self.additionalDeviceContext {
++            additionalDeviceContext.output.updatePhotoResolution(device: additionalDeviceContext.device)
++        }
+         // A configuration that changes an input makes the previews' connections anew (the first input, camera flips,
+         // dual and mode changes), and a new connection starts in portrait, which is not the body's orientation on
+         // iPhone Duo's inner screen.

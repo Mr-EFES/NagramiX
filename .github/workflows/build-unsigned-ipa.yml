@@ -906,6 +906,7 @@ jobs:
           python3 scripts/validate_telegram_13_5_editors.py --source Telegram-iOS --swiftc "$swiftc"
           python3 scripts/validate_telegram_13_5_interface.py --source Telegram-iOS --swiftc "$swiftc"
           python3 scripts/validate_telegram_13_5_archive.py --source Telegram-iOS --swiftc "$swiftc"
+          python3 scripts/validate_telegram_13_5_camera.py --source Telegram-iOS --swiftc "$swiftc"
           python3 scripts/validate_telegram_13_5_media.py --source Telegram-iOS --swiftc "$swiftc"
           python3 scripts/validate_profile_expansion_labels.py --native-13-5 Telegram-iOS --swiftc "$swiftc"
           python3 Telegram-iOS/build-system/Make/PostboxImportCheck.py Telegram-iOS
