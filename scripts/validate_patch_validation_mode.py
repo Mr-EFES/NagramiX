@@ -82,6 +82,7 @@ def check(text):
                     'validate_attachment_caption_preservation.py --canonical',
                     'validate_caption_edit_compile.py --canonical'):
         assert '          python3 scripts/' + command + ' --swiftc ' in text[selected_xcode:start], command
+    assert '          python3 scripts/validate_mtproto_socket_streams.py --canonical --clang ' in text[selected_xcode:start]
     assert re.search(r'^          python3 scripts/validate_release_095_apple_preflight\.py --swiftc ',text[:start],re.M), 'Complete fixture preflight must run before overlay'
     assert re.search(r'^          python3 scripts/validate_native_string_references\.py --canonical --swiftc ',text[:start],re.M), 'Native generated strings SDK check must run before overlay'
     assert re.search(r'^          python3 scripts/validate_premium_temporary_transcription_native_api\.py --source Telegram-iOS ',text[:start],re.M), 'Actual native file ASR API probe must run before overlay'
@@ -210,6 +211,7 @@ def check(text):
     mandatory.append('validate_system_video_replay_rewind.py')
     mandatory.append('validate_attachment_caption_preservation.py')
     mandatory.append('validate_caption_edit_compile.py')
+    mandatory.append('validate_mtproto_socket_streams.py')
     for name in mandatory:
         assert re.search(r'^          python3 scripts/'+re.escape(name)+r'\b',source,re.M),name
         assert 'nagramix_extended_check python3 scripts/'+name not in source,name

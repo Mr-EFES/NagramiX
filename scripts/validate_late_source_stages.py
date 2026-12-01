@@ -103,7 +103,7 @@ def check(source, published=None):
             path.write_bytes(data + b'\n// simulated source drift\n')
             reject(stage + '/output-drift')
             path.write_bytes(data)
-        name = next(iter(late_plans[-1]['guards']))
+        name = next(name for plan in reversed(late_plans) for name in plan['guards'])
         path = projection / name
         data = path.read_bytes()
         path.unlink()

@@ -1,0 +1,42 @@
+{
+  "target_pin": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "overlay_base_pin": "279f89e4d4f63f17227bf877dc3d8990f22ecd58",
+  "required_previous_stage": "caption_edit_compile",
+  "inputs": {
+    "submodules/MtProtoKit/Sources/GCDAsyncSocket.h": "04df62fe603da3066c25318fce5f968f4f1dbab6d64924a0f528c8ee270a35fd",
+    "submodules/MtProtoKit/Sources/GCDAsyncSocket.m": "5c1ed16c638254a92c024ba3ed9dae0b86a17cf49a3650ad3e0506489c015e5a",
+    "submodules/MtProtoKit/Sources/MTTcpConnection.m": "6ac04815bdd30c97427c136cb4c1b20e10d8584c87e8febbe20003bdd1c4fc4e"
+  },
+  "outputs": {
+    "submodules/MtProtoKit/Sources/GCDAsyncSocket.h": "9015182edb1801b92aa3bfaeb97e402385f4da23d7598f9f51a80b8aefa0f64d",
+    "submodules/MtProtoKit/Sources/GCDAsyncSocket.m": "a764be825a15fbfc004240f9063188f854b1a312a64eb2a44f329ccb2bf2fd10",
+    "submodules/MtProtoKit/Sources/MTTcpConnection.m": "40026eb8699d8763f42a05c7cb221f96b33c8a8c2bd956f03a78d183f831f83c"
+  },
+  "previous": {
+    "submodules/MtProtoKit/Sources/GCDAsyncSocket.h": "mtproto_socket_streams/BeforeGCDAsyncSocket.h.inc",
+    "submodules/MtProtoKit/Sources/GCDAsyncSocket.m": "mtproto_socket_streams/BeforeGCDAsyncSocket.m.inc",
+    "submodules/MtProtoKit/Sources/MTTcpConnection.m": "mtproto_socket_streams/BeforeMTTcpConnection.m.inc"
+  },
+  "replacements": {
+    "submodules/MtProtoKit/Sources/GCDAsyncSocket.h": "mtproto_socket_streams/AfterGCDAsyncSocket.h.inc",
+    "submodules/MtProtoKit/Sources/GCDAsyncSocket.m": "mtproto_socket_streams/AfterGCDAsyncSocket.m.inc",
+    "submodules/MtProtoKit/Sources/MTTcpConnection.m": "mtproto_socket_streams/AfterMTTcpConnection.m.inc"
+  },
+  "guards": {},
+  "guard_sources": {},
+  "copies": {},
+  "deletions": {},
+  "native_inputs": {
+    "submodules/MtProtoKit/Sources/GCDAsyncSocket.h": "c329cd4b7da9a558cca15f3372cccbfbd304d3a5",
+    "submodules/MtProtoKit/Sources/GCDAsyncSocket.m": "66c1f48d16f015bc0a06e6aebe764d7be5d23a8f"
+  },
+  "native_guards": {},
+  "templates": {
+    "mtproto_socket_streams/BeforeGCDAsyncSocket.h.inc": "04df62fe603da3066c25318fce5f968f4f1dbab6d64924a0f528c8ee270a35fd",
+    "mtproto_socket_streams/AfterGCDAsyncSocket.h.inc": "9015182edb1801b92aa3bfaeb97e402385f4da23d7598f9f51a80b8aefa0f64d",
+    "mtproto_socket_streams/BeforeGCDAsyncSocket.m.inc": "5c1ed16c638254a92c024ba3ed9dae0b86a17cf49a3650ad3e0506489c015e5a",
+    "mtproto_socket_streams/AfterGCDAsyncSocket.m.inc": "a764be825a15fbfc004240f9063188f854b1a312a64eb2a44f329ccb2bf2fd10",
+    "mtproto_socket_streams/BeforeMTTcpConnection.m.inc": "6ac04815bdd30c97427c136cb4c1b20e10d8584c87e8febbe20003bdd1c4fc4e",
+    "mtproto_socket_streams/AfterMTTcpConnection.m.inc": "40026eb8699d8763f42a05c7cb221f96b33c8a8c2bd956f03a78d183f831f83c"
+  }
+}
