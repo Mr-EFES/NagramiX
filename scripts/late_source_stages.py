@@ -180,6 +180,7 @@ LATE_SOURCE_STAGES = (
     'attachment_caption_preservation',
     'caption_edit_compile',
     'mtproto_socket_streams',
+    'bulk_read_marker_storage',
 )
 TEMPORARY_INTERACTION_STAGE = 'temporary_message_interaction'
 TEMPORARY_REPLY_HELPER = 'submodules/TelegramUI/Sources/Chat/NagramiXTemporaryReplySend.swift'

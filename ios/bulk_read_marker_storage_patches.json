@@ -1,0 +1,64 @@
+{
+  "target_pin": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "overlay_base_pin": "279f89e4d4f63f17227bf877dc3d8990f22ecd58",
+  "required_previous_stage": "mtproto_socket_streams",
+  "inputs": {
+    "submodules/TelegramCore/Sources/NagramiXGhostReadActions.swift": "3e231cdfc3d35e80628e69c12a85bd3e69df2d343ce99baedfd7a860e4d00612"
+  },
+  "outputs": {
+    "submodules/TelegramCore/Sources/NagramiXGhostReadActions.swift": "bf7a435274ff74008fbd8e2d32e4cc77db846d2578502e072aa7f29767df8ca9"
+  },
+  "previous": {
+    "submodules/TelegramCore/Sources/NagramiXGhostReadActions.swift": "bulk_read_reconciliation/NagramiXGhostReadActions.swift.inc"
+  },
+  "replacements": {
+    "submodules/TelegramCore/Sources/NagramiXGhostReadActions.swift": "bulk_read_marker_storage/NagramiXGhostReadActions.swift.inc"
+  },
+  "guards": {
+    "submodules/Postbox/Sources/Coding.swift": "33a43a51e3cea199af4fead0a64d85e711490360683e90313e8c7eb2bac41131",
+    "submodules/TelegramCore/Sources/NagramiXReadModeActions.swift": "07256d2a2c7c78b0b75e5c29a81ed6048cfac3757089ab095e45f42193c4ad8a",
+    "submodules/Postbox/Sources/PreferencesEntry.swift": "66f8d03c6f71407fc8f180e7f9dc083d679785118c32b4ece8cda35629ba0346",
+    "submodules/Postbox/Sources/Utils/Encoder/AdaptedPostboxEncoder.swift": "d1b20346e192def5fbc8361c560f89f0008d1e87ce95b8cbab95d078d4e26f96",
+    "submodules/Postbox/Sources/Utils/Encoder/AdaptedPostboxKeyedEncodingContainer.swift": "b1d36dd0b40304cde9e85c65f683c8b36d7970a05fa77de4ece555b6b737c055",
+    "submodules/Postbox/Sources/Utils/Encoder/AdaptedPostboxUnkeyedEncodingContainer.swift": "b19adce7b225d90a6fadb19e4cd2cab8ad7d484f395e8942f9b51c3b185e2f16",
+    "submodules/Postbox/Sources/Utils/Decoder/AdaptedPostboxDecoder.swift": "3637581981fcb5806e1faaa61943736a5c3cfefa9c2c00161b7d786ad3dcb63a",
+    "submodules/Postbox/Sources/Utils/Decoder/AdaptedPostboxKeyedDecodingContainer.swift": "ec898e932668e1efe376268f7df9af028258c35f7b86c6d08bcf7ac1e9949f64",
+    "submodules/Postbox/Sources/Utils/Decoder/AdaptedPostboxUnkeyedDecodingContainer.swift": "d3c9ec69da401aa3efae74004989be21bdcfcab0434f5135188de3a5d8eb6830"
+  },
+  "guard_sources": {
+    "submodules/Postbox/Sources/Coding.swift": "release_090_preflight_fixes/Guard9.inc",
+    "submodules/TelegramCore/Sources/NagramiXReadModeActions.swift": "bulk_read_reconciliation/NagramiXReadModeActions.swift.inc",
+    "submodules/Postbox/Sources/PreferencesEntry.swift": "bulk_read_marker_storage/PreferencesEntry.swift.inc",
+    "submodules/Postbox/Sources/Utils/Encoder/AdaptedPostboxEncoder.swift": "bulk_read_marker_storage/AdaptedPostboxEncoder.swift.inc",
+    "submodules/Postbox/Sources/Utils/Encoder/AdaptedPostboxKeyedEncodingContainer.swift": "bulk_read_marker_storage/AdaptedPostboxKeyedEncodingContainer.swift.inc",
+    "submodules/Postbox/Sources/Utils/Encoder/AdaptedPostboxUnkeyedEncodingContainer.swift": "bulk_read_marker_storage/AdaptedPostboxUnkeyedEncodingContainer.swift.inc",
+    "submodules/Postbox/Sources/Utils/Decoder/AdaptedPostboxDecoder.swift": "bulk_read_marker_storage/AdaptedPostboxDecoder.swift.inc",
+    "submodules/Postbox/Sources/Utils/Decoder/AdaptedPostboxKeyedDecodingContainer.swift": "bulk_read_marker_storage/AdaptedPostboxKeyedDecodingContainer.swift.inc",
+    "submodules/Postbox/Sources/Utils/Decoder/AdaptedPostboxUnkeyedDecodingContainer.swift": "bulk_read_marker_storage/AdaptedPostboxUnkeyedDecodingContainer.swift.inc"
+  },
+  "copies": {},
+  "deletions": {},
+  "native_inputs": {},
+  "native_guards": {
+    "submodules/Postbox/Sources/PreferencesEntry.swift": "09ad00e9055085658908dae7517b2ac00f739758",
+    "submodules/Postbox/Sources/Utils/Encoder/AdaptedPostboxEncoder.swift": "695f9663a85c3f13d7f573cd68745a20f0f51d85",
+    "submodules/Postbox/Sources/Utils/Encoder/AdaptedPostboxKeyedEncodingContainer.swift": "9e0c500f75f6c9f2c8bfc60ea00715e51ba37534",
+    "submodules/Postbox/Sources/Utils/Encoder/AdaptedPostboxUnkeyedEncodingContainer.swift": "874fac42f4d7ba72da24fb1ae8dd7772491fe17e",
+    "submodules/Postbox/Sources/Utils/Decoder/AdaptedPostboxDecoder.swift": "267c999109311cca5a644cea3906167d1ef0e030",
+    "submodules/Postbox/Sources/Utils/Decoder/AdaptedPostboxKeyedDecodingContainer.swift": "63a79a17c7b0bc5fdf52a86d68fc8f77ee5c0e1e",
+    "submodules/Postbox/Sources/Utils/Decoder/AdaptedPostboxUnkeyedDecodingContainer.swift": "ebc3a779d7ace6b69e188fd549ec95ff91c2e753"
+  },
+  "templates": {
+    "bulk_read_reconciliation/NagramiXGhostReadActions.swift.inc": "3e231cdfc3d35e80628e69c12a85bd3e69df2d343ce99baedfd7a860e4d00612",
+    "bulk_read_marker_storage/NagramiXGhostReadActions.swift.inc": "bf7a435274ff74008fbd8e2d32e4cc77db846d2578502e072aa7f29767df8ca9",
+    "release_090_preflight_fixes/Guard9.inc": "33a43a51e3cea199af4fead0a64d85e711490360683e90313e8c7eb2bac41131",
+    "bulk_read_reconciliation/NagramiXReadModeActions.swift.inc": "07256d2a2c7c78b0b75e5c29a81ed6048cfac3757089ab095e45f42193c4ad8a",
+    "bulk_read_marker_storage/PreferencesEntry.swift.inc": "66f8d03c6f71407fc8f180e7f9dc083d679785118c32b4ece8cda35629ba0346",
+    "bulk_read_marker_storage/AdaptedPostboxEncoder.swift.inc": "d1b20346e192def5fbc8361c560f89f0008d1e87ce95b8cbab95d078d4e26f96",
+    "bulk_read_marker_storage/AdaptedPostboxKeyedEncodingContainer.swift.inc": "b1d36dd0b40304cde9e85c65f683c8b36d7970a05fa77de4ece555b6b737c055",
+    "bulk_read_marker_storage/AdaptedPostboxUnkeyedEncodingContainer.swift.inc": "b19adce7b225d90a6fadb19e4cd2cab8ad7d484f395e8942f9b51c3b185e2f16",
+    "bulk_read_marker_storage/AdaptedPostboxDecoder.swift.inc": "3637581981fcb5806e1faaa61943736a5c3cfefa9c2c00161b7d786ad3dcb63a",
+    "bulk_read_marker_storage/AdaptedPostboxKeyedDecodingContainer.swift.inc": "ec898e932668e1efe376268f7df9af028258c35f7b86c6d08bcf7ac1e9949f64",
+    "bulk_read_marker_storage/AdaptedPostboxUnkeyedDecodingContainer.swift.inc": "d3c9ec69da401aa3efae74004989be21bdcfcab0434f5135188de3a5d8eb6830"
+  }
+}
