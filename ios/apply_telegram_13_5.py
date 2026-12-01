@@ -11,7 +11,7 @@ from apply_overlay import generate_app_icons
 OVERLAY = Path(__file__).resolve().parent
 PORT = OVERLAY / 'upstream_13_5'
 PATCHES = ('mtproto-socket-streams.patch', 'editor-attachments.patch', 'client-components.patch',
-           'branding-network.patch')
+           'branding-network.patch', 'chat-editor-integration.patch')
 RETIRED_SETTING_LABELS = {
     b'NagramiX.Settings.Messages.Temporary', b'NagramiX.Settings.Messages.TemporaryInfo',
     b'NagramiX.Settings.Messages.ReplayViewOnce', b'NagramiX.Privacy.screenshotBypass',

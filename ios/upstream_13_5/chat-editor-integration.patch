@@ -1,0 +1,1772 @@
+diff --git a/submodules/AccountContext/Sources/AccountContext.swift b/submodules/AccountContext/Sources/AccountContext.swift
+index 79198e7ef45f21c009f99904d0e152c72cecec28..dadca063d3649fc1eb45c4a19f80f515a6cdafb8 100644
+--- a/submodules/AccountContext/Sources/AccountContext.swift
++++ b/submodules/AccountContext/Sources/AccountContext.swift
+@@ -1237,6 +1237,7 @@ public struct ChatControllerParams {
+     public let forcedNavigationBarTheme: PresentationTheme?
+     public let forcedWallpaper: TelegramWallpaper?
+     public let hideTopPanels: Bool
++    public let nagramiXReadHistoryDisabled: Bool
+     /// An embedded chat's wallpaper, owned by its host (`ChatExternalWallpaper`).
+     public let externalWallpaper: ChatExternalWallpaper?
+ 
+@@ -1245,13 +1246,15 @@ public struct ChatControllerParams {
+         forcedNavigationBarTheme: PresentationTheme? = nil,
+         forcedWallpaper: TelegramWallpaper? = nil,
+         hideTopPanels: Bool = false,
+-        externalWallpaper: ChatExternalWallpaper? = nil
++        externalWallpaper: ChatExternalWallpaper? = nil,
++        nagramiXReadHistoryDisabled: Bool = false
+     ) {
+         self.forcedTheme = forcedTheme
+         self.forcedNavigationBarTheme = forcedNavigationBarTheme
+         self.forcedWallpaper = forcedWallpaper
+         self.hideTopPanels = hideTopPanels
+         self.externalWallpaper = externalWallpaper
++        self.nagramiXReadHistoryDisabled = nagramiXReadHistoryDisabled
+     }
+ }
+ 
+diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
+index bacb57f896e28794fef4e58b8f6855cb38784717..493271562adc38e6e5583ba837ec4026da7bfaff 100644
+--- a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
++++ b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
+@@ -132,6 +132,56 @@ import UIKitRuntimeUtils
+ import ChatHistoryListViewBackend
+ import PeerInfoCommon
+ 
++// A native attachment is stored outside the edit draft. When an article needs it,
++// move it into the article alongside the new blocks before replacing the native envelope.
++private func nagramiXContentIncludingAttachment(_ content: ChatInputContent, attachment: EngineRawMedia?, captionAbove: Bool, spoiler: Bool = false) -> ChatInputContent {
++    guard let attachment, let id = attachment.id, !content.allMedia.contains(where: { $0.id == id }) else {
++        return content
++    }
++    guard let item = nagramiXAttachmentItem(attachment, spoiler: spoiler) else { return content }
++    var result = content
++    let block = ChatInputBlock.media(ChatInputMedia(items: [item]))
++    result.blocks.insert(block, at: captionAbove ? result.blocks.count : 0)
++    return result
++}
++
++private extension Array where Element == EngineMedia {
++    var onlyMediaId: EngineMedia.Id? { self.count == 1 ? self.first?.id : nil }
++}
++
++private func nagramiXReplacingAttachment(in draft: ChatInputContent, originalID: EngineMedia.Id, with media: EngineRawMedia) -> ChatInputContent? {
++    var updated = draft
++    for index in updated.blocks.indices {
++        switch updated.blocks[index] {
++        case var .media(block):
++            guard let target = block.items.firstIndex(where: { $0.media.id == originalID }),
++                  let item = nagramiXAttachmentItem(media, spoiler: block.items[target].isSpoiler) else { continue }
++            block.items[target] = item
++            updated.blocks[index] = .media(block)
++        case var .blockQuote(quote):
++            guard let inner = nagramiXReplacingAttachment(in: quote.content, originalID: originalID, with: media) else { continue }
++            quote.content = inner
++            updated.blocks[index] = .blockQuote(quote)
++        case var .details(details):
++            guard let inner = nagramiXReplacingAttachment(in: details.content, originalID: originalID, with: media) else { continue }
++            details.content = inner
++            updated.blocks[index] = .details(details)
++        default:
++            continue
++        }
++        return updated
++    }
++    return nil
++}
++
++private func nagramiXEditableCaptionMedia(_ content: ChatInputContent, maxCaptionLength: Int, originalRichText: RichTextMessageAttribute?) -> EngineRawMedia? {
++    guard originalRichText == nil,
++          let media = nagramiXComposerCaptionMedia(content, maxCaptionLength: maxCaptionLength, sendWithoutFormatting: false),
++          media.count == 1, let attachment = media.first else { return nil }
++    if let file = attachment as? TelegramMediaFile, file.isInstantVideo || file.isVoice { return nil }
++    return attachment
++}
++
+ extension ChatControllerImpl {
+     func reloadChatLocation(chatLocation: ChatLocation, chatLocationContextHolder: Atomic<ChatLocationContextHolder?>, historyNode: ChatHistoryListNodeImpl, apply: @escaping ((ContainedViewLayoutTransition?) -> Void) -> Void) {
+         self.contentDataReady.set(false)
+@@ -1596,6 +1646,347 @@ extension ChatControllerImpl {
+             strongSelf.window?.presentInGlobalOverlay(controller)
+         }
+         
++        let setupEditMessage: (EngineMessage.Id?, @escaping (ContainedViewLayoutTransition) -> Void) -> Void = { [weak self] messageId, completion in
++            if let strongSelf = self, strongSelf.isNodeLoaded {
++                if strongSelf.nagramiXReadHistoryDisabled {
++                    completion(.immediate)
++                    return
++                }
++                strongSelf.loadEditDocumentDisposable.set(nil)
++                guard let messageId = messageId else {
++                    strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: true, { state in
++                        var state = state
++                        state = state.updatedInterfaceState {
++                            $0.withUpdatedEditMessage(nil)
++                        }
++                        state = state.updatedEditMessageState(nil)
++                        return state
++                    }, completion: completion)
++                    
++                    return
++                }
++                let _ = strongSelf.presentVoiceMessageDiscardAlert(action: { [strongSelf] in
++                    if let message = strongSelf.chatDisplayNode.historyNode.messageInCurrentHistoryView(messageId)?._asMessage() {
++                        let open: (EngineRawMessage) -> Void = { [weak strongSelf] message in
++                            guard let strongSelf else { return }
++                            strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: true, { state in
++                                var entities: [MessageTextEntity] = []
++                                for attribute in message.attributes {
++                                    if let attribute = attribute as? TextEntitiesMessageAttribute {
++                                        entities = attribute.entities
++                                        break
++                                    }
++                                }
++                                var inputTextMaxLength: Int32 = 4096
++                                var webpageUrl: String?
++                                for media in message.media {
++                                    if media is TelegramMediaImage || media is TelegramMediaFile {
++                                        inputTextMaxLength = strongSelf.context.userLimits.maxCaptionLength
++                                    } else if let webpage = media as? TelegramMediaWebpage, case let .Loaded(content) = webpage.content {
++                                        webpageUrl = content.url
++                                    }
++                                }
++
++                                let editInputState: ChatTextInputState
++                                if let richTextAttribute = message.attributes.first(where: { $0 is RichTextMessageAttribute }) as? RichTextMessageAttribute {
++                                    let content = chatInputContent(fromInstantPage: richTextAttribute.fullInstantPage ?? richTextAttribute.instantPage)
++                                    editInputState = ChatTextInputState(content: content, selectionRange: content.length ..< content.length)
++                                } else {
++                                    let inputText = chatInputStateStringWithAppliedEntities(message.text, entities: entities)
++                                    editInputState = ChatTextInputState(inputText: inputText)
++                                }
++                                var disableUrlPreviews: [String] = []
++                                if webpageUrl == nil {
++                                    disableUrlPreviews = detectUrls(editInputState.inputText)
++                                }
++
++                                var updated = state.updatedInterfaceState { interfaceState in
++                                    return interfaceState.withUpdatedEditMessage(ChatEditMessageState(messageId: messageId, inputState: editInputState, disableUrlPreviews: disableUrlPreviews, inputTextMaxLength: inputTextMaxLength, mediaCaptionIsAbove: nil))
++                                }
++
++                                let (updatedState, updatedPreviewQueryState) = updatedChatEditInterfaceMessageState(context: strongSelf.context, state: updated, message: message)
++                                updated = updatedState
++                                strongSelf.editingUrlPreviewQueryState?.1.dispose()
++                                strongSelf.editingUrlPreviewQueryState = updatedPreviewQueryState
++
++                                updated = updated.updatedInputMode({ _ in
++                                    return .text
++                                })
++                                updated = updated.updatedShowCommands(false)
++
++                                return updated
++                            }, completion: completion)
++
++                            if !strongSelf.chatDisplayNode.ensureInputViewFocused() {
++                                DispatchQueue.main.async { [weak self] in
++                                    guard let self else {
++                                        return
++                                    }
++                                    self.chatDisplayNode.ensureInputViewFocused()
++                                }
++                            }
++                        }
++                        if let article = message.attributes.compactMap({ $0 as? RichTextMessageAttribute }).first,
++                           !(article.fullInstantPage ?? article.instantPage).isComplete {
++                            let initialEdit = strongSelf.presentationInterfaceState.interfaceState.editMessage
++                            strongSelf.loadEditDocumentDisposable.set((strongSelf.context.engine.messages.requestFullRichText(id: messageId)
++                            |> deliverOnMainQueue).startStrict(next: { [weak strongSelf] full in
++                                guard let strongSelf, strongSelf.presentationInterfaceState.interfaceState.editMessage == initialEdit else { return }
++                                guard let full, (full.fullInstantPage ?? full.instantPage).isComplete else {
++                                    strongSelf.present(textAlertController(context: strongSelf.context, title: nil, text: strongSelf.presentationData.strings.Login_UnknownError, actions: [TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Common_OK, action: {})]), in: .window(.root))
++                                    completion(.immediate)
++                                    return
++                                }
++                                open(message.withUpdatedAttributes(message.attributes.filter { !($0 is RichTextMessageAttribute) } + [full]))
++                            }))
++                        } else {
++                            open(message)
++                        }
++                    }
++                }, alertAction: {
++                    completion(.immediate)
++                }, delay: true)
++            }
++        }
++
++        let submitEditedMessage: () -> Void = { [weak self] in
++            guard let strongSelf = self, let editMessage = strongSelf.presentationInterfaceState.interfaceState.editMessage else {
++                return
++            }
++            
++            let replacement = strongSelf.presentationInterfaceState.editMessageState?.mediaReference
++            let sourceMessage = strongSelf.context.engine.data.get(TelegramEngine.EngineData.Item.Messages.Message(id: editMessage.messageId))
++            
++            let _ = (sourceMessage
++            |> deliverOnMainQueue).start(next: { [weak strongSelf] message in
++                guard let strongSelf, let message, strongSelf.presentationInterfaceState.interfaceState.editMessage == editMessage,
++                      strongSelf.presentationInterfaceState.editMessageState?.mediaReference == replacement else { return }
++
++                var disableUrlPreview = nagramiXHasNamedLink(editMessage.inputState.inputText)
++                
++                var webpage: TelegramMediaWebpage?
++                var webpagePreviewAttribute: WebpagePreviewMessageAttribute?
++                if !disableUrlPreview, let urlPreview = strongSelf.presentationInterfaceState.editingUrlPreview {
++                    if editMessage.disableUrlPreviews.contains(urlPreview.url) {
++                        disableUrlPreview = true
++                    } else {
++                        webpage = urlPreview.webPage
++                        webpagePreviewAttribute = WebpagePreviewMessageAttribute(leadingPreview: !urlPreview.positionBelowText, forceLargeMedia: urlPreview.largeMedia, isManuallyAdded: true, isSafe: false)
++                    }
++                }
++                
++                var invertedMediaAttribute: InvertMediaMessageAttribute?
++                if webpagePreviewAttribute == nil {
++                    if let attribute = message.attributes.first(where: { $0 is InvertMediaMessageAttribute }) {
++                        invertedMediaAttribute = attribute as? InvertMediaMessageAttribute
++                    }
++                    
++                    if let mediaCaptionIsAbove = editMessage.mediaCaptionIsAbove {
++                        if mediaCaptionIsAbove {
++                            invertedMediaAttribute = InvertMediaMessageAttribute()
++                        } else {
++                            invertedMediaAttribute = nil
++                        }
++                    }
++                }
++                
++                let draft = editMessage.inputState.content
++                let originalRichText = message.attributes.first(where: { $0 is RichTextMessageAttribute }) as? RichTextMessageAttribute
++                let currentAttachment = message.media.first { $0 is TelegramMediaImage || $0 is TelegramMediaFile }
++                let captionLimit = min(4096, Int(strongSelf.context.userLimits.maxCaptionLength))
++                // The picker explicitly replaces media. An attachment inserted in the document is additive.
++                let content: ChatInputContent
++                if !draft.isEntityExpressible() {
++                    if currentAttachment == nil, let replacement, let originalRichText,
++                       let originalID = chatInputContent(fromInstantPage: originalRichText.fullInstantPage ?? originalRichText.instantPage).allMedia.onlyMediaId,
++                       let updated = nagramiXReplacingAttachment(in: draft, originalID: originalID, with: replacement.media) {
++                        content = updated
++                    } else {
++                        content = nagramiXContentIncludingAttachment(draft, attachment: replacement?.media ?? currentAttachment, captionAbove: invertedMediaAttribute != nil, spoiler: message.attributes.contains { $0 is MediaSpoilerMessageAttribute })
++                    }
++                } else {
++                    content = draft
++                }
++                let captionMedia = nagramiXEditableCaptionMedia(content, maxCaptionLength: captionLimit, originalRichText: originalRichText)
++                let isSecretChat = message.id.peerId.namespace == Namespaces.Peer.SecretChat
++                let editsNativeCaption = replacement != nil || currentAttachment != nil
++                let needsPlainCaption = chatComposerEditRoute(content: draft, isMediaCaption: editsNativeCaption) == .captionNeedsFormattingRemoved
++                if isSecretChat && captionMedia == nil && !draft.allMedia.isEmpty {
++                    let presentationData = strongSelf.context.sharedContext.currentPresentationData.with { $0 }
++                    strongSelf.present(textAlertController(context: strongSelf.context, title: presentationData.strings.RichText_RemoveFormattingTitle, text: presentationData.strings.RichText_CaptionRemoveFormattingText, actions: [
++                        TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})
++                    ]), in: .window(.root))
++                    return
++                }
++                if needsPlainCaption && captionMedia == nil && draft.allMedia.isEmpty {
++                    let presentationData = strongSelf.context.sharedContext.currentPresentationData.with { $0 }
++                    strongSelf.present(textAlertController(context: strongSelf.context, title: presentationData.strings.RichText_RemoveFormattingTitle, text: presentationData.strings.RichText_CaptionRemoveFormattingText, actions: [
++                        TextAlertAction(type: .defaultAction, title: presentationData.strings.RichText_SaveWithoutFormatting, action: { [weak strongSelf] in
++                            guard let strongSelf, strongSelf.presentationInterfaceState.interfaceState.editMessage == editMessage,
++                                  strongSelf.presentationInterfaceState.editMessageState?.mediaReference == replacement else {
++                                return
++                            }
++                            let captionContent = chatInputContentForMediaCaption(draft)
++                            strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: true, { state in
++                                return state.updatedInterfaceState { interfaceState in
++                                    guard let editMessage = interfaceState.editMessage else {
++                                        return interfaceState
++                                    }
++                                    return interfaceState.withUpdatedEditMessage(editMessage.withUpdatedInputState(ChatTextInputState(content: captionContent, selectionRange: captionContent.length ..< captionContent.length)))
++                                }
++                            })
++                            strongSelf.interfaceInteraction?.editMessage()
++                        }),
++                        TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {
++                        })
++                    ], actionLayout: .vertical), in: .window(.root))
++                    return
++                }
++                let richText = isSecretChat || captionMedia != nil || content.isEntityExpressible() ? nil : RichTextMessageAttribute(instantPage: instantPage(from: content), fullInstantPage: nil)
++                let nagramiXSpacingFile = (replacement?.media ?? captionMedia ?? currentAttachment) as? TelegramMediaFile
++                let nagramiXCaptionText = trimChatInputText(convertMarkdownToAttributes(expandedInputStateAttributedString(editMessage.inputState.inputText)))
++                let text = chatComposerSpacedFileCaption(nagramiXCaptionText, file: richText == nil && invertedMediaAttribute == nil ? nagramiXSpacingFile : nil, maxCaptionLength: min(4096, Int(strongSelf.context.userLimits.maxCaptionLength)))
++                if captionMedia != nil || richText != nil {
++                    disableUrlPreview = true
++                    webpage = nil
++                    webpagePreviewAttribute = nil
++                }
++
++                let entities = generateTextEntities(text.string, enabledTypes: .all, currentEntities: generateChatInputTextEntities(text))
++                if nagramiXHasNamedLinkEntities(entities) {
++                    disableUrlPreview = true
++                    webpage = nil
++                    webpagePreviewAttribute = nil
++                }
++                var entitiesAttribute: TextEntitiesMessageAttribute?
++                if !entities.isEmpty {
++                    entitiesAttribute = TextEntitiesMessageAttribute(entities: entities)
++                }
++                
++                var inlineStickers: [EngineMedia.Id: TelegramMediaFile] = [:]
++                var firstLockedPremiumEmoji: TelegramMediaFile?
++                text.enumerateAttribute(ChatTextInputAttributes.customEmoji, in: NSRange(location: 0, length: text.length), using: { value, _, _ in
++                    if let value = value as? ChatTextInputTextCustomEmojiAttribute {
++                        if let file = value.file {
++                            inlineStickers[file.fileId] = file
++                            if file.isPremiumEmoji && !strongSelf.presentationInterfaceState.isPremium && strongSelf.chatLocation.peerId != strongSelf.context.account.peerId {
++                                if firstLockedPremiumEmoji == nil {
++                                    firstLockedPremiumEmoji = file
++                                }
++                            }
++                        }
++                    }
++                })
++                
++                if let firstLockedPremiumEmoji = firstLockedPremiumEmoji {
++                    let presentationData = strongSelf.context.sharedContext.currentPresentationData.with { $0 }
++                    strongSelf.controllerInteraction?.displayUndo(.sticker(context: strongSelf.context, file: firstLockedPremiumEmoji, loop: true, title: nil, text: presentationData.strings.EmojiInput_PremiumEmojiToast_Text, undoText: presentationData.strings.EmojiInput_PremiumEmojiToast_Action, customAction: {
++                        guard let strongSelf = self else {
++                            return
++                        }
++                        strongSelf.chatDisplayNode.dismissTextInput()
++                        
++                        let context = strongSelf.context
++                        var replaceImpl: ((ViewController) -> Void)?
++                        let controller = context.sharedContext.makePremiumDemoController(context: context, subject: .animatedEmoji, forceDark: false, action: {
++                            let controller = context.sharedContext.makePremiumIntroController(context: context, source: .animatedEmoji, forceDark: false, dismissed: nil)
++                            replaceImpl?(controller)
++                        }, dismissed: nil)
++                        replaceImpl = { [weak controller] c in
++                            controller?.replace(with: c)
++                        }
++                        strongSelf.push(controller)
++                    }))
++                    
++                    return
++                }
++                
++                if text.length == 0 && content.isEmpty {
++                    if strongSelf.presentationInterfaceState.editMessageState?.mediaReference != nil {
++                    } else if message.effectiveMedia.contains(where: { media in
++                        switch media {
++                        case _ as TelegramMediaImage, _ as TelegramMediaFile, _ as TelegramMediaMap:
++                            return true
++                        default:
++                            return false
++                        }
++                    }) {
++                    } else {
++                        if strongSelf.recordingModeFeedback == nil {
++                            strongSelf.recordingModeFeedback = HapticFeedback()
++                            strongSelf.recordingModeFeedback?.prepareError()
++                        }
++                        strongSelf.recordingModeFeedback?.error()
++                        return
++                    }
++                }
++                
++                var updatingMedia = false
++                let media: RequestEditMessageMedia
++                if richText != nil {
++                    media = replacement.map { .update($0) } ?? .keep
++                } else if let replacement {
++                    media = .update(replacement)
++                    updatingMedia = true
++                } else if let captionMedia {
++                    media = .update(.standalone(media: captionMedia))
++                    updatingMedia = true
++                } else if let webpage {
++                    media = .update(.standalone(media: webpage))
++                } else {
++                    media = .keep
++                }
++                
++                let _ = (strongSelf.context.account.postbox.messageAtId(editMessage.messageId)
++                |> deliverOnMainQueue).startStandalone(next: { [weak self] currentMessage in
++                    if let strongSelf = self, strongSelf.presentationInterfaceState.interfaceState.editMessage == editMessage,
++                       strongSelf.presentationInterfaceState.editMessageState?.mediaReference == replacement {
++                        let closeEdit: () -> Void = { [weak strongSelf] in
++                            guard let strongSelf else { return }
++                            strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: true, { state in
++                                guard state.interfaceState.editMessage == editMessage,
++                                      state.editMessageState?.mediaReference == replacement else { return state }
++                                var state = state
++                                state = state.updatedInterfaceState({ $0.withUpdatedEditMessage(nil) })
++                                state = state.updatedEditMessageState(nil)
++                                return state
++                            })
++                        }
++                        if currentMessage == nil && (updatingMedia || !content.allMedia.isEmpty) { return }
++                        if let currentMessage = currentMessage {
++                            let currentEntities = currentMessage.textEntitiesAttribute?.entities ?? []
++                            let currentWebpagePreviewAttribute = currentMessage.webpagePreviewAttribute ?? WebpagePreviewMessageAttribute(leadingPreview: false, forceLargeMedia: nil, isManuallyAdded: true, isSafe: false)
++                            let currentRichText = currentMessage.attributes.first(where: { $0 is RichTextMessageAttribute }) as? RichTextMessageAttribute
++
++                            do {
++                                if currentMessage.text != text.string || currentEntities != entities || currentRichText != nil || richText != nil || updatingMedia || webpagePreviewAttribute != currentWebpagePreviewAttribute || disableUrlPreview {
++                                    let waitForAttachment = updatingMedia || (richText != nil && !content.allMedia.isEmpty)
++                                    strongSelf.context.account.pendingUpdateMessageManager.add(messageId: editMessage.messageId, text: richText != nil ? "" : text.string, media: media, entities: richText != nil ? nil : entitiesAttribute, richText: richText, inlineStickers: inlineStickers, webpagePreviewAttribute: webpagePreviewAttribute, invertMediaAttribute: invertedMediaAttribute, disableUrlPreview: disableUrlPreview) { [weak strongSelf] result in
++                                        guard waitForAttachment else { return }
++                                        DispatchQueue.main.async {
++                                            guard let strongSelf, strongSelf.presentationInterfaceState.interfaceState.editMessage == editMessage,
++                                                  strongSelf.presentationInterfaceState.editMessageState?.mediaReference == replacement else { return }
++                                            switch result {
++                                            case .applied:
++                                                closeEdit()
++                                            case .failed, .unconfirmed, .interrupted:
++                                                strongSelf.present(textAlertController(context: strongSelf.context, title: nil, text: strongSelf.presentationData.strings.Login_UnknownError, actions: [TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Common_OK, action: {})]), in: .window(.root))
++                                            case .superseded, .cancelled:
++                                                break
++                                            }
++                                        }
++                                    }
++                                    if waitForAttachment { return }
++                                }
++                            }
++                        }
++                        
++                        closeEdit()
++                    }
++                })
++            })
++        }
++
+         let interfaceInteraction = ChatPanelInterfaceInteraction(setupReplyMessage: { [weak self] messageId, innerSubject, completion in
+             guard let strongSelf = self, strongSelf.isNodeLoaded else {
+                 return
+@@ -1668,84 +2059,7 @@ extension ChatControllerImpl {
+                     completion(t, {})
+                 })
+             }
+-        }, setupEditMessage: { [weak self] messageId, completion in
+-            if let strongSelf = self, strongSelf.isNodeLoaded {
+-                guard let messageId = messageId else {
+-                    strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: true, { state in
+-                        var state = state
+-                        state = state.updatedInterfaceState {
+-                            $0.withUpdatedEditMessage(nil)
+-                        }
+-                        state = state.updatedEditMessageState(nil)
+-                        return state
+-                    }, completion: completion)
+-                    
+-                    return
+-                }
+-                let _ = strongSelf.presentVoiceMessageDiscardAlert(action: {
+-                    if let message = strongSelf.chatDisplayNode.historyNode.messageInCurrentHistoryView(messageId)?._asMessage() {
+-                        strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: true, { state in
+-                            var entities: [MessageTextEntity] = []
+-                            for attribute in message.attributes {
+-                                if let attribute = attribute as? TextEntitiesMessageAttribute {
+-                                    entities = attribute.entities
+-                                    break
+-                                }
+-                            }
+-                            var inputTextMaxLength: Int32 = 4096
+-                            var webpageUrl: String?
+-                            for media in message.media {
+-                                if media is TelegramMediaImage || media is TelegramMediaFile {
+-                                    inputTextMaxLength = strongSelf.context.userLimits.maxCaptionLength
+-                                } else if let webpage = media as? TelegramMediaWebpage, case let .Loaded(content) = webpage.content {
+-                                    webpageUrl = content.url
+-                                }
+-                            }
+-                            
+-                            let editInputState: ChatTextInputState
+-                            if let richTextAttribute = message.attributes.first(where: { $0 is RichTextMessageAttribute }) as? RichTextMessageAttribute {
+-                                let content = chatInputContent(fromInstantPage: richTextAttribute.instantPage)
+-                                editInputState = ChatTextInputState(content: content, selectionRange: content.length ..< content.length)
+-                            } else {
+-                                let inputText = chatInputStateStringWithAppliedEntities(message.text, entities: entities)
+-                                editInputState = ChatTextInputState(inputText: inputText)
+-                            }
+-                            var disableUrlPreviews: [String] = []
+-                            if webpageUrl == nil {
+-                                disableUrlPreviews = detectUrls(editInputState.inputText)
+-                            }
+-
+-                            var updated = state.updatedInterfaceState { interfaceState in
+-                                return interfaceState.withUpdatedEditMessage(ChatEditMessageState(messageId: messageId, inputState: editInputState, disableUrlPreviews: disableUrlPreviews, inputTextMaxLength: inputTextMaxLength, mediaCaptionIsAbove: nil))
+-                            }
+-                            
+-                            let (updatedState, updatedPreviewQueryState) = updatedChatEditInterfaceMessageState(context: strongSelf.context, state: updated, message: message)
+-                            updated = updatedState
+-                            strongSelf.editingUrlPreviewQueryState?.1.dispose()
+-                            strongSelf.editingUrlPreviewQueryState = updatedPreviewQueryState
+-                            
+-                            updated = updated.updatedInputMode({ _ in
+-                                return .text
+-                            })
+-                            updated = updated.updatedShowCommands(false)
+-                            
+-                            return updated
+-                        }, completion: completion)
+-                        
+-                        if !strongSelf.chatDisplayNode.ensureInputViewFocused() {
+-                            DispatchQueue.main.async { [weak self] in
+-                                guard let self else {
+-                                    return
+-                                }
+-                                self.chatDisplayNode.ensureInputViewFocused()
+-                            }
+-                        }
+-                    }
+-                }, alertAction: {
+-                    completion(.immediate)
+-                }, delay: true)
+-            }
+-        }, beginMessageSelection: { [weak self] messageIds, completion in
++        }, setupEditMessage: setupEditMessage, beginMessageSelection: { [weak self] messageIds, completion in
+             if let strongSelf = self, strongSelf.isNodeLoaded {
+                 let _ = strongSelf.presentVoiceMessageDiscardAlert(action: {
+                     strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: true, { $0.updatedInterfaceState { $0.withUpdatedSelectedMessages(messageIds) }.updatedShowCommands(false) }, completion: completion)
+@@ -2088,181 +2402,7 @@ extension ChatControllerImpl {
+             }
+             strongSelf.chatDisplayNode.openStickers(beginWithEmoji: false)
+             strongSelf.mediaRecordingModeTooltipController?.dismissImmediately()
+-        }, editMessage: { [weak self] in
+-            guard let strongSelf = self, let editMessage = strongSelf.presentationInterfaceState.interfaceState.editMessage else {
+-                return
+-            }
+-            
+-            let sourceMessage: Signal<EngineMessage?, NoError>
+-            sourceMessage = strongSelf.context.engine.data.get(TelegramEngine.EngineData.Item.Messages.Message(id: editMessage.messageId))
+-            
+-            let _ = (sourceMessage
+-            |> deliverOnMainQueue).start(next: { [weak strongSelf] message in
+-                guard let strongSelf, let message else {
+-                    return
+-                }
+-                
+-                var disableUrlPreview = false
+-                
+-                var webpage: TelegramMediaWebpage?
+-                var webpagePreviewAttribute: WebpagePreviewMessageAttribute?
+-                if let urlPreview = strongSelf.presentationInterfaceState.editingUrlPreview {
+-                    if editMessage.disableUrlPreviews.contains(urlPreview.url) {
+-                        disableUrlPreview = true
+-                    } else {
+-                        webpage = urlPreview.webPage
+-                        webpagePreviewAttribute = WebpagePreviewMessageAttribute(leadingPreview: !urlPreview.positionBelowText, forceLargeMedia: urlPreview.largeMedia, isManuallyAdded: true, isSafe: false)
+-                    }
+-                }
+-                
+-                var invertedMediaAttribute: InvertMediaMessageAttribute?
+-                if webpagePreviewAttribute == nil {
+-                    if let attribute = message.attributes.first(where: { $0 is InvertMediaMessageAttribute }) {
+-                        invertedMediaAttribute = attribute as? InvertMediaMessageAttribute
+-                    }
+-                    
+-                    if let mediaCaptionIsAbove = editMessage.mediaCaptionIsAbove {
+-                        if mediaCaptionIsAbove {
+-                            invertedMediaAttribute = InvertMediaMessageAttribute()
+-                        } else {
+-                            invertedMediaAttribute = nil
+-                        }
+-                    }
+-                }
+-                
+-                let text = trimChatInputText(convertMarkdownToAttributes(expandedInputStateAttributedString(editMessage.inputState.inputText)))
+-
+-                let content = editMessage.inputState.content
+-                // A media message's caption is text + entities only (`chatComposerEditRoute`): content only a rich
+-                // message can carry is saved as text, once the user agrees, instead of as a rich message that
+-                // leaves the media without its caption.
+-                let isMediaCaption = strongSelf.presentationInterfaceState.editMessageState?.mediaReference != nil || message.media.contains(where: { !($0 is TelegramMediaWebpage) })
+-                let editRoute = chatComposerEditRoute(content: content, isMediaCaption: isMediaCaption)
+-                if editRoute == .captionNeedsFormattingRemoved {
+-                    let presentationData = strongSelf.context.sharedContext.currentPresentationData.with { $0 }
+-                    strongSelf.present(textAlertController(context: strongSelf.context, title: presentationData.strings.RichText_RemoveFormattingTitle, text: presentationData.strings.RichText_CaptionRemoveFormattingText, actions: [
+-                        TextAlertAction(type: .defaultAction, title: presentationData.strings.RichText_SaveWithoutFormatting, action: { [weak strongSelf] in
+-                            guard let strongSelf else {
+-                                return
+-                            }
+-                            let captionContent = chatInputContentForMediaCaption(content)
+-                            strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: true, { state in
+-                                return state.updatedInterfaceState { interfaceState in
+-                                    guard let editMessage = interfaceState.editMessage else {
+-                                        return interfaceState
+-                                    }
+-                                    return interfaceState.withUpdatedEditMessage(editMessage.withUpdatedInputState(ChatTextInputState(content: captionContent, selectionRange: captionContent.length ..< captionContent.length)))
+-                                }
+-                            })
+-                            strongSelf.interfaceInteraction?.editMessage()
+-                        }),
+-                        TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {
+-                        })
+-                    ], actionLayout: .vertical), in: .window(.root))
+-                    return
+-                }
+-                let richText: RichTextMessageAttribute? = editRoute == .rich ? RichTextMessageAttribute(instantPage: instantPage(from: content), fullInstantPage: nil) : nil
+-
+-                let entities = generateTextEntities(text.string, enabledTypes: .all, currentEntities: generateChatInputTextEntities(text))
+-                var entitiesAttribute: TextEntitiesMessageAttribute?
+-                if !entities.isEmpty {
+-                    entitiesAttribute = TextEntitiesMessageAttribute(entities: entities)
+-                }
+-                
+-                var inlineStickers: [EngineMedia.Id: TelegramMediaFile] = [:]
+-                var firstLockedPremiumEmoji: TelegramMediaFile?
+-                text.enumerateAttribute(ChatTextInputAttributes.customEmoji, in: NSRange(location: 0, length: text.length), using: { value, _, _ in
+-                    if let value = value as? ChatTextInputTextCustomEmojiAttribute {
+-                        if let file = value.file {
+-                            inlineStickers[file.fileId] = file
+-                            if file.isPremiumEmoji && !strongSelf.presentationInterfaceState.isPremium && strongSelf.chatLocation.peerId != strongSelf.context.account.peerId {
+-                                if firstLockedPremiumEmoji == nil {
+-                                    firstLockedPremiumEmoji = file
+-                                }
+-                            }
+-                        }
+-                    }
+-                })
+-                
+-                if let firstLockedPremiumEmoji = firstLockedPremiumEmoji {
+-                    let presentationData = strongSelf.context.sharedContext.currentPresentationData.with { $0 }
+-                    strongSelf.controllerInteraction?.displayUndo(.sticker(context: strongSelf.context, file: firstLockedPremiumEmoji, loop: true, title: nil, text: presentationData.strings.EmojiInput_PremiumEmojiToast_Text, undoText: presentationData.strings.EmojiInput_PremiumEmojiToast_Action, customAction: {
+-                        guard let strongSelf = self else {
+-                            return
+-                        }
+-                        strongSelf.chatDisplayNode.dismissTextInput()
+-                        
+-                        let context = strongSelf.context
+-                        var replaceImpl: ((ViewController) -> Void)?
+-                        let controller = context.sharedContext.makePremiumDemoController(context: context, subject: .animatedEmoji, forceDark: false, action: {
+-                            let controller = context.sharedContext.makePremiumIntroController(context: context, source: .animatedEmoji, forceDark: false, dismissed: nil)
+-                            replaceImpl?(controller)
+-                        }, dismissed: nil)
+-                        replaceImpl = { [weak controller] c in
+-                            controller?.replace(with: c)
+-                        }
+-                        strongSelf.push(controller)
+-                    }))
+-                    
+-                    return
+-                }
+-                
+-                if text.length == 0 && content.isEmpty {
+-                    if strongSelf.presentationInterfaceState.editMessageState?.mediaReference != nil {
+-                    } else if message.effectiveMedia.contains(where: { media in
+-                        switch media {
+-                        case _ as TelegramMediaImage, _ as TelegramMediaFile, _ as TelegramMediaMap:
+-                            return true
+-                        default:
+-                            return false
+-                        }
+-                    }) {
+-                    } else {
+-                        if strongSelf.recordingModeFeedback == nil {
+-                            strongSelf.recordingModeFeedback = HapticFeedback()
+-                            strongSelf.recordingModeFeedback?.prepareError()
+-                        }
+-                        strongSelf.recordingModeFeedback?.error()
+-                        return
+-                    }
+-                }
+-                
+-                var updatingMedia = false
+-                let media: RequestEditMessageMedia
+-                if let editMediaReference = strongSelf.presentationInterfaceState.editMessageState?.mediaReference {
+-                    media = .update(editMediaReference)
+-                    updatingMedia = true
+-                } else if let webpage {
+-                    media = .update(.standalone(media: webpage))
+-                } else {
+-                    media = .keep
+-                }
+-                
+-                let _ = (strongSelf.context.account.postbox.messageAtId(editMessage.messageId)
+-                |> deliverOnMainQueue).startStandalone(next: { [weak self] currentMessage in
+-                    if let strongSelf = self {
+-                        if let currentMessage = currentMessage {
+-                            let currentEntities = currentMessage.textEntitiesAttribute?.entities ?? []
+-                            let currentWebpagePreviewAttribute = currentMessage.webpagePreviewAttribute ?? WebpagePreviewMessageAttribute(leadingPreview: false, forceLargeMedia: nil, isManuallyAdded: true, isSafe: false)
+-                            let currentRichText = currentMessage.attributes.first(where: { $0 is RichTextMessageAttribute }) as? RichTextMessageAttribute
+-
+-                            do {
+-                                if currentMessage.text != text.string || currentEntities != entities || currentRichText != nil || richText != nil || updatingMedia || webpagePreviewAttribute != currentWebpagePreviewAttribute || disableUrlPreview {
+-                                    strongSelf.context.account.pendingUpdateMessageManager.add(messageId: editMessage.messageId, text: richText != nil ? "" : text.string, media: media, entities: richText != nil ? nil : entitiesAttribute, richText: richText, inlineStickers: inlineStickers, webpagePreviewAttribute: webpagePreviewAttribute, invertMediaAttribute: invertedMediaAttribute, disableUrlPreview: disableUrlPreview)
+-                                }
+-                            }
+-                        }
+-                        
+-                        strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: true, { state in
+-                            var state = state
+-                            state = state.updatedInterfaceState({ $0.withUpdatedEditMessage(nil) })
+-                            state = state.updatedEditMessageState(nil)
+-                            return state
+-                        })
+-                    }
+-                })
+-            })
+-        }, beginMessageSearch: { [weak self] domain, query in
++        }, editMessage: submitEditedMessage, beginMessageSearch: { [weak self] domain, query in
+             guard let strongSelf = self else {
+                 return
+             }
+diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/TelegramUI/Sources/ChatController.swift
+index 51ea8df48173b5d055124954a6daafd2b450f026..1cb46f5c530cb44b566ebe82ffc81fc09f5a03cd 100644
+--- a/submodules/TelegramUI/Sources/ChatController.swift
++++ b/submodules/TelegramUI/Sources/ChatController.swift
+@@ -368,6 +368,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+     let messageActionUrlAuthDisposable = MetaDisposable()
+     let editMessageDisposable = MetaDisposable()
+     let editMessageErrorsDisposable = MetaDisposable()
++    let loadEditDocumentDisposable = MetaDisposable()
+     let enqueueMediaMessageDisposable = MetaDisposable()
+     var resolvePeerByNameDisposable: MetaDisposable?
+     var shareStatusDisposable: MetaDisposable?
+@@ -464,6 +465,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+     var searchDisposable: MetaDisposable?
+     
+     public let canReadHistory = ValuePromise<Bool>(true, ignoreRepeated: true)
++    let nagramiXReadHistoryDisabled: Bool
+     public let hasBrowserOrAppInFront = Promise<Bool>(false)
+     
+     var canReadHistoryValue = false {
+@@ -761,6 +763,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+         self.forcedNavigationBarTheme = params?.forcedNavigationBarTheme
+         self.forcedWallpaper = params?.forcedWallpaper
+         self.hideTopPanels = params?.hideTopPanels ?? false
++        self.nagramiXReadHistoryDisabled = params?.nagramiXReadHistoryDisabled ?? false
+         self.forcesBubbleFreeMode = chatForcesBubbleFreeMode(peerId: chatLocation.peerId)
+ 
+         var useSharedAnimationPhase = false
+@@ -6991,6 +6994,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+         self.messageActionUrlAuthDisposable.dispose()
+         self.editMessageDisposable.dispose()
+         self.editMessageErrorsDisposable.dispose()
++        self.loadEditDocumentDisposable.dispose()
+         self.enqueueMediaMessageDisposable.dispose()
+         self.resolvePeerByNameDisposable?.dispose()
+         self.shareStatusDisposable?.dispose()
+@@ -8694,30 +8698,19 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+         self.navigationButtonAction(.cancelMessageSelection)
+     }
+     
+-    func editMessageMediaWithMessages(_ messages: [EnqueueMessage]) {
+-        if let message = messages.first, case let .message(text, attributes, _, maybeMediaReference, _, _, _, _, _, _) = message, let mediaReference = maybeMediaReference {
++    func editMessageMediaWithMessages(_ messages: [EnqueueMessage], captionProvided: Bool = false) {
++        if messages.count == 1, let message = messages.first, case let .message(text, attributes, _, maybeMediaReference, _, _, _, _, _, _) = message, let mediaReference = maybeMediaReference,
++           let edit = self.presentationInterfaceState.interfaceState.editMessage {
++            let entities = attributes.compactMap { $0 as? TextEntitiesMessageAttribute }.first?.entities ?? []
++            let caption = captionProvided || !text.isEmpty ? chatInputStateStringWithAppliedEntities(text, entities: entities) : nil
++            guard let draft = nagramiXPickerDraft(edit.inputState, caption: caption) else {
++                self.present(textAlertController(context: self.context, title: nil, text: self.presentationData.strings.Login_UnknownError, actions: [TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {})]), in: .window(.root))
++                return
++            }
+             self.updateChatPresentationInterfaceState(animated: true, interactive: true, { state in
+-                var entities: [MessageTextEntity] = []
+-                for attribute in attributes {
+-                    if let entitiesAttrbute = attribute as? TextEntitiesMessageAttribute {
+-                        entities = entitiesAttrbute.entities
+-                    }
+-                }
+-                let attributedText = chatInputStateStringWithAppliedEntities(text, entities: entities)
+-                
+-                var state = state
+-                if let editMessageState = state.editMessageState {
+-                    state = state.updatedEditMessageState(ChatEditInterfaceMessageState(content: editMessageState.content, mediaReference: mediaReference))
+-                }
+-                if !text.isEmpty {
+-                    state = state.updatedInterfaceState { state in
+-                        if let editMessage = state.editMessage {
+-                            return state.withUpdatedEditMessage(editMessage.withUpdatedInputState(ChatTextInputState(inputText: attributedText)))
+-                        }
+-                        return state
+-                    }
+-                }
+-                return state
++                guard state.interfaceState.editMessage == edit, let editState = state.editMessageState else { return state }
++                return state.updatedEditMessageState(ChatEditInterfaceMessageState(content: editState.content, mediaReference: mediaReference))
++                    .updatedInterfaceState { $0.withUpdatedEditMessage(edit.withUpdatedInputState(draft)) }
+             })
+             if self.presentationInterfaceState.interfaceState.postSuggestionState == nil {
+                 self.interfaceInteraction?.editMessage()
+@@ -8730,9 +8723,11 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+     }
+     
+     func editMessageMediaWithPreparedMessages(_ messages: Signal<[LegacyAssetPickerEnqueueMessage], Void>) {
++        guard let messageId = self.presentationInterfaceState.interfaceState.editMessage?.messageId else { return }
+         let _ = (messages
+         |> deliverOnMainQueue).startStandalone(next: { [weak self] messages in
+-            self?.editMessageMediaWithMessages(messages.map { $0.message })
++            guard let self, self.presentationInterfaceState.interfaceState.editMessage?.messageId == messageId else { return }
++            self.editMessageMediaWithMessages(messages.map { $0.message })
+         })
+     }
+     
+diff --git a/submodules/TelegramUI/Sources/ChatControllerNode.swift b/submodules/TelegramUI/Sources/ChatControllerNode.swift
+index ea9b3ab668867a02f2bade8296db21b88cdae45c..5e7264e02a3e7c7b70a8a551c70c7b188d9c148d 100644
+--- a/submodules/TelegramUI/Sources/ChatControllerNode.swift
++++ b/submodules/TelegramUI/Sources/ChatControllerNode.swift
+@@ -5543,19 +5543,20 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+         }
+     }
+ 
+-    func sendCurrentMessage(silentPosting: Bool? = nil, scheduleTime: Int32? = nil, repeatPeriod: Int32? = nil, postpone: Bool = false, messageEffect: ChatSendMessageEffect? = nil, sendWithoutFormatting: Bool = false, completion: @escaping () -> Void = {}) {
++    func sendCurrentMessage(silentPosting: Bool? = nil, scheduleTime: Int32? = nil, repeatPeriod: Int32? = nil, postpone: Bool = false, messageEffect: ChatSendMessageEffect? = nil, sendWithoutFormatting: Bool = false, submittedContent: ChatInputContent? = nil, completion: @escaping () -> Void = {}) {
+         guard let textInputPanelNode = self.inputPanelNode as? ChatTextInputPanelNode else {
+             return
+         }
++        if let submittedContent, self.chatPresentationInterfaceState.interfaceState.effectiveInputState.content != submittedContent { return }
+         self.historyNode.justSentTextMessage = true
+         
+-        if let richTextInputNode = textInputPanelNode.richTextInputNode, richTextInputNode.isInputFirstResponder {
++        if submittedContent == nil, let richTextInputNode = textInputPanelNode.richTextInputNode, richTextInputNode.isInputFirstResponder {
+             richTextInputNode.applyAutocorrection()
+         }
+         
+         var effectivePresentationInterfaceState = self.chatPresentationInterfaceState
+         
+-        if let textInputPanelNode = self.textInputPanelNode {
++        if submittedContent == nil, let textInputPanelNode = self.textInputPanelNode {
+             effectivePresentationInterfaceState = effectivePresentationInterfaceState.updatedInterfaceState { $0.withUpdatedEffectiveInputState(textInputPanelNode.inputTextState) }
+         }
+         
+@@ -5580,10 +5581,11 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+             let composeContent = effectivePresentationInterfaceState.interfaceState.composeInputState.content
+             let isNewMessage = effectivePresentationInterfaceState.interfaceState.editMessage == nil
+             let isSecretChat = effectivePresentationInterfaceState.chatLocation.peerId?.namespace == Namespaces.Peer.SecretChat
+-            let requiresRichContent = isNewMessage && !composeContent.isEmpty && !composeContent.isEntityExpressible(options: [])
++            let captionMedia = isNewMessage ? nagramiXComposerCaptionMedia(composeContent, maxCaptionLength: min(4096, Int(self.context.userLimits.maxCaptionLength)), sendWithoutFormatting: sendWithoutFormatting) : nil
++            let requiresRichContent = captionMedia == nil && isNewMessage && !composeContent.isEmpty && !composeContent.isEntityExpressible(options: [])
+             let peerSpecificEmojiPack = (self.controller?.contentData?.state.peerView?.cachedData as? CachedChannelData)?.emojiPack
+ 
+-            if requiresRichContent && (isSecretChat || !self.context.isPremium) && !sendWithoutFormatting {
++            if requiresRichContent && (isSecretChat || !self.context.isPremium) && (!sendWithoutFormatting || !composeContent.allMedia.isEmpty) {
+                 if let controller = self.controller {
+                     let strings = controller.presentationData.strings
+                     var actions: [TextAlertAction] = []
+@@ -5596,12 +5598,12 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+                             self.controller?.push(premiumController)
+                         }))
+                     }
+-                    actions.append(contentsOf: [
+-                        TextAlertAction(type: .genericAction, title: strings.RichText_SendWithoutFormatting, action: { [weak self] in
+-                            self?.sendCurrentMessage(silentPosting: silentPosting, scheduleTime: scheduleTime, repeatPeriod: repeatPeriod, postpone: postpone, messageEffect: messageEffect, sendWithoutFormatting: true, completion: completion)
+-                        }),
+-                        TextAlertAction(type: .genericAction, title: strings.Common_Cancel, action: {})
+-                    ])
++                    if composeContent.allMedia.isEmpty || nagramiXComposerCaptionMedia(composeContent, maxCaptionLength: min(4096, Int(self.context.userLimits.maxCaptionLength)), sendWithoutFormatting: true) != nil {
++                        actions.append(TextAlertAction(type: .genericAction, title: strings.RichText_SendWithoutFormatting, action: { [weak self] in
++                            self?.sendCurrentMessage(silentPosting: silentPosting, scheduleTime: scheduleTime, repeatPeriod: repeatPeriod, postpone: postpone, messageEffect: messageEffect, sendWithoutFormatting: true, submittedContent: composeContent, completion: completion)
++                        }))
++                    }
++                    actions.append(TextAlertAction(type: .genericAction, title: strings.Common_Cancel, action: {}))
+                     let explanation = isSecretChat ? "Secret Chats can send text and inline formatting from this message." : strings.RichText_RemoveFormattingText //TODOLANG
+                     controller.present(textAlertController(context: self.context, title: strings.RichText_RemoveFormattingTitle, text: explanation, actions: actions, actionLayout: .vertical), in: .window(.root))
+                 }
+@@ -5643,10 +5645,11 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+             // set can't express (heading/list/table/media), and non-empty. Entity-expressible content
+             // (text/quote/code/collapsed-quote/mention/date/custom-emoji-in-body) keeps the text+entities path.
+             // `chatComposerSendRoute` (TextFormat), shared with the composer harness's send-path oracle.
++            let sendContent = nagramiXComposerSendContent(composeContent, fallbackText: effectiveInputText, sendWithoutFormatting: sendWithoutFormatting)
+             let sendAsRichMessage = !isSecretChat && chatComposerSendRoute(
+-                content: composeContent,
++                content: sendContent,
+                 isNewMessage: effectivePresentationInterfaceState.interfaceState.editMessage == nil,
+-                sendWithoutFormatting: sendWithoutFormatting) == .rich
++                sendWithoutFormatting: sendWithoutFormatting && composeContent.allMedia.isEmpty) == .rich
+             
+             var inlineStickers: [MediaId: Media] = [:]
+             var firstLockedPremiumEmoji: TelegramMediaFile?
+@@ -5764,7 +5767,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+             
+             let trimmedInputText = effectiveInputText.string.trimmingCharacters(in: .whitespacesAndNewlines)
+             let peerId = effectivePresentationInterfaceState.chatLocation.peerId
+-            if peerId?.namespace != Namespaces.Peer.SecretChat, let interactiveEmojis = self.interactiveEmojis, interactiveEmojis.emojis.contains(trimmedInputText), effectiveInputText.attribute(ChatTextInputAttributes.customEmoji, at: 0, effectiveRange: nil) == nil {
++            if composeContent.allMedia.isEmpty, peerId?.namespace != Namespaces.Peer.SecretChat, let interactiveEmojis = self.interactiveEmojis, interactiveEmojis.emojis.contains(trimmedInputText), effectiveInputText.attribute(ChatTextInputAttributes.customEmoji, at: 0, effectiveRange: nil) == nil {
+                 messages.append(.message(text: "", attributes: [], inlineStickers: [:], mediaReference: AnyMediaReference.standalone(media: TelegramMediaDice(emoji: trimmedInputText)), threadId: self.chatLocation.threadId, replyToMessageId: self.chatPresentationInterfaceState.interfaceState.replyMessageSubject?.subjectModel, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: []))
+             } else {
+                 
+@@ -5792,8 +5795,16 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+                     }
+                 }
+                 
+-                if sendAsRichMessage {
+-                    var attributes: [MessageAttribute] = [RichTextMessageAttribute(instantPage: instantPage(from: composeContent), fullInstantPage: nil)]
++                if let captionMedia {
++                    var attached = nagramiXComposerMediaMessages(attachments: captionMedia, caption: effectiveInputText, inlineStickers: inlineStickers, threadId: self.chatLocation.threadId, replyTo: self.chatPresentationInterfaceState.interfaceState.replyMessageSubject?.subjectModel, maxCaptionLength: min(4096, Int(self.context.userLimits.maxCaptionLength)))
++                    guard !attached.isEmpty else { return }
++                    if case .media? = composeContent.blocks.last, effectiveInputText.length > 0 {
++                        attached = attached.map { $0.withUpdatedAttributes { $0 + [InvertMediaMessageAttribute()] } }
++                    }
++                    messages.append(contentsOf: attached)
++                    mediaReference = nil
++                } else if sendAsRichMessage {
++                    var attributes: [MessageAttribute] = [RichTextMessageAttribute(instantPage: instantPage(from: sendContent), fullInstantPage: nil)]
+ 
+                     // url-preview attribute parity (duplicated, not shared, to keep the text loop byte-identical)
+                     if let urlPreview = self.chatPresentationInterfaceState.urlPreview {
+diff --git a/submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift b/submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift
+index 594020846426cc870a3713947cd68fd6683aeb99..bb80041bfd2dea998101e171fee0620c134be657 100644
+--- a/submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift
++++ b/submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift
+@@ -13,6 +13,7 @@ import UrlHandling
+ import AccountContext
+ import ShareController
+ import ChatPresentationInterfaceState
++import ChatControllerInteraction
+ import LegacyComponents
+ import LegacyUI
+ import AttachmentUI
+@@ -47,7 +48,264 @@ import ChatMediaEditorScreen
+ import ChatMediaSend
+ import BrowserUI
+ 
++func nagramiXAttachmentItem(_ attachment: EngineRawMedia, spoiler: Bool = false) -> ChatInputMediaItem? {
++    let kind: ChatInputMediaKind
++    let size: ChatInputSize
++    if let image = attachment as? TelegramMediaImage {
++        kind = .image
++        let dimensions = largestImageRepresentation(image.representations)?.dimensions
++        size = ChatInputSize(width: Double(dimensions?.width ?? 1), height: Double(dimensions?.height ?? 1))
++    } else if let file = attachment as? TelegramMediaFile {
++        kind = file.isVideo ? .video : ((file.isMusic || file.isVoice) ? .audio : .document)
++        size = ChatInputSize(width: Double(file.dimensions?.width ?? 1), height: Double(file.dimensions?.height ?? 1))
++    } else {
++        return nil
++    }
++    return ChatInputMediaItem(media: attachment, kind: kind, naturalSize: size, isSpoiler: spoiler)
++}
++
++func nagramiXPickerDraft(_ state: ChatTextInputState, caption: NSAttributedString?) -> ChatTextInputState? {
++    guard let caption, caption != state.inputText else { return state }
++    if state.content.isEntityExpressible(options: []) {
++        return ChatTextInputState(inputText: caption)
++    }
++    let original = state.inputText
++    if original.length == 0 {
++        var content = state.content
++        content.blocks.append(contentsOf: ChatTextInputState(inputText: caption).content.blocks)
++        return ChatTextInputState(content: content, selectionRange: content.length ..< content.length)
++    }
++    // A flat picker can change individual characters and attributes. Keep untouched rich blocks in place.
++    let old = original.string as NSString
++    let new = caption.string as NSString
++    var start = 0
++    var oldEnd = old.length
++    var newEnd = new.length
++    while start < oldEnd && start < newEnd {
++        let a = old.rangeOfComposedCharacterSequence(at: start)
++        let b = new.rangeOfComposedCharacterSequence(at: start)
++        guard a.length == b.length, original.attributedSubstring(from: a) == caption.attributedSubstring(from: b) else { break }
++        start = NSMaxRange(a)
++    }
++    while oldEnd > start && newEnd > start {
++        let a = old.rangeOfComposedCharacterSequence(at: oldEnd - 1)
++        let b = new.rangeOfComposedCharacterSequence(at: newEnd - 1)
++        guard a.location >= start, b.location >= start,
++              original.attributedSubstring(from: a) == caption.attributedSubstring(from: b) else { break }
++        oldEnd = a.location
++        newEnd = b.location
++    }
++    let range = NSRange(location: start, length: oldEnd - start)
++    let change = caption.attributedSubstring(from: NSRange(location: start, length: newEnd - start))
++    let updated = state.replacingFlatRange(range, with: change)
++    guard updated.inputText == caption, updated.content.allMedia.map({ $0.id }) == state.content.allMedia.map({ $0.id }) else { return nil }
++    return updated
++}
++
++private func nagramiXDraftWithPickedMedia(_ draft: ChatTextInputState, items: [LegacyAssetPickerEnqueueMessage], caption: NSAttributedString?, captionAbove: Bool = false) -> ChatTextInputState? {
++    guard !items.isEmpty else { return nil }
++    var mediaBlocks: [ChatInputBlock] = []
++    var sharedCaption = caption
++    for picked in items {
++        guard case let .message(text, attributes, _, reference, _, _, _, _, _, _) = picked.message,
++              let reference, attributes.allSatisfy({ $0 is TextEntitiesMessageAttribute || $0 is MediaSpoilerMessageAttribute }) else { return nil }
++        let media: EngineRawMedia
++        if let file = reference.media as? TelegramMediaFile {
++            media = file.withUpdatedPartialReference(file.partialReference ?? reference.partial)
++        } else if let image = reference.media as? TelegramMediaImage {
++            media = image.withUpdatedPartialReference(image.partialReference ?? reference.partial)
++        } else {
++            return nil
++        }
++        guard let item = nagramiXAttachmentItem(media, spoiler: attributes.contains { $0 is MediaSpoilerMessageAttribute }) else { return nil }
++        let entities = attributes.compactMap { $0 as? TextEntitiesMessageAttribute }.first?.entities ?? []
++        let itemCaption = chatInputStateStringWithAppliedEntities(text, entities: entities)
++        var runs: [ChatInputRun] = []
++        if !text.isEmpty && itemCaption != draft.inputText && itemCaption != caption {
++            if items.count == 1 && caption == nil {
++                sharedCaption = itemCaption
++            } else {
++                runs = chatInputRuns(fromAttributedString: itemCaption)
++            }
++        }
++        mediaBlocks.append(.media(ChatInputMedia(items: [item], caption: runs)))
++    }
++    guard var result = nagramiXPickerDraft(draft, caption: sharedCaption) else { return nil }
++    let insertion = captionAbove ? result.content.blocks.count : result.content.blocks.prefix { if case .media = $0 { return true }; return false }.count
++    result.content.blocks.insert(contentsOf: mediaBlocks, at: insertion)
++    return ChatTextInputState(content: result.content, selectionRange: result.content.length ..< result.content.length)
++}
++
++// Files stay in the structural draft until Send. Never rebuild it from its flat text view.
++func nagramiXComposerFileDraft(_ state: ChatTextInputState, files: [TelegramMediaFile], caption: NSAttributedString?, initialState: ChatTextInputState?) -> ChatTextInputState? {
++    guard !files.isEmpty else {
++        return nil
++    }
++    var updated = state
++    if let caption, caption != initialState?.inputText, caption != state.inputText {
++        // A picker caption may replace only the draft it actually displayed.
++        guard state == initialState else {
++            return nil
++        }
++        guard let changed = nagramiXPickerDraft(state, caption: caption) else { return nil }
++        updated = changed
++    }
++    var attachments: [ChatInputBlock] = []
++    for file in files {
++        let kind: ChatInputMediaKind
++        let size: ChatInputSize
++        if file.isVideo {
++            kind = .video
++            size = ChatInputSize(width: Double(file.dimensions?.width ?? 1), height: Double(file.dimensions?.height ?? 1))
++        } else if file.isMusic || file.isVoice {
++            kind = .audio
++            size = ChatInputSize(width: 1, height: 1)
++        } else {
++            kind = .document
++            size = ChatInputSize(width: 1, height: 1)
++        }
++        attachments.append(.media(ChatInputMedia(media: file, kind: kind, naturalSize: size)))
++    }
++    let hadContent = !updated.content.blocks.isEmpty
++    let insertionIndex = updated.content.blocks.prefix { if case .media = $0 { return true }; return false }.count
++    // Keep the cursor on the same text leaf when new leading blocks are inserted.
++    if hadContent && !updated.selection.start.path.isEmpty && updated.selection.start.path[0].blockIndex >= insertionIndex { updated.selection.start.path[0].blockIndex += attachments.count }
++    if hadContent && !updated.selection.end.path.isEmpty && updated.selection.end.path[0].blockIndex >= insertionIndex { updated.selection.end.path[0].blockIndex += attachments.count }
++    updated.content.blocks.insert(contentsOf: attachments, at: insertionIndex)
++    return updated
++}
++
++// Both editors use the same native file/caption payload when the whole post is representable.
++func nagramiXComposerCaptionMessages(_ content: ChatInputContent, caption: NSAttributedString, maxCaptionLength: Int, sendWithoutFormatting: Bool, threadId: Int64?, replyTo: EngineMessageReplySubject?) -> [EnqueueMessage]? {
++    guard let files = nagramiXComposerCaptionMedia(content, maxCaptionLength: maxCaptionLength, sendWithoutFormatting: sendWithoutFormatting) else { return nil }
++    var inlineStickers: [MediaId: Media] = [:]
++    caption.enumerateAttribute(ChatTextInputAttributes.customEmoji, in: NSRange(location: 0, length: caption.length), options: [], using: { value, _, _ in
++        if let value = value as? ChatTextInputTextCustomEmojiAttribute, let file = value.file {
++            inlineStickers[file.fileId] = file
++        }
++    })
++    let messages = nagramiXComposerMediaMessages(attachments: files, caption: caption, inlineStickers: inlineStickers, threadId: threadId, replyTo: replyTo, maxCaptionLength: maxCaptionLength)
++    guard !messages.isEmpty else { return nil }
++    if case .media? = content.blocks.last, !caption.string.isEmpty {
++        return messages.map { $0.withUpdatedAttributes { $0 + [InvertMediaMessageAttribute()] } }
++    }
++    return messages
++}
++
++// Removing text formatting must not remove the attached files, even beyond the caption limit.
++func nagramiXComposerSendContent(_ content: ChatInputContent, fallbackText: NSAttributedString, sendWithoutFormatting: Bool) -> ChatInputContent {
++    guard sendWithoutFormatting, !content.allMedia.isEmpty else { return content }
++    var mediaOnly = content
++    mediaOnly.blocks = content.blocks.filter { if case .media = $0 { return true }; return false }
++    guard let media = nagramiXComposerCaptionMedia(mediaOnly, maxCaptionLength: 0, sendWithoutFormatting: true),
++          media.count == content.allMedia.count else { return content }
++    let textBlocks = ChatTextInputState(inputText: fallbackText).content.blocks
++    if case .media? = content.blocks.last {
++        mediaOnly.blocks.insert(contentsOf: textBlocks, at: 0)
++    } else {
++        mediaOnly.blocks.append(contentsOf: textBlocks)
++    }
++    return mediaOnly
++}
++
++func nagramiXComposerMediaMessages(attachments: [Media], caption: NSAttributedString, inlineStickers: [MediaId: Media], threadId: Int64?, replyTo: EngineMessageReplySubject?, maxCaptionLength: Int) -> [EnqueueMessage] {
++    let text = chatComposerTextMessages(effectiveInputText: caption, businessLinkSetup: false)
++    // Caption eligibility was checked before choosing this route. Do not split a post here.
++    guard text.pieces.count <= 1 else {
++        return []
++    }
++    let piece = text.pieces.first
++    let captionText = chatComposerSpacedFileCaption(piece?.0 ?? NSAttributedString(string: ""), file: attachments.last as? TelegramMediaFile, maxCaptionLength: maxCaptionLength)
++    let captionOffset = captionText.length - (piece?.0.length ?? 0)
++    let entities = (piece?.1 ?? []).map { entity in
++        MessageTextEntity(range: (entity.range.lowerBound + captionOffset) ..< (entity.range.upperBound + captionOffset), type: entity.type)
++    }
++    var attributes: [MessageAttribute] = [OutgoingContentInfoMessageAttribute(flags: [.disableLinkPreviews])]
++    if !entities.isEmpty { attributes.append(TextEntitiesMessageAttribute(entities: entities)) }
++    guard attachments.count == 1 || nagramiXCompatibleCaptionAlbum(attachments) else { return [] }
++    let group: Int64? = attachments.count > 1 ? Int64.random(in: .min ... .max) : nil
++    var messages: [EnqueueMessage] = []
++    for (index, attachment) in attachments.enumerated() {
++        let last = index == attachments.count - 1
++        messages.append(.message(text: last ? captionText.string : "", attributes: last ? attributes : [], inlineStickers: inlineStickers, mediaReference: .standalone(media: attachment), threadId: threadId, replyToMessageId: replyTo, replyToStoryId: nil, localGroupingKey: group, correlationId: nil, bubbleUpEmojiOrStickersets: []))
++    }
++    return messages
++}
++
++// The context exposes its caption through a weakly captured picker. Keep both alive
++// until the subscriber reads the value, including after the picker is dismissed.
++private func nagramiXGalleryCaption(_ controller: MediaPickerScreenImpl?) -> Signal<NSAttributedString?, NoError> {
++    guard let controller, let context = controller.mediaPickerContext else { return .single(nil) }
++    return context.caption |> map { caption in
++        withExtendedLifetime((controller, context)) { caption }
++    }
++}
++
++// Some picker results omit the shared caption from every item in an album.
++private func nagramiXPickerCaptionMessages(_ items: [LegacyAssetPickerEnqueueMessage], caption: NSAttributedString?) -> [LegacyAssetPickerEnqueueMessage] {
++    guard let caption, caption.length > 0, !items.isEmpty else { return items }
++    for item in items {
++        guard case let .message(text, _, _, _, _, _, _, _, _, _) = item.message, text.isEmpty else { return items }
++    }
++    let index = items.startIndex
++    guard case let .message(_, attributes, stickers, reference, thread, reply, story, group, correlation, packs) = items[index].message,
++          let media = reference?.media, media is TelegramMediaImage || media is TelegramMediaFile else { return items }
++    let entities = generateTextEntities(caption.string, enabledTypes: .all, currentEntities: generateChatInputTextEntities(caption))
++    var updatedAttributes = attributes.filter { !($0 is TextEntitiesMessageAttribute) }
++    if !entities.isEmpty { updatedAttributes.append(TextEntitiesMessageAttribute(entities: entities)) }
++    var inlineStickers = stickers
++    caption.enumerateAttribute(ChatTextInputAttributes.customEmoji, in: NSRange(location: 0, length: caption.length), options: []) { value, _, _ in
++        if let file = (value as? ChatTextInputTextCustomEmojiAttribute)?.file { inlineStickers[file.fileId] = file }
++    }
++    var result = items
++    result[index].message = .message(text: caption.string, attributes: updatedAttributes, inlineStickers: inlineStickers, mediaReference: reference, threadId: thread, replyToMessageId: reply, replyToStoryId: story, localGroupingKey: group, correlationId: correlation, bubbleUpEmojiOrStickersets: packs)
++    return result
++}
++
+ extension ChatControllerImpl {
++    @discardableResult
++    func nagramiXAttachFilesToComposer(_ references: [AnyMediaReference], caption: NSAttributedString? = nil, initialState: ChatTextInputState? = nil, silentPosting: Bool = false, scheduleTime: Int32? = nil) -> Bool {
++        guard !references.isEmpty else {
++            return false
++        }
++        let files = references.compactMap { reference -> TelegramMediaFile? in
++            guard let file = reference.media as? TelegramMediaFile else {
++                return nil
++            }
++            return file.withUpdatedPartialReference(reference.partial ?? file.partialReference)
++        }
++        guard self.presentationInterfaceState.interfaceState.editMessage == nil,
++              files.count == references.count,
++              let draft = nagramiXComposerFileDraft(self.presentationInterfaceState.interfaceState.composeInputState, files: files, caption: caption, initialState: initialState) else {
++            self.present(textAlertController(context: self.context, title: nil, text: self.presentationData.strings.Login_UnknownError, actions: [TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {})]), in: .window(.root))
++            return false
++        }
++        self.updateChatPresentationInterfaceState(animated: true, interactive: true, { state in
++            state.updatedInterfaceState { $0.withUpdatedComposeInputState(draft) }.updatedInputMode { _ in .text }
++        }, completion: { [weak self] _ in
++            // An explicitly chosen picker send mode is still an explicit Send action.
++            if silentPosting || scheduleTime != nil {
++                self?.chatDisplayNode.sendCurrentMessage(silentPosting: silentPosting, scheduleTime: scheduleTime)
++            }
++        })
++        return true
++    }
++
++    private func nagramiXPickedFiles(_ files: [AnyMediaReference], editing id: EngineMessage.Id?, caption: NSAttributedString?, initialState: ChatTextInputState, silent: Bool, schedule: Int32?) -> Bool {
++        guard self.presentationInterfaceState.interfaceState.editMessage?.messageId == id else { return false }
++        guard id != nil else {
++            return self.nagramiXAttachFilesToComposer(files, caption: caption, initialState: initialState, silentPosting: silent, scheduleTime: schedule)
++        }
++        guard files.count == 1, let file = files.first else {
++            self.present(textAlertController(context: self.context, title: nil, text: self.presentationData.strings.Chat_AttachmentMultipleFilesDisabled, actions: [TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {})]), in: .window(.root))
++            return false
++        }
++        let text = caption?.string ?? ""
++        let entities = caption.map { generateTextEntities(text, enabledTypes: .all, currentEntities: generateChatInputTextEntities($0)) } ?? []
++        self.editMessageMediaWithMessages([.message(text: text, attributes: entities.isEmpty ? [] : [TextEntitiesMessageAttribute(entities: entities)], inlineStickers: [:], mediaReference: file, threadId: self.chatLocation.threadId, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])], captionProvided: caption != nil)
++        return true
++    }
++
+     enum AttachMenuSubject {
+         case `default`
+         /// The menu replaces (or, for a text-only message, adds) the media of the message being edited.
+@@ -73,6 +331,8 @@ extension ChatControllerImpl {
+                 editingSubject = (mediaOptions, mediaReference)
+             }
+             let isEditingMessage = editingSubject != nil
++            let editingMessageId = self.presentationInterfaceState.interfaceState.editMessage?.messageId
++            guard isEditingMessage == (editingMessageId != nil) else { return }
+ 
+             struct RichTextDraft: Codable {
+                 enum LoadError: Error {
+@@ -470,7 +730,8 @@ extension ChatControllerImpl {
+                     return
+                 }
+                 
+-                let inputText = strongSelf.presentationInterfaceState.interfaceState.effectiveInputState.inputText
++                let inputState = strongSelf.presentationInterfaceState.interfaceState.effectiveInputState
++                let inputText = inputState.inputText
+                 
+                 let currentMediaController = Atomic<MediaPickerScreenImpl?>(value: nil)
+                 let currentFilesController = Atomic<AttachmentFileControllerImpl?>(value: nil)
+@@ -523,7 +784,8 @@ extension ChatControllerImpl {
+                             let state = AttachmentMainButtonState(text: title, badge: nil, font: .bold, background: .color(presentationData.theme.actionSheet.controlAccentColor), textColor: presentationData.theme.list.itemCheckColors.foregroundColor, isVisible: true, progress: .none, isEnabled: true, hasShimmer: false, keepsTabRow: true)
+                             editCurrentMediaButton = (state, { [weak self, weak attachmentController] in
+                                 attachmentController?.dismiss(animated: true)
+-                                self?.presentCurrentMediaEditor(mediaReference: currentMediaReference)
++                                guard let self, self.presentationInterfaceState.interfaceState.editMessage?.messageId == editingMessageId else { return }
++                                self.presentCurrentMediaEditor(mediaReference: currentMediaReference)
+                             })
+                         }
+                         strongSelf.presentMediaPicker(saveEditedPhotos: dataSettings.storeEditedPhotos, bannedSendPhotos: bannedSendPhotos, bannedSendVideos: bannedSendVideos, enableMultiselection: enableMultiselection, isEditingMessage: isEditingMessage, mainButton: editCurrentMediaButton, present: { controller, mediaPickerContext in
+@@ -538,21 +800,12 @@ extension ChatControllerImpl {
+                         }, updateMediaPickerContext: { [weak attachmentController] mediaPickerContext in
+                             attachmentController?.mediaPickerContext = mediaPickerContext
+                         }, completion: { [weak self] fromGallery, signals, silentPosting, scheduleTime, parameters, getAnimatedTransitionSource, completion in
+-                            if !inputText.string.isEmpty {
+-                                self?.clearInputText()
+-                            }
+-                            if isEditingMessage {
+-                                if let parameters {
+-                                    self?.updateEditMessageMediaCaptionIsAbove(parameters.textIsAboveMedia)
+-                                }
+-                                self?.editMessageMediaWithLegacySignals(signals)
+-                                completion()
+-                            } else {
+-                                self?.enqueueMediaMessages(fromGallery: fromGallery, signals: signals, silentPosting: silentPosting, scheduleTime: scheduleTime, parameters: parameters, getAnimatedTransitionSource: getAnimatedTransitionSource, completion: completion)
+-                            }
++                            guard let self else { completion(); return }
++                            let prepared = legacyAssetPickerEnqueueMessages(context: self.context, account: self.context.account, signals: signals)
++                            self.sendAttachmentPreparedMediaMessages(prepared, count: Int32(signals.count), silentPosting: silentPosting, scheduleTime: scheduleTime, parameters: parameters, fromGallery: fromGallery, getAnimatedTransitionSource: getAnimatedTransitionSource, inputText: inputText, initialDraft: inputState, pickerCaption: nagramiXGalleryCaption(currentMediaController.with { $0 }), editing: editingMessageId, completion: completion)
+                         }, preparedCompletion: { [weak self] fromGallery, messages, count, silentPosting, scheduleTime, parameters, getAnimatedTransitionSource, completion in
+                             if let self {
+-                                self.sendAttachmentPreparedMediaMessages(messages, count: count, silentPosting: silentPosting, scheduleTime: scheduleTime, parameters: parameters, fromGallery: fromGallery, getAnimatedTransitionSource: getAnimatedTransitionSource, inputText: inputText, isEditingMessage: isEditingMessage, completion: completion)
++                                self.sendAttachmentPreparedMediaMessages(messages, count: count, silentPosting: silentPosting, scheduleTime: scheduleTime, parameters: parameters, fromGallery: fromGallery, getAnimatedTransitionSource: getAnimatedTransitionSource, inputText: inputText, initialDraft: inputState, pickerCaption: nagramiXGalleryCaption(currentMediaController.with { $0 }), editing: editingMessageId, completion: completion)
+                             } else if isEditingMessage {
+                                 completion()
+                             }
+@@ -572,62 +825,24 @@ extension ChatControllerImpl {
+                         }
+                         let controller = strongSelf.context.sharedContext.makeAttachmentFileController(context: strongSelf.context, updatedPresentationData: strongSelf.updatedPresentationData, audio: false, bannedSendMedia: bannedSendFiles, presentGallery: { [weak self, weak attachmentController] in
+                             attachmentController?.dismiss(animated: true)
+-                            self?.presentFileGallery(editingMessage: isEditingMessage)
++                            guard let self, self.presentationInterfaceState.interfaceState.editMessage?.messageId == editingMessageId else { return }
++                            self.presentFileGallery(editingMessage: isEditingMessage)
+                         }, presentFiles: { [weak self, weak attachmentController] in
+                             attachmentController?.dismiss(animated: true)
+-                            self?.presentICloudFileGallery(editingMessage: isEditingMessage)
++                            guard let self, self.presentationInterfaceState.interfaceState.editMessage?.messageId == editingMessageId else { return }
++                            self.presentICloudFileGallery(editingMessage: isEditingMessage)
+                         }, presentDocumentScanner: presentDocumentScanner, send: { [weak self, weak attachmentController] mediaReferences, silentPosting, scheduleTime, caption in
+                             guard let self else {
+                                 return
+                             }
+-                            var messages: [EnqueueMessage] = []
+-                            var groupingKey: Int64?
+-                            if mediaReferences.count > 1 {
+-                                groupingKey = Int64.random(in: .min ..< .max)
+-                            }
+-
+-                            var attributes: [EngineMessage.Attribute] = []
+-                            var text = ""
+-                            if let caption {
+-                                text = caption.string
+-                                let entities = generateTextEntities(text, enabledTypes: .all, currentEntities: generateChatInputTextEntities(caption))
+-                                if !entities.isEmpty {
+-                                    attributes.append(TextEntitiesMessageAttribute(entities: entities))
+-                                }
+-                            }
+-
+-                            if isEditingMessage {
+-                                // An edit takes exactly one media, and the file list allows multi-selection.
+-                                guard mediaReferences.count == 1, let mediaReference = mediaReferences.first else {
+-                                    self.present(textAlertController(context: self.context, title: nil, text: self.presentationData.strings.Chat_AttachmentMultipleFilesDisabled, actions: [TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {})]), in: .window(.root))
+-                                    return
+-                                }
+-                                // A tap on a single file reports no caption at all (only the multi-selection panel does),
+-                                // and no caption means the message keeps its text; a caption replaces it.
+-                                if caption != nil, !inputText.string.isEmpty {
+-                                    self.clearInputText()
+-                                }
+-                                self.editMessageMediaWithMessages([.message(text: text, attributes: attributes, inlineStickers: [:], mediaReference: mediaReference, threadId: self.chatLocation.threadId, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])])
++                            if self.nagramiXPickedFiles(mediaReferences, editing: editingMessageId, caption: caption, initialState: inputState, silent: silentPosting, schedule: scheduleTime) {
+                                 attachmentController?.dismiss(animated: true)
+-                                return
+-                            }
+-
+-                            for mediaReference in mediaReferences {
+-                                if messages.count == 10 {
+-                                    groupingKey = Int64.random(in: .min ..< .max)
+-                                }
+-                                let isLast = mediaReference == mediaReferences.last
+-                                
+-                                messages.append(.message(text: isLast ? text : "", attributes: isLast ? attributes : [], inlineStickers: [:], mediaReference: mediaReference, threadId: strongSelf.chatLocation.threadId, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: groupingKey, correlationId: nil, bubbleUpEmojiOrStickersets: []))
+                             }
+-                            messages = self.transformEnqueueMessages(messages, silentPosting: silentPosting, scheduleTime: scheduleTime, repeatPeriod: nil, postpone: false)
+-                            self.presentPaidMessageAlertIfNeeded(completion: { [weak self] postpone in
+-                                self?.sendMessages(messages, media: true, postpone: postpone)
+-                            })
++                            return
+                         })
+                         if let controller = controller as? AttachmentFileControllerImpl {
+                             let _ = currentFilesController.swap(controller)
+-                            if isEditingMessage, !inputText.string.isEmpty {
++                            if !inputText.string.isEmpty {
+                                 controller.mediaPickerContext?.setCaption(inputText)
+                             }
+                             completion(controller, controller.mediaPickerContext)
+@@ -677,42 +892,22 @@ extension ChatControllerImpl {
+                         let controller = strongSelf.context.sharedContext.makeAttachmentFileController(context: strongSelf.context, updatedPresentationData: strongSelf.updatedPresentationData, audio: true, bannedSendMedia: bannedSendFiles, presentGallery: {
+                         }, presentFiles: { [weak self, weak attachmentController] in
+                             attachmentController?.dismiss(animated: true)
+-                            self?.presentICloudFileGallery(documentTypes: ["public.mp3", "public.mpeg-4-audio", "public.aac-audio", "org.xiph.flac"])
+-                        }, presentDocumentScanner: nil, send: { [weak self] mediaReferences, silentPosting, scheduleTime, caption in
++                            guard let self, self.presentationInterfaceState.interfaceState.editMessage?.messageId == editingMessageId else { return }
++                            self.presentICloudFileGallery(editingMessage: isEditingMessage, documentTypes: ["public.mp3", "public.mpeg-4-audio", "public.aac-audio", "org.xiph.flac"])
++                        }, presentDocumentScanner: nil, send: { [weak self, weak attachmentController] mediaReferences, silentPosting, scheduleTime, caption in
+                             guard let self else {
+                                 return
+                             }
+-                            var messages: [EnqueueMessage] = []
+-                            var groupingKey: Int64?
+-                            if mediaReferences.count > 1 {
+-                                groupingKey = Int64.random(in: .min ..< .max)
+-                            }
+-                            
+-                            var attributes: [EngineMessage.Attribute] = []
+-                            var text = ""
+-                            if let caption {
+-                                text = caption.string
+-                                let entities = generateTextEntities(text, enabledTypes: .all, currentEntities: generateChatInputTextEntities(caption))
+-                                if !entities.isEmpty {
+-                                    attributes.append(TextEntitiesMessageAttribute(entities: entities))
+-                                }
+-                            }
+-                            
+-                            for mediaReference in mediaReferences {
+-                                if messages.count == 10 {
+-                                    groupingKey = Int64.random(in: .min ..< .max)
+-                                }
+-                                let isLast = mediaReference == mediaReferences.last
+-                                
+-                                messages.append(.message(text: isLast ? text : "", attributes: isLast ? attributes : [], inlineStickers: [:], mediaReference: mediaReference, threadId: strongSelf.chatLocation.threadId, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: groupingKey, correlationId: nil, bubbleUpEmojiOrStickersets: []))
++                            if self.nagramiXPickedFiles(mediaReferences, editing: editingMessageId, caption: caption, initialState: inputState, silent: silentPosting, schedule: scheduleTime) {
++                                attachmentController?.dismiss(animated: true)
+                             }
+-                            messages = self.transformEnqueueMessages(messages, silentPosting: silentPosting, scheduleTime: scheduleTime, repeatPeriod: nil, postpone: false)
+-                            self.presentPaidMessageAlertIfNeeded(completion: { [weak self] postpone in
+-                                self?.sendMessages(messages, media: true, postpone: postpone)
+-                            })
++                            return
+                         })
+                         if let controller = controller as? AttachmentFileControllerImpl {
+                             let _ = currentAudioController.swap(controller)
++                            if !inputText.string.isEmpty {
++                                controller.mediaPickerContext?.setCaption(inputText)
++                            }
+                             completion(controller, controller.mediaPickerContext)
+                         }
+                         return true
+@@ -1087,13 +1282,13 @@ extension ChatControllerImpl {
+                         return true
+                     case .richText:
+                         let isSecretChat = strongSelf.chatLocation.peerId?.namespace == Namespaces.Peer.SecretChat
+-                        let buildRichTextContent: (ChatControllerImpl, RichTextAttachmentScreen.Document, [String: EngineMedia], [Int64: TelegramMediaFile], Bool) -> (text: String, attributes: [EngineMessage.Attribute])? = { strongSelf, document, media, emojiFiles, sendWithoutFormatting in
+-                            let text: String
+-                            let attributes: [EngineMessage.Attribute]
+-                            if sendWithoutFormatting || isSecretChat {
++                        let buildRichTextMessages: (ChatControllerImpl, RichTextAttachmentScreen.Document, [String: EngineMedia], [Int64: TelegramMediaFile], Bool) -> [EnqueueMessage]? = { strongSelf, document, media, emojiFiles, sendWithoutFormatting in
++                            let mediaIDs = nagramiXDocumentMediaIDs(document)
++                            guard mediaIDs.allSatisfy({ media[$0] != nil }) else { return nil }
++                            let captionForContent: (ChatInputContent) -> NSAttributedString = { content in
++                                if sendWithoutFormatting || isSecretChat {
+                                 let peerSpecificEmojiPack = (strongSelf.contentData?.state.peerView?.cachedData as? CachedChannelData)?.emojiPack
+-                                let content = chatInputContent(fromDocument: document, media: media, emojiFiles: emojiFiles)
+-                                let inputText = trimChatInputText(entityPreservingFallbackAttributedString(from: content, preserveCustomEmoji: { _, file in
++                                return trimChatInputText(entityPreservingFallbackAttributedString(from: content, preserveCustomEmoji: { _, file in
+                                     if strongSelf.context.isPremium {
+                                         return true
+                                     }
+@@ -1110,6 +1305,24 @@ extension ChatControllerImpl {
+                                     }
+                                     return false
+                                 }))
++                                } else {
++                                    return expandedInputStateAttributedString(attributedString(from: content))
++                                }
++                            }
++                            if nagramiXDocumentUsesNativeCaption(document, media: media, sendWithoutFormatting: sendWithoutFormatting) {
++                                let content = chatInputContent(fromDocument: document, media: media, emojiFiles: emojiFiles)
++                                let replyMessageSubject = strongSelf.presentationInterfaceState.interfaceState.replyMessageSubject
++                                if let messages = nagramiXComposerCaptionMessages(content, caption: captionForContent(content), maxCaptionLength: min(4096, Int(strongSelf.context.userLimits.maxCaptionLength)), sendWithoutFormatting: sendWithoutFormatting, threadId: strongSelf.chatLocation.threadId, replyTo: replyMessageSubject?.subjectModel) {
++                                    return messages
++                                }
++                            }
++                            let text: String
++                            let attributes: [EngineMessage.Attribute]
++                            if sendWithoutFormatting || isSecretChat {
++                                // Only the native branch above can flatten a media post without losing attachments.
++                                guard mediaIDs.isEmpty else { return nil }
++                                let content = chatInputContent(fromDocument: document, media: media, emojiFiles: emojiFiles)
++                                let inputText = captionForContent(content)
+                                 if inputText.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                     return nil
+                                 }
+@@ -1130,7 +1343,8 @@ extension ChatControllerImpl {
+                                     return nil
+                                 }
+                             }
+-                            return (text, attributes)
++                            let replyMessageSubject = strongSelf.presentationInterfaceState.interfaceState.replyMessageSubject
++                            return [.message(text: text, attributes: attributes, inlineStickers: [:], mediaReference: nil, threadId: strongSelf.chatLocation.threadId, replyToMessageId: replyMessageSubject?.subjectModel, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])]
+                         }
+                         let performRichTextSend: (ChatControllerImpl, [EnqueueMessage]) -> Void = { strongSelf, messages in
+                             strongSelf.presentPaidMessageAlertIfNeeded(completion: { [weak strongSelf] postpone in
+@@ -1157,16 +1371,15 @@ extension ChatControllerImpl {
+                                     return
+                                 }
+ 
+-                                guard let (text, attributes) = buildRichTextContent(strongSelf, document, media, emojiFiles, sendWithoutFormatting) else {
++                                guard let messages = buildRichTextMessages(strongSelf, document, media, emojiFiles, sendWithoutFormatting) else {
+                                     return
+                                 }
++
+                                 richTextDraft = nil
+                                 if let richTextDraftKey {
+                                     let _ = strongSelf.context.engine.itemCache.remove(collectionId: Namespaces.CachedItemCollection.richTextComposerDrafts, id: richTextDraftKey).start()
+                                 }
+-                                let replyMessageSubject = strongSelf.presentationInterfaceState.interfaceState.replyMessageSubject
+-                                let message: EnqueueMessage = .message(text: text, attributes: attributes, inlineStickers: [:], mediaReference: nil, threadId: strongSelf.chatLocation.threadId, replyToMessageId: replyMessageSubject?.subjectModel, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])
+-                                performRichTextSend(strongSelf, [message])
++                                performRichTextSend(strongSelf, messages)
+                             },
+                             syncContent: { [weak self] document, media, emojiFiles in
+                                 guard let self else {
+@@ -1185,15 +1398,13 @@ extension ChatControllerImpl {
+                                         guard let strongSelf = self else {
+                                             return
+                                         }
++                                        guard let messages = buildRichTextMessages(strongSelf, document, media, emojiFiles, sendWithoutFormatting) else {
++                                            return
++                                        }
+                                         richTextDraft = nil
+                                         if let richTextDraftKey {
+                                             let _ = strongSelf.context.engine.itemCache.remove(collectionId: Namespaces.CachedItemCollection.richTextComposerDrafts, id: richTextDraftKey).start()
+                                         }
+-                                        guard let (text, attributes) = buildRichTextContent(strongSelf, document, media, emojiFiles, sendWithoutFormatting) else {
+-                                            return
+-                                        }
+-                                        let replyMessageSubject = strongSelf.presentationInterfaceState.interfaceState.replyMessageSubject
+-                                        let message: EnqueueMessage = .message(text: text, attributes: attributes, inlineStickers: [:], mediaReference: nil, threadId: strongSelf.chatLocation.threadId, replyToMessageId: replyMessageSubject?.subjectModel, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])
+                                         let silentPosting: Bool
+                                         let scheduleTime: Int32?
+                                         switch mode {
+@@ -1207,18 +1418,16 @@ extension ChatControllerImpl {
+                                             silentPosting = false
+                                             scheduleTime = scheduleWhenOnlineTimestamp
+                                         }
+-                                        let transformedMessages = strongSelf.transformEnqueueMessages([message], silentPosting: silentPosting, scheduleTime: scheduleTime)
++                                        let transformedMessages = strongSelf.transformEnqueueMessages(messages, silentPosting: silentPosting, scheduleTime: scheduleTime)
+                                         performRichTextSend(strongSelf, transformedMessages)
+                                     },
+                                     schedule: { [weak self] document, media, emojiFiles, sendWithoutFormatting, _ in
+                                         guard let strongSelf = self else {
+                                             return
+                                         }
+-                                        guard let (text, attributes) = buildRichTextContent(strongSelf, document, media, emojiFiles, sendWithoutFormatting) else {
++                                        guard let messages = buildRichTextMessages(strongSelf, document, media, emojiFiles, sendWithoutFormatting) else {
+                                             return
+                                         }
+-                                        let replyMessageSubject = strongSelf.presentationInterfaceState.interfaceState.replyMessageSubject
+-                                        let message: EnqueueMessage = .message(text: text, attributes: attributes, inlineStickers: [:], mediaReference: nil, threadId: strongSelf.chatLocation.threadId, replyToMessageId: replyMessageSubject?.subjectModel, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])
+                                         strongSelf.presentScheduleTimePicker(completion: { [weak self] time, _ in
+                                             guard let strongSelf = self else {
+                                                 return
+@@ -1227,7 +1436,7 @@ extension ChatControllerImpl {
+                                             if let richTextDraftKey {
+                                                 let _ = strongSelf.context.engine.itemCache.remove(collectionId: Namespaces.CachedItemCollection.richTextComposerDrafts, id: richTextDraftKey).start()
+                                             }
+-                                            let transformedMessages = strongSelf.transformEnqueueMessages([message], silentPosting: false, scheduleTime: time)
++                                            let transformedMessages = strongSelf.transformEnqueueMessages(messages, silentPosting: false, scheduleTime: time)
+                                             performRichTextSend(strongSelf, transformedMessages)
+                                         })
+                                     }
+@@ -1353,7 +1562,7 @@ extension ChatControllerImpl {
+     /// cropped, painted on or adjusted without picking a replacement. The result goes through the same
+     /// path as a picked replacement (`editMessageMediaWithLegacySignals`).
+     func presentCurrentMediaEditor(mediaReference: AnyMediaReference) {
+-        guard let peer = self.presentationInterfaceState.renderedPeer?.peer else {
++        guard let id = self.presentationInterfaceState.interfaceState.editMessage?.messageId, let peer = self.presentationInterfaceState.renderedPeer?.peer else {
+             return
+         }
+         self.chatDisplayNode.dismissInput()
+@@ -1372,12 +1581,9 @@ extension ChatControllerImpl {
+                 return self?.getCaptionPanelView(isFile: false, hasTimer: false)
+             }, hasSilentPosting: false, hasSchedule: false, reminder: false, presentSchedulePicker: { _ in
+             }, isAnimation: chatMediaEditorIsAnimation(mode: mode, mediaIsAnimated: (mediaReference.media as? TelegramMediaFile)?.isAnimated ?? false), originalMediaReference: nil, sendMessages: { [weak self] messages, _, _, isCaptionAbove in
+-                guard let self else {
++                guard let self, self.presentationInterfaceState.interfaceState.editMessage?.messageId == id else {
+                     return
+                 }
+-                if !initialCaption.string.isEmpty {
+-                    self.clearInputText()
+-                }
+                 self.updateEditMessageMediaCaptionIsAbove(isCaptionAbove)
+                 self.editMessageMediaWithPreparedMessages(messages)
+             }, present: { [weak self] c, a in
+@@ -1390,12 +1596,9 @@ extension ChatControllerImpl {
+         }, photoToolbarView: { [context = self.context] backButton, doneButton, solidBackground, hasSendStarsButton in
+             return makeMediaPickerPhotoToolbarView(context: context, backButton: backButton, doneButton: doneButton, solidBackground: solidBackground, hasSendStarsButton: hasSendStarsButton)
+         }, sendMessagesWithSignals: { [weak self] signals, _, _, isCaptionAbove in
+-            guard let self, let signals else {
++            guard let self, self.presentationInterfaceState.interfaceState.editMessage?.messageId == id, let signals else {
+                 return
+             }
+-            if !initialCaption.string.isEmpty {
+-                self.clearInputText()
+-            }
+             self.updateEditMessageMediaCaptionIsAbove(isCaptionAbove)
+             self.editMessageMediaWithLegacySignals(signals)
+         }, present: { [weak self] c, a in
+@@ -1430,26 +1633,25 @@ extension ChatControllerImpl {
+     }
+ 
+     func presentFileGallery(editingMessage: Bool = false) {
++        let id = self.presentationInterfaceState.interfaceState.editMessage?.messageId
++        guard editingMessage == (id != nil) else { return }
++        let draft = self.presentationInterfaceState.interfaceState.effectiveInputState
++        let send: ([Any], Bool, Int32, ChatSendMessageActionSheetController.SendParameters?) -> Void = { [weak self] signals, silent, schedule, parameters in
++            guard let self else { return }
++            let messages = legacyAssetPickerEnqueueMessages(context: self.context, account: self.context.account, signals: signals)
++            self.sendAttachmentPreparedMediaMessages(messages, count: Int32(signals.count), silentPosting: silent, scheduleTime: schedule > 0 ? schedule : nil, parameters: parameters, fromGallery: false, getAnimatedTransitionSource: { _ in nil }, inputText: draft.inputText, initialDraft: draft, editing: id, completion: {})
++        }
+         if self.context.routesToChatMediaEditorV2(.filePicker) {
+-            self.presentFileMediaPicker(editingMedia: editingMessage, completion: { [weak self] signals, silentPosting, scheduleTime, parameters in
+-                if editingMessage {
+-                    self?.editMessageMediaWithLegacySignals(signals)
+-                } else {
+-                    self?.enqueueMediaMessages(signals: signals, silentPosting: silentPosting, scheduleTime: scheduleTime > 0 ? scheduleTime : nil, parameters: parameters)
+-                }
+-            })
+-            return
++            self.presentFileMediaPicker(editingMedia: editingMessage, completion: send)
++        } else {
++            self.presentOldMediaPicker(fileMode: true, editingMedia: editingMessage, completion: { send($0, $1, $2, nil) })
+         }
+-        self.presentOldMediaPicker(fileMode: true, editingMedia: editingMessage, completion: { [weak self] signals, silentPosting, scheduleTime in
+-            if editingMessage {
+-                self?.editMessageMediaWithLegacySignals(signals)
+-            } else {
+-                self?.enqueueMediaMessages(signals: signals, silentPosting: silentPosting, scheduleTime: scheduleTime > 0 ? scheduleTime : nil)
+-            }
+-        })
+     }
+ 
+     func presentICloudFileGallery(editingMessage: Bool = false, documentTypes: [String] = ["public.item"]) {
++        let pickerChatLocation = self.chatLocation
++        let editingMessageId = self.presentationInterfaceState.interfaceState.editMessage?.messageId
++        guard editingMessage == (editingMessageId != nil) else { return }
+         let _ = (self.context.engine.data.get(
+             TelegramEngine.EngineData.Item.Peer.Peer(id: self.context.account.peerId),
+             TelegramEngine.EngineData.Item.Configuration.UserLimits(isPremium: false),
+@@ -1471,6 +1673,11 @@ extension ChatControllerImpl {
+                     strongSelf.enqueueMediaMessageDisposable.set((combineLatest(signals)
+                     |> deliverOnMainQueue).startStrict(next: { results in
+                         if let strongSelf = self {
++                            guard strongSelf.presentationInterfaceState.interfaceState.editMessage?.messageId == editingMessageId else { return }
++                            guard strongSelf.chatLocation == pickerChatLocation, results.allSatisfy({ $0 != nil }) else {
++                                strongSelf.present(textAlertController(context: strongSelf.context, title: nil, text: strongSelf.presentationData.strings.Login_UnknownError, actions: [TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Common_OK, action: {})]), in: .window(.root))
++                                return
++                            }
+                             let replyMessageSubject = strongSelf.presentationInterfaceState.interfaceState.replyMessageSubject
+ 
+                             for item in results {
+@@ -1543,21 +1750,13 @@ extension ChatControllerImpl {
+                                 if editingMessage {
+                                     strongSelf.editMessageMediaWithMessages(messages)
+                                 } else {
+-                                    strongSelf.chatDisplayNode.setupSendActionOnViewUpdate({
+-                                        if let strongSelf = self {
+-                                            strongSelf.chatDisplayNode.collapseInput()
+-
+-                                            strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: false, {
+-                                                $0.updatedInterfaceState { $0.withUpdatedReplyMessageSubject(nil).withUpdatedSendMessageEffect(nil).withUpdatedPostSuggestionState(nil) }
+-                                            })
+-                                        }
+-                                    }, nil)
+-                                    strongSelf.presentPaidMessageAlertIfNeeded(completion: { [weak self] postpone in
+-                                        guard let strongSelf = self else {
+-                                            return
++                                    let references = messages.compactMap { message -> AnyMediaReference? in
++                                        if case let .message(_, _, _, reference, _, _, _, _, _, _) = message {
++                                            return reference
+                                         }
+-                                        strongSelf.sendMessages(messages, postpone: postpone)
+-                                    })
++                                        return nil
++                                    }
++                                    strongSelf.nagramiXAttachFilesToComposer(references)
+                                 }
+                             }
+                         }
+@@ -2126,6 +2325,9 @@ extension ChatControllerImpl {
+     /// `isEditingMessage` comes from the attachment menu that hosts the camera: a capture then replaces
+     /// the edited message's media instead of sending a new message.
+     func openCamera(cameraView: TGAttachmentCameraView? = nil, cameraHolder: CameraHolder? = nil, entry: ChatCameraEntry, isEditingMessage: Bool = false) {
++        let editingMessageId = self.presentationInterfaceState.interfaceState.editMessage?.messageId
++        guard isEditingMessage == (editingMessageId != nil) else { cameraHolder?.restore(); return }
++        let inputState = self.presentationInterfaceState.interfaceState.effectiveInputState
+         let opensChatCamera = cameraView == nil && self.context.routesToChatMediaEditorV2(entry.chatMediaV2Entry)
+         let _ = (self.context.sharedContext.accountManager.transaction { transaction -> GeneratedMediaStoreSettings in
+             let entry = transaction.getSharedData(ApplicationSpecificSharedDataKeys.generatedMediaStoreSettings)?.get(GeneratedMediaStoreSettings.self)
+@@ -2180,7 +2382,7 @@ extension ChatControllerImpl {
+                 storeCapturedMedia = peer.id.namespace != Namespaces.Peer.SecretChat
+                 hasSchedule = chatCameraHasSchedule(isScheduledMessages: strongSelf.presentationInterfaceState.subject == .scheduledMessages, isSecretChat: peer.id.namespace == Namespaces.Peer.SecretChat, hasPaidMessageStars: strongSelf.presentationInterfaceState.sendPaidMessageStars != nil, isEditingMessage: isEditingMessage)
+             }
+-            let inputText = strongSelf.presentationInterfaceState.interfaceState.effectiveInputState.inputText
++            let inputText = inputState.inputText
+ 
+             let cameraPeer: EnginePeer? = strongSelf.presentationInterfaceState.renderedPeer?.peer.map { EnginePeer($0) }
+             let recognizedQRCode: (String) -> Bool = { [weak self] code in
+@@ -2217,25 +2419,16 @@ extension ChatControllerImpl {
+                         saveCapturedMedia: storeCapturedMedia,
+                         recognizedQRCode: recognizedQRCode
+                     ),
+-                    inputText: inputText,
++                    initialDraft: inputState, editing: editingMessageId,
+                     hasSchedule: hasSchedule
+                 )
+                 return
+             }
+ 
+             presentedLegacyCamera(context: strongSelf.context, peer: cameraPeer, chatLocation: strongSelf.chatLocation, cameraView: cameraView, menuController: nil, parentController: strongSelf, attachmentController: self?.attachmentController, editingMedia: isEditingMessage, saveCapturedPhotos: storeCapturedMedia, mediaGrouping: !isEditingMessage, initialCaption: inputText, hasSchedule: hasSchedule, enablePhoto: enablePhoto, enableVideo: enableVideo, sendPaidMessageStars: strongSelf.presentationInterfaceState.sendPaidMessageStars?.value ?? 0, sendMessagesWithSignals: { [weak self] signals, silentPosting, scheduleTime, parameters in
+-                if let strongSelf = self {
+-                    if isEditingMessage {
+-                        if let signals {
+-                            strongSelf.editMessageMediaWithLegacySignals(signals)
+-                        }
+-                    } else {
+-                        strongSelf.enqueueMediaMessages(signals: signals, silentPosting: silentPosting, scheduleTime: scheduleTime > 0 ? scheduleTime : nil, parameters: parameters)
+-                    }
+-                    if !inputText.string.isEmpty {
+-                        strongSelf.clearInputText()
+-                    }
+-                }
++                guard let self, let signals else { return }
++                let messages = legacyAssetPickerEnqueueMessages(context: self.context, account: self.context.account, signals: signals)
++                self.sendAttachmentPreparedMediaMessages(messages, count: Int32(signals.count), silentPosting: silentPosting, scheduleTime: scheduleTime > 0 ? scheduleTime : nil, parameters: parameters, fromGallery: false, getAnimatedTransitionSource: { _ in nil }, inputText: inputText, initialDraft: inputState, editing: editingMessageId, completion: {})
+             }, recognizedQRCode: { code in
+                 let _ = recognizedQRCode(code)
+             }, presentSchedulePicker: { [weak self] _, done in
+@@ -2260,18 +2453,65 @@ extension ChatControllerImpl {
+         })
+     }
+ 
+-    private func sendAttachmentPreparedMediaMessages(_ messages: Signal<[LegacyAssetPickerEnqueueMessage], Void>, count: Int32, silentPosting: Bool, scheduleTime: Int32?, parameters: ChatSendMessageActionSheetController.SendParameters?, fromGallery: Bool, getAnimatedTransitionSource: @escaping (String) -> UIView?, inputText: NSAttributedString, isEditingMessage: Bool, completion: @escaping () -> Void) {
+-        if !inputText.string.isEmpty {
+-            self.clearInputText()
++    private func sendPickedContent(_ messages: [LegacyAssetPickerEnqueueMessage], draft: ChatTextInputState, caption: NSAttributedString?, silent: Bool, schedule: Int32?, parameters: ChatSendMessageActionSheetController.SendParameters?) {
++        guard self.presentationInterfaceState.interfaceState.editMessage == nil,
++              self.presentationInterfaceState.interfaceState.composeInputState.content == draft.content else { return }
++        guard !messages.isEmpty else { return }
++        let prepared = nagramiXDraftWithPickedMedia(draft, items: messages, caption: caption, captionAbove: parameters?.textIsAboveMedia == true)
++        guard let prepared else {
++            self.present(textAlertController(context: self.context, title: nil, text: self.presentationData.strings.Login_UnknownError, actions: [TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {})]), in: .window(.root))
++            return
+         }
+-        if isEditingMessage {
++        self.updateChatPresentationInterfaceState(animated: true, interactive: true, { state in
++            state.updatedInterfaceState { $0.withUpdatedComposeInputState(prepared) }
++        }, completion: { [weak self] _ in
++            guard let self, self.presentationInterfaceState.interfaceState.editMessage == nil,
++                  self.presentationInterfaceState.interfaceState.composeInputState.content == prepared.content else { return }
++            self.chatDisplayNode.sendCurrentMessage(silentPosting: silent, scheduleTime: schedule, messageEffect: parameters?.effect.map { ChatSendMessageEffect(id: $0.id) }, submittedContent: prepared.content)
++        })
++    }
++
++    private func sendAttachmentPreparedMediaMessages(_ messages: Signal<[LegacyAssetPickerEnqueueMessage], Void>, count: Int32, silentPosting: Bool, scheduleTime: Int32?, parameters: ChatSendMessageActionSheetController.SendParameters?, fromGallery: Bool, getAnimatedTransitionSource: @escaping (String) -> UIView?, inputText: NSAttributedString, initialDraft draftAtSelection: ChatTextInputState, pickerCaption: Signal<NSAttributedString?, NoError>? = nil, editing messageId: EngineMessage.Id?, completion: @escaping () -> Void) {
++        guard self.presentationInterfaceState.interfaceState.editMessage?.messageId == messageId else { completion(); return }
++        let caption = (pickerCaption ?? .single(nil)) |> take(1) |> castError(Void.self)
++        let selection = combineLatest(messages, caption) |> take(1) |> deliverOnMainQueue
++        if let messageId {
+             if let parameters {
+                 self.updateEditMessageMediaCaptionIsAbove(parameters.textIsAboveMedia)
+             }
+-            self.editMessageMediaWithPreparedMessages(messages)
++            let _ = selection.startStandalone(next: { [weak self] items, pickedCaption in
++                guard let self, self.presentationInterfaceState.interfaceState.editMessage?.messageId == messageId else { return }
++                let prepared = nagramiXPickerCaptionMessages(items, caption: pickedCaption)
++                self.editMessageMediaWithMessages(prepared.map { $0.message }, captionProvided: pickedCaption != nil)
++            })
+             completion()
+         } else {
+-            self.enqueuePreparedMediaMessages(messages, count: count, silentPosting: silentPosting, scheduleTime: scheduleTime, replyToSubject: nil, parameters: parameters, fromGallery: fromGallery, getAnimatedTransitionSource: getAnimatedTransitionSource, completion: completion)
++            if !draftAtSelection.content.isEntityExpressible(options: []) || inputText.length > Int(self.context.userLimits.maxCaptionLength) {
++                let _ = selection.startStandalone(next: { [weak self] items, pickedCaption in
++                    self?.sendPickedContent(items, draft: draftAtSelection, caption: pickedCaption, silent: silentPosting, schedule: scheduleTime, parameters: parameters)
++                }, error: { [weak self] _ in
++                    guard let self else { return }
++                    self.present(textAlertController(context: self.context, title: nil, text: self.presentationData.strings.Login_UnknownError, actions: [TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {})]), in: .window(.root))
++                })
++                completion()
++                return
++            }
++            let prepared = selection |> map { [weak self] items, pickedCaption -> [LegacyAssetPickerEnqueueMessage] in
++                let resolvedCaption = pickedCaption ?? inputText
++                let result = nagramiXPickerCaptionMessages(items, caption: resolvedCaption)
++                let containsCaption = result.contains { item in
++                    if case let .message(text, _, _, _, _, _, _, _, _, _) = item.message { return !text.isEmpty }
++                    return false
++                }
++                if let self, !result.isEmpty, !inputText.string.isEmpty, containsCaption || pickedCaption?.length == 0,
++                   self.presentationInterfaceState.interfaceState.editMessage == nil,
++                   self.presentationInterfaceState.interfaceState.composeInputState.content == draftAtSelection.content,
++                   draftAtSelection.inputText == inputText {
++                    self.clearInputText()
++                }
++                return result
++            }
++            self.enqueuePreparedMediaMessages(prepared, count: count, silentPosting: silentPosting, scheduleTime: scheduleTime, replyToSubject: nil, parameters: parameters, fromGallery: fromGallery, getAnimatedTransitionSource: getAnimatedTransitionSource, completion: completion)
+         }
+     }
+ 
+@@ -2294,7 +2534,8 @@ extension ChatControllerImpl {
+         self.present(textAlertController(context: self.context, updatedPresentationData: self.updatedPresentationData, title: title, text: text, actions: [TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: {})]), in: .window(.root))
+     }
+ 
+-    private func presentAttachmentChatCamera(cameraHolder: CameraHolder?, peer: EnginePeer?, isEditingMessage: Bool, mediaGrouping: Bool, params: ChatCameraParams, inputText: NSAttributedString, hasSchedule: Bool) {
++    private func presentAttachmentChatCamera(cameraHolder: CameraHolder?, peer: EnginePeer?, isEditingMessage: Bool, mediaGrouping: Bool, params: ChatCameraParams, initialDraft: ChatTextInputState, editing messageId: EngineMessage.Id?, hasSchedule: Bool) {
++        let inputText = initialDraft.inputText
+         let parameters = ChatCameraFlowParameters(
+             camera: params,
+             peer: peer,
+@@ -2344,7 +2585,7 @@ extension ChatControllerImpl {
+                 guard let self else {
+                     return
+                 }
+-                self.sendAttachmentPreparedMediaMessages(messages, count: count, silentPosting: silentPosting, scheduleTime: scheduleTime, parameters: parameters, fromGallery: fromGallery, getAnimatedTransitionSource: getAnimatedTransitionSource, inputText: inputText, isEditingMessage: isEditingMessage, completion: completion)
++                self.sendAttachmentPreparedMediaMessages(messages, count: count, silentPosting: silentPosting, scheduleTime: scheduleTime, parameters: parameters, fromGallery: fromGallery, getAnimatedTransitionSource: getAnimatedTransitionSource, inputText: inputText, initialDraft: initialDraft, editing: messageId, completion: completion)
+                 self.attachmentController?.dismiss(animated: false, completion: nil)
+             }
+         )
+diff --git a/submodules/TelegramUI/Sources/ChatInterfaceStateContextQueries.swift b/submodules/TelegramUI/Sources/ChatInterfaceStateContextQueries.swift
+index 2c6c9d51d4cccaea3962a59d745715dfd2e17a06..8661799758dbee6f637392a9560e8db8fd41c58c 100644
+--- a/submodules/TelegramUI/Sources/ChatInterfaceStateContextQueries.swift
++++ b/submodules/TelegramUI/Sources/ChatInterfaceStateContextQueries.swift
+@@ -556,6 +556,19 @@ struct UrlPreviewState {
+     var detectedUrls: [String]
+ }
+ 
++// A named link is a text entity, not an automatically generated preview card.
++func nagramiXHasNamedLink(_ inputText: NSAttributedString?) -> Bool {
++    guard let inputText, inputText.length > 0 else { return false }
++    var found = false
++    inputText.enumerateAttribute(ChatTextInputAttributes.textUrl, in: NSRange(location: 0, length: inputText.length), options: [], using: { value, range, stop in
++        if let value = value as? ChatTextInputTextUrlAttribute, range.length > 0, !value.url.isEmpty {
++            found = true
++            stop.pointee = true
++        }
++    })
++    return found
++}
++
+ func urlPreviewStateForInputText(_ inputText: NSAttributedString?, context: AccountContext, currentQuery: UrlPreviewState?, forPeerId: EnginePeer.Id?) -> (UrlPreviewState?, Signal<(TelegramMediaWebpage?) -> (TelegramMediaWebpage, String)?, NoError>)? {
+     guard let _ = inputText else {
+         if currentQuery != nil {
+@@ -564,6 +577,9 @@ func urlPreviewStateForInputText(_ inputText: NSAttributedString?, context: Acco
+             return nil
+         }
+     }
++    if nagramiXHasNamedLink(inputText) {
++        return (nil, .single({ _ in return nil }))
++    }
+     if let _ = dataDetector {
+         let detectedUrls = detectUrls(inputText)
+         if detectedUrls != (currentQuery?.detectedUrls ?? []) {

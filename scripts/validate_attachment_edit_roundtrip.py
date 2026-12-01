@@ -44,8 +44,20 @@ def validate(source, swiftc, work):
     for name in ('apiInputPageListItem', 'apiInputPageOrderedListItem'):
         assert '$0.' + name + '(mediaIdRemap: mediaIdRemap)' in api
 
+    validate_roundtrip(source, swiftc, work, source)
+    host = (Path(__file__).with_name('tests') / 'NagramiXAttachmentConfirmation.swift').read_text()
+    functions = [block(request, marker) for marker in ('                func confirmsNative(', '                func confirms(')]
+    code = host.replace('// PRODUCTION_CONFIRMATIONS', '\n'.join(functions))
+    for result in execute(swiftc, work, 'EditConfirmation', code):
+        print(result['mode'], result['output'], flush=True)
+
+
+def validate_roundtrip(source, swiftc, work, fixture_source):
     # Keep historical gates runnable on their exact snapshots. Exercise the new helpers
     # with the same real document model, attributed text conversion and wire-caption host.
+    menu = (source / captions.MENU).read_text()
+    edit = (source / captions.EDIT).read_text()
+    before = captions.PreviousFiles(fixture_source, checked_plan(STAGE))
     originals = captions.PreviousFiles(before, checked_plan(captions.STAGE))
     code = captions.fixture(before, originals, False)
     model = (source / captions.MODEL).read_text()
@@ -84,12 +96,6 @@ extension TelegramMediaImage {
 '''
     tests = Path(__file__).with_name('tests') / 'NagramiXAttachmentRoundtripTests.swift'
     for result in execute(swiftc, work, 'AttachmentRoundtrip', '\n'.join([host, code, *helpers, tests.read_text()])):
-        print(result['mode'], result['output'], flush=True)
-
-    host = tests.with_name('NagramiXAttachmentConfirmation.swift').read_text()
-    functions = [block(request, marker) for marker in ('                func confirmsNative(', '                func confirms(')]
-    code = host.replace('// PRODUCTION_CONFIRMATIONS', '\n'.join(functions))
-    for result in execute(swiftc, work, 'EditConfirmation', code):
         print(result['mode'], result['output'], flush=True)
 
 

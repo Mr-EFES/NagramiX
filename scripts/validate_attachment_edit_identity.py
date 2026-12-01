@@ -20,7 +20,6 @@ def validate(source, swiftc, work):
         assert digest(source / name) == sha, name
     print('Guard checks:', len(guard_checks(source, STAGE, plan, work / 'guards')), flush=True)
     run([swiftc, '-frontend', '-parse', source / REQUEST])
-    previous = (OVERLAY / plan['previous'][REQUEST]).read_text()
     request = (source / REQUEST).read_text()
     upload = (source / UPLOAD).read_text()
     # The uploader already implements the pre-resolved path. In an edit the TTL arguments are nil.
@@ -36,6 +35,11 @@ def validate(source, swiftc, work):
     assert request.index('guard confirmation.native') < request.index('if !confirmation.rich')
     assert 'let saved = nagramiXConfirmedAttachment(id, caption: text, savedText: message.text, media: message.media)' in request
 
+    validate_identity(request, swiftc, work)
+
+
+def validate_identity(request, swiftc, work):
+    previous = (OVERLAY / checked_plan(STAGE)['previous'][REQUEST]).read_text()
     fixture = (Path(__file__).with_name('tests') / 'NagramiXEditAttachmentIdentity.swift').read_text()
     code = fixture.replace('// RESOLVED_ID', block(request, 'private func nagramiXEditAttachmentId('))
     code = code.replace('// CONFIRMED_ATTACHMENT', block(request, 'private func nagramiXConfirmedAttachment('))

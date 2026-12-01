@@ -24,6 +24,11 @@ def validate(source, swiftc, work):
     old = 'presentVoiceMessageDiscardAlert(action: {\n                    if let message = strongSelf.chatDisplayNode.historyNode.messageInCurrentHistoryView(messageId)'
     new = old.replace('action: {', 'action: { [strongSelf] in')
     assert before.count(old) == 1 and before.replace(old, new) == after
+    validate_callbacks(source, swiftc, work)
+
+
+def validate_callbacks(source, swiftc, work):
+    after = (source / EDIT).read_text()
     assert 'action: @escaping () -> Void' in block((source / CHAT).read_text(), '    func presentVoiceMessageDiscardAlert(')
     edit = block(after, '        let setupEditMessage:')
     # Use the actual capture lists in the Swift lifetime probe. A missing capture in a grandparent
