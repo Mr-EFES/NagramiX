@@ -1,0 +1,32 @@
+{
+  "target_pin": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "overlay_base_pin": "279f89e4d4f63f17227bf877dc3d8990f22ecd58",
+  "required_previous_stage": "attachment_edit_identity",
+  "inputs": {
+    "submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift": "9df980eeb467af652e47213807d58e29b1c836492fb7e94c9baed3ec8f15409a"
+  },
+  "outputs": {
+    "submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift": "56738a718f088b74e5a4fc70b581535d5bbb7d664d07821f665a0b58a401e1fd"
+  },
+  "previous": {
+    "submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift": "attachment_edit_roundtrip/ChatControllerLoadDisplayNode.swift.inc"
+  },
+  "replacements": {
+    "submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift": "edit_callback_capture/ChatControllerLoadDisplayNode.swift.inc"
+  },
+  "guards": {
+    "submodules/TelegramUI/Sources/ChatController.swift": "c9dcba846b78dc63343ab24703c9187e1c51a9dbf8437c25fd6d710887874793"
+  },
+  "guard_sources": {
+    "submodules/TelegramUI/Sources/ChatController.swift": "attachment_edit_roundtrip/ChatController.swift.inc"
+  },
+  "copies": {},
+  "deletions": {},
+  "native_inputs": {},
+  "native_guards": {},
+  "templates": {
+    "attachment_edit_roundtrip/ChatControllerLoadDisplayNode.swift.inc": "9df980eeb467af652e47213807d58e29b1c836492fb7e94c9baed3ec8f15409a",
+    "edit_callback_capture/ChatControllerLoadDisplayNode.swift.inc": "56738a718f088b74e5a4fc70b581535d5bbb7d664d07821f665a0b58a401e1fd",
+    "attachment_edit_roundtrip/ChatController.swift.inc": "c9dcba846b78dc63343ab24703c9187e1c51a9dbf8437c25fd6d710887874793"
+  }
+}

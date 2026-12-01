@@ -83,7 +83,8 @@ def check(text):
                     'validate_caption_edit_compile.py --canonical',
                     'validate_bulk_read_marker_storage.py --canonical',
                     'validate_attachment_edit_roundtrip.py --canonical',
-                    'validate_attachment_edit_identity.py --canonical'):
+                    'validate_attachment_edit_identity.py --canonical',
+                    'validate_edit_callback_capture.py --canonical'):
         assert '          python3 scripts/' + command + ' --swiftc ' in text[selected_xcode:start], command
     assert '          python3 scripts/validate_mtproto_socket_streams.py --canonical --clang ' in text[selected_xcode:start]
     assert re.search(r'^          python3 scripts/validate_release_095_apple_preflight\.py --swiftc ',text[:start],re.M), 'Complete fixture preflight must run before overlay'
@@ -218,6 +219,7 @@ def check(text):
     mandatory.append('validate_bulk_read_marker_storage.py')
     mandatory.append('validate_attachment_edit_roundtrip.py')
     mandatory.append('validate_attachment_edit_identity.py')
+    mandatory.append('validate_edit_callback_capture.py')
     for name in mandatory:
         assert re.search(r'^          python3 scripts/'+re.escape(name)+r'\b',source,re.M),name
         assert 'nagramix_extended_check python3 scripts/'+name not in source,name
