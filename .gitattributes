@@ -101,4 +101,4 @@ ios/release_095_fonts_compile/*.inc -whitespace
 ios/release_095_composer_strings_compile/*.inc -whitespace
 
 # Preserve whitespace in unified-diff context lines from the upstream source.
-ios/upstream_13_5/mtproto-socket-streams.patch whitespace=-blank-at-eol,-space-before-tab
+ios/upstream_13_5/*.patch whitespace=-blank-at-eol,-space-before-tab

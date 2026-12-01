@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fetch exact13.2 dependencies with one documented unavailable-gitlink repair."""
+"""Fetch and verify dependencies for the configured Telegram source revision."""
 import argparse
 import configparser
 import hashlib
@@ -9,6 +9,9 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 PLAN = ROOT / 'ios/upstream_13_2_release/dependencies.json'
+PLAN_135 = ROOT / 'ios/upstream_13_5/dependencies.json'
+PIN_132 = '24638bc69bd083981b178dd1e7f921eebbf7fc46'
+PIN_135 = '4334a025cfdfcbf10ed5d98d5f07914797e7c19f'
 CALLS = 'submodules/TgVoipWebrtc/tgcalls'
 UNAVAILABLE = 'c1de0882de9013df246252129b95430f48b20eec'
 PUBLISHED = '38dcea121f10638c42098f226f05c298a392f95c'
@@ -20,17 +23,24 @@ def git(source, *args, capture=False):
     return result.stdout.strip() if capture else None
 
 
-def load_plan():
-    plan = json.loads(PLAN.read_text())
-    pins = dict(line.split('=', 1) for line in (ROOT / 'ios/upstream.env').read_text().splitlines() if '=' in line)
-    assert plan['target_pin'] == pins['TELEGRAM_IOS_REF'] == '24638bc69bd083981b178dd1e7f921eebbf7fc46'
+def load_plan(pin=None):
+    if pin is None:
+        pins = dict(line.split('=', 1) for line in (ROOT / 'ios/upstream.env').read_text().splitlines() if '=' in line)
+        pin = pins['TELEGRAM_IOS_REF']
+    assert pin in (PIN_132, PIN_135), 'Unknown Telegram revision'
+    plan = json.loads((PLAN if pin == PIN_132 else PLAN_135).read_text())
+    assert plan['target_pin'] == pin
     items = plan['submodules']
-    assert len(items) == 12 and len({item['path'] for item in items}) == 12
+    expected_count = 12 if pin == PIN_132 else 14
+    assert len(items) == len({item['path'] for item in items}) == expected_count
     overrides = [item for item in items if item['expected_ref'] != item['checkout_ref']]
-    assert len(overrides) == 1
-    item = overrides[0]
-    assert item['path'] == CALLS and item['expected_ref'] == UNAVAILABLE and item['checkout_ref'] == PUBLISHED
-    assert item['repository'] == 'https://github.com/TelegramMessenger/tgcalls.git'
+    if pin == PIN_132:
+        assert len(overrides) == 1
+        item = overrides[0]
+        assert item['path'] == CALLS and item['expected_ref'] == UNAVAILABLE and item['checkout_ref'] == PUBLISHED
+        assert item['repository'] == 'https://github.com/TelegramMessenger/tgcalls.git'
+    else:
+        assert not overrides, 'Telegram 13.5 requires the native revisions of all dependencies'
     for item in items:
         relative = Path(item['path'])
         assert not relative.is_absolute() and '..' not in relative.parts
@@ -84,8 +94,9 @@ def fetch(source, provenance):
         assert git(destination, 'rev-parse', 'HEAD', capture=True) == item['checkout_ref'], item['path']
         for name, expected in item.get('required_files', {}).items():
             assert hashlib.sha256((destination / name).read_bytes()).hexdigest() == expected, name
-    provenance.write_text('\n'.join(provenance_lines(plan)) + '\n')
-    print('PASS:12 exact dependency checkouts; one explicit official tgcalls repair recorded in provenance', flush=True)
+    lines = provenance_lines(plan)
+    provenance.write_text(''.join(line + '\n' for line in lines))
+    print(f"Verified {len(plan['submodules'])} dependency checkouts, {len(lines)} overrides", flush=True)
 
 
 def main():

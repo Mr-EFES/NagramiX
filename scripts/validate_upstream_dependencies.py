@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the narrow13.2 dependency repair and refusal of unexpected sources."""
+"""Check both upstream dependency sets and refusal of unexpected sources."""
 import copy
 import hashlib
 import json
@@ -13,7 +13,7 @@ import fetch_upstream_submodules as dependencies
 
 class DependencyTests(unittest.TestCase):
     def setUp(self):
-        self.plan = dependencies.load_plan()
+        self.plan = dependencies.load_plan(dependencies.PIN_132)
         self.folder = tempfile.TemporaryDirectory(prefix='nagramix-dependency-contract-')
         self.addCleanup(self.folder.cleanup)
         self.source = Path(self.folder.name)
@@ -74,7 +74,21 @@ class DependencyTests(unittest.TestCase):
         next(item for item in plan['submodules'] if item['path'] == dependencies.CALLS)['checkout_ref'] = '0' * 40
         path.write_text(json.dumps(plan))
         with mock.patch.object(dependencies, 'PLAN', path), self.assertRaises(AssertionError):
-            dependencies.load_plan()
+            dependencies.load_plan(dependencies.PIN_132)
+
+    def test_native_135_has_no_dependency_overrides(self):
+        self.plan = dependencies.load_plan(dependencies.PIN_135)
+        self.validate()
+        self.assertEqual(dependencies.provenance_lines(self.plan), [])
+        self.assertEqual(len(self.plan['submodules']), 14)
+
+    def test_135_rejects_old_tgcalls_fallback(self):
+        plan = dependencies.load_plan(dependencies.PIN_135)
+        next(item for item in plan['submodules'] if item['path'] == dependencies.CALLS)['checkout_ref'] = dependencies.PUBLISHED
+        path = self.source / 'dependencies.json'
+        path.write_text(json.dumps(plan))
+        with mock.patch.object(dependencies, 'PLAN_135', path), self.assertRaises(AssertionError):
+            dependencies.load_plan(dependencies.PIN_135)
 
 
 if __name__ == '__main__':

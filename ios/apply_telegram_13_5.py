@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""Apply NagramiX components prepared against the official Telegram iOS 13.5 tree."""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+OVERLAY = Path(__file__).resolve().parent
+PORT = OVERLAY / 'upstream_13_5'
+PATCHES = ('mtproto-socket-streams.patch', 'editor-attachments.patch', 'client-components.patch')
+
+
+def apply(source):
+    source = source.resolve(strict=True)
+    plan = json.loads((PORT / 'dependencies.json').read_text())
+    templates = json.loads((PORT / 'component-templates.json').read_text())
+
+    def git(*args, env=None, data=None):
+        return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
+                              stdout=subprocess.PIPE, check=True).stdout
+
+    pin = plan['target_pin']
+    if git('rev-parse', 'HEAD').decode().strip() != pin or Path(git('rev-parse', '--show-toplevel').decode().strip()) != source:
+        raise ValueError('Expected the root of the pinned Telegram iOS 13.5 checkout')
+
+    # Compose the candidate in a private index. The final git apply checks every
+    # destination and installs the entire patch in the real checkout in one operation.
+    with tempfile.TemporaryDirectory(prefix='nagramix-13-5-') as tmp:
+        env = dict(os.environ, GIT_INDEX_FILE=str(Path(tmp) / 'index'))
+        git('read-tree', pin, env=env)
+        git('apply', '--cached', '--whitespace=nowarn', *(str(PORT / p) for p in PATCHES), env=env)
+        occupied = set(git('ls-files', '-z', env=env).decode().split('\0'))
+        entries = bytearray()
+        for name, item in templates.items():
+            dest = Path(name)
+            template = (OVERLAY.parent / item['template']).resolve(strict=True)
+            if dest.is_absolute() or '..' in dest.parts or '.git' in dest.parts or name in occupied:
+                raise ValueError(f'Invalid template destination {name}')
+            if not template.is_relative_to(OVERLAY) or not template.is_file():
+                raise ValueError(f'Invalid template for {name}')
+            blob = git('hash-object', '-w', '--no-filters', str(template)).decode().strip()
+            if blob != item['blob']:
+                raise ValueError(f'Template contents changed for {name}')
+            entries.extend(f'100644 {blob}\t{name}\0'.encode())
+        git('update-index', '-z', '--index-info', data=entries, env=env)
+        patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
+
+    # A fully applied port can be reused. Partial changes or unrelated edits to
+    # its files still fail the complete forward/reverse check.
+    args = ['git', '-C', str(source), 'apply', '--index', '--whitespace=nowarn']
+    if subprocess.run([*args, '--check', '--reverse', '-'], input=patch, capture_output=True).returncode == 0:
+        return
+    subprocess.run([*args, '-'], input=patch, check=True)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--source', required=True, type=Path)
+    apply(parser.parse_args().source)

@@ -1,0 +1,1152 @@
+diff --git a/submodules/TelegramCore/Sources/ApiUtils/InstantPage.swift b/submodules/TelegramCore/Sources/ApiUtils/InstantPage.swift
+index ba2abf8f0706b20b12c331fc17b3e43068cf21af..8199042882ab5e3e092937930668363dd2c8cd20 100644
+--- a/submodules/TelegramCore/Sources/ApiUtils/InstantPage.swift
++++ b/submodules/TelegramCore/Sources/ApiUtils/InstantPage.swift
+@@ -79,18 +79,18 @@ extension InstantPageListItem {
+         }
+     }
+     
+-    func apiInputPageListItem() -> Api.PageListItem {
++    func apiInputPageListItem(mediaIdRemap: [MediaId: Int64] = [:]) -> Api.PageListItem {
+         switch self {
+         case let .text(value, _, checked):
+             return .pageListItemText(Api.PageListItem.Cons_pageListItemText(flags: InstantPageListItem.apiFlags(fromChecked: checked), text: value.apiRichText()))
+         case let .blocks(blocks, _, checked):
+-            return .pageListItemBlocks(Api.PageListItem.Cons_pageListItemBlocks(flags: InstantPageListItem.apiFlags(fromChecked: checked), blocks: blocks.compactMap { $0.apiInputBlock() }))
++            return .pageListItemBlocks(Api.PageListItem.Cons_pageListItemBlocks(flags: InstantPageListItem.apiFlags(fromChecked: checked), blocks: blocks.compactMap { $0.apiInputBlock(mediaIdRemap: mediaIdRemap) }))
+         case .unknown:
+             return .pageListItemText(Api.PageListItem.Cons_pageListItemText(flags: 0, text: .textPlain(Api.RichText.Cons_textPlain(text: ""))))
+         }
+     }
+     
+-    func apiInputPageOrderedListItem() -> Api.PageListOrderedItem {
++    func apiInputPageOrderedListItem(mediaIdRemap: [MediaId: Int64] = [:]) -> Api.PageListOrderedItem {
+         switch self {
+         case let .text(value, num, checked):
+             var flags: Int32 = InstantPageListItem.apiFlags(fromChecked: checked)
+@@ -106,7 +106,7 @@ extension InstantPageListItem {
+                 flags |= (1 << 2)
+             }
+ 
+-            return .pageListOrderedItemBlocks(Api.PageListOrderedItem.Cons_pageListOrderedItemBlocks(flags: flags, num: num, blocks: blocks.compactMap { $0.apiInputBlock() }, value: nil, type: nil))
++            return .pageListOrderedItemBlocks(Api.PageListOrderedItem.Cons_pageListOrderedItemBlocks(flags: flags, num: num, blocks: blocks.compactMap { $0.apiInputBlock(mediaIdRemap: mediaIdRemap) }, value: nil, type: nil))
+         case .unknown:
+             return .pageListOrderedItemText(Api.PageListOrderedItem.Cons_pageListOrderedItemText(flags: 0, num: nil, text: .textPlain(Api.RichText.Cons_textPlain(text: "")), value: nil, type: nil))
+         }
+@@ -459,9 +459,9 @@ extension InstantPageBlock {
+             return .pageBlockAnchor(Api.PageBlock.Cons_pageBlockAnchor(name: value))
+         case let .list(items, ordered):
+             if ordered {
+-                return .pageBlockOrderedList(Api.PageBlock.Cons_pageBlockOrderedList(flags: 0, items: items.map { $0.apiInputPageOrderedListItem() }, start: nil, type: nil))
++                return .pageBlockOrderedList(Api.PageBlock.Cons_pageBlockOrderedList(flags: 0, items: items.map { $0.apiInputPageOrderedListItem(mediaIdRemap: mediaIdRemap) }, start: nil, type: nil))
+             } else {
+-                return .pageBlockList(Api.PageBlock.Cons_pageBlockList(items: items.map { $0.apiInputPageListItem() }))
++                return .pageBlockList(Api.PageBlock.Cons_pageBlockList(items: items.map { $0.apiInputPageListItem(mediaIdRemap: mediaIdRemap) }))
+             }
+         case let .blockQuote(blocks, caption, collapsed):
+             // An empty or single-paragraph quote keeps the older `pageBlockBlockquote`, which older
+diff --git a/submodules/TelegramCore/Sources/ChatInputContent/ChatInputContentMedia.swift b/submodules/TelegramCore/Sources/ChatInputContent/ChatInputContentMedia.swift
+index 0abf505e9554b812b731c6bf304a43831d030cde..5d4adc88951da12d14ac1ae6c4c82b4dd21df06c 100644
+--- a/submodules/TelegramCore/Sources/ChatInputContent/ChatInputContentMedia.swift
++++ b/submodules/TelegramCore/Sources/ChatInputContent/ChatInputContentMedia.swift
+@@ -34,3 +34,66 @@ public extension ChatInputContent {
+         }
+     }
+ }
++
++public func nagramiXCompatibleCaptionAlbum(_ media: [Media]) -> Bool {
++    guard (2 ... 10).contains(media.count) else { return false }
++    enum Group { case visual, music, document }
++    func group(_ item: Media) -> Group? {
++        if item is TelegramMediaImage { return .visual }
++        guard let file = item as? TelegramMediaFile,
++              !file.isVoice, !file.isInstantVideo, !file.isSticker, !file.isAnimated else { return nil }
++        if file.isVideo { return .visual }
++        return file.isMusic ? .music : .document
++    }
++    guard let first = media.first, let kind = group(first) else { return false }
++    return media.dropFirst().allSatisfy { group($0) == kind }
++}
++
++// A single photo or a group of compatible files can carry an ordinary Telegram caption.
++// Styled layouts, inline media captions and long posts keep the native rich-message route.
++public func nagramiXComposerCaptionMedia(_ content: ChatInputContent, maxCaptionLength: Int, sendWithoutFormatting: Bool) -> [Media]? {
++    var text = content
++    text.blocks.removeAll()
++    var attachments: [Media] = []
++    var reachedText = false
++    var trailingFiles = false
++    for block in content.blocks {
++        if case let .media(media) = block {
++            if reachedText {
++                // A native caption can have all files before OR after its text.
++                // Files between two text regions keep their explicit rich layout.
++                guard attachments.isEmpty || trailingFiles else { return nil }
++                trailingFiles = true
++            }
++            guard !media.items.isEmpty, media.caption.isEmpty, media.displayWidth == nil,
++                  media.alignment == .center, media.displayMode == .mosaic else {
++                return nil
++            }
++            for item in media.items {
++                guard !item.isSpoiler else { return nil }
++                switch (item.media, item.kind) {
++                case (is TelegramMediaImage, .image), (is TelegramMediaFile, .document),
++                     (is TelegramMediaFile, .audio), (is TelegramMediaFile, .video):
++                    attachments.append(item.media)
++                default:
++                    return nil
++                }
++            }
++        } else {
++            guard !trailingFiles else {
++                return nil
++            }
++            reachedText = true
++            text.blocks.append(block)
++        }
++    }
++    let files = attachments.compactMap { $0 as? TelegramMediaFile }
++    guard !attachments.isEmpty, attachments.count == content.allMedia.count,
++          attachments.count == 1 || nagramiXCompatibleCaptionAlbum(attachments),
++          text.length <= maxCaptionLength,
++          !files.contains(where: { $0.isInstantVideo }) || (files.count == 1 && text.length == 0),
++          sendWithoutFormatting || text.isEntityExpressible(options: []) else {
++        return nil
++    }
++    return attachments
++}
+diff --git a/submodules/TelegramCore/Sources/PendingMessages/RequestEditMessage.swift b/submodules/TelegramCore/Sources/PendingMessages/RequestEditMessage.swift
+index 5d933383fcc00786e733ad88cf6af28c58b4bb24..538643dc027b03b1d16503c74fa7d0e63c1b31e2 100644
+--- a/submodules/TelegramCore/Sources/PendingMessages/RequestEditMessage.swift
++++ b/submodules/TelegramCore/Sources/PendingMessages/RequestEditMessage.swift
+@@ -27,6 +27,14 @@ public enum RequestEditMessageError {
+     case invalidGrouping
+ }
+ 
++/// Named URL entities keep their destination but do not acquire a webpage card.
++public func nagramiXHasNamedLinkEntities(_ entities: [MessageTextEntity]) -> Bool {
++    return entities.contains { entity in
++        if case let .TextUrl(url) = entity.type { return !entity.range.isEmpty && !url.isEmpty }
++        return false
++    }
++}
++
+ func _internal_requestEditMessage(account: Account, messageId: MessageId, text: String, media: RequestEditMessageMedia, entities: TextEntitiesMessageAttribute?, richText: RichTextMessageAttribute?, inlineStickers: [MediaId: Media], webpagePreviewAttribute: WebpagePreviewMessageAttribute?, disableUrlPreview: Bool, scheduleInfoAttribute: OutgoingScheduleInfoMessageAttribute?, invertMediaAttribute: InvertMediaMessageAttribute?) -> Signal<RequestEditMessageResult, RequestEditMessageError> {
+     return requestEditMessage(accountPeerId: account.peerId, postbox: account.postbox, network: account.network, stateManager: account.stateManager, transformOutgoingMessageMedia: account.transformOutgoingMessageMedia, messageMediaPreuploadManager: account.messageMediaPreuploadManager, mediaReferenceRevalidationContext: account.mediaReferenceRevalidationContext, messageId: messageId, text: text, media: media, entities: entities, richText: richText, inlineStickers: inlineStickers, webpagePreviewAttribute: webpagePreviewAttribute, disableUrlPreview: disableUrlPreview, scheduleInfoAttribute: scheduleInfoAttribute, invertMediaAttribute: invertMediaAttribute)
+ }
+@@ -50,9 +58,41 @@ func requestEditMessage(accountPeerId: PeerId, postbox: Postbox, network: Networ
+     }
+ }
+ 
++// editMessage and MESSAGE_NOT_MODIFIED must both refer to the attachment submitted in the RPC.
++private func nagramiXEditAttachmentId(_ input: Api.InputMedia?) -> MediaId? {
++    switch input {
++    case let .inputMediaPhoto(photo)?:
++        guard case let .inputPhoto(id) = photo.id else { return nil }
++        return MediaId(namespace: Namespaces.Media.CloudImage, id: id.id)
++    case let .inputMediaDocument(document)?:
++        guard case let .inputDocument(id) = document.id else { return nil }
++        return MediaId(namespace: Namespaces.Media.CloudFile, id: id.id)
++    default:
++        return nil
++    }
++}
++
++private func nagramiXConfirmedAttachment(_ id: MediaId, caption: String, savedText: String?, media: [Media]) -> Media? {
++    guard savedText == caption else { return nil }
++    return media.first { $0.id == id }
++}
++
+ private func requestEditMessageInternal(accountPeerId: PeerId, postbox: Postbox, network: Network, stateManager: AccountStateManager, transformOutgoingMessageMedia: TransformOutgoingMessageMedia?, messageMediaPreuploadManager: MessageMediaPreuploadManager, mediaReferenceRevalidationContext: MediaReferenceRevalidationContext, messageId: MessageId, text: String, media: RequestEditMessageMedia, entities: TextEntitiesMessageAttribute?, richText: RichTextMessageAttribute?, inlineStickers: [MediaId: Media], webpagePreviewAttribute: WebpagePreviewMessageAttribute?, invertMediaAttribute: InvertMediaMessageAttribute?, disableUrlPreview: Bool, scheduleInfoAttribute: OutgoingScheduleInfoMessageAttribute?, forceReupload: Bool) -> Signal<RequestEditMessageResult, RequestEditMessageInternalError> {
++    let disableUrlPreview = disableUrlPreview || nagramiXHasNamedLinkEntities(entities?.entities ?? [])
++    let webpagePreviewAttribute = disableUrlPreview ? nil : webpagePreviewAttribute
++    let replacementInArticle: Bool
++    if case let .update(reference) = media, let id = reference.media.id {
++        replacementInArticle = richText?.instantPage.rawMedia[id] != nil
++    } else {
++        replacementInArticle = false
++    }
++    let nagramiXEditMedia: RequestEditMessageMedia = {
++        if replacementInArticle { return .keep }
++        if disableUrlPreview, case let .update(reference) = media, reference.media is TelegramMediaWebpage { return .keep }
++        return media
++    }()
+     let uploadedMedia: Signal<PendingMessageUploadedContentResult?, NoError>
+-    switch media {
++    switch nagramiXEditMedia {
+     case .keep:
+         uploadedMedia = .single(.progress(PendingMessageUploadedContentProgress(progress: 0.0)))
+         |> then(.single(nil))
+@@ -66,7 +106,10 @@ private func requestEditMessageInternal(accountPeerId: PeerId, postbox: Postbox,
+             if let invertMediaAttribute {
+                 attributes.append(invertMediaAttribute)
+             }
+-            return mediaContentToUpload(accountPeerId: accountPeerId, network: network, postbox: postbox, auxiliaryMethods: stateManager.auxiliaryMethods, transformOutgoingMessageMedia: transformOutgoingMessageMedia, messageMediaPreuploadManager: messageMediaPreuploadManager, revalidationContext: mediaReferenceRevalidationContext, forceReupload: forceReupload, isGrouped: false, passFetchProgress: false, forceNoBigParts: false, peerId: messageId.peerId, media: augmentedMedia, text: "", autoremoveMessageAttribute: nil, autoclearMessageAttribute: nil, messageId: nil, attributes: attributes, mediaReference: nil, explicitPartialReference: nil)
++            // Use the uploader's pre-resolved reference path for editable attachments.
++            // This obtains the new cloud ID before editing, including when a stale reference is retried.
++            let resolveAttachmentId = augmentedMedia is TelegramMediaImage || augmentedMedia is TelegramMediaFile
++            return mediaContentToUpload(accountPeerId: accountPeerId, network: network, postbox: postbox, auxiliaryMethods: stateManager.auxiliaryMethods, transformOutgoingMessageMedia: transformOutgoingMessageMedia, messageMediaPreuploadManager: messageMediaPreuploadManager, revalidationContext: mediaReferenceRevalidationContext, forceReupload: forceReupload, isGrouped: resolveAttachmentId, passFetchProgress: false, forceNoBigParts: false, peerId: messageId.peerId, media: augmentedMedia, text: "", autoremoveMessageAttribute: nil, autoclearMessageAttribute: nil, messageId: nil, attributes: attributes, mediaReference: nil, explicitPartialReference: nil)
+         }
+         if let todo = media.media as? TelegramMediaTodo {
+             var flags: Int32 = 0
+@@ -98,8 +141,9 @@ private func requestEditMessageInternal(accountPeerId: PeerId, postbox: Postbox,
+         }
+     }
+     return uploadedRichMessage(network: network, postbox: postbox, auxiliaryMethods: stateManager.auxiliaryMethods, messageMediaPreuploadManager: messageMediaPreuploadManager, forceReupload: forceReupload, peerId: messageId.peerId, richText: richText)
+-    |> mapError { _ -> RequestEditMessageInternalError in }
++    |> mapError { _ -> RequestEditMessageInternalError in return .error(.generic) }
+     |> mapToSignal { resolvedRichMessage -> Signal<RequestEditMessageResult, RequestEditMessageInternalError> in
++        guard richText == nil || resolvedRichMessage != nil else { return .fail(.error(.generic)) }
+         return uploadedMedia
+         |> mapError { _ -> RequestEditMessageInternalError in }
+         |> mapToSignal { uploadedMediaResult -> Signal<RequestEditMessageResult, RequestEditMessageInternalError> in
+@@ -112,6 +156,9 @@ private func requestEditMessageInternal(accountPeerId: PeerId, postbox: Postbox,
+                 pendingMediaContent = content.content
+             }
+         }
++        if case let .update(reference) = nagramiXEditMedia, reference.media is TelegramMediaImage || reference.media is TelegramMediaFile {
++            guard case .media? = pendingMediaContent else { return .fail(.error(.generic)) }
++        }
+         return postbox.transaction { transaction -> (Peer?, Message?, SimpleDictionary<PeerId, Peer>) in
+             guard let message = transaction.getMessage(messageId) else {
+                 return (nil, nil, SimpleDictionary())
+@@ -121,7 +168,7 @@ private func requestEditMessageInternal(accountPeerId: PeerId, postbox: Postbox,
+                 transaction.storeMediaIfNotPresent(media: file)
+             }
+         
+-            if text.isEmpty {
++            if text.isEmpty && resolvedRichMessage == nil && pendingMediaContent == nil {
+                 for media in message.media {
+                     switch media {
+                         case _ as TelegramMediaImage, _ as TelegramMediaFile, _ as TelegramMediaTodo:
+@@ -150,7 +197,8 @@ private func requestEditMessageInternal(accountPeerId: PeerId, postbox: Postbox,
+         |> mapError { _ -> RequestEditMessageInternalError in }
+         |> mapToSignal { peer, message, associatedPeers -> Signal<RequestEditMessageResult, RequestEditMessageInternalError> in
+             if let peer, let message, let inputPeer = apiInputPeer(peer) {
+-                var flags: Int32 = 1 << 11
++                let plainMessage: String? = resolvedRichMessage == nil ? text : nil
++                var flags: Int32 = plainMessage == nil ? 0 : (1 << 11)
+                 
+                 var apiEntities: [Api.MessageEntity]?
+                 if let entities {
+@@ -176,6 +224,14 @@ private func requestEditMessageInternal(accountPeerId: PeerId, postbox: Postbox,
+                             break
+                     }
+                 }
++                // Only detach a native attachment in the same RPC as its uploaded rich replacement.
++                if case .keep = nagramiXEditMedia, resolvedRichMessage != nil, let richText,
++                   message.media.contains(where: { original in
++                       guard original is TelegramMediaImage || original is TelegramMediaFile, let id = original.id else { return false }
++                       return replacementInArticle || richText.instantPage.rawMedia[id] != nil
++                   }) {
++                    inputMedia = .inputMediaEmpty
++                }
+                 if let _ = inputMedia {
+                     flags |= Int32(1 << 14)
+                 }
+@@ -209,9 +265,18 @@ private func requestEditMessageInternal(accountPeerId: PeerId, postbox: Postbox,
+                     flags |= Int32(1 << 17)
+                 }
+                 
++                let expectedAttachmentId: MediaId?
++                if case let .update(reference) = nagramiXEditMedia, reference.media is TelegramMediaImage || reference.media is TelegramMediaFile {
++                    guard let id = nagramiXEditAttachmentId(inputMedia) else { return .fail(.error(.generic)) }
++                    expectedAttachmentId = id
++                } else {
++                    expectedAttachmentId = nil
++                }
++
+                 let request: Signal<Api.Updates, MTRpcError>
+                 if messageId.namespace == Namespaces.Message.WelcomeMessageCloud {
+-                    var welcomeFlags: Int32 = (1 << 0) | (1 << 6) | (1 << 7)
++                    var welcomeFlags: Int32 = (1 << 6) | (1 << 7)
++                    if plainMessage != nil { welcomeFlags |= (1 << 0) }
+                     if apiEntities != nil {
+                         welcomeFlags |= (1 << 1)
+                     }
+@@ -224,9 +289,49 @@ private func requestEditMessageInternal(accountPeerId: PeerId, postbox: Postbox,
+                     if invertMediaAttribute != nil || webpagePreviewAttribute?.leadingPreview == true {
+                         welcomeFlags |= (1 << 5)
+                     }
+-                    request = network.request(Api.functions.ephemeral.editMessage(flags: welcomeFlags, peer: inputPeer, receiverId: .inputUserEmpty, id: messageId.id, message: text, media: inputMedia, entities: apiEntities, replyMarkup: nil, richMessage: apiRichMessage))
++                    request = network.request(Api.functions.ephemeral.editMessage(flags: welcomeFlags, peer: inputPeer, receiverId: .inputUserEmpty, id: messageId.id, message: plainMessage, media: inputMedia, entities: apiEntities, replyMarkup: nil, richMessage: apiRichMessage))
+                 } else {
+-                    request = network.request(Api.functions.messages.editMessage(flags: flags, peer: inputPeer, id: messageId.id, message: text, media: inputMedia, replyMarkup: nil, entities: apiEntities, scheduleDate: effectiveScheduleTime, scheduleRepeatPeriod: effectiveScheduleRepeatPeriod, quickReplyShortcutId: quickReplyShortcutId, richMessage: apiRichMessage))
++                    request = network.request(Api.functions.messages.editMessage(flags: flags, peer: inputPeer, id: messageId.id, message: plainMessage, media: inputMedia, replyMarkup: nil, entities: apiEntities, scheduleDate: effectiveScheduleTime, scheduleRepeatPeriod: effectiveScheduleRepeatPeriod, quickReplyShortcutId: quickReplyShortcutId, richMessage: apiRichMessage))
++                }
++
++                func editedMessage(in messages: [Api.Message]) -> StoreMessage? {
++                    for apiMessage in messages {
++                        if let edited = StoreMessage(apiMessage: apiMessage, accountPeerId: accountPeerId, peerIsForum: peer.isForumOrMonoForum),
++                           case let .Id(id) = edited.id, id.peerId == messageId.peerId, id.id == messageId.id {
++                            return edited
++                        }
++                    }
++                    return nil
++                }
++
++                func confirms(_ article: RichTextMessageAttribute?) -> Bool {
++                    guard let richText, let article, case let .inputRichMessage(uploaded)? = resolvedRichMessage else { return false }
++                    let received = article.fullInstantPage ?? article.instantPage
++                    guard received.isComplete else { return false }
++                    let blocks = uploaded.blocks.map { InstantPageBlock(apiBlock: $0) }
++                    let expected = InstantPage(blocks: blocks, rawMedia: received.rawMedia, isComplete: true, rtl: richText.instantPage.rtl, url: "", views: nil)
++                    let original = chatInputContent(fromInstantPage: richText.instantPage)
++                    let sent = chatInputContent(fromInstantPage: expected)
++                    let actual = chatInputContent(fromInstantPage: received)
++                    return sent.allMedia.count == original.allMedia.count && actual.plainText == original.plainText
++                        && actual == sent
++                }
++
++                func confirmFullEdit() -> Signal<RequestEditMessageResult, RequestEditMessageInternalError> {
++                    guard messageId.namespace == Namespaces.Message.Cloud else { return .single(.done(false)) }
++                    return network.request(Api.functions.messages.getRichMessage(peer: inputPeer, id: messageId.id))
++                    |> map { response -> RequestEditMessageResult in
++                        let messages: [Api.Message]
++                        switch response {
++                        case let .messages(data): messages = data.messages
++                        case let .messagesSlice(data): messages = data.messages
++                        case let .channelMessages(data): messages = data.messages
++                        case .messagesNotModified: return .done(false)
++                        }
++                        let article = editedMessage(in: messages)?.attributes.compactMap { $0 as? RichTextMessageAttribute }.first
++                        return .done(confirms(article))
++                    }
++                    |> mapError { _ in RequestEditMessageInternalError.error(.generic) }
+                 }
+ 
+                 return request
+@@ -254,146 +359,154 @@ private func requestEditMessageInternal(accountPeerId: PeerId, postbox: Postbox,
+                 }
+                 |> mapToSignal { result -> Signal<RequestEditMessageResult, RequestEditMessageInternalError> in
+                     if let result = result {
+-                        return postbox.transaction { transaction -> RequestEditMessageResult in
+-                            var toMedia: Media?
+-                            var toRichText: RichTextMessageAttribute?
+-                            if let message = result.messages.first.flatMap({ StoreMessage(apiMessage: $0, accountPeerId: accountPeerId, peerIsForum: peer.isForumOrMonoForum) }) {
+-                                toMedia = message.media.first
+-                                toRichText = message.attributes.first(where: { $0 is RichTextMessageAttribute }) as? RichTextMessageAttribute
++                        return postbox.transaction { transaction -> (native: Bool, rich: Bool) in
++                            let target = editedMessage(in: result.messages)
++                            let toMedia: Media?
++                            if let id = expectedAttachmentId {
++                                toMedia = nagramiXConfirmedAttachment(id, caption: text, savedText: target?.text, media: target?.media ?? [])
++                            } else {
++                                toMedia = target?.media.first
+                             }
++                            let toRichText = target?.attributes.compactMap { $0 as? RichTextMessageAttribute }.first
+ 
+-                            if case let .update(fromMedia) = media, let toMedia = toMedia {
++                            if case let .update(fromMedia) = nagramiXEditMedia, let toMedia = toMedia {
+                                 applyMediaResourceChanges(from: fromMedia.media, to: toMedia, postbox: postbox, force: true)
+                             }
+-                            if let richText, let toRichText {
++                            let richEditApplied = richText?.instantPage.rawMedia.isEmpty != false || confirms(toRichText)
++                            if let richText, let toRichText, toRichText.instantPage.isComplete, richEditApplied {
+                                 applyMediaResourceChanges(from: richText, to: toRichText, postbox: postbox, force: true)
+                             }
+                             
+-                            switch result {
+-                            case let .updates(updatesData):
+-                                let (updates, users, chats) = (updatesData.updates, updatesData.users, updatesData.chats)
+-                                for update in updates {
+-                                    switch update {
+-                                    case .updateEditMessage(let data):
+-                                        let message = data.message
+-                                        let peers = AccumulatedPeers(transaction: transaction, chats: chats, users: users)
+-                                        updatePeers(transaction: transaction, accountPeerId: accountPeerId, peers: peers)
++                            let (updates, users, chats) = (result.allUpdates, result.users, result.chats)
++                            for update in updates {
++                                switch update {
++                                case .updateEditMessage(let data):
++                                    let message = data.message
++                                    let peers = AccumulatedPeers(transaction: transaction, chats: chats, users: users)
++                                    updatePeers(transaction: transaction, accountPeerId: accountPeerId, peers: peers)
+ 
+-                                        if let message = StoreMessage(apiMessage: message, accountPeerId: accountPeerId, peerIsForum: peer.isForumOrMonoForum), case let .Id(id) = message.id {
+-                                            transaction.updateMessage(id, update: { previousMessage in
+-                                                var updatedFlags = message.flags
+-                                                var updatedLocalTags = message.localTags
+-                                                if previousMessage.localTags.contains(.OutgoingLiveLocation) {
+-                                                    updatedLocalTags.insert(.OutgoingLiveLocation)
+-                                                }
+-                                                if previousMessage.flags.contains(.Incoming) {
+-                                                    updatedFlags.insert(.Incoming)
+-                                                } else {
+-                                                    updatedFlags.remove(.Incoming)
+-                                                }
++                                    if let message = StoreMessage(apiMessage: message, accountPeerId: accountPeerId, peerIsForum: peer.isForumOrMonoForum), case let .Id(id) = message.id {
++                                        transaction.updateMessage(id, update: { previousMessage in
++                                            var updatedFlags = message.flags
++                                            var updatedLocalTags = message.localTags
++                                            if previousMessage.localTags.contains(.OutgoingLiveLocation) {
++                                                updatedLocalTags.insert(.OutgoingLiveLocation)
++                                            }
++                                            if previousMessage.flags.contains(.Incoming) {
++                                                updatedFlags.insert(.Incoming)
++                                            } else {
++                                                updatedFlags.remove(.Incoming)
++                                            }
+ 
+-                                                var updatedMedia = message.media
+-                                                if let previousPaidContent = previousMessage.media.first(where: { $0 is TelegramMediaPaidContent }) as? TelegramMediaPaidContent, case .full = previousPaidContent.extendedMedia.first {
+-                                                    updatedMedia = previousMessage.media
+-                                                }
++                                            var updatedMedia = message.media
++                                            if let previousPaidContent = previousMessage.media.first(where: { $0 is TelegramMediaPaidContent }) as? TelegramMediaPaidContent, case .full = previousPaidContent.extendedMedia.first {
++                                                updatedMedia = previousMessage.media
++                                            }
+ 
+-                                                return .update(message.withUpdatedLocalTags(updatedLocalTags).withUpdatedFlags(updatedFlags).withUpdatedMedia(updatedMedia))
+-                                            })
+-                                        }
+-                                    case .updateNewMessage(let data):
+-                                        let message = data.message
+-                                        let peers = AccumulatedPeers(transaction: transaction, chats: chats, users: users)
+-                                        updatePeers(transaction: transaction, accountPeerId: accountPeerId, peers: peers)
++                                            return .update(message.withUpdatedLocalTags(updatedLocalTags).withUpdatedFlags(updatedFlags).withUpdatedMedia(updatedMedia))
++                                        })
++                                    }
++                                case .updateNewMessage(let data):
++                                    let message = data.message
++                                    let peers = AccumulatedPeers(transaction: transaction, chats: chats, users: users)
++                                    updatePeers(transaction: transaction, accountPeerId: accountPeerId, peers: peers)
+ 
+-                                        if let message = StoreMessage(apiMessage: message, accountPeerId: accountPeerId, peerIsForum: peer.isForumOrMonoForum), case let .Id(id) = message.id {
+-                                            transaction.updateMessage(id, update: { previousMessage in
+-                                                var updatedFlags = message.flags
+-                                                var updatedLocalTags = message.localTags
+-                                                if previousMessage.localTags.contains(.OutgoingLiveLocation) {
+-                                                    updatedLocalTags.insert(.OutgoingLiveLocation)
+-                                                }
+-                                                if previousMessage.flags.contains(.Incoming) {
+-                                                    updatedFlags.insert(.Incoming)
+-                                                } else {
+-                                                    updatedFlags.remove(.Incoming)
+-                                                }
++                                    if let message = StoreMessage(apiMessage: message, accountPeerId: accountPeerId, peerIsForum: peer.isForumOrMonoForum), case let .Id(id) = message.id {
++                                        transaction.updateMessage(id, update: { previousMessage in
++                                            var updatedFlags = message.flags
++                                            var updatedLocalTags = message.localTags
++                                            if previousMessage.localTags.contains(.OutgoingLiveLocation) {
++                                                updatedLocalTags.insert(.OutgoingLiveLocation)
++                                            }
++                                            if previousMessage.flags.contains(.Incoming) {
++                                                updatedFlags.insert(.Incoming)
++                                            } else {
++                                                updatedFlags.remove(.Incoming)
++                                            }
+ 
+-                                                var updatedMedia = message.media
+-                                                if let previousPaidContent = previousMessage.media.first(where: { $0 is TelegramMediaPaidContent }) as? TelegramMediaPaidContent, case .full = previousPaidContent.extendedMedia.first {
+-                                                    updatedMedia = previousMessage.media
+-                                                }
++                                            var updatedMedia = message.media
++                                            if let previousPaidContent = previousMessage.media.first(where: { $0 is TelegramMediaPaidContent }) as? TelegramMediaPaidContent, case .full = previousPaidContent.extendedMedia.first {
++                                                updatedMedia = previousMessage.media
++                                            }
+ 
+-                                                return .update(message.withUpdatedLocalTags(updatedLocalTags).withUpdatedFlags(updatedFlags).withUpdatedMedia(updatedMedia))
+-                                            })
+-                                        }
+-                                    case .updateEditChannelMessage(let data):
+-                                        let message = data.message
+-                                        let peers = AccumulatedPeers(transaction: transaction, chats: chats, users: users)
+-                                        updatePeers(transaction: transaction, accountPeerId: accountPeerId, peers: peers)
++                                            return .update(message.withUpdatedLocalTags(updatedLocalTags).withUpdatedFlags(updatedFlags).withUpdatedMedia(updatedMedia))
++                                        })
++                                    }
++                                case .updateEditChannelMessage(let data):
++                                    let message = data.message
++                                    let peers = AccumulatedPeers(transaction: transaction, chats: chats, users: users)
++                                    updatePeers(transaction: transaction, accountPeerId: accountPeerId, peers: peers)
+ 
+-                                        if let message = StoreMessage(apiMessage: message, accountPeerId: accountPeerId, peerIsForum: peer.isForumOrMonoForum), case let .Id(id) = message.id {
+-                                            transaction.updateMessage(id, update: { previousMessage in
+-                                                var updatedFlags = message.flags
+-                                                var updatedLocalTags = message.localTags
+-                                                if previousMessage.localTags.contains(.OutgoingLiveLocation) {
+-                                                    updatedLocalTags.insert(.OutgoingLiveLocation)
+-                                                }
+-                                                if previousMessage.flags.contains(.Incoming) {
+-                                                    updatedFlags.insert(.Incoming)
+-                                                } else {
+-                                                    updatedFlags.remove(.Incoming)
+-                                                }
++                                    if let message = StoreMessage(apiMessage: message, accountPeerId: accountPeerId, peerIsForum: peer.isForumOrMonoForum), case let .Id(id) = message.id {
++                                        transaction.updateMessage(id, update: { previousMessage in
++                                            var updatedFlags = message.flags
++                                            var updatedLocalTags = message.localTags
++                                            if previousMessage.localTags.contains(.OutgoingLiveLocation) {
++                                                updatedLocalTags.insert(.OutgoingLiveLocation)
++                                            }
++                                            if previousMessage.flags.contains(.Incoming) {
++                                                updatedFlags.insert(.Incoming)
++                                            } else {
++                                                updatedFlags.remove(.Incoming)
++                                            }
+ 
+-                                                var updatedMedia = message.media
+-                                                if let previousPaidContent = previousMessage.media.first(where: { $0 is TelegramMediaPaidContent }) as? TelegramMediaPaidContent, case .full = previousPaidContent.extendedMedia.first {
+-                                                    updatedMedia = previousMessage.media
+-                                                }
++                                            var updatedMedia = message.media
++                                            if let previousPaidContent = previousMessage.media.first(where: { $0 is TelegramMediaPaidContent }) as? TelegramMediaPaidContent, case .full = previousPaidContent.extendedMedia.first {
++                                                updatedMedia = previousMessage.media
++                                            }
+ 
+-                                                return .update(message.withUpdatedLocalTags(updatedLocalTags).withUpdatedFlags(updatedFlags).withUpdatedMedia(updatedMedia))
+-                                            })
+-                                        }
+-                                    case .updateNewChannelMessage(let data):
+-                                        let message = data.message
+-                                        let peers = AccumulatedPeers(transaction: transaction, chats: chats, users: users)
+-                                        updatePeers(transaction: transaction, accountPeerId: accountPeerId, peers: peers)
+-                                        
+-                                        if let message = StoreMessage(apiMessage: message, accountPeerId: accountPeerId, peerIsForum: peer.isForumOrMonoForum), case let .Id(id) = message.id {
+-                                            transaction.updateMessage(id, update: { previousMessage in
+-                                                var updatedFlags = message.flags
+-                                                var updatedLocalTags = message.localTags
+-                                                if previousMessage.localTags.contains(.OutgoingLiveLocation) {
+-                                                    updatedLocalTags.insert(.OutgoingLiveLocation)
+-                                                }
+-                                                if previousMessage.flags.contains(.Incoming) {
+-                                                    updatedFlags.insert(.Incoming)
+-                                                } else {
+-                                                    updatedFlags.remove(.Incoming)
+-                                                }
+-                                                
+-                                                var updatedMedia = message.media
+-                                                if let previousPaidContent = previousMessage.media.first(where: { $0 is TelegramMediaPaidContent }) as? TelegramMediaPaidContent, case .full = previousPaidContent.extendedMedia.first {
+-                                                    updatedMedia = previousMessage.media
+-                                                }
+-                                                
+-                                                return .update(message.withUpdatedLocalTags(updatedLocalTags).withUpdatedFlags(updatedFlags).withUpdatedMedia(updatedMedia))
+-                                            })
+-                                        }
+-                                    default:
+-                                        break
++                                            return .update(message.withUpdatedLocalTags(updatedLocalTags).withUpdatedFlags(updatedFlags).withUpdatedMedia(updatedMedia))
++                                        })
+                                     }
++                                case .updateNewChannelMessage(let data):
++                                    let message = data.message
++                                    let peers = AccumulatedPeers(transaction: transaction, chats: chats, users: users)
++                                    updatePeers(transaction: transaction, accountPeerId: accountPeerId, peers: peers)
++                                    
++                                    if let message = StoreMessage(apiMessage: message, accountPeerId: accountPeerId, peerIsForum: peer.isForumOrMonoForum), case let .Id(id) = message.id {
++                                        transaction.updateMessage(id, update: { previousMessage in
++                                            var updatedFlags = message.flags
++                                            var updatedLocalTags = message.localTags
++                                            if previousMessage.localTags.contains(.OutgoingLiveLocation) {
++                                                updatedLocalTags.insert(.OutgoingLiveLocation)
++                                            }
++                                            if previousMessage.flags.contains(.Incoming) {
++                                                updatedFlags.insert(.Incoming)
++                                            } else {
++                                                updatedFlags.remove(.Incoming)
++                                            }
++                                            
++                                            var updatedMedia = message.media
++                                            if let previousPaidContent = previousMessage.media.first(where: { $0 is TelegramMediaPaidContent }) as? TelegramMediaPaidContent, case .full = previousPaidContent.extendedMedia.first {
++                                                updatedMedia = previousMessage.media
++                                            }
++                                            
++                                            return .update(message.withUpdatedLocalTags(updatedLocalTags).withUpdatedFlags(updatedFlags).withUpdatedMedia(updatedMedia))
++                                        })
++                                    }
++                                default:
++                                    break
+                                 }
+-                            default:
+-                                break
+                             }
+                             
+                             stateManager.addUpdates(result)
+                             
+-                            return .done(true)
++                            return (expectedAttachmentId == nil || toMedia != nil, richEditApplied)
+                         }
+-                        |> mapError { _ -> RequestEditMessageInternalError in
++                        |> mapError { _ -> RequestEditMessageInternalError in }
++                        |> mapToSignal { confirmation -> Signal<RequestEditMessageResult, RequestEditMessageInternalError> in
++                            guard confirmation.native else { return .single(.done(false)) }
++                            if !confirmation.rich { return confirmFullEdit() }
++                            return .single(.done(true))
+                         }
+                     } else {
+-                        return .single(.done(false))
++                        // Only MESSAGE_NOT_MODIFIED takes this branch. A rich retry still verifies the saved document.
++                        if let id = expectedAttachmentId {
++                            let saved = nagramiXConfirmedAttachment(id, caption: text, savedText: message.text, media: message.media)
++                            guard saved != nil else { return .single(.done(false)) }
++                        }
++                        if let richText, !richText.instantPage.rawMedia.isEmpty { return confirmFullEdit() }
++                        return .single(.done(true))
+                     }
+                 }
+             } else {
+diff --git a/submodules/TelegramUI/Components/RichTextAttachmentScreen/Sources/RichTextAttachmentScreen.swift b/submodules/TelegramUI/Components/RichTextAttachmentScreen/Sources/RichTextAttachmentScreen.swift
+index 406ef4c9fcedb1512537c7ccba0afd19ec1e5b99..d7e952513df3e27589443079b9cacb04b7ad8ccc 100644
+--- a/submodules/TelegramUI/Components/RichTextAttachmentScreen/Sources/RichTextAttachmentScreen.swift
++++ b/submodules/TelegramUI/Components/RichTextAttachmentScreen/Sources/RichTextAttachmentScreen.swift
+@@ -1,4 +1,6 @@
+ import Foundation
++import NagramiXCore
++import ChatEntityKeyboardInputNode
+ import UIKit
+ import Display
+ import ComponentFlow
+@@ -256,6 +258,68 @@ public final class RichTextAttachmentScreenSendContextActions {
+     }
+ }
+ 
++// Toolbar attachments belong before the post body, independent of the text caret.
++private func nagramiXLeadingAttachmentDocument(_ items: [(mediaID: String, naturalSize: CGSize, kind: MediaKind, caption: [TextRun])]) -> Document {
++    guard !items.isEmpty else { return Document() }
++    let mediaItems = items.map { item in
++        MediaItem(mediaID: item.mediaID, kind: item.kind, naturalSize: Size2D(width: Double(item.naturalSize.width), height: Double(item.naturalSize.height)))
++    }
++    return Document(blocks: [.media(MediaBlock(id: BlockID.generate(), items: mediaItems, caption: items.count == 1 ? items[0].caption : []))])
++}
++
++/// Every `mediaID` the document references, including inside tables, quotes and details.
++private func mediaIDs(in blocks: [Block], into result: inout [String]) {
++    for block in blocks {
++        switch block {
++        case let .media(mediaBlock):
++            for item in mediaBlock.items {
++                result.append(item.mediaID)
++            }
++        case let .blockQuote(quote):
++            mediaIDs(in: quote.children, into: &result)
++        case let .details(details):
++            mediaIDs(in: details.children, into: &result)
++        case let .table(table):
++            for row in table.rows {
++                for cell in row.cells {
++                    mediaIDs(in: cell.blocks, into: &result)
++                }
++            }
++        case .paragraph, .code, .pullQuote, .buttonRow:
++            break
++        }
++    }
++}
++
++public func nagramiXDocumentMediaIDs(_ document: RichTextAttachmentScreen.Document) -> [String] {
++    var ids: [String] = []
++    mediaIDs(in: document.blocks, into: &ids)
++    return ids
++}
++
++// A native caption must not lose unresolved media or article-only formatting in the bridge.
++public func nagramiXDocumentUsesNativeCaption(_ document: RichTextAttachmentScreen.Document, media: [String: EngineMedia], sendWithoutFormatting: Bool) -> Bool {
++    return document.blocks.allSatisfy { block in
++        switch block {
++        case let .media(value):
++            return !value.items.isEmpty && value.items.allSatisfy { media[$0.mediaID] != nil }
++        case let .paragraph(value):
++            guard sendWithoutFormatting || (value.style == .body && value.list == nil) else { return false }
++            return sendWithoutFormatting || value.runs.allSatisfy {
++                // Highlight has a rich .marked wire representation; display font metrics do not.
++                return $0.attributes.highlight == nil && $0.attributes.formula == nil && $0.attributes.button == nil
++            }
++        case let .code(value):
++            return sendWithoutFormatting || value.runs.allSatisfy {
++                // Highlight has a rich .marked wire representation; display font metrics do not.
++                return $0.attributes.highlight == nil && $0.attributes.formula == nil && $0.attributes.button == nil
++            }
++        default:
++            return false
++        }
++    }
++}
++
+ public class RichTextAttachmentScreen: ViewControllerComponentContainer, AttachmentContainable {
+     public typealias Document = RichTextEditorCoreDocument
+     
+@@ -407,6 +471,7 @@ public class RichTextAttachmentScreen: ViewControllerComponentContainer, Attachm
+         guard let componentView = self.node.hostView.componentView as? RichTextAttachmentScreenComponent.View else {
+             return
+         }
++        guard componentView.hasResolvedDocumentMedia else { return }
+         if !componentView.requiresTextFallback && !componentView.isSendRichFormattingLocked {
+             self.complete(withoutFormatting: false)
+             return
+@@ -427,12 +492,12 @@ public class RichTextAttachmentScreen: ViewControllerComponentContainer, Attachm
+                 }
+             }))
+         }
+-        actions.append(contentsOf: [
+-            TextAlertAction(type: .genericAction, title: strings.RichText_SendWithoutFormatting, action: { [weak self] in
++        if nagramiXDocumentMediaIDs(componentView.currentDocument).isEmpty || (!componentView.isSecretChat && componentView.canSendNativeCaption(withoutFormatting: true)) {
++            actions.append(TextAlertAction(type: .genericAction, title: strings.RichText_SendWithoutFormatting, action: { [weak self] in
+                 self?.complete(withoutFormatting: true)
+-            }),
+-            TextAlertAction(type: .genericAction, title: strings.Common_Cancel, action: {})
+-        ])
++            }))
++        }
++        actions.append(TextAlertAction(type: .genericAction, title: strings.Common_Cancel, action: {}))
+         let explanation = componentView.isSecretChat ? "Secret Chats can send text and inline formatting from this message." : strings.RichText_RemoveFormattingText //TODOLANG
+         let controller = textAlertController(context: self.context, title: strings.RichText_RemoveFormattingTitle, text: explanation, actions: actions, actionLayout: .vertical)
+         self.present(controller, in: .window(.root))
+@@ -443,6 +508,7 @@ public class RichTextAttachmentScreen: ViewControllerComponentContainer, Attachm
+             self.dismiss()
+             return
+         }
++        guard componentView.hasResolvedDocumentMedia else { return }
+         if componentView.isSecretChat {
+             let content = chatInputContent(fromDocument: componentView.currentDocument, media: componentView.currentMedia, emojiFiles: componentView.currentEmojiFiles)
+             let inputText = entityPreservingFallbackAttributedString(from: content, preserveCustomEmoji: { _, _ in false })
+@@ -636,6 +702,167 @@ final class RichTextAttachmentScreenComponent: Component {
+         // known. It is replaced BEFORE any configuration or `addSubview`, and never after: the flag is
+         // read once, so the editor cannot change identity mid-session with a live document in it.
+         private var editor: any RichTextEditor = RichTextEditorView()
++        private var nagramiXFormattingActive = false
++        private var nagramiXFormattingPanel: NagramiXFormattingKeyboard?
++        private var nagramiXFormattingInputView: UIView?
++        private var nagramiXFormattingObserver: NSObjectProtocol?
++        private var nagramiXInputGeometry = NagramiXExpandedInputGeometry()
++        private var nagramiXPanelAnimation = NagramiXExpandedPanelAnimation()
++        private let nagramiXFormattingPresentation = NagramiXExpandedPanelPresentation()
++
++        private func nagramiXBeginKeyboardHandoff() {
++            guard viewTreeContainsFirstResponder(view: self.editor),
++                  let generation = self.nagramiXInputGeometry.beginKeyboardHandoff() else { return }
++            // A hardware/floating keyboard may never send a full-height frame.
++            // An old completion cannot finish a newer switch or a resized layout.
++            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
++                guard let self, self.nagramiXInputGeometry.expireHandoff(generation) else { return }
++                self.nagramiXRequestInputPanelLayout()
++            }
++        }
++
++        private func nagramiXRequestInputPanelLayout() {
++            self.componentState?.updated(transition: UIAccessibility.isReduceMotionEnabled ? .immediate : .spring(duration: 0.4))
++        }
++
++        private func nagramiXSetFormattingMode(_ active: Bool, restoringKeyboard: Bool = true, notifyLayout: Bool = true) {
++            guard active != self.nagramiXFormattingActive else { return }
++            guard !active || NagramiXFormattingSettings.enabled else { return }
++            self.nagramiXFormattingActive = active
++            if active {
++                self.nagramiXInputGeometry.cancelHandoff()
++                self.emojiKeyboard?.setEmojiMode(false, preserveInputView: true, notifyLayout: false)
++                let placeholder = self.emojiKeyboard?.nagramiXEmptyInputView ?? EmptyInputView()
++                self.nagramiXFormattingInputView = placeholder
++                if self.editor.customInputView !== placeholder {
++                    self.editor.customInputView = placeholder
++                }
++                _ = self.editor.becomeFirstResponder()
++            } else {
++                if restoringKeyboard, let owned = self.nagramiXFormattingInputView, self.editor.customInputView === owned {
++                    self.nagramiXBeginKeyboardHandoff()
++                    self.editor.customInputView = nil
++                }
++                self.nagramiXFormattingInputView = nil
++            }
++            if notifyLayout { self.nagramiXRequestInputPanelLayout() }
++        }
++
++        private func nagramiXToggleFormatting() {
++            self.nagramiXSetFormattingMode(!self.nagramiXFormattingActive)
++        }
++
++        private func nagramiXToggleEmoji() {
++            if self.nagramiXFormattingActive {
++                self.nagramiXSetFormattingMode(false, restoringKeyboard: false, notifyLayout: false)
++            }
++            if self.emojiKeyboard?.isEmojiMode != true {
++                self.nagramiXInputGeometry.cancelHandoff()
++            }
++            self.emojiKeyboard?.toggle()
++        }
++
++        private func nagramiXExpandedHasContent() -> Bool {
++            let blocks = self.editor.document.blocks
++            guard blocks.count <= 1 else { return true }
++            guard let block = blocks.first else { return false }
++            switch block {
++            case let .paragraph(value): return !value.text.isEmpty
++            case let .code(value): return !value.text.isEmpty
++            case let .pullQuote(value): return !value.text.isEmpty
++            case .media, .table, .blockQuote, .details, .buttonRow: return true
++            }
++        }
++
++        private func nagramiXExpandedFormattingAvailable(_ action: NagramiXFormattingAction) -> Bool {
++            guard self.nagramiXFormattingActive, NagramiXFormattingSettings.enabled else { return false }
++            let state = self.editor.currentState()
++            guard state.hasSelection, action != .date else { return false }
++            if action == .spoiler && state.code { return false }
++            if action == .monospace && state.spoiler { return false }
++            return true
++        }
++
++        private func nagramiXApplyExpandedFormatting(_ action: NagramiXFormattingAction) {
++            guard self.nagramiXExpandedFormattingAvailable(action) else { return }
++            switch action {
++            case .quote: self.editor.wrapInBlockQuote()
++            case .spoiler: self.editor.toggleSpoiler()
++            case .bold: self.editor.toggleBold()
++            case .italic: self.editor.toggleItalic()
++            case .monospace: self.editor.toggleInlineCode()
++            case .link:
++                self.nagramiXSetFormattingMode(false)
++                self.presentLinkPrompt()
++            case .date: break
++            case .strikethrough: self.editor.toggleStrikethrough()
++            case .underline: self.editor.toggleUnderline()
++            case .code: self.editor.makeCodeBlock()
++            }
++        }
++
++        private func nagramiXApplyExpandedExtra(_ action: NagramiXFormattingKeyboard.ExtraAction) {
++            guard self.nagramiXFormattingActive, NagramiXFormattingSettings.enabled else { return }
++            switch action {
++            case .pullQuote:
++                guard self.editor.currentState().hasSelection else { return }
++                self.editor.makePullQuote()
++            case .selectAll:
++                guard self.nagramiXExpandedHasContent() else { return }
++                self.editor.selectAll()
++            }
++        }
++
++        private func nagramiXUpdateFormattingPanel(availableSize: CGSize, height: CGFloat, environment: ViewControllerComponentContainer.Environment, transition: ComponentTransition) {
++            guard self.nagramiXFormattingActive, NagramiXFormattingSettings.enabled, height > 0 else {
++                if let panel = self.nagramiXFormattingPanel {
++                    let frame = CGRect(origin: CGPoint(x: 0, y: availableSize.height - panel.bounds.height), size: panel.bounds.size)
++                    self.nagramiXFormattingPresentation.update(view: panel, frame: frame, size: availableSize, visible: false, transition: transition, reduceMotion: UIAccessibility.isReduceMotionEnabled)
++                }
++                return
++            }
++            let strings = environment.strings
++            let panel: NagramiXFormattingKeyboard
++            if let current = self.nagramiXFormattingPanel {
++                panel = current
++            } else {
++                panel = NagramiXFormattingKeyboard(title: strings.nagramiXFormattingPanelTitle, height: height)
++                panel.layer.cornerRadius = 30.0
++                panel.layer.cornerCurve = .continuous
++                panel.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
++                panel.clipsToBounds = true
++                panel.action = { [weak self] in self?.nagramiXApplyExpandedFormatting($0) }
++                panel.extraAction = { [weak self] in self?.nagramiXApplyExpandedExtra($0) }
++                panel.frame = CGRect(x: 0, y: availableSize.height, width: availableSize.width, height: height)
++                panel.isHidden = true
++                self.nagramiXFormattingPanel = panel
++                self.addSubview(panel)
++            }
++            let state = self.editor.currentState()
++            let labels: [(NagramiXFormattingAction, String, String, String, Bool)] = [
++                (.quote, strings.TextFormat_Quote, strings.TextFormat_Quote, "text.quote", state.blockQuoteDepth > 0),
++                (.spoiler, strings.nagramiXFormattingSpoilerShort, strings.TextFormat_Spoiler, "eye.slash", state.spoiler),
++                (.bold, strings.TextFormat_Bold, strings.TextFormat_Bold, "bold", state.bold),
++                (.italic, strings.TextFormat_Italic, strings.TextFormat_Italic, "italic", state.italic),
++                (.monospace, strings.nagramiXFormattingMonospaceShort, strings.TextFormat_Monospace, "textformat.abc", state.code),
++                (.link, strings.TextFormat_Link, strings.TextFormat_Link, "link", state.link != nil),
++                (.date, strings.TextFormat_Date, strings.TextFormat_Date, "calendar.badge.clock", false),
++                (.strikethrough, strings.nagramiXFormattingStrikethroughShort, strings.TextFormat_Strikethrough, "strikethrough", state.strikethrough),
++                (.underline, strings.nagramiXFormattingUnderlineShort, strings.TextFormat_Underline, "underline", state.underline),
++                (.code, strings.TextFormat_Code, strings.TextFormat_Code, "chevron.left.forwardslash.chevron.right", state.isCodeBlock)
++            ]
++            panel.updateHeight(height)
++            let accent = environment.theme.chat.inputPanel.panelControlAccentColor
++            panel.update(title: strings.nagramiXFormattingPanelTitle, items: labels.map { action, title, full, symbol, selected in
++                NagramiXFormattingKeyboard.Item(action: action, title: title, accessibilityTitle: full, symbol: symbol,
++                    enabled: self.nagramiXExpandedFormattingAvailable(action), selected: selected)
++            }, appearance: environment.theme.rootController.keyboardColor.keyboardAppearance, accent: accent)
++            panel.updateExtras([
++                .init(action: .pullQuote, title: strings.RichText_MenuPullquote, enabled: state.hasSelection, selected: state.isPullQuote),
++                .init(action: .selectAll, title: strings.nagramiXFormattingSelectAll, enabled: self.nagramiXExpandedHasContent(), selected: false)
++            ], accent: accent)
++            self.nagramiXFormattingPresentation.update(view: panel, frame: CGRect(x: 0, y: availableSize.height - height, width: availableSize.width, height: height), size: availableSize, visible: true, transition: transition, reduceMotion: UIAccessibility.isReduceMotionEnabled)
++        }
+         // Frosted fade at the screen top (mirrors ComposePollScreen) — scrolling content dissolves into the
+         // nav region. Overlaid above the editor; the nav buttons live in the separate over-nav container.
+         private let topEdgeEffectView = EdgeEffectView()
+@@ -655,35 +882,12 @@ final class RichTextAttachmentScreenComponent: Component {
+         private var preuploadObservers: [EngineMedia.Id: Disposable] = [:]
+ 
+         deinit {
++            if let observer = self.nagramiXFormattingObserver { NotificationCenter.default.removeObserver(observer) }
+             for (_, disposable) in self.preuploadObservers {
+                 disposable.dispose()
+             }
+         }
+ 
+-        /// Every `mediaID` the document references, including inside tables, quotes and details.
+-        private static func mediaIDs(in blocks: [Block], into result: inout [String]) {
+-            for block in blocks {
+-                switch block {
+-                case let .media(mediaBlock):
+-                    for item in mediaBlock.items {
+-                        result.append(item.mediaID)
+-                    }
+-                case let .blockQuote(quote):
+-                    mediaIDs(in: quote.children, into: &result)
+-                case let .details(details):
+-                    mediaIDs(in: details.children, into: &result)
+-                case let .table(table):
+-                    for row in table.rows {
+-                        for cell in row.cells {
+-                            mediaIDs(in: cell.blocks, into: &result)
+-                        }
+-                    }
+-                case .paragraph, .code, .pullQuote, .buttonRow:
+-                    break
+-                }
+-            }
+-        }
+-
+         /// Bring the set of uploading media in line with what the document currently references,
+         /// and (re)bind a progress subscription for each. Cheap enough to run on every edit: it is a
+         /// walk of the block tree plus dictionary work, no conversion.
+@@ -692,8 +896,7 @@ final class RichTextAttachmentScreenComponent: Component {
+                 return
+             }
+ 
+-            var ids: [String] = []
+-            Self.mediaIDs(in: self.editor.document.blocks, into: &ids)
++            let ids = nagramiXDocumentMediaIDs(self.editor.document)
+ 
+             var media: [EngineMedia] = []
+             var live = Set<EngineMedia.Id>()
+@@ -781,6 +984,17 @@ final class RichTextAttachmentScreenComponent: Component {
+             return self.emojiKeyboard?.currentEmojiFiles ?? [:]
+         }
+ 
++        var hasResolvedDocumentMedia: Bool {
++            return nagramiXDocumentMediaIDs(self.currentDocument).allSatisfy { self.currentMedia[$0] != nil }
++        }
++
++        func canSendNativeCaption(withoutFormatting: Bool) -> Bool {
++            guard let component = self.component, !self.currentMedia.isEmpty,
++                  nagramiXDocumentUsesNativeCaption(self.currentDocument, media: self.currentMedia, sendWithoutFormatting: withoutFormatting) else { return false }
++            let content = chatInputContent(fromDocument: self.currentDocument, media: self.currentMedia, emojiFiles: self.currentEmojiFiles)
++            return nagramiXComposerCaptionMedia(content, maxCaptionLength: min(4096, Int(component.context.userLimits.maxCaptionLength)), sendWithoutFormatting: withoutFormatting) != nil
++        }
++
+         var isSecretChat: Bool {
+             return self.component?.preuploadPeerId?.namespace == Namespaces.Peer.SecretChat
+         }
+@@ -794,7 +1008,7 @@ final class RichTextAttachmentScreenComponent: Component {
+         }
+ 
+         var isSendRichFormattingLocked: Bool {
+-            guard let component = self.component, !self.isSecretChat, !component.context.isPremium else {
++            guard let component = self.component, !self.isSecretChat, !component.context.isPremium, !self.canSendNativeCaption(withoutFormatting: false) else {
+                 return false
+             }
+             let content = chatInputContent(fromDocument: self.currentDocument, media: self.currentMedia, emojiFiles: self.currentEmojiFiles)
+@@ -880,7 +1094,7 @@ final class RichTextAttachmentScreenComponent: Component {
+                         kind = .image
+                         naturalSize = image.representations.last?.dimensions.cgSize ?? CGSize(width: 1, height: 1)
+                     case let .file(fileReference):
+-                        let file = fileReference.media
++                        let file = fileReference.media.withUpdatedPartialReference(fileReference.partial ?? fileReference.media.partialReference)
+                         if file.isVideo {
+                             media = .file(file)
+                             kind = .video
+@@ -930,23 +1144,10 @@ final class RichTextAttachmentScreenComponent: Component {
+                 location: true
+             )) { [weak self] items in
+                 guard let self else { return }
+-                if items.count == 1 {
+-                    let item = items[0]
+-                    self.editor.insertMedia(mediaID: item.mediaID, naturalSize: item.naturalSize, kind: item.kind, caption: item.caption)
+-                } else if items.count >= 2 {
+-                    // Multi-select only ever surfaces photos/videos (the gallery tab is the only
+-                    // multiselect-enabled source; music/location are single). So a >=2 batch is always a
+-                    // valid photo/video album -> one mosaic MediaBlock, inserted as one undo step.
+-                    let mediaItems = items.map { item in
+-                        MediaItem(
+-                            mediaID: item.mediaID,
+-                            kind: item.kind,
+-                            naturalSize: Size2D(width: Double(item.naturalSize.width), height: Double(item.naturalSize.height))
+-                        )
+-                    }
+-                    let block = MediaBlock(id: BlockID.generate(), items: mediaItems)
+-                    self.editor.insertDocument(Document(blocks: [.media(block)]))
+-                }
++                guard !items.isEmpty else { return }
++                // Use the editor's structural command (one undo step), not its
++                // document setter or a caret-dependent insertion.
++                self.editor.replaceRange(from: 0, to: 0, with: nagramiXLeadingAttachmentDocument(items))
+             }
+         }
+ 
+@@ -1535,6 +1736,16 @@ final class RichTextAttachmentScreenComponent: Component {
+             let environment = environment[EnvironmentType.self].value
+             self.componentState = state
+             self.environment = environment
++            if self.nagramiXFormattingObserver == nil {
++                self.nagramiXFormattingObserver = NotificationCenter.default.addObserver(forName: NagramiXFormattingSettings.changedNotification, object: nil, queue: .main) { [weak self] _ in
++                    guard let self else { return }
++                    if !NagramiXFormattingSettings.enabled && self.nagramiXFormattingActive {
++                        self.nagramiXSetFormattingMode(false)
++                    } else {
++                        self.componentState?.updated(transition: .spring(duration: 0.4))
++                    }
++                }
++            }
+ 
+             self.isUpdating = true
+             defer { self.isUpdating = false }
+@@ -1695,9 +1906,11 @@ final class RichTextAttachmentScreenComponent: Component {
+                 // so any media referenced by the initial document resolves on first layout.
+                 self.attachedMedia = initialMedia
+ 
+-                let emojiKeyboard = RichTextEmojiKeyboardController(context: component.context, editor: editor, requestLayout: { [weak self] in
++                let emojiKeyboard = RichTextEmojiKeyboardController(context: component.context, editor: editor, willRestoreKeyboard: { [weak self] in
++                    self?.nagramiXBeginKeyboardHandoff()
++                }, requestLayout: { [weak self] in
+                     guard let self, !self.isUpdating else { return }
+-                    self.componentState?.updated(transition: .spring(duration: 0.4))
++                    self.nagramiXRequestInputPanelLayout()
+                 })
+                 self.emojiKeyboard = emojiKeyboard
+                 // Seed the keyboard's file store with the files of any custom emoji the initial document
+@@ -2069,7 +2282,15 @@ final class RichTextAttachmentScreenComponent: Component {
+             
+             self.backgroundColor = environment.theme.actionSheet.opaqueItemBackgroundColor
+ 
+-            let emojiPanelHeight = self.emojiKeyboard?.updatePanel(container: self, availableSize: availableSize, environment: environment, transition: transition) ?? 0.0
++            let customInputActive = self.nagramiXFormattingActive || self.emojiKeyboard?.isEmojiMode == true
++            self.nagramiXInputGeometry.update(size: availableSize, inputHeight: environment.inputHeight, safeBottom: environment.safeInsets.bottom, standardInputHeight: environment.deviceMetrics.standardInputHeight(inLandscape: availableSize.width > availableSize.height), customInputActive: customInputActive, focused: viewTreeContainsFirstResponder(view: self.editor), systemInputActive: self.editor.customInputView == nil)
++            let panelMode: NagramiXExpandedPanelAnimation.Mode = self.nagramiXFormattingActive ? .formatting : (self.emojiKeyboard?.isEmojiMode == true ? .emoji : .keyboard)
++            let panelTransition = self.nagramiXPanelAnimation.resolve(mode: panelMode, size: availableSize, transition: transition, reduceMotion: UIAccessibility.isReduceMotionEnabled)
++            let emojiPanelHeight = self.emojiKeyboard?.updatePanel(container: self, availableSize: availableSize, environment: environment, transition: panelTransition, measureOnly: self.nagramiXFormattingActive, standardInputHeight: self.nagramiXInputGeometry.customInputHeight) ?? 0.0
++            if customInputActive {
++                self.nagramiXInputGeometry.recordCustomPanelHeight(emojiPanelHeight, safeBottom: environment.safeInsets.bottom)
++            }
++            self.nagramiXUpdateFormattingPanel(availableSize: availableSize, height: emojiPanelHeight, environment: environment, transition: panelTransition)
+             let editorTop = environment.navigationHeight
+             let editorFrame = CGRect(x: environment.safeInsets.left, y: 0.0,
+                                      width: availableSize.width - environment.safeInsets.left - environment.safeInsets.right,
+@@ -2210,17 +2431,21 @@ final class RichTextAttachmentScreenComponent: Component {
+                 }
+                 barActions.append(RichTextActionBarComponent.Action(
+                     id: AnyHashable("emoji"), icon: "RichText/ToolEmoji",
+-                    action: { [weak self] _ in self?.emojiKeyboard?.toggle() },
++                    action: { [weak self] _ in self?.nagramiXToggleEmoji() },
+                     isSelected: self.emojiKeyboard?.isEmojiMode ?? false
+                 ))
+             }
+             
+-            let tabBarBottomInset = max(environment.inputHeight, emojiPanelHeight, environment.additionalInsets.bottom)
+-            
+-            var sideInset: CGFloat = 12.0
+-            if tabBarBottomInset <= 28.0 {
+-                sideInset = 20.0
++            if NagramiXFormattingSettings.enabled {
++                let index = barActions.firstIndex(where: { $0.id == AnyHashable("emoji") }) ?? barActions.endIndex
++                barActions.insert(RichTextActionBarComponent.Action(
++                    id: AnyHashable("nagramixFormatting"), icon: self.nagramiXFormattingActive ? "nagramix:keyboard" : "nagramix:textformat",
++                    action: { [weak self] _ in self?.nagramiXToggleFormatting() }, isSelected: false,
++                    accessibilityLabel: self.nagramiXFormattingActive ? environment.strings.nagramiXFormattingKeyboard : environment.strings.nagramiXQuickFormatting
++                ), at: index)
+             }
++            // Keep the action row aligned while switching input modes.
++            let sideInset: CGFloat = 20.0
+             
+             let actionBarSpacing: CGFloat = 6.0
+             
+@@ -2344,7 +2569,7 @@ final class RichTextAttachmentScreenComponent: Component {
+             }
+             let aiButtonWidth = aiButtonSize.width > 0 ? aiButtonSize.width + actionBarSpacing : 0
+ 
+-            var isSendEnabled = true
++            var isSendEnabled = self.hasResolvedDocumentMedia
+             let content = chatInputContent(fromDocument: self.currentDocument, media: self.currentMedia, emojiFiles: self.currentEmojiFiles)
+             if content.isEmptyWhitespaceTrimmed {
+                 isSendEnabled = false
+@@ -2387,14 +2612,16 @@ final class RichTextAttachmentScreenComponent: Component {
+                 containerSize: CGSize(width: availableSize.width - sideInset * 2.0 - bottomRowInsets.left - bottomRowInsets.right - actionBarSpacing - aiButtonWidth - sendButtonSize.width, height: 44.0)
+             )
+             
+-            var bottomInset = max(environment.inputHeight, emojiPanelHeight, environment.safeInsets.bottom)
++            // A stale system-keyboard height must not override the active custom
++            // panel. On return, hold the row until UIKit supplies its real frame.
++            var bottomInset = customInputActive ? max(emojiPanelHeight, environment.safeInsets.bottom) : self.nagramiXInputGeometry.bottomInset
+             
+             let aiButtonFrame = CGRect(origin: CGPoint(x: sideInset + bottomRowInsets.left, y: availableSize.height - bottomInset - 6.0 - aiButtonSize.height), size: aiButtonSize)
+             if !self.isSecretChat, let aiButtonView = self.aiButton.view {
+                 if aiButtonView.superview == nil {
+                     self.addSubview(aiButtonView)
+                 }
+-                transition.setFrame(view: aiButtonView, frame: aiButtonFrame)
++                panelTransition.setFrame(view: aiButtonView, frame: aiButtonFrame)
+             }
+             
+             let sendButtonFrame = CGRect(origin: CGPoint(x: availableSize.width - (sideInset + bottomRowInsets.right) - sendButtonSize.width, y: availableSize.height - bottomInset - 6.0 - sendButtonSize.height), size: sendButtonSize)
+@@ -2407,17 +2634,19 @@ final class RichTextAttachmentScreenComponent: Component {
+                 }
+                 sendButtonView.frame = CGRect(origin: CGPoint(), size: sendButtonFrame.size)
+             }
+-            transition.setPosition(view: self.sendButtonExtractedContainer, position: sendButtonFrame.center)
+-            transition.setBounds(view: self.sendButtonExtractedContainer, bounds: CGRect(origin: CGPoint(), size: sendButtonFrame.size))
+-            transition.setPosition(view: self.sendButtonExtractedContainer.contentView, position: CGPoint(x: sendButtonFrame.width * 0.5, y: sendButtonFrame.height * 0.5))
+-            transition.setBounds(view: self.sendButtonExtractedContainer.contentView, bounds: CGRect(origin: CGPoint(), size: sendButtonFrame.size))
++            panelTransition.setPosition(view: self.sendButtonExtractedContainer, position: sendButtonFrame.center)
++            panelTransition.setBounds(view: self.sendButtonExtractedContainer, bounds: CGRect(origin: CGPoint(), size: sendButtonFrame.size))
++            panelTransition.setPosition(view: self.sendButtonExtractedContainer.contentView, position: CGPoint(x: sendButtonFrame.width * 0.5, y: sendButtonFrame.height * 0.5))
++            panelTransition.setBounds(view: self.sendButtonExtractedContainer.contentView, bounds: CGRect(origin: CGPoint(), size: sendButtonFrame.size))
+             
+             let actionBarFrame = CGRect(origin: CGPoint(x: sideInset + bottomRowInsets.left + aiButtonWidth, y: availableSize.height - bottomInset - 6.0 - actionBarSize.height), size: actionBarSize)
+             if let actionBarView = self.actionBar.view {
++                // Clip the scrolling controls to their allotted space beside Send.
++                actionBarView.clipsToBounds = true
+                 if actionBarView.superview == nil {
+                     self.addSubview(actionBarView)
+                 }
+-                transition.setFrame(view: actionBarView, frame: actionBarFrame)
++                panelTransition.setFrame(view: actionBarView, frame: actionBarFrame)
+             }
+             bottomInset += 6.0 + actionBarSize.height + 6.0
+             
+@@ -2437,7 +2666,7 @@ final class RichTextAttachmentScreenComponent: Component {
+                                    // is applying — so when the keyboard raises the bottom band, one
+                                    // pass both applies it and brings the caret out from under it, on
+                                    // the keyboard's own duration and curve.
+-                                   caretReveal: .ifNeeded(editorAnimation(from: transition)))
++                                   caretReveal: .ifNeeded(editorAnimation(from: panelTransition)))
+ 
+             // Top edge effect (mirrors ComposePollScreen): a blurred gradient at the screen top that content
+             // fades under. Content color = the screen background (themed list.plainBackgroundColor).
+@@ -2449,7 +2678,10 @@ final class RichTextAttachmentScreenComponent: Component {
+             // While the emoji panel is up, hide the AttachmentController's bottom menu/tab bar so the
+             // container collapses that panel and re-lays out this screen at full height — otherwise the
+             // emoji panel renders behind the attachment menu (mirrors ComposePollScreen).
+-            let isTabBarVisible = !(self.emojiKeyboard?.isEmojiMode ?? false)
++            // The first responder stays active during keyboard/emoji/formatting
++            // handoffs, so the attachment tab bar does not briefly reappear.
++            let isEditingText = viewTreeContainsFirstResponder(view: self.editor)
++            let isTabBarVisible = !isEditingText && environment.inputHeight <= 0.0 && !(self.emojiKeyboard?.isEmojiMode ?? false) && !self.nagramiXFormattingActive
+             if self.lastTabBarVisible != isTabBarVisible {
+                 self.lastTabBarVisible = isTabBarVisible
+                 if let controller = environment.controller() as? RichTextAttachmentScreen {
+diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerOpenDocumentScanner.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerOpenDocumentScanner.swift
+index eade7a3d98b6ab70299a048817b124489ce8a6ab..a60c63ab0469fb08e7a0cd2dce53126074f7c301 100644
+--- a/submodules/TelegramUI/Sources/Chat/ChatControllerOpenDocumentScanner.swift
++++ b/submodules/TelegramUI/Sources/Chat/ChatControllerOpenDocumentScanner.swift
+@@ -101,8 +101,13 @@ extension ChatControllerImpl: VNDocumentCameraViewControllerDelegate {
+             }
+         }
+         
+-        let transformedMessages = self.transformEnqueueMessages(messages)
+-        self.sendMessages(transformedMessages)
++        let references = messages.compactMap { message -> AnyMediaReference? in
++            if case let .message(_, _, _, reference, _, _, _, _, _, _) = message {
++                return reference
++            }
++            return nil
++        }
++        self.nagramiXAttachFilesToComposer(references)
+     }
+     
+     public func documentCameraViewController(_ controller: VNDocumentCameraViewController, didFinishWith scan: VNDocumentCameraScan) {

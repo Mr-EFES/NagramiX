@@ -1,0 +1,474 @@
+{
+  "Telegram/Telegram-iOS/Resources/notifications/100.m4a": {
+    "blob": "e3f9bdcb2ab57322b4f8f1ca46d8e2ae8065ba95",
+    "template": "ios/Resources/NotificationSounds/100.m4a"
+  },
+  "Telegram/Telegram-iOS/Resources/notifications/101.m4a": {
+    "blob": "a9752552fdc1b38e4feb8b7987e1e4f4649253c3",
+    "template": "ios/Resources/NotificationSounds/101.m4a"
+  },
+  "Telegram/Telegram-iOS/Resources/notifications/102.m4a": {
+    "blob": "a12676f87781699dbccc2f3a3cfb9b38b7ad4d97",
+    "template": "ios/Resources/NotificationSounds/102.m4a"
+  },
+  "Telegram/Telegram-iOS/Resources/notifications/103.m4a": {
+    "blob": "0382f7ae90c285cdc757abee8ad7347ff723ff96",
+    "template": "ios/Resources/NotificationSounds/103.m4a"
+  },
+  "Telegram/Telegram-iOS/Resources/notifications/104.m4a": {
+    "blob": "202132e3f3d870e3dbaef490c40a881477ccacdf",
+    "template": "ios/Resources/NotificationSounds/104.m4a"
+  },
+  "Telegram/Telegram-iOS/Resources/notifications/105.m4a": {
+    "blob": "6337b98bfabab842e6e044030b28c6001157f2d7",
+    "template": "ios/Resources/NotificationSounds/105.m4a"
+  },
+  "Telegram/Telegram-iOS/Resources/notifications/106.m4a": {
+    "blob": "f4f340a00cd20b523a31b493cc6e2688e3262a6c",
+    "template": "ios/Resources/NotificationSounds/106.m4a"
+  },
+  "Telegram/Telegram-iOS/Resources/notifications/107.m4a": {
+    "blob": "258ad748b8cb40cf815ba17bb349197ab508aee4",
+    "template": "ios/Resources/NotificationSounds/107.m4a"
+  },
+  "Telegram/Telegram-iOS/Resources/notifications/108.m4a": {
+    "blob": "9ea727d8d86488bd177a1fe7c9ba0def23486f55",
+    "template": "ios/Resources/NotificationSounds/108.m4a"
+  },
+  "Telegram/Telegram-iOS/Resources/notifications/109.m4a": {
+    "blob": "1c7cd9cb50f254902f82c8988e3233e647df55a5",
+    "template": "ios/Resources/NotificationSounds/109.m4a"
+  },
+  "Telegram/Telegram-iOS/Resources/notifications/110.m4a": {
+    "blob": "c97210d81602e248eb72347b006ee020aeeaf7e0",
+    "template": "ios/Resources/NotificationSounds/110.m4a"
+  },
+  "Telegram/Telegram-iOS/Resources/notifications/111.m4a": {
+    "blob": "3d336ab95fc028fccb22e84aa28d8331424f03a5",
+    "template": "ios/Resources/NotificationSounds/111.m4a"
+  },
+  "Telegram/Telegram-iOS/Resources/notifications/2.m4a": {
+    "blob": "cdb4a442130b03b1663577051a88cf0d89fc3b0f",
+    "template": "ios/Resources/NotificationSounds/2.m4a"
+  },
+  "Telegram/Telegram-iOS/Resources/notifications/200.m4a": {
+    "blob": "de99b322b3e757dfd7acc898cb3f92ab159daa77",
+    "template": "ios/Resources/NotificationSounds/200.m4a"
+  },
+  "Telegram/Telegram-iOS/Resources/notifications/201.m4a": {
+    "blob": "c1050a663c7de4a412a3e52184a60c10c44d38bc",
+    "template": "ios/Resources/NotificationSounds/201.m4a"
+  },
+  "Telegram/Telegram-iOS/Resources/notifications/202.m4a": {
+    "blob": "586bf2c5e405f3c565c68c1e11af53e1897209a4",
+    "template": "ios/Resources/NotificationSounds/202.m4a"
+  },
+  "Telegram/Telegram-iOS/Resources/notifications/203.m4a": {
+    "blob": "934c7d1b97c3da9765814bb6c17b974faf01ffda",
+    "template": "ios/Resources/NotificationSounds/203.m4a"
+  },
+  "Telegram/Telegram-iOS/Resources/notifications/204.m4a": {
+    "blob": "6e58f830f04fb7a1228054b302e206d563ab5c41",
+    "template": "ios/Resources/NotificationSounds/204.m4a"
+  },
+  "Telegram/Telegram-iOS/Resources/notifications/205.m4a": {
+    "blob": "52f1a8ea290d849d7766b393dabf759bb312c25d",
+    "template": "ios/Resources/NotificationSounds/205.m4a"
+  },
+  "Telegram/Telegram-iOS/Resources/notifications/206.m4a": {
+    "blob": "0f91b33dde0c480f45e3f64e1e6d5c94ef33c31b",
+    "template": "ios/Resources/NotificationSounds/206.m4a"
+  },
+  "Telegram/Telegram-iOS/Resources/notifications/207.m4a": {
+    "blob": "37aa638f3b036032c278e38283fe54848457d3de",
+    "template": "ios/Resources/NotificationSounds/207.m4a"
+  },
+  "Telegram/Telegram-iOS/Resources/notifications/208.m4a": {
+    "blob": "1d21b03c897436ed01dbf31c9c2c4e0cdeeb9176",
+    "template": "ios/Resources/NotificationSounds/208.m4a"
+  },
+  "Telegram/Telegram-iOS/Resources/notifications/209.m4a": {
+    "blob": "f066771d99949f9e37cf664a34671ab63d9e1aa0",
+    "template": "ios/Resources/NotificationSounds/209.m4a"
+  },
+  "Telegram/Telegram-iOS/Resources/notifications/210.m4a": {
+    "blob": "32068ac53967759ec3eff766ef7b0a6f4dcf1386",
+    "template": "ios/Resources/NotificationSounds/210.m4a"
+  },
+  "Telegram/Telegram-iOS/Resources/notifications/3.m4a": {
+    "blob": "ae3f82ca92377d9efeee151bf0c71437dfbe90e5",
+    "template": "ios/Resources/NotificationSounds/3.m4a"
+  },
+  "Telegram/Telegram-iOS/Resources/notifications/4.m4a": {
+    "blob": "ca9b0e5805cb0d1c3ccd44941c0f7418489f02d1",
+    "template": "ios/Resources/NotificationSounds/4.m4a"
+  },
+  "Telegram/Telegram-iOS/Resources/notifications/5.m4a": {
+    "blob": "59f79b964f613ea4fc186368f9eb76ef5a17d5d4",
+    "template": "ios/Resources/NotificationSounds/5.m4a"
+  },
+  "Telegram/Telegram-iOS/Resources/notifications/6.m4a": {
+    "blob": "84f27d78fa03b1f305e25be3d8e7e8b2107aa227",
+    "template": "ios/Resources/NotificationSounds/6.m4a"
+  },
+  "Telegram/Telegram-iOS/Resources/notifications/7.m4a": {
+    "blob": "7c645cbf1114f5425d7757e29fa54a43495a137f",
+    "template": "ios/Resources/NotificationSounds/7.m4a"
+  },
+  "Telegram/Telegram-iOS/Resources/notifications/8.m4a": {
+    "blob": "c8f2c11d069881e96f8196ddf3cfb2cdee934fa7",
+    "template": "ios/Resources/NotificationSounds/8.m4a"
+  },
+  "Telegram/Telegram-iOS/Resources/notifications/9.m4a": {
+    "blob": "9c0e8d9a8998f1849eadd65f898f844aa90079ff",
+    "template": "ios/Resources/NotificationSounds/9.m4a"
+  },
+  "submodules/Camera/CameraNeo/Tests/NagramiXPreviewSessionTests.swift": {
+    "blob": "97e234427dd80a6074ece1f25e31817dd27ec5b9",
+    "template": "ios/Tests/CameraNeo/NagramiXPreviewSessionTests.swift"
+  },
+  "submodules/Camera/Sources/NagramiXCinematicCapture.swift": {
+    "blob": "deea364776bd0d343ff5ee02b3d8fd463315e69a",
+    "template": "ios/round_quality_compact_page/Guard4.inc"
+  },
+  "submodules/Camera/Sources/NagramiXRoundVideoSettings.swift": {
+    "blob": "586cda7f81a9c5f78c5d185172577975d18be21d",
+    "template": "ios/gallery_round_export/Guard0.inc"
+  },
+  "submodules/DeviceAccess/Sources/NagramiXPermissionAlertController.swift": {
+    "blob": "30370a637ecd0b530c929b5ff60f49de32aa5f6e",
+    "template": "ios/Sources/DeviceAccess/NagramiXPermissionAlertController.swift"
+  },
+  "submodules/Display/Resources/NagramiXFonts/PTAstraSans-Bold.ttf": {
+    "blob": "ffd407b3ef1343b478ef503516b3e05dd0b2c29c",
+    "template": "ios/app_font_selection/PTAstraSans-Bold.ttf"
+  },
+  "submodules/Display/Resources/NagramiXFonts/PTAstraSans-BoldItalic.ttf": {
+    "blob": "91b2b98e0b8059f8c68db8a5aca83630dd092ee8",
+    "template": "ios/app_font_selection/PTAstraSans-BoldItalic.ttf"
+  },
+  "submodules/Display/Resources/NagramiXFonts/PTAstraSans-Italic.ttf": {
+    "blob": "d421a190515b26e7352e4d1e13820ae872ce0e1a",
+    "template": "ios/app_font_selection/PTAstraSans-Italic.ttf"
+  },
+  "submodules/Display/Resources/NagramiXFonts/PTAstraSans-LICENSE.txt": {
+    "blob": "996a6edf29ebf3adfc67caa96703cfdea90ce4b0",
+    "template": "ios/font_preview_apply/Guard16.inc"
+  },
+  "submodules/Display/Resources/NagramiXFonts/PTAstraSans-Regular.ttf": {
+    "blob": "114f6a8972b77c8cb64f33645a8202691e4ee2d0",
+    "template": "ios/app_font_selection/PTAstraSans-Regular.ttf"
+  },
+  "submodules/Display/Resources/NagramiXFonts/PTAstraSerif-Bold.ttf": {
+    "blob": "961a5a56d131465ec060e18a43fbb4cad1254268",
+    "template": "ios/app_font_selection/PTAstraSerif-Bold.ttf"
+  },
+  "submodules/Display/Resources/NagramiXFonts/PTAstraSerif-BoldItalic.ttf": {
+    "blob": "704320cba994ca47d3e34302f0de43f0192e9f04",
+    "template": "ios/app_font_selection/PTAstraSerif-BoldItalic.ttf"
+  },
+  "submodules/Display/Resources/NagramiXFonts/PTAstraSerif-Italic.ttf": {
+    "blob": "b490a0e0c20ab0acffd9e6f008301e05c5fa150a",
+    "template": "ios/app_font_selection/PTAstraSerif-Italic.ttf"
+  },
+  "submodules/Display/Resources/NagramiXFonts/PTAstraSerif-LICENSE.txt": {
+    "blob": "51e651493993a92ebf32878940d1f6fb4ed36cf6",
+    "template": "ios/font_preview_apply/Guard17.inc"
+  },
+  "submodules/Display/Resources/NagramiXFonts/PTAstraSerif-Regular.ttf": {
+    "blob": "55802b13bc75b830db5cbb3657b25e7198a7a148",
+    "template": "ios/app_font_selection/PTAstraSerif-Regular.ttf"
+  },
+  "submodules/Display/Resources/NagramiXFonts/Roboto-Black.ttf": {
+    "blob": "991f8310d570012ebc0bc0f87af4d0a1abaccc53",
+    "template": "ios/app_font_selection/Roboto-Black.ttf"
+  },
+  "submodules/Display/Resources/NagramiXFonts/Roboto-BlackItalic.ttf": {
+    "blob": "4c79bb3e9a5a8b1b8a1785ff5ad648ec7d20646b",
+    "template": "ios/app_font_selection/Roboto-BlackItalic.ttf"
+  },
+  "submodules/Display/Resources/NagramiXFonts/Roboto-Bold.ttf": {
+    "blob": "8869666f245c6f474b98024327df7082e4c868b8",
+    "template": "ios/app_font_selection/Roboto-Bold.ttf"
+  },
+  "submodules/Display/Resources/NagramiXFonts/Roboto-BoldItalic.ttf": {
+    "blob": "f7f845aea4b20335bc79013c9d3b2ed40507d72f",
+    "template": "ios/app_font_selection/Roboto-BoldItalic.ttf"
+  },
+  "submodules/Display/Resources/NagramiXFonts/Roboto-Italic.ttf": {
+    "blob": "a76d286d56f35fd258a58c0b9fdcf24a970cbc8e",
+    "template": "ios/app_font_selection/Roboto-Italic.ttf"
+  },
+  "submodules/Display/Resources/NagramiXFonts/Roboto-LICENSE.txt": {
+    "blob": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64",
+    "template": "ios/font_preview_apply/Guard19.inc"
+  },
+  "submodules/Display/Resources/NagramiXFonts/Roboto-Light.ttf": {
+    "blob": "e19094a8845f3d8db5deb9890059e51f4d21b37b",
+    "template": "ios/app_font_selection/Roboto-Light.ttf"
+  },
+  "submodules/Display/Resources/NagramiXFonts/Roboto-LightItalic.ttf": {
+    "blob": "406bcb19b3ba4f31f6cdea93f03ea82038ce7ef1",
+    "template": "ios/app_font_selection/Roboto-LightItalic.ttf"
+  },
+  "submodules/Display/Resources/NagramiXFonts/Roboto-Medium.ttf": {
+    "blob": "6a9513371a957b50eae98c8725e89ddc4668ab52",
+    "template": "ios/app_font_selection/Roboto-Medium.ttf"
+  },
+  "submodules/Display/Resources/NagramiXFonts/Roboto-MediumItalic.ttf": {
+    "blob": "655fc006e7f838b293010fd893a977eb4a85627c",
+    "template": "ios/app_font_selection/Roboto-MediumItalic.ttf"
+  },
+  "submodules/Display/Resources/NagramiXFonts/Roboto-NOTICE.txt": {
+    "blob": "d4162dd0753438994049a78e215a23f0ac90bf30",
+    "template": "ios/font_preview_apply/Guard18.inc"
+  },
+  "submodules/Display/Resources/NagramiXFonts/Roboto-Regular.ttf": {
+    "blob": "ddee473e02035bfce6244746d5d2a281616f7ff8",
+    "template": "ios/app_font_selection/Roboto-Regular.ttf"
+  },
+  "submodules/Display/Resources/NagramiXFonts/Roboto-Thin.ttf": {
+    "blob": "740a1bc245b28bf0088c3a62e7a546816ed2fa38",
+    "template": "ios/app_font_selection/Roboto-Thin.ttf"
+  },
+  "submodules/Display/Resources/NagramiXFonts/Roboto-ThinItalic.ttf": {
+    "blob": "da9898a910e5562012c12096a80e17dd2af9a0bb",
+    "template": "ios/app_font_selection/Roboto-ThinItalic.ttf"
+  },
+  "submodules/Display/Source/NagramiXFontManager.swift": {
+    "blob": "b0d70858aacf4dcf1955d0595a873d8b68064f87",
+    "template": "ios/font_apply_glass/Guard2.inc"
+  },
+  "submodules/ItemListUI/Sources/NagramiXItemListControllerSegmentedTitleView.swift": {
+    "blob": "dbac18f4f9962df63fda6550f3f6c79be46d9c6c",
+    "template": "ios/settings_category_bar_layout/After0.inc"
+  },
+  "submodules/NagramiXCore/BUILD": {
+    "blob": "3302dcc864ae547f7fdafbcd29887e9618afa950",
+    "template": "ios/snowfall/Guard0.inc"
+  },
+  "submodules/NagramiXCore/Sources/NagramiXAppLocalization.swift": {
+    "blob": "ee8f181d77b8061e069aadcd110bc76d5c3cce4a",
+    "template": "ios/snowfall/Guard3.inc"
+  },
+  "submodules/NagramiXCore/Sources/NagramiXFormattingSettings.swift": {
+    "blob": "4bf38f672f2e1ab841321c0c762e23247f566c16",
+    "template": "ios/Sources/NagramiXCore/Sources/NagramiXFormattingSettings.swift"
+  },
+  "submodules/NagramiXCore/Sources/NagramiXGlassSlider.swift": {
+    "blob": "309d0bdef6064b7e3f84ad1951deb9515dda1bba",
+    "template": "ios/slider_main_thread_layout/NagramiXGlassSlider.swift.inc"
+  },
+  "submodules/NagramiXCore/Sources/NagramiXPeerMetadata.swift": {
+    "blob": "af617fb3655d332846b8a0caa16e1f14f6e4ca2b",
+    "template": "ios/Sources/NagramiXCore/Sources/NagramiXPeerMetadata.swift"
+  },
+  "submodules/NagramiXCore/Sources/NagramiXSnowHolidays.swift": {
+    "blob": "521aeb8fa805f2438f7f377077d1e78b65db38a3",
+    "template": "ios/snow_density_glass/Guard7.inc"
+  },
+  "submodules/NagramiXCore/Sources/NagramiXSnowSchedule.swift": {
+    "blob": "cb664782501eb41599f97ec182899c85b5cd93c4",
+    "template": "ios/snow_density_glass/Guard6.inc"
+  },
+  "submodules/NagramiXCore/Sources/NagramiXSnowSettings.swift": {
+    "blob": "472067d6f24ab80c0879e13761b81d6292ffcaec",
+    "template": "ios/snowfall_holidays/After0.inc"
+  },
+  "submodules/NagramiXCore/Sources/NagramiXSnowView.swift": {
+    "blob": "b00b6dfb69e9d6cd0843302e746324bd3e4945a5",
+    "template": "ios/snowfall_holidays/Guard1.inc"
+  },
+  "submodules/NagramiXCore/Sources/NagramiXStoryDownloadSettings.swift": {
+    "blob": "c2df797113cd2ddb2e486a0184379df3ddb1a2e8",
+    "template": "ios/Sources/NagramiXCore/Sources/NagramiXStoryDownloadSettings.swift"
+  },
+  "submodules/NagramiXCore/Sources/NagramiXTypingAnimation.swift": {
+    "blob": "98b695109bcd2c6cbc1ccfebbe825ec0cc37e8a0",
+    "template": "ios/snowfall/Guard5.inc"
+  },
+  "submodules/NagramiXCore/Sources/NagramiXTypingSettings.swift": {
+    "blob": "e04179cb1b40028b47ddb5b24a5e73cd600cb5d6",
+    "template": "ios/snowfall/Guard4.inc"
+  },
+  "submodules/NagramiXMediaSettings/BUILD": {
+    "blob": "29b1a670cfb83934fd9ba555620dec87cab6264e",
+    "template": "ios/app_font_selection/Guard5.inc"
+  },
+  "submodules/NagramiXMediaSettings/Sources/NagramiXAdvertisingSettings.swift": {
+    "blob": "7d70c2f349a82515615330a0b167775e6fe0064c",
+    "template": "ios/release_090_author_compile/Guard4.inc"
+  },
+  "submodules/NagramiXMediaSettings/Sources/NagramiXCallSettings.swift": {
+    "blob": "3fdcc6aaf1ae791a218f49fc1341a7949b8eef6d",
+    "template": "ios/release_090_author_compile/Guard5.inc"
+  },
+  "submodules/NagramiXMediaSettings/Sources/NagramiXDownloadSettings.swift": {
+    "blob": "aa7d0fd7c669d2827fe101922f840fd303d2949f",
+    "template": "ios/download_sheet_edge/Guard8.inc"
+  },
+  "submodules/NagramiXMediaSettings/Sources/NagramiXFontSettings.swift": {
+    "blob": "a13ab24cb7cb593f7a81dc86b6d7d02937bddccf",
+    "template": "ios/font_apply_glass/Guard1.inc"
+  },
+  "submodules/NagramiXMediaSettings/Sources/NagramiXMediaSettings.swift": {
+    "blob": "d289bb7ecc8fec3fd89523b37d621159728e4852",
+    "template": "ios/original_video_gallery/Guard6.inc"
+  },
+  "submodules/NagramiXMediaSettings/Sources/NagramiXNumberSettings.swift": {
+    "blob": "e94414a8ae66637525de8c96fc70211ce9577895",
+    "template": "ios/release_090_author_compile/Guard9.inc"
+  },
+  "submodules/NagramiXMediaSettings/Sources/NagramiXProxyPreferences.swift": {
+    "blob": "9b2e2465f37726c2f634035b3a3ff05d86f06ef0",
+    "template": "ios/proxy_doh_editor/Guard5.inc"
+  },
+  "submodules/NagramiXMediaSettings/Sources/NagramiXReadModeSettings.swift": {
+    "blob": "37eb0c930a044fe36c0f1f7a0469e309682a4dd0",
+    "template": "ios/release_090_author_compile/Guard12.inc"
+  },
+  "submodules/NagramiXMediaSettings/Sources/NagramiXRoundVideoSettings.swift": {
+    "blob": "586cda7f81a9c5f78c5d185172577975d18be21d",
+    "template": "ios/gallery_round_export/Guard0.inc"
+  },
+  "submodules/NagramiXMediaSettings/Sources/NagramiXSendSettings.swift": {
+    "blob": "9da5f803d1f09f89897f593520436f07bbd2a985",
+    "template": "ios/release_090_author_compile/Guard14.inc"
+  },
+  "submodules/NagramiXMediaSettings/Sources/NagramiXStorySettings.swift": {
+    "blob": "6469396ca96bf4b726fe06af1152fc96df9a6294",
+    "template": "ios/release_090_author_compile/Guard15.inc"
+  },
+  "submodules/SettingsUI/Sources/NagramiXCinematicCapture.swift": {
+    "blob": "3621c8acf310487ac4a8795f008c53b474aa7cf3",
+    "template": "ios/round_quality_compact_page/Guard3.inc"
+  },
+  "submodules/SettingsUI/Sources/NagramiXCustomDohController.swift": {
+    "blob": "d7ca2de7adae41e779acddcaf5ebadf94f2a9c86",
+    "template": "ios/doh_alert_message/NagramiXCustomDohController.swift.inc"
+  },
+  "submodules/SettingsUI/Sources/NagramiXFontsController.swift": {
+    "blob": "9534d1ca4340f53567e0892502f9acdfb8887b73",
+    "template": "ios/font_apply_glass/After0.inc"
+  },
+  "submodules/SettingsUI/Sources/NagramiXLegacyGlassSliderView.swift": {
+    "blob": "c420e9b2a326b49d248e884469d7b13e535c2743",
+    "template": "ios/settings_glass_sliders/New1.inc"
+  },
+  "submodules/SettingsUI/Sources/NagramiXOptionSheet.swift": {
+    "blob": "5d41aa2f8cb78dffb1236527bbb166e2127b86b5",
+    "template": "ios/unified_glass_menus/After0.inc"
+  },
+  "submodules/SettingsUI/Sources/NagramiXPercentageItem.swift": {
+    "blob": "01be524d312ea22ca25188764a5a38ab826f8fbe",
+    "template": "ios/settings_glass_sliders/After1.inc"
+  },
+  "submodules/SettingsUI/Sources/NagramiXRoundQualityController.swift": {
+    "blob": "30c62215d5421a19e6f182c2f5838c841e1101d2",
+    "template": "ios/round_quality_horizontal_page/After0.inc"
+  },
+  "submodules/SettingsUI/Sources/NagramiXSettingsSearchHeader.swift": {
+    "blob": "07f3bb6ea0a07086e3c1fb80dfadd77d193dbea4",
+    "template": "ios/Sources/SettingsUI/NagramiXSettingsSearchHeader.swift"
+  },
+  "submodules/SettingsUI/Sources/NagramiXSnowDensityItem.swift": {
+    "blob": "5bf0b08e142016d014119c4f64d2969b1f535117",
+    "template": "ios/settings_glass_sliders/After0.inc"
+  },
+  "submodules/TelegramCore/Sources/NagramiXAntiCaps.swift": {
+    "blob": "f720f556cd6c32d27a6e50f675d84b49e0c80b5c",
+    "template": "ios/Sources/TelegramCore/NagramiXAntiCaps.swift"
+  },
+  "submodules/TelegramCore/Sources/NagramiXGhostReadActions.swift": {
+    "blob": "e97c4e91dc930756173d79a36e1aeb893840fcdc",
+    "template": "ios/bulk_read_marker_storage/NagramiXGhostReadActions.swift.inc"
+  },
+  "submodules/TelegramCore/Sources/NagramiXReadModeActions.swift": {
+    "blob": "3262fd8cf8880579e871aec82a4766c977d0b289",
+    "template": "ios/bulk_read_reconciliation/NagramiXReadModeActions.swift.inc"
+  },
+  "submodules/TelegramCore/Sources/Network/NagramiXNetworkRecovery.swift": {
+    "blob": "3aa5a7bcd7d86d345e14c3cba5cd6679275808bf",
+    "template": "ios/Sources/TelegramCore/NagramiXNetworkRecovery.swift"
+  },
+  "submodules/TelegramCore/Tests/NagramiXAntiCapsTests.swift": {
+    "blob": "ff9c1802fc7150200c226080eac074eccc81b180",
+    "template": "ios/Tests/TelegramCore/NagramiXAntiCapsTests.swift"
+  },
+  "submodules/TelegramStringFormatting/Tests/NagramiXPinnedPreviewEmojiTests.swift": {
+    "blob": "f8436cba7ccf279db0f1b5d1b0485f5442854647",
+    "template": "ios/Tests/TelegramStringFormatting/NagramiXPinnedPreviewEmojiTests.swift"
+  },
+  "submodules/TelegramUI/Components/ChatMediaEditorScreen/Sources/NagramiXRoundQualitySheet.swift": {
+    "blob": "f707e938f8ea5299d6097bf0d1da7dad0957a5e4",
+    "template": "ios/round_quality_sheet_navigation/After0.inc"
+  },
+  "submodules/TelegramUI/Components/ChatMediaSend/Sources/NagramiXOriginalVideoSend.swift": {
+    "blob": "6f6dee9c4d41ae158d20eff9e7930d2bd1b3abab",
+    "template": "ios/original_video_delivery/NagramiXOriginalVideoSend.swift.inc"
+  },
+  "submodules/TelegramUI/Components/MediaEditor/Sources/NagramiXRoundVideoEncodingPolicy.swift": {
+    "blob": "39bf1aaa57d0e3f083bcfa77a48d1d879cc47d04",
+    "template": "ios/round_video_encoding/Copy0.inc"
+  },
+  "submodules/TelegramUI/Components/MediaEditor/Sources/NagramiXRoundVideoExport.swift": {
+    "blob": "097faa49547ca5807e93c7e1c0d6f4a33901b174",
+    "template": "ios/gallery_round_export/After5.inc"
+  },
+  "submodules/TelegramUI/Sources/NagramiXAppIconController.swift": {
+    "blob": "0a45da410a1985bcb685abaa2d654cb6e51c8921",
+    "template": "ios/Sources/TelegramUI/NagramiXAppIconController.swift"
+  },
+  "submodules/TranslateUI/Sources/NagramiXInlineTranslationRuntime.swift": {
+    "blob": "30b37555391aa5fee71ef5d91de63d2f70b14381",
+    "template": "ios/translation_account_defaults/After3.inc"
+  },
+  "submodules/TranslateUI/Sources/NagramiXRemoteModelCatalog.swift": {
+    "blob": "16ae95483d77743997ee6b1ba49e028129b49fcc",
+    "template": "ios/remove_groq/After3.inc"
+  },
+  "submodules/TranslateUI/Sources/NagramiXServiceIcon.swift": {
+    "blob": "a7d6d0e14f13c61dddf7e72e3fe34c5dfb41f5c5",
+    "template": "ios/translation_speech_ui/TranslationIcon.swift"
+  },
+  "submodules/TranslateUI/Sources/NagramiXTranslationChatLanguage.swift": {
+    "blob": "b4506358c719a280854afae1ecdace7819e698ab",
+    "template": "ios/translation_auto_flow/After0.inc"
+  },
+  "submodules/TranslateUI/Sources/NagramiXTranslationCloud.swift": {
+    "blob": "0818036578fe198c1f614f8562ce4f237b11052e",
+    "template": "ios/translation_speech_ui/After3.inc"
+  },
+  "submodules/TranslateUI/Sources/NagramiXTranslationCredentials.swift": {
+    "blob": "581ea40c724d3321aaa3e9be6500d256d9f1ef5a",
+    "template": "ios/cloud_credential_entry/After3.inc"
+  },
+  "submodules/TranslateUI/Sources/NagramiXTranslationModelPicker.swift": {
+    "blob": "3b133ea744361fe88eeba298c17373b05c286391",
+    "template": "ios/cloud_credential_entry/Guard9.inc"
+  },
+  "submodules/TranslateUI/Sources/NagramiXTranslationPreferences.swift": {
+    "blob": "ce94b0a29ba834b3db2fde1a2bdc8d105d2ca8d8",
+    "template": "ios/translation_account_defaults/After1.inc"
+  },
+  "submodules/TranslateUI/Sources/NagramiXTranslationResultController.swift": {
+    "blob": "a39e500eb01a322b57a7ed2b2dbfe3ace69ace81",
+    "template": "ios/translation_account_defaults/After4.inc"
+  },
+  "submodules/TranslateUI/Sources/NagramiXTranslationRuntime.swift": {
+    "blob": "85e427afef6c2caa36b6a65d5e0c49664b510332",
+    "template": "ios/translation_account_defaults/After2.inc"
+  },
+  "submodules/TranslateUI/Sources/NagramiXTranslationSettings.swift": {
+    "blob": "6ed4adb042bbb5ff468217308045e7c0ceb522ac",
+    "template": "ios/translation_account_defaults/After0.inc"
+  },
+  "submodules/TranslateUI/Sources/NagramiXTranslationTextPlan.swift": {
+    "blob": "c81a92278130f6bb273b42dba3af5cb752c1d2ec",
+    "template": "ios/translation_speech_ui/After2.inc"
+  },
+  "submodules/TranslateUI/Sources/NagramiXTranslationWeb.swift": {
+    "blob": "030b371c31632e02875f183df8ed418ed1659288",
+    "template": "ios/translation_free_modes/Web.swift"
+  }
+}

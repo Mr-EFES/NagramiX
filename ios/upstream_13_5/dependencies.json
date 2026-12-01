@@ -1,0 +1,104 @@
+{
+  "target_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "gitmodules_sha256": "4d3924d8a2dc9b7577991362e01e33e5fb76020b25e1accfe2a9ffb1a5f85e9e",
+  "submodules": [
+    {
+      "path": "build-system/bazel-rules/apple_support",
+      "declared_url": "https://github.com/bazelbuild/apple_support.git",
+      "repository": "https://github.com/bazelbuild/apple_support.git",
+      "expected_ref": "872de7149cfbcaaf854c7867e98b6d4798ba0d27",
+      "checkout_ref": "872de7149cfbcaaf854c7867e98b6d4798ba0d27"
+    },
+    {
+      "path": "build-system/bazel-rules/rules_apple",
+      "declared_url": "https://github.com/ali-fareed/rules_apple.git",
+      "repository": "https://github.com/ali-fareed/rules_apple.git",
+      "expected_ref": "485016eb5b0948cc17307064e7977a6d68e94046",
+      "checkout_ref": "485016eb5b0948cc17307064e7977a6d68e94046"
+    },
+    {
+      "path": "build-system/bazel-rules/rules_swift",
+      "declared_url": "https://github.com/bazelbuild/rules_swift.git",
+      "repository": "https://github.com/bazelbuild/rules_swift.git",
+      "expected_ref": "dd10a2497a691237eb9716586acee1a9c4fe3e59",
+      "checkout_ref": "dd10a2497a691237eb9716586acee1a9c4fe3e59"
+    },
+    {
+      "path": "build-system/bazel-rules/rules_xcodeproj",
+      "declared_url": "https://github.com/MobileNativeFoundation/rules_xcodeproj.git",
+      "repository": "https://github.com/MobileNativeFoundation/rules_xcodeproj.git",
+      "expected_ref": "f6a54168d19f917d0630e7d4efa8f2f9fa0ddc36",
+      "checkout_ref": "f6a54168d19f917d0630e7d4efa8f2f9fa0ddc36"
+    },
+    {
+      "path": "submodules/TgVoipWebrtc/tgcalls",
+      "declared_url": "../tgcalls.git",
+      "repository": "https://github.com/TelegramMessenger/tgcalls.git",
+      "expected_ref": "9437d612ae67620d25ae5cbd96c91ed0f831ed5a",
+      "checkout_ref": "9437d612ae67620d25ae5cbd96c91ed0f831ed5a"
+    },
+    {
+      "path": "submodules/tlottie/tlottie",
+      "declared_url": "https://github.com/dkaraush/tlottie.git",
+      "repository": "https://github.com/dkaraush/tlottie.git",
+      "expected_ref": "92df98dc209bc39b1e567ec74a8c86a0af5239de",
+      "checkout_ref": "92df98dc209bc39b1e567ec74a8c86a0af5239de"
+    },
+    {
+      "path": "third-party/dav1d/dav1d",
+      "declared_url": "https://github.com/ali-fareed/dav1d.git",
+      "repository": "https://github.com/ali-fareed/dav1d.git",
+      "expected_ref": "330e20672e85f9de1678dccd6957845898ef57a1",
+      "checkout_ref": "330e20672e85f9de1678dccd6957845898ef57a1"
+    },
+    {
+      "path": "third-party/libvpx/libvpx",
+      "declared_url": "https://github.com/webmproject/libvpx.git",
+      "repository": "https://github.com/webmproject/libvpx.git",
+      "expected_ref": "83cecfe89e44e098c894674009aae53742143978",
+      "checkout_ref": "83cecfe89e44e098c894674009aae53742143978"
+    },
+    {
+      "path": "third-party/mtproto-engine",
+      "declared_url": "https://github.com/TelegramMessenger/mtproto-engine.git",
+      "repository": "https://github.com/TelegramMessenger/mtproto-engine.git",
+      "expected_ref": "39ca2bc4f531202babfa572d5012ff7b37075c48",
+      "checkout_ref": "39ca2bc4f531202babfa572d5012ff7b37075c48"
+    },
+    {
+      "path": "third-party/td/td",
+      "declared_url": "https://github.com/tdlib/td",
+      "repository": "https://github.com/tdlib/td",
+      "expected_ref": "e894536b2f46caad93f997448d2daff9431b19dd",
+      "checkout_ref": "e894536b2f46caad93f997448d2daff9431b19dd"
+    },
+    {
+      "path": "third-party/tinyasr/tinyasr",
+      "declared_url": "https://github.com/dkaraush/tinyasr.git",
+      "repository": "https://github.com/dkaraush/tinyasr.git",
+      "expected_ref": "58acbfdfd73e31523f4d9ec80b9aae3c0e582f49",
+      "checkout_ref": "58acbfdfd73e31523f4d9ec80b9aae3c0e582f49"
+    },
+    {
+      "path": "third-party/tinylid/tinylid",
+      "declared_url": "https://github.com/dkaraush/tinylid.git",
+      "repository": "https://github.com/dkaraush/tinylid.git",
+      "expected_ref": "dc720ee2289ff0cbf5959a888294be1b928ac072",
+      "checkout_ref": "dc720ee2289ff0cbf5959a888294be1b928ac072"
+    },
+    {
+      "path": "third-party/wallet-engine/wallet-engine",
+      "declared_url": "https://github.com/i582/wallet-engine.git",
+      "repository": "https://github.com/i582/wallet-engine.git",
+      "expected_ref": "88df18f89229e1dd6da624ada8fef66906211830",
+      "checkout_ref": "88df18f89229e1dd6da624ada8fef66906211830"
+    },
+    {
+      "path": "third-party/webrtc/webrtc",
+      "declared_url": "https://github.com/ali-fareed/webrtc.git",
+      "repository": "https://github.com/ali-fareed/webrtc.git",
+      "expected_ref": "f52456fd658c01de0551d23a44ebfffe0f35c128",
+      "checkout_ref": "f52456fd658c01de0551d23a44ebfffe0f35c128"
+    }
+  ]
+}
