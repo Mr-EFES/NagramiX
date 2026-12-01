@@ -10,6 +10,25 @@ import tempfile
 OVERLAY = Path(__file__).resolve().parent
 PORT = OVERLAY / 'upstream_13_5'
 PATCHES = ('mtproto-socket-streams.patch', 'editor-attachments.patch', 'client-components.patch')
+RETIRED_SETTING_LABELS = {
+    b'NagramiX.Settings.Messages.Temporary', b'NagramiX.Settings.Messages.TemporaryInfo',
+    b'NagramiX.Settings.Messages.ReplayViewOnce', b'NagramiX.Privacy.screenshotBypass',
+    b'NagramiX.Privacy.screenshotBypass.Search',
+}
+
+
+def settings_catalog(data):
+    remaining = RETIRED_SETTING_LABELS.copy()
+    lines = []
+    for line in data.splitlines(keepends=True):
+        key = line.split(b'"', 2)[1] if line.startswith(b'"') else None
+        if key in RETIRED_SETTING_LABELS:
+            remaining.remove(key)
+        else:
+            lines.append(line)
+    if remaining:
+        raise ValueError(f'Unexpected settings catalog, missing keys {sorted(remaining)}')
+    return b''.join(lines)
 
 
 def apply(source):
@@ -43,6 +62,9 @@ def apply(source):
             blob = git('hash-object', '-w', '--no-filters', str(template)).decode().strip()
             if blob != item['blob']:
                 raise ValueError(f'Template contents changed for {name}')
+            if item.get('catalog'):
+                data = settings_catalog(template.read_bytes())
+                blob = git('hash-object', '-w', '--stdin', data=data).decode().strip()
             entries.extend(f'100644 {blob}\t{name}\0'.encode())
         git('update-index', '-z', '--index-info', data=entries, env=env)
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)

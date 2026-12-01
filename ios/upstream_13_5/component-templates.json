@@ -247,6 +247,361 @@
     "blob": "3302dcc864ae547f7fdafbcd29887e9618afa950",
     "template": "ios/snowfall/Guard0.inc"
   },
+  "submodules/NagramiXCore/Resources/af.lproj/Localizable.strings": {
+    "blob": "e70dc01da0dc2df5b033bfbe78cd43932e3edeef",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/af.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/am.lproj/Localizable.strings": {
+    "blob": "12c689a7588ff4d4dbca5fb98fe0e67707f1588b",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/am.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/ar.lproj/Localizable.strings": {
+    "blob": "68c04fdfb12a819c12bf499bd85287a5ecb8e671",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/ar.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/az.lproj/Localizable.strings": {
+    "blob": "1ee14cf01375c96c5df5085f779b4a04c8f26fce",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/az.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/be.lproj/Localizable.strings": {
+    "blob": "4a8f76768ba27b743282f799039c8e3476f697f0",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/be.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/bg.lproj/Localizable.strings": {
+    "blob": "6c707bb12c4eb355f3b761e233527609ebb09ed3",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/bg.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/bn.lproj/Localizable.strings": {
+    "blob": "0ee7ce04bfb7b4b36ec580d69721c0532c138946",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/bn.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/ca.lproj/Localizable.strings": {
+    "blob": "f63b02b8673238d66f7a936639ef082e8a837fa6",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/ca.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/cs.lproj/Localizable.strings": {
+    "blob": "2590635ad4153cf69c3860ab846cac2806b158db",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/cs.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/da.lproj/Localizable.strings": {
+    "blob": "83cf5356f7825ee118e9fba43d13a611acb9fd23",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/da.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/de.lproj/Localizable.strings": {
+    "blob": "f3d29c84af0e96c16bc9b36ad8dc4e1e52b7b710",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/de.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/el.lproj/Localizable.strings": {
+    "blob": "dd9d250b1e873d752e9af883ef2dc5cec28181ce",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/el.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/en.lproj/Localizable.strings": {
+    "blob": "d99084cdc55e9fb693ea21f4c3626a783af141d0",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/en.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/eo.lproj/Localizable.strings": {
+    "blob": "2736440ed5d1d68418de06600aee4b8852fe8fb8",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/eo.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/es.lproj/Localizable.strings": {
+    "blob": "5dd756a81666ac6bf26e764594970d9b38d6e560",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/es.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/et.lproj/Localizable.strings": {
+    "blob": "5f32233c5888b0b997af6a94d3963cf643d3eca7",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/et.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/eu.lproj/Localizable.strings": {
+    "blob": "a76e37e30ba2670434b9f2bbd9b82289eb292605",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/eu.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/fa.lproj/Localizable.strings": {
+    "blob": "dcc6e6d1877a7c69db54740ceb9a9c1d47c3a56a",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/fa.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/fi.lproj/Localizable.strings": {
+    "blob": "a4d284c9241b48628b1767e8c3930308904bb0de",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/fi.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/fil.lproj/Localizable.strings": {
+    "blob": "066850b842e9d3472ee0afb93a2e53f31e7e4dd0",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/fil.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/fr.lproj/Localizable.strings": {
+    "blob": "7b8b9625fb1fc017aa3a96eb5d86168bd1c93b42",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/fr.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/ga.lproj/Localizable.strings": {
+    "blob": "9198c7a4872b21af538c4e8047e7114ad3462673",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/ga.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/gl.lproj/Localizable.strings": {
+    "blob": "3c4ebcb951152214047e38e71037ca17104d3612",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/gl.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/gu.lproj/Localizable.strings": {
+    "blob": "7efbd825e31d3c1cd1f2e033c11c9c443281689d",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/gu.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/he.lproj/Localizable.strings": {
+    "blob": "ea49cddec41bac5143e99b836dfdb99bccbce71e",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/he.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/hi.lproj/Localizable.strings": {
+    "blob": "5d623cfbd842d28400eb49d7e37166ef2cb37215",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/hi.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/hr.lproj/Localizable.strings": {
+    "blob": "36ca863a7fc3045cdea358ea4f0659a86394483b",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/hr.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/hu.lproj/Localizable.strings": {
+    "blob": "0bac572319a2f98d360ea445fc4fa647f668d41b",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/hu.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/hy.lproj/Localizable.strings": {
+    "blob": "126b0e8c3cce8894f151b73eecf344874965ca30",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/hy.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/id.lproj/Localizable.strings": {
+    "blob": "26a8c5f4a8d3766708920c750429afa8caca55a1",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/id.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/it.lproj/Localizable.strings": {
+    "blob": "12bf52d300db37559abef7a45379e44346bf7fb5",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/it.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/ja.lproj/Localizable.strings": {
+    "blob": "dd060ff58df728b1755ac2318118df4c8e88c752",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/ja.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/ka.lproj/Localizable.strings": {
+    "blob": "e4a9455d0c2452862ce10dcd483169d844ff1259",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/ka.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/kk.lproj/Localizable.strings": {
+    "blob": "f76e8dc7f06163d59a369f22b6fbc18fd50d73e0",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/kk.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/km.lproj/Localizable.strings": {
+    "blob": "c8575208ac0d4b3c1a45b4f20ef482cc94f1afc2",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/km.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/kn.lproj/Localizable.strings": {
+    "blob": "db2d36cff50215e5783ff2b501354702e52dd1c7",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/kn.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/ko.lproj/Localizable.strings": {
+    "blob": "1d31b96e2393201fda26481e32a84b3e031efe49",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/ko.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/lt.lproj/Localizable.strings": {
+    "blob": "8c63f6b619bae6e87fbf5522a6074e0c484b0c93",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/lt.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/lv.lproj/Localizable.strings": {
+    "blob": "2bcc1fcf425106b51d141d73101072961131a9d9",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/lv.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/ml.lproj/Localizable.strings": {
+    "blob": "953bea0a5c9f962ac59fe64e18c175d53cb1fee9",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/ml.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/mr.lproj/Localizable.strings": {
+    "blob": "56b8c32a8575f84d0f7aabafd27fd4fbb7e2a329",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/mr.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/ms.lproj/Localizable.strings": {
+    "blob": "5feabb13d7e6f8e60b3a869789ed111c3661cb23",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/ms.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/mt.lproj/Localizable.strings": {
+    "blob": "5d58428348695548f43d48a7250a2bf9446200e5",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/mt.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/my.lproj/Localizable.strings": {
+    "blob": "78fadab0be2b3b9630c5d1d2f4ea1e5b15be4744",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/my.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/nb.lproj/Localizable.strings": {
+    "blob": "0e650e9fd4f68c3c3d1f4b48322ab442dd6a45fa",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/nb.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/ne.lproj/Localizable.strings": {
+    "blob": "5a95609a627b0245c02cb54fc68e53276b32fabc",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/ne.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/nl.lproj/Localizable.strings": {
+    "blob": "6bf42b8bfd85799be21c3398d7930286c264394c",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/nl.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/or.lproj/Localizable.strings": {
+    "blob": "44f620d78dc496a17a16f550bfadba905f3e9cf0",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/or.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/pl.lproj/Localizable.strings": {
+    "blob": "44c61df5bbde0425b114e50879b18d1cf1785391",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/pl.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/pt-br.lproj/Localizable.strings": {
+    "blob": "d9175ad9a4bb4f7124555b29caf5091b3d15a160",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/pt-br.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/pt-pt.lproj/Localizable.strings": {
+    "blob": "491b073d6295664774ab60903bd20efd329a7d61",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/pt-pt.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/ro.lproj/Localizable.strings": {
+    "blob": "11bdd40cb7b3b1bb514c7e54362626d67b7df046",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/ro.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/ru.lproj/Localizable.strings": {
+    "blob": "46c177a3673b2805386b379ade7d5868452164a5",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/ru.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/sk.lproj/Localizable.strings": {
+    "blob": "07dc3d316a0b6a69f0c3fcac78c36d79d579ec67",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/sk.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/sl.lproj/Localizable.strings": {
+    "blob": "14eca27ff50f253c3696287e2ec4e6ecb795c680",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/sl.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/sq.lproj/Localizable.strings": {
+    "blob": "4eff5d304e0d9b0697956b25787b8c52ed908760",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/sq.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/sr.lproj/Localizable.strings": {
+    "blob": "b324fb6afc0e84429930ae42eb4789d3415633c0",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/sr.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/sv.lproj/Localizable.strings": {
+    "blob": "2160029a64bfd2c7b540e364082105891d3c68f1",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/sv.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/sw.lproj/Localizable.strings": {
+    "blob": "2d721d9c84bccb69ed691149e62ac2fabe370f34",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/sw.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/ta.lproj/Localizable.strings": {
+    "blob": "48c39289a06fec7d2698fbb7b7b6089650d21609",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/ta.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/te.lproj/Localizable.strings": {
+    "blob": "c20785d1861718a48461af1cf90857f19a57bbfd",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/te.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/tg.lproj/Localizable.strings": {
+    "blob": "552e4058477aa55fb6296075792477b91fbce427",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/tg.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/th.lproj/Localizable.strings": {
+    "blob": "e411db4638a1e4f26015ca8a0bbd339938cf35eb",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/th.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/tk.lproj/Localizable.strings": {
+    "blob": "bf592011644a34fc1fb4794a8026f7532cad9e66",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/tk.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/tr.lproj/Localizable.strings": {
+    "blob": "e46246b2e66768cc9f70aca0baa73c7f284594cc",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/tr.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/uk.lproj/Localizable.strings": {
+    "blob": "f74ec01f157da5df939b446c8b1d79869d76d56e",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/uk.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/ur.lproj/Localizable.strings": {
+    "blob": "db52ca3e7b0711ed7dc81b637b50acda9597e241",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/ur.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/uz.lproj/Localizable.strings": {
+    "blob": "3eae67bbb8119635e0d4d7ecb0e20625ec5ae4ef",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/uz.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/vi.lproj/Localizable.strings": {
+    "blob": "e9705f21007e05c3b0a03e0fb006749ff02d7c97",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/vi.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/zh-hans.lproj/Localizable.strings": {
+    "blob": "2a2d068cf1b491e32e7ae168318369046a95d066",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/zh-hans.strings.inc"
+  },
+  "submodules/NagramiXCore/Resources/zh-hant.lproj/Localizable.strings": {
+    "blob": "446138ea96a6a00e3cf5dcb47ca49db38df833e5",
+    "catalog": true,
+    "template": "ios/bulk_message_reads/locales/zh-hant.strings.inc"
+  },
   "submodules/NagramiXCore/Sources/NagramiXAppLocalization.swift": {
     "blob": "ee8f181d77b8061e069aadcd110bc76d5c3cce4a",
     "template": "ios/snowfall/Guard3.inc"
@@ -262,6 +617,14 @@
   "submodules/NagramiXCore/Sources/NagramiXPeerMetadata.swift": {
     "blob": "af617fb3655d332846b8a0caa16e1f14f6e4ca2b",
     "template": "ios/Sources/NagramiXCore/Sources/NagramiXPeerMetadata.swift"
+  },
+  "submodules/NagramiXCore/Sources/NagramiXPresentationStrings.swift": {
+    "blob": "6592bc9c06afad42d857cb8dff1524ab078b82dc",
+    "template": "ios/upstream_13_5/settings/NagramiXPresentationStrings.swift"
+  },
+  "submodules/NagramiXCore/Sources/NagramiXRecordingSettings.swift": {
+    "blob": "1a1eaba0e888039af858099ee6f8944b143fa046",
+    "template": "ios/Sources/NagramiXCore/Sources/NagramiXRecordingSettings.swift"
   },
   "submodules/NagramiXCore/Sources/NagramiXSnowHolidays.swift": {
     "blob": "521aeb8fa805f2438f7f377077d1e78b65db38a3",
@@ -282,6 +645,10 @@
   "submodules/NagramiXCore/Sources/NagramiXStoryDownloadSettings.swift": {
     "blob": "c2df797113cd2ddb2e486a0184379df3ddb1a2e8",
     "template": "ios/Sources/NagramiXCore/Sources/NagramiXStoryDownloadSettings.swift"
+  },
+  "submodules/NagramiXCore/Sources/NagramiXTabSettings.swift": {
+    "blob": "861a1abb151a59c2ba1ec2d94e706f2cf9c2d1cf",
+    "template": "ios/upstream_13_5/settings/NagramiXTabSettings.swift"
   },
   "submodules/NagramiXCore/Sources/NagramiXTypingAnimation.swift": {
     "blob": "98b695109bcd2c6cbc1ccfebbe825ec0cc37e8a0",
@@ -311,6 +678,10 @@
     "blob": "a13ab24cb7cb593f7a81dc86b6d7d02937bddccf",
     "template": "ios/font_apply_glass/Guard1.inc"
   },
+  "submodules/NagramiXMediaSettings/Sources/NagramiXGhostSettings.swift": {
+    "blob": "d0d172255f2a5bddc1236b03083cd38de43509a9",
+    "template": "ios/release_090_author_compile/Guard7.inc"
+  },
   "submodules/NagramiXMediaSettings/Sources/NagramiXMediaSettings.swift": {
     "blob": "d289bb7ecc8fec3fd89523b37d621159728e4852",
     "template": "ios/original_video_gallery/Guard6.inc"
@@ -318,6 +689,10 @@
   "submodules/NagramiXMediaSettings/Sources/NagramiXNumberSettings.swift": {
     "blob": "e94414a8ae66637525de8c96fc70211ce9577895",
     "template": "ios/release_090_author_compile/Guard9.inc"
+  },
+  "submodules/NagramiXMediaSettings/Sources/NagramiXPrivacySettings.swift": {
+    "blob": "e0f75920ae61ada9bd38f6749f5cf7d193195fa6",
+    "template": "ios/upstream_13_5/settings/NagramiXPrivacySettings.swift"
   },
   "submodules/NagramiXMediaSettings/Sources/NagramiXProxyPreferences.swift": {
     "blob": "9b2e2465f37726c2f634035b3a3ff05d86f06ef0",
@@ -366,6 +741,10 @@
   "submodules/SettingsUI/Sources/NagramiXRoundQualityController.swift": {
     "blob": "30c62215d5421a19e6f182c2f5838c841e1101d2",
     "template": "ios/round_quality_horizontal_page/After0.inc"
+  },
+  "submodules/SettingsUI/Sources/NagramiXSettingsController.swift": {
+    "blob": "9bb67410dcaa07a197c7b5c5eded00a1561101d5",
+    "template": "ios/upstream_13_5/settings/NagramiXSettingsController.swift"
   },
   "submodules/SettingsUI/Sources/NagramiXSettingsSearchHeader.swift": {
     "blob": "07f3bb6ea0a07086e3c1fb80dfadd77d193dbea4",
