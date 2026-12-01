@@ -24,7 +24,11 @@ struct NavigationExpansionLabel {
     var coloring=Coloring.none
 }
 struct SourceLoan {var labels:[NavigationExpansionLabel]}
-struct DestinationLoan {var labels:[NavigationExpansionLabel],labelColors:[UIColor]}
+struct DestinationLoan {
+    var labels: [NavigationExpansionLabel]
+    var labelColors: [UIColor]
+    var holdsHeader = false
+}
 // PRODUCTION_GEOMETRY
 // PRODUCTION_CURVE
 // PRODUCTION_CHOREOGRAPHY
