@@ -33,6 +33,21 @@ def validate(source, swiftc):
     assert 'self.mediaStore.load(owned:' in block(archive, 'private func restoreMediaOwnership()')
     for retired in ('captureTemporaryBeforeViewing(', 'replayCopyForInteraction(', 'shouldSuppressTemporaryContentReceipt('):
         assert retired not in archive
+    ui = source / 'submodules/TelegramUI/Sources'
+    admin = (ui / 'ChatControllerAdminBanUsers.swift').read_text()
+    controller = (ui / 'ChatController.swift').read_text()
+    display = (ui / 'Chat/ChatControllerLoadDisplayNode.swift').read_text()
+    assert 'nagramiXPostSelectionIds(ids)' in block(controller, 'toggleMessagesSelection: { [weak self]')
+    assert 'nagramiXPostSelectionIds(messageIds)' in block(display, 'beginMessageSelection: { [weak self]')
+    assert 'nagramiXDeletionActions(' in block(display, 'deleteSelectedMessages: { [weak self]')
+    assert 'nagramiXDeletionActions(' in block(display, 'deleteMessages: { [weak self] messages')
+    scope = block(admin, 'private var nagramiXArchivePostScope:')
+    assert 'peerId.namespace != Namespaces.Peer.SecretChat' in scope and 'showDeletedMessages' in scope
+    confirm = block(admin, 'private func nagramiXDeleteArchivedPostsWithUndo(')
+    assert 'nagramiXLocalCopiesDeletionWarning(plan.permanentLocalIds.count)' in confirm
+    commit = block(admin, 'private func nagramiXCommitDeletionWithUndo(')
+    assert 'then(native)' in commit and 'then(archive.finishLocalDeletion())' in commit
+    assert 'if value == .undo { resolved = true; releasePresentation(); return true }' in commit
     with tempfile.TemporaryDirectory(prefix='nagramix-archive-upgrade-') as name:
         for result in execute(swiftc, Path(name), 'ArchiveUpgrade', test):
             print(result['mode'], result['output'])

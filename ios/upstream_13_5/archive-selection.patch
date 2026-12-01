@@ -1,0 +1,175 @@
+diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
+index 18a8badb1ad6be6c770ac17620aece95d71a6dc8..9721772169111001d65cc4efc5c8efcd38b5b0d3 100644
+--- a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
++++ b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
+@@ -2129,6 +2129,7 @@ extension ChatControllerImpl {
+             }
+         }, setupEditMessage: setupEditMessage, beginMessageSelection: { [weak self] messageIds, completion in
+             if let strongSelf = self, strongSelf.isNodeLoaded {
++                let messageIds = strongSelf.nagramiXPostSelectionIds(messageIds)
+                 let _ = strongSelf.presentVoiceMessageDiscardAlert(action: {
+                     strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: true, { $0.updatedInterfaceState { $0.withUpdatedSelectedMessages(messageIds) }.updatedShowCommands(false) }, completion: completion)
+                     
+@@ -2151,7 +2152,8 @@ extension ChatControllerImpl {
+         }, deleteSelectedMessages: { [weak self] sourceView in
+             if let strongSelf = self {
+                 if let messageIds = strongSelf.presentationInterfaceState.interfaceState.selectionState?.selectedIds, !messageIds.isEmpty {
+-                    strongSelf.messageContextDisposable.set((strongSelf.context.sharedContext.chatAvailableMessageActions(engine: strongSelf.context.engine, accountPeerId: strongSelf.context.account.peerId, messageIds: messageIds, keepUpdated: false)
++                    let candidates = strongSelf.nagramiXLocalDeletionCandidates(messageIds)
++                    strongSelf.messageContextDisposable.set((strongSelf.nagramiXDeletionActions(messageIds: messageIds, localCandidates: candidates)
+                     |> deliverOnMainQueue).startStrict(next: { actions in
+                         if let strongSelf = self, !actions.options.isEmpty {
+                             if let banAuthor = actions.banAuthor {
+@@ -2252,8 +2254,9 @@ extension ChatControllerImpl {
+                 return
+             }
+             
+-            let messageIds = Set(messages.map { $0.id })
+-            self.messageContextDisposable.set((self.context.sharedContext.chatAvailableMessageActions(engine: self.context.engine, accountPeerId: self.context.account.peerId, messageIds: messageIds, keepUpdated: false)
++            let messageIds = Set(self.nagramiXPostSelectionIds(messages.map { $0.id }))
++            let candidates = self.context.account.nagramiXMessageArchive.localPostDeletionCandidates(messages: messages)
++            self.messageContextDisposable.set((self.nagramiXDeletionActions(messageIds: messageIds, localCandidates: candidates)
+             |> deliverOnMainQueue).startStrict(next: { [weak self] actions in
+                 guard let self, !actions.options.isEmpty else {
+                     return
+diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/TelegramUI/Sources/ChatController.swift
+index dd8128fc322ecbab0b06e547598175965b6a12ee..a61ca3da5683a8753c00645ca1b77984291623c5 100644
+--- a/submodules/TelegramUI/Sources/ChatController.swift
++++ b/submodules/TelegramUI/Sources/ChatController.swift
+@@ -2525,6 +2525,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+                 return
+             }
+             
++            let ids = strongSelf.nagramiXPostSelectionIds(ids)
+             if let subject = strongSelf.subject, case .messageOptions = subject, !value {
+                 let selectedCount = strongSelf.presentationInterfaceState.interfaceState.selectionState?.selectedIds.count ?? 0
+                 let updatedSelectedCount = selectedCount - ids.count
+diff --git a/submodules/TelegramUI/Sources/ChatControllerAdminBanUsers.swift b/submodules/TelegramUI/Sources/ChatControllerAdminBanUsers.swift
+index aea23f2e43dc37050d657f6186444bc0ca8dbccf..787763f2f8be8c0669f592155c40bda139023c06 100644
+--- a/submodules/TelegramUI/Sources/ChatControllerAdminBanUsers.swift
++++ b/submodules/TelegramUI/Sources/ChatControllerAdminBanUsers.swift
+@@ -1,4 +1,5 @@
+ import Foundation
++import NagramiXCore
+ import UIKit
+ import TelegramPresentationData
+ import AccountContext
+@@ -421,7 +422,118 @@ extension ChatControllerImpl {
+         }))
+     }
+         
++    private var nagramiXArchivePostScope: Bool {
++        guard !self.nagramiXReadHistoryDisabled, let peerId = self.chatLocation.peerId,
++              peerId.namespace != Namespaces.Peer.SecretChat else { return false }
++        guard NagramiXTabSettings.current.showDeletedMessages else { return false }
++        switch self.presentationInterfaceState.subject {
++        case nil, .message: return true
++        default: return false
++        }
++    }
++
++    func nagramiXPostSelectionIds(_ ids: [EngineMessage.Id]) -> [EngineMessage.Id] {
++        guard self.isNodeLoaded, self.nagramiXArchivePostScope else { return ids }
++        let messages = ids.flatMap { self.chatDisplayNode.historyNode.messageGroupInCurrentHistoryView($0) ?? [] }
++        return self.context.account.nagramiXMessageArchive.postMessageIds(messageIds: Set(ids), messages: messages).sorted()
++    }
++
++    func nagramiXLocalDeletionCandidates(_ ids: Set<EngineMessage.Id>) -> Set<EngineMessage.Id> {
++        guard self.isNodeLoaded else { return [] }
++        let messages = ids.flatMap { self.chatDisplayNode.historyNode.messageGroupInCurrentHistoryView($0) ?? [] }
++        return self.context.account.nagramiXMessageArchive.localPostDeletionCandidates(messages: messages).intersection(ids)
++    }
++
++    func nagramiXDeletionActions(messageIds: Set<EngineMessage.Id>, localCandidates: Set<EngineMessage.Id>) -> Signal<ChatAvailableMessageActions, NoError> {
++        guard self.nagramiXArchivePostScope else {
++            return self.context.sharedContext.chatAvailableMessageActions(engine: self.context.engine, accountPeerId: self.context.account.peerId, messageIds: messageIds, keepUpdated: false)
++        }
++        return self.context.engine.messages.nagramiXArchivePostDeletionPlan(messageIds: messageIds, localCandidates: localCandidates) |> mapToSignal { plan in
++            let live = plan.liveMessageIds
++            if live.isEmpty && !plan.localMessageIds.isEmpty {
++                return .single(ChatAvailableMessageActions(options: [.deleteLocally], banAuthor: nil, banAuthors: [], disableDelete: false, isCopyProtected: false, setTag: false, editTags: Set()))
++            }
++            return self.context.sharedContext.chatAvailableMessageActions(engine: self.context.engine, accountPeerId: self.context.account.peerId, messageIds: live, keepUpdated: false)
++        }
++    }
++
+     func beginDeleteMessagesWithUndo(messageIds: Set<EngineMessage.Id>, type: InteractiveMessagesDeletionType) {
++        guard self.nagramiXArchivePostScope else {
++            self.nagramiXBeginNativeDeleteMessagesWithUndo(messageIds: messageIds, type: type)
++            return
++        }
++        let candidates = self.nagramiXLocalDeletionCandidates(messageIds)
++        let _ = (self.context.engine.messages.nagramiXArchivePostDeletionPlan(messageIds: messageIds, localCandidates: candidates) |> deliverOnMainQueue).startStandalone(next: { [weak self] plan in
++            self?.nagramiXDeleteArchivedPostsWithUndo(plan: plan, type: type)
++        })
++    }
++
++    private func nagramiXDeleteArchivedPostsWithUndo(plan: NagramiXArchivePostDeletionPlan, type: InteractiveMessagesDeletionType) {
++        guard !plan.permanentLocalIds.isEmpty else {
++            self.nagramiXCommitDeletionWithUndo(plan: plan, type: type)
++            return
++        }
++        let strings = self.presentationData.strings
++        self.present(textAlertController(context: self.context, title: strings.Common_Delete,
++            text: strings.nagramiXLocalCopiesDeletionWarning(plan.permanentLocalIds.count) + "\n\n" + strings.ConvertToSupergroup_Note,
++            actions: [
++                TextAlertAction(type: .genericAction, title: strings.Common_Cancel, action: {}),
++                TextAlertAction(type: .destructiveAction, title: strings.Common_Delete, action: { [weak self] in
++                    self?.nagramiXCommitDeletionWithUndo(plan: plan, type: type)
++                })
++            ], parseMarkdown: true), in: .window(.root))
++    }
++
++    private func nagramiXCommitDeletionWithUndo(plan: NagramiXArchivePostDeletionPlan, type: InteractiveMessagesDeletionType) {
++        if plan.localMessageIds.isEmpty {
++            self.nagramiXBeginNativeDeleteMessagesWithUndo(messageIds: plan.nativeMessageIds, type: type)
++            return
++        }
++        let immediate: Bool
++        if case .forEveryone = type { immediate = true }
++        else if case .peer(self.context.account.peerId) = self.chatLocation { immediate = true }
++        else { immediate = false }
++
++        let historyNode = self.chatDisplayNode.historyNode
++        let pending = historyNode.nagramiXPendingRetainedDeletionIds
++        let nativeIds = plan.nativeMessageIds.subtracting(pending)
++        let localIds = plan.localMessageIds.subtracting(pending)
++        let messageIds = nativeIds.union(localIds)
++        guard !messageIds.isEmpty else { return }
++
++        let hiddenIds = immediate ? [] : messageIds.subtracting(historyNode.ignoreMessageIds)
++        let releasePresentation = { [weak historyNode] in
++            historyNode?.nagramiXPendingRetainedDeletionIds.subtract(messageIds)
++            historyNode?.ignoreMessageIds.subtract(hiddenIds)
++        }
++        let context = self.context
++        var resolved = false
++        let commit = {
++            guard !resolved else { return }
++            resolved = true
++            let archive = context.account.nagramiXMessageArchive
++            let permanent = localIds.intersection(plan.permanentLocalIds)
++            let hidden = localIds.subtracting(permanent)
++            if !hidden.isEmpty { archive.removeLocal(messageIds: Array(hidden)) }
++            let local = archive.deleteArchivedPosts(messageIds: permanent)
++            let native: Signal<Void, NoError> = nativeIds.isEmpty ? .complete() : context.engine.messages.deleteMessagesInteractively(messageIds: Array(nativeIds), type: type)
++            // Commit the explicit local purge/tombstone before native deletion can capture again.
++            let _ = (local |> then(native) |> then(archive.finishLocalDeletion()) |> deliverOnMainQueue).startStandalone(completed: releasePresentation)
++        }
++        if immediate { commit(); return }
++
++        historyNode.nagramiXPendingRetainedDeletionIds.formUnion(messageIds)
++        historyNode.ignoreMessageIds.formUnion(hiddenIds)
++        let title = self.presentationData.strings.Chat_MessagesDeletedToast_Text(Int32(messageIds.count))
++        self.present(UndoOverlayController(presentationData: self.context.sharedContext.currentPresentationData.with { $0 }, content: .removedChat(context: self.context, title: NSAttributedString(string: title), text: nil), elevatedLayout: false, position: .top, action: { value in
++            guard !resolved else { return false }
++            if value == .commit { commit(); return true }
++            if value == .undo { resolved = true; releasePresentation(); return true }
++            return false
++        }), in: .current)
++    }
++
++    private func nagramiXBeginNativeDeleteMessagesWithUndo(messageIds: Set<EngineMessage.Id>, type: InteractiveMessagesDeletionType) {
+         var deleteImmediately = false
+         if case .forEveryone = type {
+             deleteImmediately = true
