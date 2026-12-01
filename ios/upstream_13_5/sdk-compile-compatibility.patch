@@ -1,0 +1,50 @@
+diff --git a/submodules/TelegramAudio/Sources/ManagedAudioSession.swift b/submodules/TelegramAudio/Sources/ManagedAudioSession.swift
+index c5f79393e3165976b840ca9fb931e7c1d8b576f3..1458001820b5e1e9d8b5254a08429aaab68adaaf 100644
+--- a/submodules/TelegramAudio/Sources/ManagedAudioSession.swift
++++ b/submodules/TelegramAudio/Sources/ManagedAudioSession.swift
+@@ -882,12 +882,6 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
+         self.deactivateTimer?.invalidate()
+         self.deactivateTimer = nil
+ 
+-        let nagramiXRestoringMixedPlayback: Bool
+-        if let previousType = self.currentTypeAndOutputMode?.0, case .record(_, false, true) = previousType {
+-            nagramiXRestoringMixedPlayback = type.isPlay
+-        } else {
+-            nagramiXRestoringMixedPlayback = false
+-        }
+         let wasPlaybackActive = self.currentTypeAndOutputMode?.0.isPlay ?? false
+ 
+         // WebKit/CallKit can change the shared session independently of our logical holder.
+@@ -920,8 +914,17 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
+                     }
+                 }
+                 
+-                try AVAudioSession.sharedInstance().setCategory(nativeCategory, options: options)
+-                try AVAudioSession.sharedInstance().setMode(mode)
++                let session = AVAudioSession.sharedInstance()
++                switch type {
++                case .play, .record(_, _, true):
++                    // The previous mode can be invalid for the new category during playback and recording handoffs.
++                    if session.category != nativeCategory || session.mode != mode || session.categoryOptions != options {
++                        try session.setCategory(nativeCategory, mode: mode, options: options)
++                    }
++                default:
++                    try session.setCategory(nativeCategory, options: options)
++                    try session.setMode(mode)
++                }
+                 if AVAudioSession.sharedInstance().categoryOptions != options {
+                     if configuration.isCall {
+                         managedAudioSessionLog("ManagedAudioSession resetting options")
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/Transcription.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/Transcription.swift
+index c35d944c6a6a000816956ec7ee6d5fcfb440c984..504a80e921248442f6c0c471ddd84a16ce0bfe36 100644
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/Transcription.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/Transcription.swift
+@@ -229,7 +229,7 @@ public extension TelegramEngine.Messages {
+                     }
+                     |> `catch` { error -> Signal<Result<String, EngineAudioFileTranscriptionError>, MultipartUploadError> in
+                         guard isAllowed() else { return .single(.failure(.cancelled)) }
+-                        let description = error.errorDescription
++                        let description = error.errorDescription ?? ""
+                         if description == "PREMIUM_ACCOUNT_REQUIRED" { return .single(.failure(.premiumRequired)) }
+                         if description.hasPrefix("FLOOD_WAIT") || description.hasPrefix("FLOOD_PREMIUM_WAIT") { return .single(.failure(.quota)) }
+                         if description == "MSG_VOICE_TOO_LONG" || description == "FILE_TOO_BIG" { return .single(.failure(.tooLarge)) }

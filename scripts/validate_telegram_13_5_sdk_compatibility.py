@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""Exercise the audio transition and optional error code seen in the Apple SDK build."""
+
+import argparse
+from pathlib import Path
+import tempfile
+
+from validate_local_copy_delivery import execute
+from validate_quick_format import block
+
+
+def validate(source, swiftc):
+    audio = (source / 'submodules/TelegramAudio/Sources/ManagedAudioSession.swift').read_text()
+    setup = block(audio, 'private func setup(type: ManagedAudioSessionType,')
+    assert 'nagramiXRestoringMixedPlayback' not in setup
+    assert 'let session = AVAudioSession.sharedInstance()\n                switch type {' in setup
+    transcription = (source / 'submodules/TelegramCore/Sources/TelegramEngine/Messages/Transcription.swift').read_text()
+    transcribe = block(transcription, 'public extension TelegramEngine.Messages {')
+    start = transcribe.index('let description = error.errorDescription')
+    end = transcribe.index('return .single(.failure(.network))', start) + len('return .single(.failure(.network))')
+    fixture = (Path(__file__).with_name('tests') / 'NagramiXSDKCompatibility.swift').read_text()
+    program = fixture.replace('// APPLY_AUDIO', block(setup, 'switch type {'))
+    program = program.replace('// TRANSCRIPTION_ERROR', transcribe[start:end])
+    with tempfile.TemporaryDirectory(prefix='nagramix-sdk-compatibility-') as name:
+        for result in execute(swiftc, Path(name), 'SDKCompatibility', program):
+            print(result['mode'], result['output'])
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--source', required=True, type=Path)
+    parser.add_argument('--swiftc', required=True)
+    args = parser.parse_args()
+    validate(args.source, args.swiftc)
