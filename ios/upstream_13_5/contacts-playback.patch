@@ -1,0 +1,1764 @@
+diff --git a/submodules/CallListUI/Sources/CallListControllerNode.swift b/submodules/CallListUI/Sources/CallListControllerNode.swift
+index 27c132b0e2e92edf4de1bff3b8c4714b0a9a481c..e8c3b8a615629285bd172c2adde7b30e16ed4d5f 100644
+--- a/submodules/CallListUI/Sources/CallListControllerNode.swift
++++ b/submodules/CallListUI/Sources/CallListControllerNode.swift
+@@ -223,6 +223,7 @@ final class CallListControllerNode: ASDisplayNode {
+     private let listNode: ListView
+     private let leftOverlayNode: ASDisplayNode
+     private let rightOverlayNode: ASDisplayNode
++    private let emptyTextMeasureNode = ImmediateTextNode()
+     private let emptyTextNode: ImmediateTextNode
+     private let emptyAnimationNode: AnimatedStickerNode
+     private var emptyAnimationSize = CGSize()
+@@ -728,35 +729,44 @@ final class CallListControllerNode: ASDisplayNode {
+         let alpha: CGFloat = isHidden ? 0.0 : 1.0
+         let previousAlpha = self.emptyTextNode.alpha
+         self.emptyTextNode.alpha = alpha
+-        self.emptyTextNode.layer.animateAlpha(from: previousAlpha, to: alpha, duration: 0.25)
++        if previousAlpha != alpha {
++            self.emptyTextNode.layer.animateAlpha(from: previousAlpha, to: alpha, duration: 0.25)
++        }
+         
+         if previousAlpha.isZero && !alpha.isZero {
+             self.emptyAnimationNode.visibility = true
+         }
+         self.emptyAnimationNode.alpha = alpha
+-        self.emptyAnimationNode.layer.animateAlpha(from: previousAlpha, to: alpha, duration: 0.25, completion: { [weak self] _ in
+-            if let strongSelf = self {
+-                if !previousAlpha.isZero && strongSelf.emptyAnimationNode.alpha.isZero {
+-                    strongSelf.emptyAnimationNode.visibility = false
++        if previousAlpha != alpha {
++            self.emptyAnimationNode.layer.animateAlpha(from: previousAlpha, to: alpha, duration: 0.25, completion: { [weak self] _ in
++                if let strongSelf = self {
++                    if !previousAlpha.isZero && strongSelf.emptyAnimationNode.alpha.isZero {
++                        strongSelf.emptyAnimationNode.visibility = false
++                    }
+                 }
+-            }
+-        })
++            })
++        }
+         
+         self.emptyButtonIconNode.alpha = alpha
+-        self.emptyButtonIconNode.layer.animateAlpha(from: previousAlpha, to: alpha, duration: 0.25)
++        if previousAlpha != alpha {
++            self.emptyButtonIconNode.layer.animateAlpha(from: previousAlpha, to: alpha, duration: 0.25)
++        }
+         self.emptyButtonTextNode.alpha = alpha
+-        self.emptyButtonTextNode.layer.animateAlpha(from: previousAlpha, to: alpha, duration: 0.25)
++        if previousAlpha != alpha {
++            self.emptyButtonTextNode.layer.animateAlpha(from: previousAlpha, to: alpha, duration: 0.25)
++        }
+         self.emptyButtonNode.isUserInteractionEnabled = !isHidden
+         
+         // From Settings the list keeps the "Show Calls Tab" switch and its footer, which stay visible above
+         // the placeholder; only the Calls tab's list fades out behind it.
+         if case .tab = self.mode {
+             self.listNode.alpha = 1.0 - alpha
+-            self.listNode.layer.animateAlpha(from: 1.0 - previousAlpha, to: 1.0 - alpha, duration: 0.25)
++            if previousAlpha != alpha {
++                self.listNode.layer.animateAlpha(from: 1.0 - previousAlpha, to: 1.0 - alpha, duration: 0.25)
++            }
+         }
+         
+         if !isHidden {
+-            let type = self.currentLocationAndType.scope
+             let emptyText: String
+             let buttonText = strings.Calls_StartNewCall
+             if type == .missed {
+@@ -804,7 +814,7 @@ final class CallListControllerNode: ASDisplayNode {
+                     index = EngineMessage.Index.absoluteUpperBound()
+                 }
+                 self.currentLocationAndType = CallListNodeLocationAndType(location: .changeType(index: index), scope: type)
+-                self.emptyStatePromise.set(.single(false))
++                // Keep the applied empty state until the new list transaction completes.
+                 self.callListLocationAndType.set(self.currentLocationAndType)
+             }
+         }
+@@ -914,13 +924,23 @@ final class CallListControllerNode: ASDisplayNode {
+         let emptyTextSpacing: CGFloat = 23.0
+         let emptyTextSize = self.emptyTextNode.updateLayout(CGSize(width: contentRect.width - sideInset * 2.0, height: size.height))
+         let emptyButtonSize = self.emptyButtonTextNode.updateLayout(CGSize(width: contentRect.width - sideInset * 2.0, height: size.height))
++        // Reserve the same text band for both filters. Different line counts
++        // must not recenter the duck and the new-call action on every switch.
++        let strings = self.currentState.presentationData.strings
++        self.emptyTextMeasureNode.maximumNumberOfLines = self.emptyTextNode.maximumNumberOfLines
++        self.emptyTextMeasureNode.textAlignment = .center
++        var emptyTextHeight = emptyTextSize.height
++        for text in [strings.Calls_NoVoiceAndVideoCallsPlaceholder, strings.Calls_NoMissedCallsPlacehoder] {
++            self.emptyTextMeasureNode.attributedText = NSAttributedString(string: text, font: textFont, textColor: self.currentState.presentationData.theme.list.freeTextColor, paragraphAlignment: .center)
++            emptyTextHeight = max(emptyTextHeight, self.emptyTextMeasureNode.updateLayout(CGSize(width: contentRect.width - sideInset * 2.0, height: size.height)).height)
++        }
+         // From Settings, when the space below the settings rows can't hold the whole placeholder (landscape, large
+         // text), the animation gives way so the text and the "Start New Call" button stay on screen.
+-        let displayAnimation = self.mode != .navigation || self.emptyAnimationSize.height + 13.0 + emptyTextSize.height + emptyTextSpacing + emptyButtonSize.height <= contentRect.height
++        let displayAnimation = self.mode != .navigation || self.emptyAnimationSize.height + 13.0 + emptyTextHeight + emptyTextSpacing + emptyButtonSize.height <= contentRect.height
+         self.emptyAnimationNode.isHidden = !displayAnimation
+         let emptyAnimationHeight = displayAnimation ? self.emptyAnimationSize.height : 0.0
+         let emptyAnimationSpacing: CGFloat = displayAnimation ? 13.0 : 0.0
+-        let emptyTotalHeight = emptyAnimationHeight + emptyAnimationSpacing + emptyTextSize.height + emptyTextSpacing + emptyButtonSize.height
++        let emptyTotalHeight = emptyAnimationHeight + emptyAnimationSpacing + emptyTextHeight + emptyTextSpacing + emptyButtonSize.height
+         var emptyAnimationY = contentRect.minY + floorToScreenPixels((contentRect.height - emptyTotalHeight) / 2.0)
+         if self.mode == .navigation {
+             // Never up over the settings rows when the space below them is short (landscape, large text).
+@@ -929,16 +949,16 @@ final class CallListControllerNode: ASDisplayNode {
+         
+         let textTransition = ContainedViewLayoutTransition.immediate
+         textTransition.updateFrame(node: self.emptyAnimationNode, frame: CGRect(origin: CGPoint(x: contentRect.minX + (contentRect.width - self.emptyAnimationSize.width) / 2.0, y: emptyAnimationY), size: self.emptyAnimationSize))
+-        textTransition.updateFrame(node: self.emptyTextNode, frame: CGRect(origin: CGPoint(x: contentRect.minX + (contentRect.width - emptyTextSize.width) / 2.0, y: emptyAnimationY + emptyAnimationHeight + emptyAnimationSpacing), size: emptyTextSize))
++        textTransition.updateFrame(node: self.emptyTextNode, frame: CGRect(origin: CGPoint(x: contentRect.minX + (contentRect.width - emptyTextSize.width) / 2.0, y: emptyAnimationY + emptyAnimationHeight + emptyAnimationSpacing + floorToScreenPixels((emptyTextHeight - emptyTextSize.height) / 2.0)), size: emptyTextSize))
+         
+         let emptyButtonSpacing: CGFloat = 14.0
+         let emptyButtonIconSize = (self.emptyButtonIconNode.image?.size ?? CGSize())
+         let emptyButtonWidth = emptyButtonIconSize.width + emptyButtonSpacing + emptyButtonSize.width
+         let emptyButtonX = contentRect.minX + floor(contentRect.width - emptyButtonWidth) / 2.0
+-        textTransition.updateFrame(node: self.emptyButtonIconNode, frame: CGRect(origin: CGPoint(x: emptyButtonX, y: emptyAnimationY + emptyAnimationHeight + emptyAnimationSpacing + emptyTextSize.height + emptyTextSpacing), size: emptyButtonIconSize))
+-        textTransition.updateFrame(node: self.emptyButtonTextNode, frame: CGRect(origin: CGPoint(x: emptyButtonX + emptyButtonIconSize.width + emptyButtonSpacing, y: emptyAnimationY + emptyAnimationHeight + emptyAnimationSpacing + emptyTextSize.height + emptyTextSpacing + 4.0), size: emptyButtonSize))
++        textTransition.updateFrame(node: self.emptyButtonIconNode, frame: CGRect(origin: CGPoint(x: emptyButtonX, y: emptyAnimationY + emptyAnimationHeight + emptyAnimationSpacing + emptyTextHeight + emptyTextSpacing), size: emptyButtonIconSize))
++        textTransition.updateFrame(node: self.emptyButtonTextNode, frame: CGRect(origin: CGPoint(x: emptyButtonX + emptyButtonIconSize.width + emptyButtonSpacing, y: emptyAnimationY + emptyAnimationHeight + emptyAnimationSpacing + emptyTextHeight + emptyTextSpacing + 4.0), size: emptyButtonSize))
+         
+-        textTransition.updateFrame(node: self.emptyButtonNode, frame: CGRect(origin: CGPoint(x: emptyButtonX, y: emptyAnimationY + emptyAnimationHeight + emptyAnimationSpacing + emptyTextSize.height + emptyTextSpacing), size: CGSize(width: emptyButtonWidth, height: 44.0)))
++        textTransition.updateFrame(node: self.emptyButtonNode, frame: CGRect(origin: CGPoint(x: emptyButtonX, y: emptyAnimationY + emptyAnimationHeight + emptyAnimationSpacing + emptyTextHeight + emptyTextSpacing), size: CGSize(width: emptyButtonWidth, height: 44.0)))
+         
+         self.emptyAnimationNode.updateLayout(size: self.emptyAnimationSize)
+     }
+diff --git a/submodules/ChatListUI/Sources/ChatListController.swift b/submodules/ChatListUI/Sources/ChatListController.swift
+index 044aa75575c1c99de0ccec2c298fe2c91223b199..6f2583222a78cb8a1405d324b242daf735f7518f 100644
+--- a/submodules/ChatListUI/Sources/ChatListController.swift
++++ b/submodules/ChatListUI/Sources/ChatListController.swift
+@@ -6,6 +6,7 @@ import AsyncDisplayKit
+ import Display
+ import TelegramCore
+ import TelegramPresentationData
++import NagramiXCore
+ import TelegramUIPreferences
+ import TelegramBaseController
+ import OverlayStatusController
+@@ -298,8 +299,13 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
+     private var fixedStorySubscriptionOrder: [EnginePeer.Id] = []
+     private(set) var orderedStorySubscriptions: EngineStorySubscriptions?
+     private var displayedStoriesTooltip: Bool = false
++    private var nagramiXSettingsObserver: NSObjectProtocol?
++    private var nagramiXLastOrderedStorySubscriptions: EngineStorySubscriptions?
+     
+     public var hasStorySubscriptions: Bool {
++        if NagramiXTabSettings.current.hideStories {
++            return false
++        }
+         if let rawStorySubscriptions = self.rawStorySubscriptions, !rawStorySubscriptions.items.isEmpty {
+             return true
+         } else {
+@@ -368,7 +374,22 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
+         )
+                 
+         super.init(context: context, navigationBarPresentationData: nil)
+-        
++
++        self.nagramiXSettingsObserver = NotificationCenter.default.addObserver(forName: NagramiXTabSettings.changedNotification, object: nil, queue: .main, using: { [weak self] _ in
++            guard let self else {
++                return
++            }
++            self.orderedStorySubscriptions = NagramiXTabSettings.current.hideStories ? nil : (self.nagramiXLastOrderedStorySubscriptions ?? self.rawStorySubscriptions)
++            self.chatListDisplayNode.effectiveContainerNode.currentItemNode.nagramiXRefreshSettings()
++            let transition: ContainedViewLayoutTransition = self.didAppear ? .animated(duration: 0.4, curve: .spring) : .immediate
++            self.chatListDisplayNode.temporaryContentOffsetChangeTransition = transition
++            self.requestLayout(transition: transition)
++            self.chatListDisplayNode.temporaryContentOffsetChangeTransition = nil
++            if NagramiXTabSettings.current.hideStories {
++                self.chatListDisplayNode.scrollToTopIfStoriesAreExpanded()
++            }
++        })
++
+         self.accessoryPanelContainer = ASDisplayNode()
+         self.updateSideListTopicIcons()
+         
+@@ -696,6 +717,9 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
+             disposable.dispose()
+         }
+         self.globalControlPanelsContextStateDisposable?.dispose()
++        if let nagramiXSettingsObserver = self.nagramiXSettingsObserver {
++            NotificationCenter.default.removeObserver(nagramiXSettingsObserver)
++        }
+     }
+     
+     private func updateNavigationMetadata() {
+@@ -1729,6 +1753,47 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
+             self?.toolbarActionSelected(action: action)
+         }
+         
++        self.chatListDisplayNode.mainContainerNode.nagramiXOpenChatWithoutReadReceipts = { [weak self] item in
++            guard let self, case let .peer(peerData) = item.content,
++                  !item.editing, let peer = peerData.peer.peer else {
++                return
++            }
++            var sourcePeer: Signal<EnginePeer?, NoError> = .single(peer)
++            var threadId: Int64?
++            if case let .forum(_, _, id, _, _) = item.index {
++                threadId = id
++            }
++            if case let .savedMessagesChats(peerId) = item.chatListLocation, peerId != self.context.account.peerId {
++                threadId = peer.id.toInt64()
++                sourcePeer = self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
++            }
++            let _ = (sourcePeer |> take(1) |> deliverOnMainQueue).startStandalone(next: { [weak self] peer in
++                guard let self, let peer, let navigationController = self.navigationController as? NavigationController else {
++                    return
++                }
++                let location: NavigateToChatControllerParams.Location
++                if let threadId {
++                    let isMonoforum: Bool
++                    if case let .channel(channel) = peer {
++                        isMonoforum = channel.isMonoForum
++                    } else {
++                        isMonoforum = false
++                    }
++                    location = .replyThread(ChatReplyThreadMessage(peerId: peer.id, threadId: threadId, channelMessageId: nil, isChannelPost: false, isForumPost: true, isMonoforumPost: isMonoforum, maxMessage: nil, maxReadIncomingMessageId: nil, maxReadOutgoingMessageId: nil, unreadCount: 0, initialFilledHoles: IndexSet(), initialAnchor: .automatic, isNotAvailable: false))
++                } else {
++                    location = .peer(peer)
++                }
++                let chatController = self.context.sharedContext.makeChatController(context: self.context, chatLocation: location.asChatLocation, subject: nil, botStart: nil, mode: .standard(.default), params: ChatControllerParams(nagramiXReadHistoryDisabled: true))
++                chatController.canReadHistory.set(false)
++                self.chatListDisplayNode.mainContainerNode.currentItemNode.clearHighlightAnimated(true)
++                var parentGroupId: EnginePeerGroupId?
++                if case let .chatList(groupId) = item.chatListLocation {
++                    parentGroupId = groupId._asGroup()
++                }
++                self.context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, chatController: chatController, context: self.context, chatLocation: location, keepStack: .always, useExisting: false, parentGroupId: parentGroupId, chatListFilter: self.chatListDisplayNode.mainContainerNode.currentItemNode.chatListFilter?.id, forceOpenChat: true))
++            })
++        }
++
+         self.chatListDisplayNode.mainContainerNode.activateChatPreview = { [weak self] item, threadId, node, gesture, location in
+             guard let strongSelf = self else {
+                 gesture?.cancel()
+@@ -1744,6 +1809,41 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
+                 }
+             }
+             
++            if NagramiXTabSettings.current.chatActionsOnHold, gesture != nil, let menuLocation = location {
++                let menuItems: Signal<[ContextMenuItem], NoError>
++                switch item.content {
++                case .loading:
++                    gesture?.cancel()
++                    return
++                case let .groupReference(groupReference):
++                    menuItems = archiveContextMenuItems(context: strongSelf.context, group: groupReference.groupId, chatListController: strongSelf)
++                case let .peer(peerData):
++                    let peer = peerData.peer
++                    switch item.index {
++                    case .chatList:
++                        if let threadId = threadId, case let .channel(channel) = peer.peer, channel.isForum || channel.isMonoForum {
++                            menuItems = chatForumTopicMenuItems(context: strongSelf.context, peerId: peer.peerId, threadId: threadId, isPinned: nil, isClosed: nil, chatListController: strongSelf, joined: joined, canSelect: false)
++                        } else {
++                            menuItems = chatContextMenuItems(context: strongSelf.context, peerId: peer.peerId, promoInfo: peerData.promoInfo, source: .chatList(filter: strongSelf.chatListDisplayNode.mainContainerNode.currentItemNode.chatListFilter), chatListController: strongSelf, joined: joined)
++                        }
++                    case let .forum(pinnedIndex, _, threadId, _, _):
++                        let isPinned: Bool
++                        switch pinnedIndex {
++                        case .index:
++                            isPinned = true
++                        case .none:
++                            isPinned = false
++                        }
++                        menuItems = chatForumTopicMenuItems(context: strongSelf.context, peerId: peer.peerId, threadId: threadId, isPinned: isPinned, isClosed: peerData.threadInfo?.isClosed, chatListController: strongSelf, joined: joined, canSelect: true)
++                    }
++                }
++                // Use Telegram's menu-only source and existing action generators.
++                // No preview controller is created and no read action is performed.
++                let contextController = makeContextController(context: strongSelf.context, presentationData: strongSelf.presentationData, source: .location(ChatListContextLocationContentSource(controller: strongSelf, location: menuLocation)), items: menuItems |> map { ContextController.Items(content: .list($0)) }, gesture: gesture)
++                strongSelf.presentInGlobalOverlay(contextController)
++                return
++            }
++
+             switch item.content {
+             case .loading:
+                 break
+@@ -2078,11 +2178,13 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
+                             items.append(item)
+                         }
+                     }
+-                    self.orderedStorySubscriptions = EngineStorySubscriptions(
++                    let orderedStorySubscriptions = EngineStorySubscriptions(
+                         accountItem: rawStorySubscriptions.accountItem,
+                         items: items,
+                         hasMoreToken: rawStorySubscriptions.hasMoreToken
+                     )
++                    self.nagramiXLastOrderedStorySubscriptions = orderedStorySubscriptions
++                    self.orderedStorySubscriptions = NagramiXTabSettings.current.hideStories ? nil : orderedStorySubscriptions
+                     self.fixedStorySubscriptionOrder = items.map(\.peer.id)
+                     
+                     let transition: ContainedViewLayoutTransition
+@@ -2259,6 +2361,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
+     
+     override public func viewDidAppear(_ animated: Bool) {
+         super.viewDidAppear(animated)
++        self.chatListDisplayNode.nagramiXSetSnowVisible(true)
+         if case .chatList(.root) = self.location, !self.previewing, !self.isSideList {
+             self.isOnScreenForListViews = true
+             if self.inForegroundDisposable == nil {
+@@ -2430,20 +2533,15 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
+                             languageCode = code
+                         }
+                     } else {
+-                        languageCode = "en"
++                        languageCode = "ru"
+                     }
+                     return languageCode
+                 },
+                 suggestedLocalization
+             )
+-            |> mapToSignal({ value -> Signal<(String, SuggestedLocalizationInfo)?, NoError> in
+-                guard let suggestedLocalization = value.1, !suggestedLocalization.isSeen && suggestedLocalization.languageCode != "en" && suggestedLocalization.languageCode != value.0 else {
+-                    return .single(nil)
+-                }
+-                return context.engine.localization.suggestedLocalizationInfo(languageCode: suggestedLocalization.languageCode, extractKeys: LanguageSuggestionControllerStrings.keys)
+-                |> map({ suggestedLocalization -> (String, SuggestedLocalizationInfo)? in
+-                    return (value.0, suggestedLocalization)
+-                })
++            |> mapToSignal({ _ -> Signal<(String, SuggestedLocalizationInfo)?, NoError> in
++                // Язык меняется только пользователем в штатных настройках.
++                return .single(nil)
+             })
+         
+             self.suggestLocalizationDisposable.set((signal |> deliverOnMainQueue).startStrict(next: { [weak self] suggestedLocalization in
+@@ -2769,6 +2867,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
+     
+     override public func viewDidDisappear(_ animated: Bool) {
+         super.viewDidDisappear(animated)
++        self.chatListDisplayNode.nagramiXSetSnowVisible(false)
+         
+         if self.dismissSearchOnDisappear {
+             self.dismissSearchOnDisappear = false
+@@ -3087,6 +3186,9 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
+                 guard let self else {
+                     return
+                 }
++                guard !NagramiXTabSettings.current.disableStoryCameraSwipe else {
++                    return
++                }
+                 self.openStoryCamera(fromList: true, gesturePullOffset: offset)
+             }
+             
+@@ -4466,7 +4568,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
+             if let componentView = self.chatListHeaderView() {
+                 componentView.storyPeerListView()?.setPreviewedItem(signal: storyContainerScreen.focusedItem)
+             }
+-            self.push(storyContainerScreen)
++            storyContainerScreen.nagramiXPush(from: self)
+         })
+     }
+     
+@@ -5599,6 +5701,10 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
+                                 })
+                             }
+                         }))
++                        actions.append(AlertScreen.Action(title: strongSelf.presentationData.strings.Common_Delete, type: .destructive, action: {
++                            self?.maybeAskForPeerChatRemoval(peer: peer, completion: { _ in
++                            }, removed: {})
++                        }))
+                     }
+                     
+                     if canClear {
+@@ -6614,6 +6720,9 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
+         return self.storyCameraTransitionInCoordinator != nil
+     }
+     func storyCameraPanGestureChanged(transitionFraction: CGFloat) {
++        if NagramiXTabSettings.current.disableStoryCameraSwipe && self.storyCameraTransitionInCoordinator == nil {
++            return
++        }
+         guard let rootController = self.context.sharedContext.mainWindow?.viewController as? TelegramRootControllerInterface else {
+             return
+         }
+@@ -7229,14 +7338,21 @@ private final class ChatListLocationContext {
+         self.location = location
+         self.parentController = parentController
+         
+-        let hasProxy = context.sharedContext.accountManager.sharedData(keys: [SharedDataKeys.proxySettings])
+-        |> map { sharedData -> (Bool, Bool) in
+-            if let settings = sharedData.entries[SharedDataKeys.proxySettings]?.get(ProxySettings.self) {
+-                return (!settings.servers.isEmpty, settings.enabled)
+-            } else {
+-                return (false, false)
++        let showProxyButton = Signal<Bool, NoError> { subscriber in
++            subscriber.putNext(NagramiXTabSettings.current.showProxyButton)
++            let observer = NotificationCenter.default.addObserver(forName: NagramiXTabSettings.changedNotification, object: nil, queue: nil, using: { _ in
++                subscriber.putNext(NagramiXTabSettings.current.showProxyButton)
++            })
++            return ActionDisposable {
++                NotificationCenter.default.removeObserver(observer)
+             }
+         }
++        |> distinctUntilChanged
++        let hasProxy = combineLatest(context.sharedContext.accountManager.sharedData(keys: [SharedDataKeys.proxySettings]), showProxyButton)
++        |> map { sharedData, showProxyButton -> (Bool, Bool) in
++            let settings = sharedData.entries[SharedDataKeys.proxySettings]?.get(ProxySettings.self) ?? .defaultSettings
++            return (showProxyButton, settings.enabled)
++        }
+         |> distinctUntilChanged(isEqual: { lhs, rhs in
+             return lhs == rhs
+         })
+@@ -7704,7 +7820,7 @@ private final class ChatListLocationContext {
+                         )
+                     } else {
+                         self.leftButton = NavigationBarComponent.Button(id: "edit",
+-                            content: .text(title: presentationData.strings.Common_Edit, isBold: false),
++                            content: .text(title: presentationData.strings.nagramiXEdit, isBold: false),
+                             action: { [weak self] _ in
+                                 self?.parentController?.editPressed()
+                             }
+diff --git a/submodules/ContactListUI/Sources/ContactsController.swift b/submodules/ContactListUI/Sources/ContactsController.swift
+index 73f7d43be9ee7310d00307640e149a2d9e07e8a4..51bd1f4e3de4d242e2178584e13c359158b69eb9 100644
+--- a/submodules/ContactListUI/Sources/ContactsController.swift
++++ b/submodules/ContactListUI/Sources/ContactsController.swift
+@@ -112,6 +112,7 @@ public class ContactsController: ViewController {
+             icon = UIImage(bundleImageName: "Chat List/Tabs/IconContacts")
+         }
+         
++        if self.mode == .tab { self.tabBarItemContextActionType = .always }
+         self.tabBarItem.image = icon
+         self.tabBarItem.selectedImage = icon
+         if !self.presentationData.reduceMotion {
+@@ -346,12 +347,9 @@ public class ContactsController: ViewController {
+                         strongSelf.contactsNode.contactListNode.listNode.clearHighlightAnimated(true)
+                     default:
+                         let presentationData = strongSelf.presentationData
+-                        strongSelf.present(AlertScreen(context: strongSelf.context, title: presentationData.strings.AccessDenied_Title, text: presentationData.strings.Contacts_AccessDeniedError, actions: [
+-                            AlertScreen.Action(title: presentationData.strings.Common_NotNow),
+-                            AlertScreen.Action(title: presentationData.strings.AccessDenied_Settings, type: .default, action: {
+-                                self?.context.sharedContext.applicationBindings.openSettings()
+-                            })
+-                        ]), in: .window(.root))
++                        strongSelf.present(nagramiXPermissionAlertController(theme: AlertControllerTheme(presentationData: presentationData), title: presentationData.strings.AccessDenied_Title, text: presentationData.strings.Contacts_AccessDeniedError, actions: [TextAlertAction(type: .genericAction, title: presentationData.strings.Common_NotNow, action: {}), TextAlertAction(type: .defaultAction, title: presentationData.strings.AccessDenied_Settings, action: {
++                            self?.context.sharedContext.applicationBindings.openSettings()
++                        })]), in: .window(.root))
+                         strongSelf.contactsNode.contactListNode.listNode.clearHighlightAnimated(true)
+                 }
+             })
+@@ -618,7 +616,7 @@ public class ContactsController: ViewController {
+         self.present(alertScreen, in: .window(.root))
+     }
+     
+-    @objc func addPressed() {
++    @objc public func addPressed() {
+         let _ = (DeviceAccess.authorizationStatus(subject: .contacts)
+         |> take(1)
+         |> deliverOnMainQueue).start(next: { [weak self] status in
+@@ -664,12 +662,9 @@ public class ContactsController: ViewController {
+                 default:
+                     let presentationData = strongSelf.presentationData
+                     if let navigationController = strongSelf.context.sharedContext.mainWindow?.viewController as? NavigationController, let topController = navigationController.topViewController as? ViewController {
+-                        topController.present(AlertScreen(context: strongSelf.context, title: presentationData.strings.AccessDenied_Title, text: presentationData.strings.Contacts_AccessDeniedError, actions: [
+-                            AlertScreen.Action(title: presentationData.strings.Common_NotNow),
+-                            AlertScreen.Action(title: presentationData.strings.AccessDenied_Settings, type: .default, action: {
+-                                self?.context.sharedContext.applicationBindings.openSettings()
+-                            })
+-                        ]), in: .window(.root))
++                        topController.present(nagramiXPermissionAlertController(theme: AlertControllerTheme(presentationData: presentationData), title: presentationData.strings.AccessDenied_Title, text: presentationData.strings.Contacts_AccessDeniedError, actions: [TextAlertAction(type: .genericAction, title: presentationData.strings.Common_NotNow, action: {}), TextAlertAction(type: .defaultAction, title: presentationData.strings.AccessDenied_Settings, action: {
++                            self?.context.sharedContext.applicationBindings.openSettings()
++                        })]), in: .window(.root))
+                     }
+             }
+         })
+diff --git a/submodules/ContactsPeerItem/Sources/ContactsPeerItem.swift b/submodules/ContactsPeerItem/Sources/ContactsPeerItem.swift
+index 4f26ac620c842704e97fb128b57a9ed734e17c47..6f813e1b937ed098fcc4f3e9305075bc8a5ecfd5 100644
+--- a/submodules/ContactsPeerItem/Sources/ContactsPeerItem.swift
++++ b/submodules/ContactsPeerItem/Sources/ContactsPeerItem.swift
+@@ -4,6 +4,7 @@ import AsyncDisplayKit
+ import Display
+ import SwiftSignalKit
+ import TelegramCore
++import NagramiXCore
+ import TelegramPresentationData
+ import TelegramUIPreferences
+ import ItemListUI
+@@ -97,6 +98,7 @@ public enum ContactsPeerItemStatus {
+ public enum ContactsPeerItemSelection: Equatable {
+     case none
+     case selectable(selected: Bool)
++    case single(selected: Bool)
+ }
+ 
+ public enum ContactsPeerItemSelectionPosition: Equatable {
+@@ -254,6 +256,7 @@ public class ContactsPeerItem: ItemListItem, ListViewItemWithHeader {
+     let context: AccountContext
+     let peerMode: ContactsPeerItemPeerMode
+     let aliasHandling: ContactsPeerItemAliasHandling
++    public let nagramiXTreeInset: CGFloat
+     public let peer: ContactsPeerItemPeer
+     let status: ContactsPeerItemStatus
+     let badge: ContactsPeerItemBadge?
+@@ -318,6 +321,7 @@ public class ContactsPeerItem: ItemListItem, ListViewItemWithHeader {
+         peerMode: ContactsPeerItemPeerMode,
+         aliasHandling: ContactsPeerItemAliasHandling = .treatSelfAsSaved,
+         peer: ContactsPeerItemPeer,
++        nagramiXTreeInset: CGFloat = 0,
+         status: ContactsPeerItemStatus,
+         badge: ContactsPeerItemBadge? = nil,
+         rightLabelText: LabelText? = nil,
+@@ -361,6 +365,7 @@ public class ContactsPeerItem: ItemListItem, ListViewItemWithHeader {
+         self.peerMode = peerMode
+         self.aliasHandling = aliasHandling
+         self.peer = peer
++        self.nagramiXTreeInset = max(0, min(24, nagramiXTreeInset))
+         self.status = status
+         self.badge = badge
+         self.rightLabelText = rightLabelText
+@@ -586,6 +591,8 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
+     
+     private var isHighlighted: Bool = false
+ 
++    private var nagramiXMutualObserver: NSObjectProtocol?
++    private var nagramiXLastMutualEnabled = NagramiXTabSettings.current.showMutualContactIcon
+     private var peerPresenceManager: PeerPresenceStatusManager?
+     private var layoutParams: (ContactsPeerItem, ListViewItemLayoutParams, Bool, Bool, Bool, ItemListNeighbors)?
+     public var chatPeer: EnginePeer? {
+@@ -708,6 +715,16 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
+         
+         super.init(layerBacked: false, rotated: false, seeThrough: false)
+         
++        self.nagramiXMutualObserver = NotificationCenter.default.addObserver(forName: NagramiXTabSettings.changedNotification, object: nil, queue: .main, using: { [weak self] _ in
++            guard let self else { return }
++            let enabled = NagramiXTabSettings.current.showMutualContactIcon
++            guard enabled != self.nagramiXLastMutualEnabled else { return }
++            self.nagramiXLastMutualEnabled = enabled
++            guard let params = self.layoutParams else { return }
++            let (_, apply) = self.asyncLayout()(params.0, params.1, params.2, params.3, params.4, params.5)
++            let (_, applyNodes) = apply()
++            applyNodes(false, false)
++        })
+         self.isAccessibilityElement = true
+         
+         self.addSubnode(self.backgroundNode)
+@@ -794,6 +811,12 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
+         contextAction(self.containerNode, nil, point)
+     }
+     
++    deinit {
++        if let observer = self.nagramiXMutualObserver {
++            NotificationCenter.default.removeObserver(observer)
++        }
++    }
++
+     override public func layoutForParams(_ params: ListViewItemLayoutParams, item: ListViewItem, neighbors: ListViewItemNeighbors) {
+         if let (item, _, _, _, _, _) = self.layoutParams {
+             let (first, last, firstWithHeader) = ContactsPeerItem.mergeType(item: item, neighbors: neighbors)
+@@ -820,6 +843,7 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
+     
+     public func updateIsHighlighted(transition: ContainedViewLayoutTransition) {
+         var reallyHighlighted = self.isHighlighted
++        if let item = self.item, case let .single(selected) = item.selection { reallyHighlighted = reallyHighlighted || selected }
+         if let item = self.item, !item.enabled {
+             reallyHighlighted = false
+         }
+@@ -894,7 +918,7 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
+             if currentItem?.presentationData.theme !== item.presentationData.theme {
+                 updatedTheme = item.presentationData.theme
+             }
+-            var leftInset: CGFloat = 65.0 + params.leftInset
++            var leftInset: CGFloat = 65.0 + params.leftInset + item.nagramiXTreeInset
+             var rightInset: CGFloat = 10.0 + params.rightInset
+             
+             if case .thread = item.peer {
+@@ -906,6 +930,9 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
+             switch item.selection {
+             case .none:
+                 updatedSelectionNode = nil
++            case let .single(selected):
++                updatedSelectionNode = nil
++                isSelected = selected
+             case let .selectable(selected):
+                 switch item.selectionPosition {
+                     case .left:
+@@ -1286,6 +1313,29 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
+                 maxTextWidth = max(0.0, maxTextWidth - titleBadgeLayoutAndApplyValue.0.size.width - 8.0)
+             }
+             
++            if NagramiXTabSettings.current.showMutualContactIcon,
++               case let .peer(peer, _) = item.peer,
++               let peer,
++               case let .user(user) = peer,
++               peer.id != item.context.account.peerId,
++               user.botInfo == nil,
++               user.flags.contains(.mutualContact),
++               !(user.firstName ?? "").isEmpty || !(user.lastName ?? "").isEmpty {
++                if let originalStatus = statusAttributedString {
++                    let mutualStatus = NSMutableAttributedString(string: "⇄ " + item.presentationData.strings.nagramiXMutualContact, font: statusFont, textColor: item.presentationData.theme.list.itemAccentColor)
++                    if originalStatus.length > 0 {
++                        mutualStatus.append(NSAttributedString(string: " · ", font: statusFont, textColor: item.presentationData.theme.list.itemSecondaryTextColor))
++                        mutualStatus.append(originalStatus)
++                    }
++                    statusAttributedString = mutualStatus
++                } else if let originalTitle = titleAttributedString {
++                    // Pickers without a status keep their original row height.
++                    let mutualTitle = NSMutableAttributedString(string: "⇄ ", font: titleBoldFont, textColor: item.presentationData.theme.list.itemAccentColor)
++                    mutualTitle.append(originalTitle)
++                    titleAttributedString = mutualTitle
++                }
++            }
++
+             // `tintsText`: each text (one colour) drawn white, its colour its layer's tint.
+             let tintedTitle = TextNodeTint.white(titleAttributedString, enabled: item.tintsText)
+             let titleArguments = TextNodeLayoutArguments(attributedString: tintedTitle.text, backgroundColor: nil, maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: max(0.0, maxTextWidth), height: CGFloat.infinity), alignment: .natural, cutout: nil, insets: UIEdgeInsets())
+@@ -1397,7 +1447,7 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
+                             }
+                             strongSelf.accessibilityValue = accessibilityValue.isEmpty ? nil : accessibilityValue
+                             var accessibilityTraits: UIAccessibilityTraits = [.button]
+-                            if case .selectable(selected: true) = item.selection {
++                            if isSelected {
+                                 accessibilityTraits.insert(.selected)
+                             }
+                             if !item.enabled {
+@@ -2278,6 +2328,7 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
+                                 adButton.removeFromSupernode()
+                             }
+                             
++                            strongSelf.updateIsHighlighted(transition: .immediate)
+                             strongSelf.updateEnableGestures()
+                         }
+                     })
+diff --git a/submodules/DeviceAccess/Sources/DeviceAccess.swift b/submodules/DeviceAccess/Sources/DeviceAccess.swift
+index b0201a3b4352c01cf65fe7607830afb6b86f1ec6..0fb32bf7d178920822d9ad2a8740ee255bbf74fe 100644
+--- a/submodules/DeviceAccess/Sources/DeviceAccess.swift
++++ b/submodules/DeviceAccess/Sources/DeviceAccess.swift
+@@ -69,17 +69,10 @@ public func shouldDisplayNotificationsPermissionWarning(status: AccessType, supp
+ private let sharedLocationAuthorizationManager = CLLocationManager()
+ 
+ private func accessDeniedAlert(presentationData: PresentationData, title: String, text: String, openSettings: @escaping () -> Void) -> ViewController {
+-    return AlertScreen(
+-        title: title,
+-        text: text,
+-        actions: [
+-            AlertScreen.Action(title: presentationData.strings.Common_NotNow),
+-            AlertScreen.Action(title: presentationData.strings.AccessDenied_Settings, type: .default, action: {
+-                openSettings()
+-            })
+-        ],
+-        updatedPresentationData: (initial: presentationData, signal: .single(presentationData))
+-    )
++    return nagramiXPermissionAlertController(theme: AlertControllerTheme(presentationData: presentationData), title: title, text: text, actions: [
++        TextAlertAction(type: .genericAction, title: presentationData.strings.Common_NotNow, action: {}),
++        TextAlertAction(type: .defaultAction, title: presentationData.strings.AccessDenied_Settings, action: openSettings)
++    ])
+ }
+ 
+ public final class DeviceAccess {
+diff --git a/submodules/GalleryUI/Sources/GalleryTitleView.swift b/submodules/GalleryUI/Sources/GalleryTitleView.swift
+index de154a9e7d46cf5a4aad7b533c94d286cae04e0a..273497decceb0316dc1e94d0d7385c16d3765073 100644
+--- a/submodules/GalleryUI/Sources/GalleryTitleView.swift
++++ b/submodules/GalleryUI/Sources/GalleryTitleView.swift
+@@ -97,6 +97,9 @@ public final class GalleryTitleView: UIView, NavigationBarTitleView {
+     
+     private var content: Content?
+     private var titleString: String?
++    
++    // Use the actual gap between the leading and trailing button groups, including asymmetric layouts.
++    public internal(set) var alignedContentInsets: UIEdgeInsets?
+     /// The room its host last offered (`updateLayout`).
+     private var availableSize: CGSize?
+ 
+@@ -210,25 +213,20 @@ public final class GalleryTitleView: UIView, NavigationBarTitleView {
+     /// the host centres.
+     public func updateLayout(availableSize: CGSize, transition: ContainedViewLayoutTransition) -> CGSize {
+         self.availableSize = availableSize
+-        let size = availableSize
++        let size = CGSize(width: max(0, availableSize.width), height: max(0, availableSize.height))
++self.isHidden = size.width < 1 || size.height < 1
++        guard !self.isHidden else { return size }
++
++        let padding = min(14.0, size.width / 4)
++        let textWidth = max(1, size.width - 2 * padding)
++        let constraint = CGSize(width: textWidth, height: CGFloat.greatestFiniteMagnitude)
++        let authorNameSize = self.authorNameNode.measure(constraint)
++        let dateSize = self.dateNode.measure(constraint)
++        let measuredWidth = max(authorNameSize.width, dateSize.width)
++        let backgroundSize = CGSize(width: min(size.width, max(178, measuredWidth + 2 * padding)), height: min(44, size.height))
+ 
+-        let leftInset: CGFloat = 8.0 + 14.0
+-        let rightInset: CGFloat = 8.0 + 14.0
+-        
+-        let authorNameSize = self.authorNameNode.measure(CGSize(width: max(1.0, size.width - 8.0 * 2.0 - leftInset - rightInset), height: CGFloat.greatestFiniteMagnitude))
+-        let dateSize = self.dateNode.measure(CGSize(width: max(1.0, size.width - 8.0 * 2.0), height: CGFloat.greatestFiniteMagnitude))
+-        
+-        var backgroundSize = CGSize(width: 0.0, height: 44.0)
+-        
+-        if authorNameSize.height.isZero {
+-            backgroundSize.width = dateSize.width
+-        } else {
+-            backgroundSize.width = max(authorNameSize.width, dateSize.width)
+-        }
+-        backgroundSize.width = max(150.0, backgroundSize.width)
+-        backgroundSize.width += 14.0 * 2.0
+-        
+         if authorNameSize.height.isZero {
++            self.authorNameNode.frame = .zero
+             self.dateNode.frame = CGRect(origin: CGPoint(x: floor((backgroundSize.width - dateSize.width) / 2.0), y: floor((backgroundSize.height - dateSize.height) / 2.0)), size: dateSize)
+         } else {
+             let labelsSpacing: CGFloat = 2.0
+@@ -236,16 +234,16 @@ public final class GalleryTitleView: UIView, NavigationBarTitleView {
+             self.dateNode.frame = CGRect(origin: CGPoint(x: floor((backgroundSize.width - dateSize.width) / 2.0), y: floor((backgroundSize.height - dateSize.height - authorNameSize.height - labelsSpacing) / 2.0) + authorNameSize.height + labelsSpacing), size: dateSize)
+         }
+         
++        let titleInset = min(12.0, size.width / 4)
+         let titleSize = self.title.update(
+             transition: .immediate,
+             component: AnyComponent(MultilineTextComponent(
+                 text: .plain(NSAttributedString(string: self.titleString ?? "", font: Font.semibold(12.0), textColor: .white))
+             )),
+             environment: {},
+-            containerSize: CGSize(width: 200.0, height: 100.0)
++            containerSize: CGSize(width: min(200, size.width - titleInset * 2), height: 24)
+         )
+-        let titleInset: CGFloat = 12.0
+-        let titleBackgroundSize = CGSize(width: titleInset * 2.0 + titleSize.width, height: 24.0)
++        let titleBackgroundSize = CGSize(width: min(size.width, titleInset * 2 + titleSize.width), height: 24)
+         let isTagShown = self.titleString != nil && self.titleString != ""
+         let layout = GalleryTitleLayout(availableSize: size, pillSize: backgroundSize, tagSize: isTagShown ? titleBackgroundSize : nil)
+ 
+diff --git a/submodules/MediaPlayer/Sources/ChunkMediaPlayerV2.swift b/submodules/MediaPlayer/Sources/ChunkMediaPlayerV2.swift
+index 3d158353fa82964ab7ae4e30b2f5d3e927615b97..7ca1a9785a5fbe259344648133ee3115d58ae6c4 100644
+--- a/submodules/MediaPlayer/Sources/ChunkMediaPlayerV2.swift
++++ b/submodules/MediaPlayer/Sources/ChunkMediaPlayerV2.swift
+@@ -261,6 +261,8 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
+     
+     private var audioSessionDisposable: Disposable?
+     private var hasAudioSession: Bool = false
++    private var keepAudioSessionWhilePaused: Bool
++    private var nagramiXAudioSessionGeneration: UInt64 = 0
+ 
+     public init(
+         params: MediaDataReaderParams,
+@@ -297,6 +299,7 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
+         })
+         
+         self.isSoundEnabled = enableSound
++        self.keepAudioSessionWhilePaused = keepAudioSessionWhilePaused
+         self.isMuted = soundMuted
+         self.isAmbientMode = ambient
+         self.continuePlayingWithoutSoundOnLostAudioSession = continuePlayingWithoutSoundOnLostAudioSession
+@@ -380,8 +383,12 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
+             self.updateTimerState()
+         }
+ 
+-        if self.isSoundEnabled && self.hasSound {
++        // A paused player must not sit above the next Play in ManagedAudioSession's stack.
++        // Clients that retain audio on pause may keep an acquired session until it is lost.
++        if self.isSoundEnabled && self.hasSound && (self.isPlaying || (self.keepAudioSessionWhilePaused && self.hasAudioSession)) {
+             if self.audioSessionDisposable == nil {
++                self.nagramiXAudioSessionGeneration &+= 1
++                let generation = self.nagramiXAudioSessionGeneration
+                 self.audioSessionGeneration += 1
+                 let audioSessionGeneration = self.audioSessionGeneration
+                 self.audioSessionDisposable = self.audioSessionManager.push(params: ManagedAudioSessionClientParams(
+@@ -393,7 +400,7 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
+                     manualActivate: { [weak self] control in
+                         control.setupAndActivate(synchronous: false, { state in
+                             Queue.mainQueue().async {
+-                                guard let self, self.audioSessionGeneration == audioSessionGeneration else {
++                                guard let self, self.audioSessionGeneration == audioSessionGeneration, self.nagramiXAudioSessionGeneration == generation, self.isSoundEnabled, self.hasSound else {
+                                     return
+                                 }
+                                 var restartsAudio = false
+@@ -430,19 +437,13 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
+                     },
+                     deactivate: { [weak self] _ in
+                         return Signal { subscriber in
+-                            guard let self else {
++                            guard let self, self.nagramiXAudioSessionGeneration == generation else {
+                                 subscriber.putCompletion()
+                                 return EmptyDisposable
+                             }
+ 
+                             self.hasAudioSession = false
+-                            // Losing the session is the only signal this player gets that the system has
+-                            // stopped it (it has no equivalent of the legacy player's audioPaused hook).
+-                            // Leaving isPlaying set here is what strands it in "playing" against a rate the
+-                            // system has zeroed, with a clock that no longer advances.
+-                            // isPlaying is part of the condition because the session is held whenever
+-                            // sound is enabled, paused or not, and continuePlayingWithoutSound sets
+-                            // isPlaying — without this a lost session would start a paused video.
++                            // Only a playing client may continue silently after an interruption.
+                             if self.isSoundEnabled, self.isPlaying {
+                                 if self.continuePlayingWithoutSoundOnLostAudioSession {
+                                     self.continuePlayingWithoutSound(seek: .none)
+@@ -465,6 +466,7 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
+             }
+         } else {
+             if let audioSessionDisposable = self.audioSessionDisposable {
++                self.nagramiXAudioSessionGeneration &+= 1
+                 self.audioSessionDisposable = nil
+                 audioSessionDisposable.dispose()
+             }
+@@ -483,7 +485,7 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
+                 }
+                 self.resetMediaDataStarvation()
+             }
+-        } else {
++        } else if !self.isSoundEnabled || !self.hasSound {
+             self.removeAudioRenderer()
+         }
+         
+@@ -812,10 +814,13 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
+         // its clock never moves. Its media is still requested while playback is asked for, so it shows
+         // its first frame, and its end action runs once, below.
+         let isTooShortToPlay = duration > 0.0 && duration <= ChunkMediaPlayerV2.endTolerance
++        // Both renderers share this clock. Do not advance it before the audio lease
++        // is acquired: otherwise video consumes the start while audio is still absent.
++        let nagramiXWaitingForAudio = self.isPlaying && self.isSoundEnabled && self.hasSound && !self.hasAudioSession
+ 
+         var effectiveRate: Double = 0.0
+         if self.isPlaying {
+-            if !isBuffering && !isTooShortToPlay {
++            if !isBuffering && !isTooShortToPlay && !nagramiXWaitingForAudio {
+                 effectiveRate = self.baseRate
+             }
+         }
+@@ -856,7 +861,7 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
+         }
+         
+         let playbackStatus: MediaPlayerPlaybackStatus
+-        if isBuffering {
++        if isBuffering || nagramiXWaitingForAudio {
+             var displayBuffering = false
+             if let bufferingStartTime = self.bufferingStartTime, (CFAbsoluteTimeGetCurrent() - bufferingStartTime) >= 0.3 {
+                 displayBuffering = true
+@@ -885,7 +890,7 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
+             self.onSeeked?()
+         }
+ 
+-        if duration > 0.0 && timestampSeconds >= duration - ChunkMediaPlayerV2.endTolerance {
++        if self.isPlaying && self.pendingSeekTimestamp == nil && duration > 0.0 && timestampSeconds >= duration - ChunkMediaPlayerV2.endTolerance {
+             if !self.stoppedAtEnd {
+                 switch self.actionAtEnd {
+                 case let .loop(f):
+@@ -921,10 +926,20 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
+         }
+     }
+     
++    private func nagramiXRestartCompletedPlayback() -> Bool {
++        guard self.pendingSeekTimestamp == nil else { return false }
++        let duration = self.partsState.duration ?? 0.0
++        let position = self.renderSynchronizer.currentTime().seconds
++        guard self.stoppedAtEnd || (duration.isFinite && duration > 0.0 && position.isFinite && position >= duration) else { return false }
++        self.stoppedAtEnd = false
++        self.seek(timestamp: 0.0, play: true)
++        return true
++    }
++
+     public func play() {
+         self.isPlaying = true
+         self.resetMediaDataStarvation()
+-        self.updateInternalState()
++        if !self.nagramiXRestartCompletedPlayback() { self.updateInternalState() }
+     }
+ 
+     public func playOnceWithSound(playAndRecord: Bool, seek: MediaPlayerSeek) {
+@@ -934,7 +949,7 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
+ 
+         switch seek {
+         case .automatic, .none:
+-            self.updateInternalState()
++            if !self.nagramiXRestartCompletedPlayback() { self.updateInternalState() }
+         case .start:
+             self.seek(timestamp: 0.0, play: nil)
+         case let .timecode(timestamp):
+@@ -955,8 +970,8 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
+         if self.isAmbientMode != isAmbient {
+             self.isAmbientMode = isAmbient
+             
++            self.nagramiXAudioSessionGeneration &+= 1
+             self.hasAudioSession = false
+-            self.updateInternalState()
+             self.audioSessionDisposable?.dispose()
+             self.audioSessionDisposable = nil
+             
+@@ -974,11 +989,10 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
+         self.isSoundEnabled = false
+         self.isPlaying = true
+         self.resetMediaDataStarvation()
+-        self.updateInternalState()
+-        
++
+         switch seek {
+         case .automatic, .none:
+-            break
++            if !self.nagramiXRestartCompletedPlayback() { self.updateInternalState() }
+         case .start:
+             self.seek(timestamp: 0.0, play: nil)
+         case let .timecode(timestamp):
+@@ -994,6 +1008,9 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
+     }
+ 
+     public func setKeepAudioSessionWhilePaused(_ value: Bool) {
++        guard self.keepAudioSessionWhilePaused != value else { return }
++        self.keepAudioSessionWhilePaused = value
++        self.updateInternalState()
+     }
+ 
+     public func pause() {
+@@ -1005,7 +1022,8 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
+         if self.isPlaying {
+             self.isPlaying = false
+         } else {
+-            self.isPlaying = true
++            self.play()
++            return
+         }
+         self.resetMediaDataStarvation()
+         self.updateInternalState()
+@@ -1016,6 +1034,7 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
+     }
+         
+     private func seek(timestamp: Double, play: Bool?, notify: Bool, force: Bool = false) {
++        self.stoppedAtEnd = false
+         let currentTimestamp: CMTime
+         if let pendingSeekTimestamp = self.pendingSeekTimestamp {
+             currentTimestamp = CMTimeMakeWithSeconds(pendingSeekTimestamp, preferredTimescale: 44000)
+diff --git a/submodules/TabBarUI/Sources/TabBarController.swift b/submodules/TabBarUI/Sources/TabBarController.swift
+index ff6ddbf6b84ff13c08e932d28bf87f54108df552..287247b14aba2a47ad682524c350d3e363e3ec91 100644
+--- a/submodules/TabBarUI/Sources/TabBarController.swift
++++ b/submodules/TabBarUI/Sources/TabBarController.swift
+@@ -175,6 +175,10 @@ open class TabBarControllerImpl: ViewController, TabBarController {
+     }
+     
+     public var currentController: ViewController?
++    public weak var nagramiXGlobalSearchController: ViewController?
++    public var nagramiXActivateGlobalSearch: (() -> Void)?
++    public var nagramiXTabContextAction: ((ViewController, ContextExtractedContentContainingView, ContextGesture) -> Bool)?
++    public var nagramiXSearchContextAction: ((UIView) -> Void)?
+     
+     override public var transitionNavigationBar: NavigationBar? {
+         return self.currentController?.navigationBar
+@@ -272,11 +276,11 @@ open class TabBarControllerImpl: ViewController, TabBarController {
+     
+     override open func loadDisplayNode() {
+         self.displayNode = TabBarControllerNode(theme: self.theme, strings: self.strings, itemSelected: { [weak self] index, longTap, itemNodes in
+-            if let strongSelf = self {
+-                // A tap on the bar ends a swipe between tabs where it is.
++            if let strongSelf = self, index >= 0, index < strongSelf.controllers.count {
+                 strongSelf.finishTabSwipeImmediately()
+-                
+-                if longTap, let controller = strongSelf.controllers[index] as? TabBarContainedController {
++                guard index < strongSelf.controllers.count else { return }
++                let controller = strongSelf.controllers[index]
++                if longTap, let controller = controller as? TabBarContainedController {
+                     controller.presentTabBarPreviewingController(sourceNodes: itemNodes)
+                     return
+                 }
+@@ -295,7 +299,7 @@ open class TabBarControllerImpl: ViewController, TabBarController {
+                 if strongSelf.debugTapCounter.1 >= 10 {
+                     strongSelf.debugTapCounter.1 = 0
+                     
+-                    strongSelf.controllers[index].tabBarItemDebugTapAction?()
++                    controller.tabBarItemDebugTapAction?()
+                 }
+                 
+                 if let validLayout = strongSelf.validLayout {
+@@ -316,10 +320,10 @@ open class TabBarControllerImpl: ViewController, TabBarController {
+                         updatedLayout.intrinsicInsets.bottom = tabBarHeight
+                     }
+                     
+-                    strongSelf.controllers[index].containerLayoutUpdated(updatedLayout, transition: .immediate)
++                    controller.containerLayoutUpdated(updatedLayout, transition: .immediate)
+                 }
+                 let startTime = CFAbsoluteTimeGetCurrent()
+-                strongSelf.pendingControllerDisposable.set((strongSelf.controllers[index].ready.get()
++                strongSelf.pendingControllerDisposable.set((controller.ready.get()
+                 |> deliverOnMainQueue).start(next: { _ in
+                     if let strongSelf = self {
+                         let readyTime = CFAbsoluteTimeGetCurrent() - startTime
+@@ -327,17 +331,7 @@ open class TabBarControllerImpl: ViewController, TabBarController {
+                             print("TabBarController: controller took \(readyTime) to become ready")
+                         }
+                         
+-                        if strongSelf.selectedIndex == index {
+-                            if let controller = strongSelf.currentController {
+-                                if longTap {
+-                                    controller.longTapWithTabBar?()
+-                                } else {
+-                                    controller.scrollToTopWithTabBar?()
+-                                }
+-                            }
+-                        } else {
+-                            strongSelf.selectedIndex = index
+-                        }
++                        strongSelf.nagramiXCompleteTabSelection(controller, longTap: longTap)
+                     }
+                 }))
+             }
+@@ -361,7 +355,10 @@ open class TabBarControllerImpl: ViewController, TabBarController {
+                 return
+             }
+             if index >= 0 && index < strongSelf.tabBarControllerNode.tabBarItems.count {
+-                strongSelf.controllers[index].tabBarItemContextAction(sourceView: view, gesture: gesture)
++                let controller = strongSelf.controllers[index]
++                if strongSelf.nagramiXTabContextAction?(controller, view, gesture) != true {
++                    controller.tabBarItemContextAction(sourceView: view, gesture: gesture)
++                }
+             }
+         }, swipeAction: { [weak self] index, direction in
+             guard let strongSelf = self else {
+@@ -378,12 +375,20 @@ open class TabBarControllerImpl: ViewController, TabBarController {
+             guard let self else {
+                 return
+             }
+-            self.currentController?.tabBarActivateSearch()
++            if self.nagramiXGlobalSearchController != nil, let activateGlobalSearch = self.nagramiXActivateGlobalSearch {
++                activateGlobalSearch()
++            } else {
++                self.currentController?.tabBarActivateSearch()
++            }
+         }, deactivateSearch: { [weak self] in
+             guard let self else {
+                 return
+             }
+             self.currentController?.tabBarDeactivateSearch()
++        }, nagramiXGlobalSearchController: { [weak self] in
++            return self?.nagramiXGlobalSearchController
++        }, nagramiXSearchContextAction: { [weak self] in
++            return self?.nagramiXSearchContextAction
+         })
+         
+         let tabSwipeRecognizer = InteractiveTransitionGestureRecognizer(target: self, action: #selector(self.tabSwipeGesture(_:)), allowedDirections: { [weak self] point in
+@@ -1082,6 +1087,18 @@ open class TabBarControllerImpl: ViewController, TabBarController {
+         self.currentController?.inFocusUpdated(isInFocus: isInFocus)
+     }
+         
++    private func nagramiXCompleteTabSelection(_ controller: ViewController, longTap: Bool) {
++        // Readiness can arrive after a tab was removed or moved. Resolve identity
++        // again instead of selecting the controller now occupying its old index.
++        guard let index = self.controllers.firstIndex(where: { $0 === controller }) else { return }
++        if self.currentController === controller {
++            if longTap { controller.longTapWithTabBar?() }
++            else { controller.scrollToTopWithTabBar?() }
++        } else {
++            self.selectedIndex = index
++        }
++    }
++
+     public func setControllers(_ controllers: [ViewController], selectedIndex: Int?) {
+         // A swipe between tabs is between two of the tabs being replaced: it ends where it is.
+         self.finishTabSwipeImmediately()
+@@ -1094,11 +1111,17 @@ open class TabBarControllerImpl: ViewController, TabBarController {
+                 updatedSelectedIndex = 0
+             }
+         }
++        let resolvedIndex: Int? = controllers.isEmpty ? nil : max(0, min(controllers.count - 1, updatedSelectedIndex ?? 0))
++        let selectedController = resolvedIndex.map { controllers[$0] }
++        if self.controllers.map({ ObjectIdentifier($0) }) != controllers.map({ ObjectIdentifier($0) }) {
++            self.pendingControllerDisposable.set(nil)
++        }
+         self.controllers = controllers
++        self._selectedIndex = resolvedIndex
+         
+         let tabBarItems = self.controllers.map({ TabBarNodeItem(item: $0.tabBarItem, contextActionType: $0.tabBarItemContextActionType) })
+         
+-        self.tabBarControllerNode.updateTabBarItems(items: tabBarItems)
++        self.tabBarControllerNode.updateTabBarItems(items: tabBarItems, selectedIndex: resolvedIndex ?? 0)
+         
+         let signals = combineLatest(self.controllers.map({ $0.tabBarItem }).map { tabBarItem -> Signal<Bool, NoError> in
+             if let tabBarItem = tabBarItem, tabBarItem.image == nil {
+@@ -1143,9 +1166,10 @@ open class TabBarControllerImpl: ViewController, TabBarController {
+         
+         self._ready.set(allReady)
+         
+-        if let updatedSelectedIndex = updatedSelectedIndex {
+-            self.selectedIndex = updatedSelectedIndex
++        if self.currentController !== selectedController {
+             self.updateSelectedIndex()
++        } else {
++            self.updateLayout(transition: .immediate)
+         }
+     }
+ }
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Peers/NotificationSoundList.swift b/submodules/TelegramCore/Sources/TelegramEngine/Peers/NotificationSoundList.swift
+index 3b4e323e6a6078fb010df423916debc66cb804e8..f22830e65808f98c60e742986cee59679d52770b 100644
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Peers/NotificationSoundList.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Peers/NotificationSoundList.swift
+@@ -247,6 +247,11 @@ func synchronizeNotificationSoundListOnce(postbox: Postbox, network: Network, se
+     }
+ }
+ 
++public func refreshNotificationSoundList(postbox: Postbox, network: Network) -> Signal<Never, NoError> {
++    return synchronizeNotificationSoundListOnce(postbox: postbox, network: network, sendsHash: false)
++    |> ignoreValues
++}
++
+ private func pollNotificationSoundList(postbox: Postbox, network: Network) -> Signal<Never, NoError> {
+     return synchronizeNotificationSoundListOnce(postbox: postbox, network: network, sendsHash: true)
+     |> ignoreValues
+@@ -302,7 +307,7 @@ public enum UploadNotificationSoundError {
+     case generic
+ }
+ 
+-func _internal_uploadNotificationSound(account: Account, title: String, data: Data) -> Signal<NotificationSoundList.NotificationSound, UploadNotificationSoundError> {
++func _internal_uploadNotificationSound(account: Account, title: String, data: Data, mimeType: String = "audio/mpeg") -> Signal<NotificationSoundList.NotificationSound, UploadNotificationSoundError> {
+     return multipartUpload(network: account.network, postbox: account.postbox, source: .data(data), encrypt: false, tag: nil, hintFileSize: Int64(data.count), hintFileIsLarge: false, forceNoBigParts: true, useLargerParts: false, increaseParallelParts: false, useMultiplexedRequests: false, useCompression: false)
+     |> mapError { _ -> UploadNotificationSoundError in
+         return .generic
+@@ -310,7 +315,7 @@ func _internal_uploadNotificationSound(account: Account, title: String, data: Da
+     |> mapToSignal { value -> Signal<NotificationSoundList.NotificationSound, UploadNotificationSoundError> in
+         switch value {
+         case let .inputFile(file):
+-            return account.network.request(Api.functions.account.uploadRingtone(file: file, fileName: title, mimeType: "audio/mpeg"))
++            return account.network.request(Api.functions.account.uploadRingtone(file: file, fileName: title, mimeType: mimeType))
+             |> mapError { _ -> UploadNotificationSoundError in
+                 return .generic
+             }
+@@ -378,6 +383,9 @@ func _internal_deleteNotificationSound(account: Account, fileId: Int64) -> Signa
+ public func resolvedNotificationSound(sound: PeerMessageSound, notificationSoundList: NotificationSoundList?) -> PeerMessageSound {
+     switch sound {
+     case let .cloud(fileId):
++        if builtinNotificationSoundFileName(id: fileId) != nil {
++            return sound
++        }
+         if let notificationSoundList = notificationSoundList {
+             for listSound in notificationSoundList.sounds {
+                 if listSound.file.fileId.id == fileId {
+diff --git a/submodules/TelegramUI/Components/Chat/ChatEmptyNode/Sources/ChatEmptyNode.swift b/submodules/TelegramUI/Components/Chat/ChatEmptyNode/Sources/ChatEmptyNode.swift
+index ac7f54bb5b27e3e1cc6cdcfd22fc35ad35912eae..9cc09f48c0409aad9addac02a1d537aff756bc73 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatEmptyNode/Sources/ChatEmptyNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatEmptyNode/Sources/ChatEmptyNode.swift
+@@ -1,4 +1,5 @@
+ import Foundation
++import NagramiXCore
+ import UIKit
+ import AsyncDisplayKit
+ import Display
+@@ -1582,6 +1583,8 @@ public final class ChatEmptyNode: ASDisplayNode {
+     
+     private var content: (ChatEmptyNodeContentType, ASDisplayNode & ChatEmptyNodeContent)?
+     private var attachedDescriptionNode: EmptyAttachedDescriptionNode?
++    private var nagramiXSettingsObserver: NSObjectProtocol?
++    private var nagramiXRefreshGreeting: (() -> Void)?
+     
+     public init(context: AccountContext, interaction: ChatPanelInterfaceInteraction?) {
+         self.context = context
+@@ -1594,8 +1597,15 @@ public final class ChatEmptyNode: ASDisplayNode {
+         self.isUserInteractionEnabled = false
+         
+         self.addSubnode(self.backgroundNode)
++        self.nagramiXSettingsObserver = NotificationCenter.default.addObserver(forName: NagramiXTabSettings.changedNotification, object: nil, queue: .main, using: { [weak self] _ in
++            self?.nagramiXRefreshGreeting?()
++        })
+     }
+-    
++
++    deinit {
++        if let observer = self.nagramiXSettingsObserver { NotificationCenter.default.removeObserver(observer) }
++    }
++
+     override public func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+         guard let result = super.hitTest(point, with: event) else {
+             return nil
+@@ -1636,6 +1646,9 @@ public final class ChatEmptyNode: ASDisplayNode {
+     
+     public func updateLayout(interfaceState: ChatPresentationInterfaceState, subject: Subject, loadingNode: ChatLoadingNode?, backgroundNode: WallpaperBackgroundNode?, size: CGSize, insets: UIEdgeInsets, leftInset: CGFloat, rightInset: CGFloat, transition: ContainedViewLayoutTransition) {
+         self.wallpaperBackgroundNode = backgroundNode
++        self.nagramiXRefreshGreeting = { [weak self, weak backgroundNode] in
++            self?.updateLayout(interfaceState: interfaceState, subject: subject, loadingNode: nil, backgroundNode: backgroundNode, size: size, insets: insets, leftInset: leftInset, rightInset: rightInset, transition: .immediate)
++        }
+         
+         if self.currentTheme !== interfaceState.theme || self.currentStrings !== interfaceState.strings {
+             self.currentTheme = interfaceState.theme
+@@ -1703,6 +1716,17 @@ public final class ChatEmptyNode: ASDisplayNode {
+             }
+         }
+       
++        // Preserve the explicit business-intro editor preview. Only replace
++        // the greeting selected for an actual empty peer conversation.
++        if case .greeting = contentType, NagramiXTabSettings.hideGreetingStickerEnabled {
++            if case .emptyChat(.customGreeting) = subject {
++                // This subject is an explicitly requested editor preview.
++            } else {
++                contentType = .regular
++                displayAttachedDescription = false
++            }
++        }
++
+         var updateGreetingSticker = false
+         var contentTransition = transition
+         if self.content?.0 != contentType {
+diff --git a/submodules/TelegramUI/Components/Stories/StoryFooterPanelComponent/Sources/StoryFooterPanelComponent.swift b/submodules/TelegramUI/Components/Stories/StoryFooterPanelComponent/Sources/StoryFooterPanelComponent.swift
+index de1d713725c28eccf471d145118aad3744a8ede0..46323546d7b54668ebf26ffd1bfdabdcf3c3c701 100644
+--- a/submodules/TelegramUI/Components/Stories/StoryFooterPanelComponent/Sources/StoryFooterPanelComponent.swift
++++ b/submodules/TelegramUI/Components/Stories/StoryFooterPanelComponent/Sources/StoryFooterPanelComponent.swift
+@@ -49,6 +49,7 @@ public final class StoryFooterPanelComponent: Component {
+     public let isChannel: Bool
+     public let canViewChannelStats: Bool
+     public let canShare: Bool
++    public let canRepost: Bool
+     public let externalViews: EngineStoryItem.Views?
+     public let displayViews: Bool
+     public let expandFraction: CGFloat
+@@ -70,6 +71,7 @@ public final class StoryFooterPanelComponent: Component {
+         isChannel: Bool,
+         canViewChannelStats: Bool,
+         canShare: Bool,
++        canRepost: Bool,
+         externalViews: EngineStoryItem.Views?,
+         displayViews: Bool,
+         expandFraction: CGFloat,
+@@ -90,6 +92,7 @@ public final class StoryFooterPanelComponent: Component {
+         self.isChannel = isChannel
+         self.canViewChannelStats = canViewChannelStats
+         self.canShare = canShare
++        self.canRepost = canRepost
+         self.externalViews = externalViews
+         self.displayViews = displayViews
+         self.expandViewStats = expandViewStats
+@@ -127,6 +130,9 @@ public final class StoryFooterPanelComponent: Component {
+         if lhs.canViewChannelStats != rhs.canViewChannelStats {
+             return false
+         }
++        if lhs.canRepost != rhs.canRepost {
++            return false
++        }
+         if lhs.externalViews != rhs.externalViews {
+             return false
+         }
+@@ -859,14 +865,6 @@ public final class StoryFooterPanelComponent: Component {
+                         rightContentOffset -= forwardStatsLayout.size.width + 1.0
+                     }
+                     
+-                    let repostButton: ComponentView<Empty>
+-                    if let current = self.repostButton {
+-                        repostButton = current
+-                    } else {
+-                        repostButton = ComponentView()
+-                        self.repostButton = repostButton
+-                    }
+-                    
+                     let forwardButton: ComponentView<Empty>
+                     if let current = self.forwardButton {
+                         forwardButton = current
+@@ -875,63 +873,76 @@ public final class StoryFooterPanelComponent: Component {
+                         self.forwardButton = forwardButton
+                     }
+                     
+-                    let repostButtonSize = repostButton.update(
+-                        transition: likeStatsTransition,
+-                        component: AnyComponent(MessageInputActionButtonComponent(
+-                            mode: .repost,
+-                            storyId: component.storyItem.id,
+-                            action: { [weak self] _, action, _ in
+-                                guard let self, let component = self.component else {
+-                                    return
+-                                }
+-                                guard case .up = action else {
+-                                    return
+-                                }
+-                                component.repostAction()
+-                            },
+-                            longPressAction: nil,
+-                            switchMediaInputMode: {
+-                            },
+-                            updateMediaCancelFraction: { _ in
+-                            },
+-                            lockMediaRecording: {
+-                            },
+-                            stopAndPreviewMediaRecording: {
+-                            },
+-                            moreAction: { _, _ in },
+-                            context: component.context,
+-                            theme: component.theme,
+-                            strings: component.strings,
+-                            presentController: { _ in },
+-                            audioRecorder: nil,
+-                            videoRecordingStatus: nil
+-                        )),
+-                        environment: {},
+-                        containerSize: CGSize(width: 33.0, height: 33.0)
+-                    )
+-                    if let repostButtonView = repostButton.view as? MessageInputActionButtonComponent.View {
+-                        if repostButtonView.superview == nil {
+-                            self.addSubview(repostButtonView)
++                    if component.canRepost {
++                        let repostButton: ComponentView<Empty>
++                        if let current = self.repostButton {
++                            repostButton = current
++                        } else {
++                            repostButton = ComponentView()
++                            self.repostButton = repostButton
+                         }
+-                        var repostButtonFrame = CGRect(origin: CGPoint(x: rightContentOffset - repostButtonSize.width, y: floor((size.height - repostButtonSize.height) * 0.5)), size: repostButtonSize)
+-                        repostButtonFrame.origin.y += component.expandFraction * 45.0
+-                        
+-                        forwardStatsTransition.setPosition(view: repostButtonView, position: repostButtonFrame.center)
+-                        forwardStatsTransition.setBounds(view: repostButtonView, bounds: CGRect(origin: CGPoint(), size: repostButtonFrame.size))
+-                        forwardStatsTransition.setAlpha(view: repostButtonView, alpha: 1.0 - component.expandFraction)
+-                        
+-                        rightContentOffset -= repostButtonSize.width + 14.0
+-                        
+-                        if forwardStatsText.superview == nil {
+-                            repostButtonView.button.view.addSubview(forwardStatsText)
++
++                        let repostButtonSize = repostButton.update(
++                            transition: likeStatsTransition,
++                            component: AnyComponent(MessageInputActionButtonComponent(
++                                mode: .repost,
++                                storyId: component.storyItem.id,
++                                action: { [weak self] _, action, _ in
++                                    guard let self, let component = self.component else {
++                                        return
++                                    }
++                                    guard case .up = action else {
++                                        return
++                                    }
++                                    component.repostAction()
++                                },
++                                longPressAction: nil,
++                                switchMediaInputMode: {
++                                },
++                                updateMediaCancelFraction: { _ in
++                                },
++                                lockMediaRecording: {
++                                },
++                                stopAndPreviewMediaRecording: {
++                                },
++                                moreAction: { _, _ in },
++                                context: component.context,
++                                theme: component.theme,
++                                strings: component.strings,
++                                presentController: { _ in },
++                                audioRecorder: nil,
++                                videoRecordingStatus: nil
++                            )),
++                            environment: {},
++                            containerSize: CGSize(width: 33.0, height: 33.0)
++                        )
++                        if let repostButtonView = repostButton.view as? MessageInputActionButtonComponent.View {
++                            if repostButtonView.superview == nil {
++                                self.addSubview(repostButtonView)
++                            }
++                            var repostButtonFrame = CGRect(origin: CGPoint(x: rightContentOffset - repostButtonSize.width, y: floor((size.height - repostButtonSize.height) * 0.5)), size: repostButtonSize)
++                            repostButtonFrame.origin.y += component.expandFraction * 45.0
++
++                            forwardStatsTransition.setPosition(view: repostButtonView, position: repostButtonFrame.center)
++                            forwardStatsTransition.setBounds(view: repostButtonView, bounds: CGRect(origin: CGPoint(), size: repostButtonFrame.size))
++                            forwardStatsTransition.setAlpha(view: repostButtonView, alpha: 1.0 - component.expandFraction)
++
++                            rightContentOffset -= repostButtonSize.width + 14.0
++
++                            if forwardStatsText.superview == nil {
++                                repostButtonView.button.view.addSubview(forwardStatsText)
++                            }
++
++                            forwardStatsFrame.origin.x -= repostButtonFrame.minX
++                            forwardStatsFrame.origin.y -= repostButtonFrame.minY
++                            forwardStatsTransition.setPosition(view: forwardStatsText, position: forwardStatsFrame.center)
++                            forwardStatsTransition.setBounds(view: forwardStatsText, bounds: CGRect(origin: CGPoint(), size: forwardStatsFrame.size))
+                         }
+-                        
+-                        forwardStatsFrame.origin.x -= repostButtonFrame.minX
+-                        forwardStatsFrame.origin.y -= repostButtonFrame.minY
+-                        forwardStatsTransition.setPosition(view: forwardStatsText, position: forwardStatsFrame.center)
+-                        forwardStatsTransition.setBounds(view: forwardStatsText, bounds: CGRect(origin: CGPoint(), size: forwardStatsFrame.size))
++                    } else if let repostButton = self.repostButton {
++                        self.repostButton = nil
++                        repostButton.view?.removeFromSuperview()
+                     }
+-                    
++
+                     let forwardButtonSize = forwardButton.update(
+                         transition: likeStatsTransition,
+                         component: AnyComponent(MessageInputActionButtonComponent(
+@@ -1025,7 +1036,7 @@ public final class StoryFooterPanelComponent: Component {
+                 }
+                 var accessibilityValue: [String] = []
+                 if reactionCount != 0 && !component.isChannel {
+-                    accessibilityValue.append("\(component.strings.Story_ViewList_TitleReactions): \(reactionCount)")
++                    accessibilityValue.append("\(component.strings.Story_ViewList_TitleReactions): \(compactNumericCountString(reactionCount))")
+                 }
+                 self.viewStatsButton.accessibilityValue = accessibilityValue.isEmpty ? nil : accessibilityValue.joined(separator: ", ")
+                 self.viewStatsButton.accessibilityTraits = displayViewLists ? .button : .staticText
+diff --git a/submodules/TelegramUI/Sources/ComposeController.swift b/submodules/TelegramUI/Sources/ComposeController.swift
+index 0e7831e5be24170fe598196fd6fdcfe03275485d..4fd8ba2ed506e84fede3b2932232c1aa0b82cc2f 100644
+--- a/submodules/TelegramUI/Sources/ComposeController.swift
++++ b/submodules/TelegramUI/Sources/ComposeController.swift
+@@ -251,12 +251,9 @@ public class ComposeControllerImpl: ViewController, ComposeController {
+                     DeviceAccess.authorizeAccess(to: .contacts)
+                 default:
+                     let presentationData = strongSelf.presentationData
+-                    strongSelf.present(AlertScreen(context: strongSelf.context, title: presentationData.strings.AccessDenied_Title, text: presentationData.strings.Contacts_AccessDeniedError, actions: [
+-                        AlertScreen.Action(title: presentationData.strings.Common_NotNow),
+-                        AlertScreen.Action(title: presentationData.strings.AccessDenied_Settings, type: .default, action: {
+-                            self?.context.sharedContext.applicationBindings.openSettings()
+-                        })
+-                    ]), in: .window(.root))
++                    strongSelf.present(nagramiXPermissionAlertController(theme: AlertControllerTheme(presentationData: presentationData), title: presentationData.strings.AccessDenied_Title, text: presentationData.strings.Contacts_AccessDeniedError, actions: [TextAlertAction(type: .genericAction, title: presentationData.strings.Common_NotNow, action: {}), TextAlertAction(type: .defaultAction, title: presentationData.strings.AccessDenied_Settings, action: {
++                        self?.context.sharedContext.applicationBindings.openSettings()
++                    })]), in: .window(.root))
+                 }
+             })
+         }
+diff --git a/submodules/TelegramUI/Sources/OpenAddContact.swift b/submodules/TelegramUI/Sources/OpenAddContact.swift
+index 1e95c596892d0fc25367d027d571a62192d32ead..5d21b93676a52308608ebaa76a6696cf847b4e84 100644
+--- a/submodules/TelegramUI/Sources/OpenAddContact.swift
++++ b/submodules/TelegramUI/Sources/OpenAddContact.swift
+@@ -45,12 +45,9 @@ func openAddContactImpl(context: AccountContext, peer: EnginePeer?, firstName: S
+             DeviceAccess.authorizeAccess(to: .contacts)
+         default:
+             let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+-            present(AlertScreen(context: context, title: presentationData.strings.AccessDenied_Title, text: presentationData.strings.Contacts_AccessDeniedError, actions: [
+-                AlertScreen.Action(title: presentationData.strings.Common_NotNow),
+-                AlertScreen.Action(title: presentationData.strings.AccessDenied_Settings, type: .default, action: {
+-                    context.sharedContext.applicationBindings.openSettings()
+-                })
+-            ]), nil)
++            present(nagramiXPermissionAlertController(theme: AlertControllerTheme(presentationData: presentationData), title: presentationData.strings.AccessDenied_Title, text: presentationData.strings.Contacts_AccessDeniedError, actions: [TextAlertAction(type: .genericAction, title: presentationData.strings.Common_NotNow, action: {}), TextAlertAction(type: .defaultAction, title: presentationData.strings.AccessDenied_Settings, action: {
++                context.sharedContext.applicationBindings.openSettings()
++            })]), nil)
+         }
+     })
+ }
+diff --git a/submodules/TelegramUI/Sources/OpenResolvedUrl.swift b/submodules/TelegramUI/Sources/OpenResolvedUrl.swift
+index 07e01f8cdf1e5ef681d42480e1555eb9be656301..26eb2470012a6fc92146a3a5b5674905bcaecea9 100644
+--- a/submodules/TelegramUI/Sources/OpenResolvedUrl.swift
++++ b/submodules/TelegramUI/Sources/OpenResolvedUrl.swift
+@@ -880,7 +880,7 @@ func openResolvedUrlImpl(
+                         navigationController?.pushViewController(previewController)
+                     }
+                 } else if let settings = dataAndTheme.1 {
+-                    if let theme = makePresentationTheme(mediaBox: context.sharedContext.accountManager.mediaBox, themeReference: .builtin(PresentationBuiltinThemeReference(baseTheme: settings.baseTheme)), accentColor: UIColor(argb: settings.accentColor), backgroundColors: [], bubbleColors: settings.messageColors, wallpaper: settings.wallpaper) {
++                    if let theme = makePresentationTheme(mediaBox: context.sharedContext.accountManager.mediaBox, themeReference: .builtin(PresentationBuiltinThemeReference(baseTheme: settings.baseTheme)), accentColor: UIColor(argb: settings.accentColor | (settings.accentColor >> 24 == 0 ? 0xff000000 : 0)), backgroundColors: [], bubbleColors: settings.messageColors, wallpaper: settings.wallpaper) {
+                         let previewController = ThemePreviewController(context: context, previewTheme: theme, source: .theme(dataAndTheme.2))
+                         navigationController?.pushViewController(previewController)
+                     }
+@@ -923,12 +923,9 @@ func openResolvedUrlImpl(
+                         navigationController?.pushViewController(controller)
+                     default:
+                         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+-                        present(AlertScreen(title: presentationData.strings.AccessDenied_Title, text: presentationData.strings.Contacts_AccessDeniedError, actions: [
+-                            AlertScreen.Action(title: presentationData.strings.Common_NotNow),
+-                            AlertScreen.Action(title: presentationData.strings.AccessDenied_Settings, type: .default, action: {
+-                                context.sharedContext.applicationBindings.openSettings()
+-                            })
+-                        ], updatedPresentationData: updatedPresentationData ?? (initial: presentationData, signal: context.sharedContext.presentationData)), nil)
++                        present(nagramiXPermissionAlertController(theme: AlertControllerTheme(presentationData: presentationData), title: presentationData.strings.AccessDenied_Title, text: presentationData.strings.Contacts_AccessDeniedError, actions: [TextAlertAction(type: .genericAction, title: presentationData.strings.Common_NotNow, action: {}), TextAlertAction(type: .defaultAction, title: presentationData.strings.AccessDenied_Settings, action: {
++                            context.sharedContext.applicationBindings.openSettings()
++                        })]), nil)
+                     }
+                 })
+             } else {
+@@ -1630,7 +1627,9 @@ func openResolvedUrlImpl(
+                                 return transitionOut
+                             }
+                         )
+-                        navigationController?.pushViewController(storyContainerScreen)
++                        if let navigationController {
++                            storyContainerScreen.nagramiXPush(from: navigationController)
++                        }
+                         completion?()
+                     })
+                 } else {
+diff --git a/submodules/TelegramUI/Sources/TelegramRootController.swift b/submodules/TelegramUI/Sources/TelegramRootController.swift
+index 66e74ffebe12e295a3f297687ff5eff0853a9bf4..9996405c3666a3459db61e99c70afa1931691ff8 100644
+--- a/submodules/TelegramUI/Sources/TelegramRootController.swift
++++ b/submodules/TelegramUI/Sources/TelegramRootController.swift
+@@ -1,4 +1,5 @@
+ import Foundation
++import NagramiXMediaSettings
+ import UIKit
+ import Display
+ import AsyncDisplayKit
+@@ -11,6 +12,7 @@ import ContactListUI
+ import CallListUI
+ import ChatListUI
+ import SettingsUI
++import NagramiXCore
+ import AppBundle
+ import DatePickerNode
+ import DebugSettingsUI
+@@ -34,6 +36,7 @@ import PeerInfoStoryGridScreen
+ import ShareWithPeersScreen
+ import ChatEmptyNode
+ import NewsScreen
++import ContextUI
+ 
+ private class DetailsChatPlaceholderNode: ASDisplayNode, NavigationDetailsPlaceholderNode {
+     private var presentationData: PresentationData
+@@ -94,6 +97,9 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
+     
+     private var applicationInFocusDisposable: Disposable?
+     private var storyUploadEventsDisposable: Disposable?
++    private var nagramiXTabSettingsObserver: NSObjectProtocol?
++    private var nagramiXTabInterfaceSoftRestartObserver: NSObjectProtocol?
++    private var nagramiXOriginalTabTitles: [ObjectIdentifier: String] = [:]
+     
+     override public var minimizedContainer: MinimizedContainer? {
+         didSet {
+@@ -110,6 +116,13 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
+         self.presentationData = context.sharedContext.currentPresentationData.with { $0 }
+         
+         super.init(mode: .automaticMasterDetail, theme: NavigationControllerTheme(presentationTheme: self.presentationData.theme))
++
++        self.nagramiXTabSettingsObserver = NotificationCenter.default.addObserver(forName: NagramiXTabSettings.changedNotification, object: nil, queue: .main, using: { [weak self] _ in
++            self?.applyNagramiXTabSettings()
++        })
++        self.nagramiXTabInterfaceSoftRestartObserver = NotificationCenter.default.addObserver(forName: NagramiXTabSettings.softRestartRequestedNotification, object: nil, queue: .main, using: { [weak self] _ in
++            self?.softRestartNagramiXTabInterface()
++        })
+         
+         self.presentationDataDisposable = (context.sharedContext.presentationData
+         |> deliverOnMainQueue).startStrict(next: { [weak self] presentationData in
+@@ -117,11 +130,15 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
+                 strongSelf.detailsPlaceholderNode?.updatePresentationData(presentationData)
+                 
+                 let previousTheme = strongSelf.presentationData.theme
++                let previousStrings = strongSelf.presentationData.strings
+                 strongSelf.presentationData = presentationData
+                 if previousTheme !== presentationData.theme {
+                     (strongSelf.rootTabController as? TabBarControllerImpl)?.updateTheme(theme: presentationData.theme)
+                     strongSelf.rootTabController?.statusBar.statusBarStyle = presentationData.theme.rootController.statusBarStyle.style
+                 }
++                if previousStrings !== presentationData.strings {
++                    strongSelf.applyNagramiXTabSettings()
++                }
+             }
+         })
+         
+@@ -152,6 +169,12 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
+         self.presentationDataDisposable?.dispose()
+         self.applicationInFocusDisposable?.dispose()
+         self.storyUploadEventsDisposable?.dispose()
++        if let nagramiXTabSettingsObserver = self.nagramiXTabSettingsObserver {
++            NotificationCenter.default.removeObserver(nagramiXTabSettingsObserver)
++        }
++        if let nagramiXTabInterfaceSoftRestartObserver = self.nagramiXTabInterfaceSoftRestartObserver {
++            NotificationCenter.default.removeObserver(nagramiXTabInterfaceSoftRestartObserver)
++        }
+     }
+     
+     public func getContactsController() -> ViewController? {
+@@ -203,7 +226,132 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
+         super.containerLayoutUpdated(layout, transition: transition)
+     }
+     
++    private var nagramiXShowNewsTab = false
++
++    private func nagramiXConfiguredControllers() -> [ViewController] {
++        if let tabController = self.rootTabController as? TabBarControllerImpl {
++            tabController.nagramiXGlobalSearchController = self.chatListController
++            tabController.nagramiXActivateGlobalSearch = { [weak self] in
++                self?.openChatsController(activateSearch: true)
++            }
++            tabController.nagramiXTabContextAction = { [weak self, weak tabController] controller, sourceView, gesture in
++                guard let self, let tabController, self.rootTabController === tabController else { return false }
++                return self.nagramiXPresentTabMenu(controller: controller, sourceView: sourceView.contentView, gesture: gesture)
++            }
++            tabController.nagramiXSearchContextAction = { [weak self, weak tabController] sourceView in
++                guard let self, let tabController, self.rootTabController === tabController,
++                      NagramiXTabSettings.current.showSearchButton else { return }
++                self.nagramiXPresentTabMenu(controller: nil, sourceView: sourceView, gesture: nil)
++            }
++        }
++        let settings = NagramiXTabSettings.current
++        var controllers: [ViewController] = []
++        if !settings.hideContacts, let contactsController = self.contactsController {
++            controllers.append(contactsController)
++        }
++        if !settings.hideCalls, let callListController = self.callListController {
++            controllers.append(callListController)
++        }
++        if let chatListController = self.chatListController {
++            controllers.append(chatListController)
++        }
++        if self.nagramiXShowNewsTab, let newsController = self.newsController {
++            controllers.append(newsController)
++        }
++        if let accountSettingsController = self.accountSettingsController {
++            controllers.append(accountSettingsController)
++        }
++        return controllers
++    }
++
++    @discardableResult
++    private func nagramiXPresentTabMenu(controller: ViewController?, sourceView: UIView, gesture: ContextGesture?) -> Bool {
++        guard let rootTabController = self.rootTabController as? TabBarControllerImpl,
++              controller == nil || rootTabController.controllers.contains(where: { $0 === controller }) else { return false }
++        let isContacts = controller != nil && controller === self.contactsController
++        let isSearch = controller == nil
++        // Calls has its own native menu, including New Call and Hide Calls Tab.
++        guard isContacts || isSearch else { return false }
++        var items: [ContextMenuItem] = []
++        if isContacts, let contactsController = self.contactsController {
++            items.append(.action(ContextMenuActionItem(text: self.presentationData.strings.Contacts_VoiceOver_AddContact, icon: { theme in
++                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/AddUser"), color: theme.contextMenu.primaryColor)
++            }, action: { [weak self, weak rootTabController, weak contactsController] c, _ in
++                c?.dismiss(completion: { [weak self, weak rootTabController, weak contactsController] in
++                    guard let self, let rootTabController, let contactsController,
++                          self.rootTabController === rootTabController,
++                          self.contactsController === contactsController,
++                          rootTabController.controllers.contains(where: { $0 === contactsController }) else { return }
++                    contactsController.addPressed()
++                })
++            })))
++        }
++        let title = isContacts ? self.presentationData.strings.nagramiXHideContactsAction
++            : self.presentationData.strings.nagramiXHideSearchAction
++        items.append(.action(ContextMenuActionItem(text: title, icon: { theme in
++            return generateTintedImage(image: UIImage(bundleImageName: "Peer Info/HideIcon"), color: theme.contextMenu.primaryColor)
++        }, action: { [weak self, weak rootTabController] c, _ in
++            c?.dismiss(completion: { [weak self, weak rootTabController] in
++                guard let self, let rootTabController, self.rootTabController === rootTabController else { return }
++                NagramiXTabSettings.update { settings in
++                    if isContacts { settings.hideContacts = true }
++                    if isSearch { settings.showSearchButton = false }
++                }
++            })
++        })))
++        let menu = makeContextController(presentationData: self.presentationData, source: .reference(NagramiXTabMenuSource(sourceView: sourceView)), items: .single(ContextController.Items(content: .list(items))), recognizer: nil, gesture: gesture)
++        self.context.sharedContext.mainWindow?.presentInGlobalOverlay(menu)
++        return true
++    }
++
++    private func applyNagramiXTabSettings() {
++        guard let rootTabController = self.rootTabController as? TabBarControllerImpl else {
++            return
++        }
++        let controllers = self.nagramiXConfiguredControllers()
++        var selectedIndex: Int?
++        if let currentController = rootTabController.currentController, !controllers.contains(where: { $0 === currentController }) {
++            selectedIndex = controllers.firstIndex(where: { $0 === self.chatListController })
++        }
++        rootTabController.setControllers(controllers, selectedIndex: selectedIndex)
++        rootTabController.updateLayout(transition: .immediate)
++    }
++
++    private func softRestartNagramiXTabInterface() {
++        guard let previousTabController = self.rootTabController as? TabBarControllerImpl else {
++            return
++        }
++
++        var navigationControllers = self.viewControllers
++        guard let rootIndex = navigationControllers.firstIndex(where: { $0 === previousTabController }) else {
++            return
++        }
++
++        let selectedController: ViewController?
++        if previousTabController.selectedIndex >= 0 && previousTabController.selectedIndex < previousTabController.controllers.count {
++            selectedController = previousTabController.controllers[previousTabController.selectedIndex]
++        } else {
++            selectedController = nil
++        }
++
++        let tabBarController = TabBarControllerImpl(theme: self.presentationData.theme, strings: self.presentationData.strings)
++        tabBarController.navigationPresentation = .master
++        self.rootTabController = tabBarController
++
++        let controllers = self.nagramiXConfiguredControllers()
++        let selectedIndex = selectedController.flatMap { selectedController in
++            controllers.firstIndex(where: { $0 === selectedController })
++        } ?? controllers.firstIndex(where: { $0 === self.accountSettingsController }) ?? 0
++        previousTabController.setControllers([], selectedIndex: nil)
++        tabBarController.setControllers(controllers, selectedIndex: selectedIndex)
++
++        navigationControllers[rootIndex] = tabBarController
++        self.setViewControllers(navigationControllers, animated: false)
++        tabBarController.updateLayout(transition: .immediate)
++    }
++
+     public func addRootControllers(showCallsTab: Bool, showNewsTab: Bool) {
++        self.nagramiXShowNewsTab = showNewsTab
+         let tabBarController = TabBarControllerImpl(theme: self.presentationData.theme, strings: self.presentationData.strings)
+         tabBarController.navigationPresentation = .master
+         // The server's killswitch for swipes between tabs: any value turns them off, from the next swipe on.
+@@ -222,24 +370,10 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
+         // Created even when hidden, like the calls tab: `updateRootControllers` shows and hides it.
+         let newsController = NewsScreen(context: self.context)
+         
+-        var controllers: [ViewController] = []
+-        
+-        let contactsController = ContactsController(context: self.context)
++        let contactsController = ContactsController(context: self.context, mode: .tab)
+         contactsController.switchToChatsController = {  [weak self] in
+             self?.openChatsController(activateSearch: false)
+         }
+-        if !showNewsTab {
+-            controllers.append(contactsController)
+-        }
+-        
+-        if showCallsTab {
+-            controllers.append(callListController)
+-        }
+-        if showNewsTab {
+-            controllers.append(newsController)
+-        }
+-        controllers.append(chatListController)
+-        
+         var restoreSettignsController: (ViewController & SettingsController)?
+         if let sharedContext = self.context.sharedContext as? SharedAccountContextImpl {
+             restoreSettignsController = sharedContext.switchingData.settingsController
+@@ -267,43 +401,24 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
+             }
+             strongSelf.pushViewController(debugController(sharedContext: strongSelf.context.sharedContext, context: strongSelf.context))
+         }
+-        controllers.append(accountSettingsController)
+-                
+-        let chatsIndex = controllers.firstIndex(where: { $0 === chatListController }) ?? 0
+-        tabBarController.setControllers(controllers, selectedIndex: restoreSettignsController != nil ? (controllers.count - 1) : chatsIndex)
+-        
++
+         self.contactsController = contactsController
+         self.callListController = callListController
+         self.newsController = newsController
+         self.chatListController = chatListController
+         self.accountSettingsController = accountSettingsController
+         self.rootTabController = tabBarController
++
++        let controllers = self.nagramiXConfiguredControllers()
++        let selectedController: ViewController = restoreSettignsController != nil ? accountSettingsController : chatListController
++        let selectedIndex = controllers.firstIndex(where: { $0 === selectedController }) ?? 0
++        tabBarController.setControllers(controllers, selectedIndex: selectedIndex)
+         self.pushViewController(tabBarController, animated: false)
+     }
+         
+     public func updateRootControllers(showCallsTab: Bool, showNewsTab: Bool) {
+-        guard let rootTabController = self.rootTabController as? TabBarControllerImpl else {
+-            return
+-        }
+-        var controllers: [ViewController] = []
+-        if !showNewsTab {
+-            controllers.append(self.contactsController!)
+-        }
+-        if showCallsTab {
+-            controllers.append(self.callListController!)
+-        }
+-        if showNewsTab, let newsController = self.newsController {
+-            controllers.append(newsController)
+-        }
+-        controllers.append(self.chatListController!)
+-        controllers.append(self.accountSettingsController!)
+-
+-        // A removed selected tab would otherwise fall back to index 0 (Contacts): select Chats instead.
+-        var selectedIndex: Int?
+-        if let currentController = rootTabController.currentController, !controllers.contains(where: { $0 === currentController }) {
+-            selectedIndex = controllers.firstIndex(where: { $0 === self.chatListController })
+-        }
+-        rootTabController.setControllers(controllers, selectedIndex: selectedIndex)
++        self.nagramiXShowNewsTab = showNewsTab
++        self.applyNagramiXTabSettings()
+     }
+     
+     public func openChatsController(activateSearch: Bool, filter: ChatListSearchFilter = .chats, query: String? = nil) {
+@@ -842,7 +957,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
+                         defer {
+                             EngineTempBox.shared.dispose(tempFile)
+                         }
+-                        if let imageData = compressImageToJPEG(image, quality: 0.7, tempFilePath: tempFile.path) {
++                        if let imageData = nagramiXCompressImageToJPEG(image, quality: Float(NagramiXMediaSettings.current.jpegQuality), tempFilePath: tempFile.path) {
+                             media = .image(dimensions: dimensions, data: imageData, stickers: result.stickers)
+                         }
+                     case let .video(content, firstFrameImage, values, duration, dimensions):
+@@ -1015,3 +1130,12 @@ extension MediaEditorScreenImpl.Result: @retroactive MediaEditorScreenResult {
+     }
+ }
+ #endif
++
++private final class NagramiXTabMenuSource: ContextReferenceContentSource {
++    let keepInPlace = true
++    private let sourceView: UIView
++    init(sourceView: UIView) { self.sourceView = sourceView }
++    func transitionInfo() -> ContextControllerReferenceViewInfo? {
++        return ContextControllerReferenceViewInfo(referenceView: self.sourceView, contentAreaInScreenSpace: mainWindowScreenBounds, actionsPosition: .top)
++    }
++}
