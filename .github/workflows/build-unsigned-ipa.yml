@@ -187,6 +187,7 @@ jobs:
           python3 scripts/validate_system_video_start_intent.py --canonical --swiftc "$(xcrun --find swiftc)"
           python3 scripts/validate_system_video_replay_rewind.py --canonical --swiftc "$(xcrun --find swiftc)"
           python3 scripts/validate_attachment_caption_preservation.py --canonical --swiftc "$(xcrun --find swiftc)"
+          python3 scripts/validate_caption_edit_compile.py --canonical --swiftc "$(xcrun --find swiftc)"
 
       - &node
         name: Подготовить Node для проверки встроенного JavaScript
@@ -824,6 +825,8 @@ jobs:
           python3 scripts/validate_system_video_replay_rewind.py --source Telegram-iOS --swiftc "$(xcrun --find swiftc)"
           PYTHONPATH=ios python3 -c 'from pathlib import Path; from attachment_caption_preservation import apply_attachment_caption_preservation; apply_attachment_caption_preservation(Path("Telegram-iOS").resolve(), Path("ios").resolve())'
           python3 scripts/validate_attachment_caption_preservation.py --source Telegram-iOS --swiftc "$(xcrun --find swiftc)"
+          PYTHONPATH=ios python3 -c 'from pathlib import Path; from caption_edit_compile import apply_caption_edit_compile; apply_caption_edit_compile(Path("Telegram-iOS").resolve(), Path("ios").resolve())'
+          python3 scripts/validate_caption_edit_compile.py --source Telegram-iOS --swiftc "$(xcrun --find swiftc)"
 
   build:
     needs: [preflight, source_checks]

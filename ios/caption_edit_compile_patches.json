@@ -1,0 +1,35 @@
+{
+  "target_pin": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "overlay_base_pin": "279f89e4d4f63f17227bf877dc3d8990f22ecd58",
+  "required_previous_stage": "attachment_caption_preservation",
+  "inputs": {
+    "submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift": "95ab2f9dba5a647dd6aabafe729de1f61ee1f5819a8873cab88eb1a10945d492"
+  },
+  "outputs": {
+    "submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift": "e61ce594426ebd4cc99e6f8f798a240b9f4184a8c13326b27e6f851294751183"
+  },
+  "previous": {
+    "submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift": "attachment_caption_preservation/ChatControllerLoadDisplayNode.swift.inc"
+  },
+  "replacements": {
+    "submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift": "caption_edit_compile/ChatControllerLoadDisplayNode.swift.inc"
+  },
+  "guards": {
+    "submodules/ChatPresentationInterfaceState/Sources/ChatPanelInterfaceInteraction.swift": "3018a8fae0958ed1de0bd94bc7622f83e52b4e74e6916d12285674a9899a671b",
+    "submodules/TelegramCore/Sources/TelegramEngine/Utils/EnginePostboxCoding.swift": "d6b67a8397271403c5f611cf23a68217953a3c3e1000c9a5805bd028e1231247"
+  },
+  "guard_sources": {
+    "submodules/ChatPresentationInterfaceState/Sources/ChatPanelInterfaceInteraction.swift": "author_selection_transition/After3.inc",
+    "submodules/TelegramCore/Sources/TelegramEngine/Utils/EnginePostboxCoding.swift": "upstream_13_2_release_pre/Native104.inc"
+  },
+  "copies": {},
+  "deletions": {},
+  "native_inputs": {},
+  "native_guards": {},
+  "templates": {
+    "attachment_caption_preservation/ChatControllerLoadDisplayNode.swift.inc": "95ab2f9dba5a647dd6aabafe729de1f61ee1f5819a8873cab88eb1a10945d492",
+    "caption_edit_compile/ChatControllerLoadDisplayNode.swift.inc": "e61ce594426ebd4cc99e6f8f798a240b9f4184a8c13326b27e6f851294751183",
+    "author_selection_transition/After3.inc": "3018a8fae0958ed1de0bd94bc7622f83e52b4e74e6916d12285674a9899a671b",
+    "upstream_13_2_release_pre/Native104.inc": "d6b67a8397271403c5f611cf23a68217953a3c3e1000c9a5805bd028e1231247"
+  }
+}
