@@ -6,10 +6,12 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+from apply_overlay import generate_app_icons
 
 OVERLAY = Path(__file__).resolve().parent
 PORT = OVERLAY / 'upstream_13_5'
-PATCHES = ('mtproto-socket-streams.patch', 'editor-attachments.patch', 'client-components.patch')
+PATCHES = ('mtproto-socket-streams.patch', 'editor-attachments.patch', 'client-components.patch',
+           'branding-network.patch')
 RETIRED_SETTING_LABELS = {
     b'NagramiX.Settings.Messages.Temporary', b'NagramiX.Settings.Messages.TemporaryInfo',
     b'NagramiX.Settings.Messages.ReplayViewOnce', b'NagramiX.Privacy.screenshotBypass',
@@ -66,6 +68,15 @@ def apply(source):
                 data = settings_catalog(template.read_bytes())
                 blob = git('hash-object', '-w', '--stdin', data=data).decode().strip()
             entries.extend(f'100644 {blob}\t{name}\0'.encode())
+        icon_root = Path(tmp) / 'icons'
+        generate_app_icons(icon_root)
+        for icon in sorted(icon_root.rglob('*')):
+            if icon.is_file():
+                name = icon.relative_to(icon_root).as_posix()
+                if name in occupied or name in templates:
+                    raise ValueError(f'App icon collides with existing file {name}')
+                blob = git('hash-object', '-w', '--no-filters', str(icon)).decode().strip()
+                entries.extend(f'100644 {blob}\t{name}\0'.encode())
         git('update-index', '-z', '--index-info', data=entries, env=env)
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 

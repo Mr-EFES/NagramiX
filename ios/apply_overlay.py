@@ -129,6 +129,31 @@ def create_primary_icon_preview_set(source_icon: Path, destination: Path) -> Non
     )
 
 
+def generate_app_icons(source: Path) -> None:
+    icon_sources = Path(__file__).with_name("branding") / "AppIcons"
+    icon_source = icon_sources / "1.png"
+    # The primary icon must be an .appiconset for rules_apple. It is generated
+    # from the same prepared source as the seven conventional alternate icons,
+    # so all eight retain the same visual scale without using Icon Composer.
+    create_primary_icon_set(
+        icon_source,
+        source / "Telegram" / "Telegram-iOS" / "AppIcons.xcassets" / "NagramiX1.appiconset",
+    )
+    create_primary_icon_preview_set(
+        icon_source,
+        source / "Telegram" / "Telegram-iOS" / "Icons.xcassets" / "NagramiX1Preview.imageset",
+    )
+    for index in range(2, 9):
+        source_icon = icon_sources / f"{index}.png"
+        if not source_icon.exists():
+            raise SystemExit(f"Missing NagramiX icon source: {source_icon}")
+        icon_name = f"NagramiX{index}"
+        destination = source / "Telegram" / "Telegram-iOS" / f"{icon_name}.alticon"
+        destination.mkdir(parents=True, exist_ok=True)
+        for suffix, size in ALTERNATE_ICON_SIZES.items():
+            resize_icon(source_icon, destination / f"{icon_name}{suffix}", size)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", type=Path, required=True)
@@ -533,31 +558,9 @@ def main() -> None:
     if not replace_text(make_file, anchor, replacement):
         raise SystemExit("Pinned unsigned-build anchor was not found in Make.py")
 
-    icon_sources = Path(__file__).with_name("branding") / "AppIcons"
-    icon_source = icon_sources / "1.png"
-    # The primary icon must be an .appiconset for rules_apple. It is generated
-    # from the same prepared source as the seven conventional alternate icons,
-    # so all eight retain the same visual scale without using Icon Composer.
-    create_primary_icon_set(
-        icon_source,
-        source / "Telegram" / "Telegram-iOS" / "AppIcons.xcassets" / "NagramiX1.appiconset",
-    )
-    create_primary_icon_preview_set(
-        icon_source,
-        source / "Telegram" / "Telegram-iOS" / "Icons.xcassets" / "NagramiX1Preview.imageset",
-    )
-    for index in range(2, 9):
-        source_icon = icon_sources / f"{index}.png"
-        if not source_icon.exists():
-            raise SystemExit(f"Missing NagramiX icon source: {source_icon}")
-        icon_name = f"NagramiX{index}"
-        destination = source / "Telegram" / "Telegram-iOS" / f"{icon_name}.alticon"
-        destination.mkdir(parents=True, exist_ok=True)
-        for suffix, size in ALTERNATE_ICON_SIZES.items():
-            resize_icon(source_icon, destination / f"{icon_name}{suffix}", size)
+    generate_app_icons(source)
 
     print(f"Generated configuration: {args.configuration}")
-    print(f"Applied NagramiX primary icon and picker preview from: {icon_source}")
     print("Applied 8 consistently prepared NagramiX system app icons")
 
 

@@ -123,6 +123,10 @@
     "blob": "9c0e8d9a8998f1849eadd65f898f844aa90079ff",
     "template": "ios/Resources/NotificationSounds/9.m4a"
   },
+  "Telegram/Telegram-iOS/ru.lproj/Localizable.strings": {
+    "blob": "2db89fbd69b9b8da235f4e54c7d92e97bfdc044e",
+    "template": "ios/doh_empty_action/Guard21.inc"
+  },
   "submodules/Camera/CameraNeo/Tests/NagramiXPreviewSessionTests.swift": {
     "blob": "97e234427dd80a6074ece1f25e31817dd27ec5b9",
     "template": "ios/Tests/CameraNeo/NagramiXPreviewSessionTests.swift"
@@ -242,6 +246,30 @@
   "submodules/ItemListUI/Sources/NagramiXItemListControllerSegmentedTitleView.swift": {
     "blob": "dbac18f4f9962df63fda6550f3f6c79be46d9c6c",
     "template": "ios/settings_category_bar_layout/After0.inc"
+  },
+  "submodules/MtProtoKit/PublicHeaders/MtProtoKit/NagramiXDNSResolver.h": {
+    "blob": "00035678e500d76fc78a4e602b8f5b61c3f8009b",
+    "template": "ios/doh_empty_action/Guard9.inc"
+  },
+  "submodules/MtProtoKit/Sources/NagramiXDNSResolver.h": {
+    "blob": "00035678e500d76fc78a4e602b8f5b61c3f8009b",
+    "template": "ios/doh_empty_action/Guard9.inc"
+  },
+  "submodules/MtProtoKit/Sources/NagramiXDNSResolver.m": {
+    "blob": "7b1b5fb754049828eb5fd59c4854a581a5bbffd2",
+    "template": "ios/proxy_doh_editor/Guard8.inc"
+  },
+  "submodules/MtProtoKit/Sources/NagramiXIPv6Policy.h": {
+    "blob": "9ce2917b4c349461d48fb84a3cf45048d83cdfd5",
+    "template": "ios/Sources/MtProtoKit/NagramiXIPv6Policy.h"
+  },
+  "submodules/MtProtoKit/Sources/NagramiXIPv6Preference.h": {
+    "blob": "0047c7f61f9c6e8e35096c6bccf7a44308b1d0c1",
+    "template": "ios/Sources/MtProtoKit/NagramiXIPv6Preference.h"
+  },
+  "submodules/MtProtoKit/Sources/NagramiXIPv6Preference.m": {
+    "blob": "7170d89c961e20f5f27faf47a1eb34055b9f0cbc",
+    "template": "ios/Sources/MtProtoKit/NagramiXIPv6Preference.m"
   },
   "submodules/NagramiXCore/BUILD": {
     "blob": "3302dcc864ae547f7fdafbcd29887e9618afa950",
@@ -714,6 +742,126 @@
     "blob": "6469396ca96bf4b726fe06af1152fc96df9a6294",
     "template": "ios/release_090_author_compile/Guard15.inc"
   },
+  "submodules/NagramiXTranscription/BUILD": {
+    "blob": "d6ac6f981a9a05f60977e453c739c11ad914bc8a",
+    "template": "ios/cloud_credential_entry/Guard0.inc"
+  },
+  "submodules/NagramiXTranscription/Sources/Apple.swift": {
+    "blob": "c17a35786d14183f4c73393311434074f51c0459",
+    "template": "ios/voice_transcription/Apple.swift"
+  },
+  "submodules/NagramiXTranscription/Sources/AppleAnalyzer.swift": {
+    "blob": "7878a9992bd3a6df54631bd0941cedbc2399a76d",
+    "template": "ios/private_temporary_transcription/Guard5.inc"
+  },
+  "submodules/NagramiXTranscription/Sources/Cloud.swift": {
+    "blob": "5416cf5be8f46a2c71d959a2fe8f6a4d1549875a",
+    "template": "ios/remove_groq/After2.inc"
+  },
+  "submodules/NagramiXTranscription/Sources/Coordinator.swift": {
+    "blob": "359eff11e21dd3849d69b2b2572fe1b936363954",
+    "template": "ios/transcription_cached_read/Guard2.inc"
+  },
+  "submodules/NagramiXTranscription/Sources/Credentials.swift": {
+    "blob": "fca067d2a7f6aeda35c74668097a5c9e2581d1e4",
+    "template": "ios/cloud_credential_entry/After2.inc"
+  },
+  "submodules/NagramiXTranscription/Sources/License.swift": {
+    "blob": "f88b0844c30eccdfc3c471d21b98c89916f76cdd",
+    "template": "ios/license_readable/After.inc"
+  },
+  "submodules/NagramiXTranscription/Sources/LocalInferenceMemory.swift": {
+    "blob": "5145b5bc6ff1016f2bc4ca3654a971d0eb96065b",
+    "template": "ios/local_asr_memory/LocalInferenceMemory.swift"
+  },
+  "submodules/NagramiXTranscription/Sources/MediaPreparation.swift": {
+    "blob": "9c047386fce6f8eea566451cd87be6825e0379b9",
+    "template": "ios/local_asr_memory/After2.inc"
+  },
+  "submodules/NagramiXTranscription/Sources/Models.swift": {
+    "blob": "28dcde81ad49060fc6d10ddf9fc4a9562410f026",
+    "template": "ios/speech_model_display/After1.inc"
+  },
+  "submodules/NagramiXTranscription/Sources/NagramiXRemoteModelCatalog.swift": {
+    "blob": "16ae95483d77743997ee6b1ba49e028129b49fcc",
+    "template": "ios/remove_groq/After3.inc"
+  },
+  "submodules/NagramiXTranscription/Sources/NagramiXServiceIcon.swift": {
+    "blob": "a7d6d0e14f13c61dddf7e72e3fe34c5dfb41f5c5",
+    "template": "ios/translation_speech_ui/TranslationIcon.swift"
+  },
+  "submodules/NagramiXTranscription/Sources/NagramiXTranscriptionModelPicker.swift": {
+    "blob": "b716c89574a911accb03bd5bcc5b64c9930b5f4c",
+    "template": "ios/cloud_credential_entry/Guard8.inc"
+  },
+  "submodules/NagramiXTranscription/Sources/Preferences.swift": {
+    "blob": "c65e0a2b5045641689641923be8e9250fa15ac52",
+    "template": "ios/font_license_compact/Guard4.inc"
+  },
+  "submodules/NagramiXTranscription/Sources/Settings.swift": {
+    "blob": "ca951576c95bfef0bb1e282b7c3e744eca12c75c",
+    "template": "ios/transcription_cached_read/Guard1.inc"
+  },
+  "submodules/NagramiXTranscription/Sources/VoskModels.swift": {
+    "blob": "626dc6a97160ea60f4cbdf5164c136b07dfc4c09",
+    "template": "ios/local_asr_memory/After7.inc"
+  },
+  "submodules/NagramiXTranscription/Sources/VoskRecognizer.swift": {
+    "blob": "449430f49c217f2ce47d0ba7bfbaa062ab50ec6c",
+    "template": "ios/local_asr_memory/After1.inc"
+  },
+  "submodules/NagramiXTranscription/Sources/Whisper.swift": {
+    "blob": "79d42f602ea8d3d24eac0c6ddea9fb7bd5f8d711",
+    "template": "ios/local_asr_memory/After0.inc"
+  },
+  "submodules/NagramiXTranscription/Vosk/BUILD": {
+    "blob": "a72cf953c00d43c82c47bbeaf102cde94a87656f",
+    "template": "ios/vosk_runtime/BUILD"
+  },
+  "submodules/NagramiXTranscription/Vosk/Bridge.cpp": {
+    "blob": "f057058a8872720153f492bcbcaed205801f5da4",
+    "template": "ios/vosk_runtime/Bridge.cpp"
+  },
+  "submodules/NagramiXTranscription/Vosk/Bridge.h": {
+    "blob": "9658216afb7eed684c4fe63c891463c0433bea11",
+    "template": "ios/vosk_runtime/Bridge.h"
+  },
+  "submodules/NagramiXTranscription/Vosk/LICENSE": {
+    "blob": "ab6497f4aa0723b6f3bf344a4dc1a1f186bcc310",
+    "template": "ios/vosk_runtime/LICENSE"
+  },
+  "submodules/NagramiXTranscription/Vosk/sources.lock.json": {
+    "blob": "bd111fa9ad40fdca149f09ba00231bb8b4ca448b",
+    "template": "ios/vosk_runtime/sources.lock.json"
+  },
+  "submodules/NagramiXTranscription/Vosk/upstream.BUILD": {
+    "blob": "67b867525c9b1c10f7ebefd6d63a268744a87b18",
+    "template": "ios/vosk_runtime/upstream.BUILD"
+  },
+  "submodules/NagramiXTranscription/Vosk/vosk_api.h": {
+    "blob": "5aee618bcc590ec3f5c9c0e29de0e85d52b5d999",
+    "template": "ios/vosk_runtime/vosk_api.h"
+  },
+  "submodules/NagramiXTranscription/Whisper/BUILD": {
+    "blob": "7d5ade5d852334826a6e6ed8af77bb038dbfb8de",
+    "template": "ios/voice_transcription/Whisper/BUILD"
+  },
+  "submodules/NagramiXTranscription/Whisper/Bridge.cpp": {
+    "blob": "e0f8efdfcd183d36cac54c72f7849bc143f2f6cb",
+    "template": "ios/local_asr_memory/After3.inc"
+  },
+  "submodules/NagramiXTranscription/Whisper/Bridge.h": {
+    "blob": "42238ca6a0462362dd8b3e4492a21b16f47932a3",
+    "template": "ios/local_asr_memory/After4.inc"
+  },
+  "submodules/NagramiXTranscription/Whisper/LICENSE": {
+    "blob": "87067033fd081d2112f5795d60f58fbf5f94b9db",
+    "template": "ios/voice_transcription/Whisper/LICENSE"
+  },
+  "submodules/NagramiXTranscription/Whisper/upstream.BUILD": {
+    "blob": "89a98b775e8f9986f72b8030c717d0901f7fde5b",
+    "template": "ios/voice_transcription/Whisper/upstream.BUILD"
+  },
   "submodules/SettingsUI/Sources/NagramiXCinematicCapture.swift": {
     "blob": "3621c8acf310487ac4a8795f008c53b474aa7cf3",
     "template": "ios/round_quality_compact_page/Guard3.inc"
@@ -754,6 +902,10 @@
     "blob": "5bf0b08e142016d014119c4f64d2969b1f535117",
     "template": "ios/settings_glass_sliders/After0.inc"
   },
+  "submodules/TelegramCore/Sources/NagramiXAnonymousStickers.swift": {
+    "blob": "d13df37c30f3e365130b6c9e8b45cef5fc495e38",
+    "template": "ios/Sources/TelegramCore/NagramiXAnonymousStickers.swift"
+  },
   "submodules/TelegramCore/Sources/NagramiXAntiCaps.swift": {
     "blob": "f720f556cd6c32d27a6e50f675d84b49e0c80b5c",
     "template": "ios/Sources/TelegramCore/NagramiXAntiCaps.swift"
@@ -762,9 +914,17 @@
     "blob": "e97c4e91dc930756173d79a36e1aeb893840fcdc",
     "template": "ios/bulk_read_marker_storage/NagramiXGhostReadActions.swift.inc"
   },
+  "submodules/TelegramCore/Sources/NagramiXProxyVPNPolicy.swift": {
+    "blob": "ec1eb36ef02ecb773c2bf0441c7efbdee291a015",
+    "template": "ios/Sources/TelegramCore/NagramiXProxyVPNPolicy.swift"
+  },
   "submodules/TelegramCore/Sources/NagramiXReadModeActions.swift": {
     "blob": "3262fd8cf8880579e871aec82a4766c977d0b289",
     "template": "ios/bulk_read_reconciliation/NagramiXReadModeActions.swift.inc"
+  },
+  "submodules/TelegramCore/Sources/NagramiXSilentSend.swift": {
+    "blob": "c3d38c5b352e5dbe1c02f9d51da06944f8546331",
+    "template": "ios/Sources/TelegramCore/NagramiXSilentSend.swift"
   },
   "submodules/TelegramCore/Sources/Network/NagramiXNetworkRecovery.swift": {
     "blob": "3aa5a7bcd7d86d345e14c3cba5cd6679275808bf",
@@ -786,6 +946,10 @@
     "blob": "6f6dee9c4d41ae158d20eff9e7930d2bd1b3abab",
     "template": "ios/original_video_delivery/NagramiXOriginalVideoSend.swift.inc"
   },
+  "submodules/TelegramUI/Components/HorizontalTabsComponent/Sources/NagramiXHorizontalTabsComponent.swift": {
+    "blob": "19ecf34126026e954ffd0e6b03d36a5afd36e351",
+    "template": "ios/settings_category_bar_layout/After5.inc"
+  },
   "submodules/TelegramUI/Components/MediaEditor/Sources/NagramiXRoundVideoEncodingPolicy.swift": {
     "blob": "39bf1aaa57d0e3f083bcfa77a48d1d879cc47d04",
     "template": "ios/round_video_encoding/Copy0.inc"
@@ -797,6 +961,14 @@
   "submodules/TelegramUI/Sources/NagramiXAppIconController.swift": {
     "blob": "0a45da410a1985bcb685abaa2d654cb6e51c8921",
     "template": "ios/Sources/TelegramUI/NagramiXAppIconController.swift"
+  },
+  "submodules/TelegramUI/Sources/NagramiXInstallationMetrics.swift": {
+    "blob": "7f600add14628aba907c06560b79979d55a964de",
+    "template": "ios/installation_metrics_v2/NagramiXInstallationMetrics.swift"
+  },
+  "submodules/TelegramUI/Sources/NagramiXVideoNowPlaying.swift": {
+    "blob": "91aaec80e2dec710a6c5425cc975fbe8d5744247",
+    "template": "ios/native_pip_refinement/Guard11.inc"
   },
   "submodules/TranslateUI/Sources/NagramiXInlineTranslationRuntime.swift": {
     "blob": "30b37555391aa5fee71ef5d91de63d2f70b14381",

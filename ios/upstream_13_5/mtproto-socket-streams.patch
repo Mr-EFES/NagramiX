@@ -12,7 +12,7 @@ index c329cd4b7da9a558cca15f3372cccbfbd304d3a5..8afecfec8e8d001432047540328110b0
  
  #pragma mark Configuration
 diff --git a/submodules/MtProtoKit/Sources/GCDAsyncSocket.m b/submodules/MtProtoKit/Sources/GCDAsyncSocket.m
-index 66c1f48d16f015bc0a06e6aebe764d7be5d23a8f..7f4642d9eee75d831c106369728dbd3c8c957dce 100644
+index 66c1f48d16f015bc0a06e6aebe764d7be5d23a8f..7f4642d9eee75d831c106369728dbd3c8c957dce 100755
 --- a/submodules/MtProtoKit/Sources/GCDAsyncSocket.m
 +++ b/submodules/MtProtoKit/Sources/GCDAsyncSocket.m
 @@ -180,6 +180,7 @@
