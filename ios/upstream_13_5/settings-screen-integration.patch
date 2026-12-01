@@ -1,0 +1,95 @@
+diff --git a/submodules/DebugSettingsUI/Sources/DebugController.swift b/submodules/DebugSettingsUI/Sources/DebugController.swift
+index 649b028c73eccdb5eeb2a7b362fad6bc26a55b86..58607e64e7856167fe8a1dc6cf6b95ae93030feb 100644
+--- a/submodules/DebugSettingsUI/Sources/DebugController.swift
++++ b/submodules/DebugSettingsUI/Sources/DebugController.swift
+@@ -2002,7 +2002,7 @@ private enum DebugControllerEntry: ItemListNodeEntry {
+                 }).start()
+             })
+         case let .groupCallCustomEngine(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXDebugLocalized("Group calls: custom engine"), value: value, sectionId: self.section, style: .blocks, updated: { value in
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Group calls: custom engine", value: value, sectionId: self.section, style: .blocks, updated: { value in
+                 let _ = arguments.sharedContext.accountManager.transaction ({ transaction in
+                     transaction.updateSharedData(ApplicationSpecificSharedDataKeys.experimentalUISettings, { settings in
+                         var settings = settings?.get(ExperimentalUISettings.self) ?? ExperimentalUISettings.defaultSettings
+@@ -2032,7 +2032,7 @@ private enum DebugControllerEntry: ItemListNodeEntry {
+                 }).start()
+             })
+         case let .groupCallAv1ScreenSharing(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXDebugLocalized("Group calls: AV1 screen sharing"), value: value, sectionId: self.section, style: .blocks, updated: { value in
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Group calls: AV1 screen sharing", value: value, sectionId: self.section, style: .blocks, updated: { value in
+                 let _ = arguments.sharedContext.accountManager.transaction ({ transaction in
+                     transaction.updateSharedData(ApplicationSpecificSharedDataKeys.experimentalUISettings, { settings in
+                         var settings = settings?.get(ExperimentalUISettings.self) ?? ExperimentalUISettings.defaultSettings
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/BUILD b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/BUILD
+index 1028a8700d9da9df17cb85224fae9f9bce119e7c..061656f7b2829402846130a045852f0175bb996b 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/BUILD
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/BUILD
+@@ -72,6 +72,7 @@ swift_library(
+         "//submodules/Markdown",
+         "//submodules/StatisticsUI",
+         "//submodules/SettingsUI",
++        "//submodules/NagramiXCore:NagramiXCore",
+         "//submodules/TelegramUI/Components/PeerInfo/VerifyAlertController",
+         "//submodules/TelegramUI/Components/ButtonComponent",
+         "//submodules/WebUI",
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsActions.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsActions.swift
+index da76cf789d1696653382c70247a62e3fb9cfe0b6..3073ef66e5f79c7d72e4b083bba66215fa4d7946 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsActions.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsActions.swift
+@@ -39,6 +39,7 @@ enum SettingsDestination {
+     case passwordSetup
+     case dataAndStorage
+     case appearance
++    case nagramiX
+     case language
+     case premium
+     case premiumGift
+@@ -210,6 +211,8 @@ extension SettingsScreen {
+             self.trimPush(dataAndStorageController(context: context))
+         case .appearance:
+             self.trimPush(themeSettingsController(context: context))
++        case .nagramiX:
++            self.trimPush(nagramiXSettingsController(context: context))
+         case .language:
+             self.trimPush(LocalizationListController(context: context))
+         case .premium:
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsRowViews.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsRowViews.swift
+index d1f97fdcacb2f734aa90cc8e54dad622a4a4709c..7bfeb1107f22d8c9cbda93e3f32824faa4e3cb08 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsRowViews.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsRowViews.swift
+@@ -1,4 +1,5 @@
+ import Foundation
++import NagramiXCore
+ import UIKit
+ import Display
+ import ComponentFlow
+@@ -215,6 +216,8 @@ enum SettingsRowBuilder {
+                     cardRows.append(disclosure("dataAndStorage", icon: PresentationResourcesSettings.dataAndStorage, title: strings.Settings_ChatSettings, destination: .dataAndStorage))
+                 case .appearance:
+                     cardRows.append(disclosure("appearance", icon: PresentationResourcesSettings.appearance, title: strings.Settings_Appearance, destination: .appearance))
++                case .nagramiX:
++                    cardRows.append(disclosure("nagramix", icon: nil, title: strings.nagramiXSettingsTitle, destination: .nagramiX))
+                 case let .powerSaving(isOn):
+                     cardRows.append(disclosure("powerSaving", icon: PresentationResourcesSettings.powerSaving, title: strings.Settings_PowerSaving, value: .text(isOn ? strings.Settings_PowerSavingOn : strings.Settings_PowerSavingOff), destination: .powerSaving))
+                 case .language:
+diff --git a/submodules/TelegramUI/Components/Settings/SettingsModel/Sources/SettingsRows.swift b/submodules/TelegramUI/Components/Settings/SettingsModel/Sources/SettingsRows.swift
+index a1e5ad4eed7cca40c994408c1788b436a4c4cafa..8327137140e217b6098463dc5d649c166e8194af 100644
+--- a/submodules/TelegramUI/Components/Settings/SettingsModel/Sources/SettingsRows.swift
++++ b/submodules/TelegramUI/Components/Settings/SettingsModel/Sources/SettingsRows.swift
+@@ -120,6 +120,7 @@ public enum SettingsRow: Equatable {
+     case privacy
+     case dataAndStorage
+     case appearance
++    case nagramiX
+     case powerSaving(isOn: Bool)
+     case language
+     case premium
+@@ -211,7 +212,7 @@ public func settingsSections(_ f: SettingsFacts) -> [(section: SettingsSection,
+     shortcuts.append(.chatFolders)
+     rows[.shortcuts] = shortcuts
+ 
+-    rows[.advanced] = [.notifications(warning: f.notificationsWarning), .privacy, .dataAndStorage, .appearance, .powerSaving(isOn: f.powerSavingOn), .language]
++    rows[.advanced] = [.notifications(warning: f.notificationsWarning), .privacy, .dataAndStorage, .appearance, .nagramiX, .powerSaving(isOn: f.powerSavingOn), .language]
+ 
+     var payment: [SettingsRow] = []
+     let showsPremium = !f.premiumDisabled || f.contextIsPremium

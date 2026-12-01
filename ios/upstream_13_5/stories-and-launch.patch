@@ -1,0 +1,2012 @@
+diff --git a/submodules/RMIntro/PublicHeaders/RMIntro/RMIntroViewController.h b/submodules/RMIntro/PublicHeaders/RMIntro/RMIntroViewController.h
+index 510dbf9a42107303118a15d3fbb3826d2cdbaa81..9383bfdb2e6b3f252077e604873fb87d546e3e04 100644
+--- a/submodules/RMIntro/PublicHeaders/RMIntro/RMIntroViewController.h
++++ b/submodules/RMIntro/PublicHeaders/RMIntro/RMIntroViewController.h
+@@ -41,6 +41,10 @@
+ 
+ @end
+ 
++FOUNDATION_EXPORT UIImage *NagramiXOnboardingImage(NSInteger index);
++FOUNDATION_EXPORT UIImage *NagramiXOnboardingSymbol(NSInteger index);
++FOUNDATION_EXPORT UIColor *NagramiXOnboardingBackground(UIColor *nativeColor);
++
+ #if TARGET_OS_MACCATALYST
+ // Catalyst: no GLKView/GLKViewDelegate on Mac Catalyst; _glkView is a plain UIView that holds the static logo.
+ @interface RMIntroViewController : UIViewController<UIScrollViewDelegate>
+diff --git a/submodules/SaveToCameraRoll/Sources/NagramiXStorySave.swift b/submodules/SaveToCameraRoll/Sources/NagramiXStorySave.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..f981bf2e89f53e48afa71175dbc26e398bdd6a15
+--- /dev/null
++++ b/submodules/SaveToCameraRoll/Sources/NagramiXStorySave.swift
+@@ -0,0 +1,156 @@
++import Foundation
++import Photos
++import SwiftSignalKit
++import TelegramCore
++import AccountContext
++import DeviceAccess
++
++public enum NagramiXStorySaveError: Error, Equatable {
++    case unavailable
++    case permissionDenied
++    case library
++}
++
++// Saving a viewable story fetches its resource only: no read, reaction or repost
++// operation is issued. Success means Photos committed the asset, not just that
++// a fetch signal completed or a permission dialog was dismissed.
++public func nagramiXSaveStoryToCameraRoll(context: AccountContext, userLocation: MediaResourceUserLocation, mediaReference: AnyMediaReference) -> Signal<Float, NagramiXStorySaveError> {
++    guard case let .story(peer, id, _) = mediaReference else { return .fail(.unavailable) }
++    let resource: TelegramMediaResource
++    if let image = mediaReference.media as? TelegramMediaImage, let representation = largestImageRepresentation(image.representations) {
++        resource = representation.resource
++    } else if let file = mediaReference.media as? TelegramMediaFile, file.isVideo || file.mimeType.hasPrefix("video/") {
++        resource = file.resource
++    } else {
++        return .fail(.unavailable)
++    }
++    let key = "\(context.account.peerId.toInt64()):\(peer.id.toInt64()):\(id):\(resource.id.stringRepresentation)"
++    return Signal { subscriber in
++        let active = Atomic<Bool>(value: true)
++        let subscription = MetaDisposable()
++        Queue.mainQueue().async {
++            guard active.with({ $0 }) else { return }
++            let job: NagramiXStorySaveJob
++            let isNew: Bool
++            if let current = NagramiXStorySaveJob.jobs[key] {
++                job = current
++                isNew = false
++            } else {
++                job = NagramiXStorySaveJob(key: key)
++                NagramiXStorySaveJob.jobs[key] = job
++                isNew = true
++            }
++            subscription.set(job.subscribe { event in
++                guard active.with({ $0 }) else { return }
++                switch event {
++                case let .progress(value): subscriber.putNext(value)
++                case .saved:
++                    subscriber.putNext(1.0)
++                    subscriber.putCompletion()
++                case let .failed(error): subscriber.putError(error)
++                }
++            })
++            if isNew {
++                job.start { beginCommit in
++                    nagramiXPerformStorySave(context: context, userLocation: userLocation, mediaReference: mediaReference, beginCommit: beginCommit)
++                }
++            }
++        }
++        return ActionDisposable {
++            _ = active.swap(false)
++            subscription.dispose()
++        }
++    }
++}
++
++private func nagramiXPerformStorySave(context: AccountContext, userLocation: MediaResourceUserLocation, mediaReference: AnyMediaReference, beginCommit: @escaping () -> Void) -> Signal<Float, NagramiXStorySaveError> {
++    let resource: TelegramMediaResource
++    let isImage: Bool
++    if let image = mediaReference.media as? TelegramMediaImage, let representation = largestImageRepresentation(image.representations) {
++        resource = representation.resource
++        isImage = true
++    } else if let file = mediaReference.media as? TelegramMediaFile, file.isVideo || file.mimeType.hasPrefix("video/") {
++        resource = file.resource
++        isImage = false
++    } else {
++        return .fail(.unavailable)
++    }
++
++    return Signal { subscriber in
++        let active = Atomic<Bool>(value: true)
++        let saving = Atomic<Bool>(value: false)
++        let disposables = DisposableSet()
++        let fail: (NagramiXStorySaveError) -> Void = { error in
++            if active.swap(false) {
++                disposables.dispose()
++                subscriber.putError(error)
++            }
++        }
++        DeviceAccess.authorizeAccess(to: .mediaLibrary(.save), presentationData: context.sharedContext.currentPresentationData.with { $0 }, present: { controller, arguments in
++            context.sharedContext.presentGlobalController(controller, arguments)
++        }, openSettings: context.sharedContext.applicationBindings.openSettings, { authorized in
++            guard active.with({ $0 }) else { return }
++            guard authorized else {
++                fail(.permissionDenied)
++                return
++            }
++            disposables.add(nagramiXKeepMediaResource(account: context.account, resource: resource))
++            disposables.add(context.engine.resources.fetch(reference: mediaReference.resourceReference(resource), userLocation: userLocation, userContentType: .story, reportResultStatus: true).start(error: { _ in
++                if !saving.with({ $0 }) { fail(.unavailable) }
++            }))
++            disposables.add(context.engine.resources.status(resource: EngineMediaResource(resource)).start(next: { status in
++                guard active.with({ $0 }) else { return }
++                if case let .Fetching(_, progress) = status, progress.isFinite {
++                    subscriber.putNext(min(0.9, max(0, progress * 0.9)))
++                }
++            }))
++            disposables.add((context.engine.resources.data(resource: EngineMediaResource(resource), pathExtension: isImage ? "jpg" : "mp4", waitUntilFetchStatus: true)
++            |> filter { $0.isComplete }
++            |> take(1)).start(next: { data in
++                guard active.with({ $0 }), !saving.swap(true) else { return }
++                Queue.concurrentDefaultQueue().async {
++                    guard active.with({ $0 }) else { return }
++                    let temporary = EngineTempBox.shared.tempFile(fileName: isImage ? "story.jpg" : "story.mp4")
++                    do {
++                        do { try FileManager.default.linkItem(atPath: data.path, toPath: temporary.path) }
++                        catch { try FileManager.default.copyItem(atPath: data.path, toPath: temporary.path) }
++                    } catch {
++                        EngineTempBox.shared.dispose(temporary)
++                        fail(.unavailable)
++                        return
++                    }
++                    guard active.with({ $0 }) else {
++                        EngineTempBox.shared.dispose(temporary)
++                        return
++                    }
++                    // Keep the pinned local file until Photos finishes, even if
++                    // the user cancels while its transaction is in flight.
++                    Queue.mainQueue().async {
++                        guard active.with({ $0 }) else {
++                            EngineTempBox.shared.dispose(temporary)
++                            return
++                        }
++                        beginCommit()
++                        PHPhotoLibrary.shared().performChanges({
++                            PHAssetCreationRequest.forAsset().addResource(with: isImage ? .photo : .video, fileURL: URL(fileURLWithPath: temporary.path), options: nil)
++                        }, completionHandler: { success, error in
++                            EngineTempBox.shared.dispose(temporary)
++                            guard active.swap(false) else { return }
++                            disposables.dispose()
++                            if success && error == nil {
++                                subscriber.putNext(1.0)
++                                subscriber.putCompletion()
++                            } else {
++                                subscriber.putError(.library)
++                            }
++                        })
++                    }
++                }
++            }))
++        })
++        return ActionDisposable {
++            _ = active.swap(false)
++            disposables.dispose()
++        }
++    }
++}
+diff --git a/submodules/SaveToCameraRoll/Sources/NagramiXStorySaveJob.swift b/submodules/SaveToCameraRoll/Sources/NagramiXStorySaveJob.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..0cc8f19e3e77bf86a5390a90f878262b23ce5a14
+--- /dev/null
++++ b/submodules/SaveToCameraRoll/Sources/NagramiXStorySaveJob.swift
+@@ -0,0 +1,88 @@
++import Foundation
++import SwiftSignalKit
++
++// All state and observer callbacks belong to the main queue. A Photos commit
++// cannot be cancelled: keep it alive even when its progress screen closes.
++final class NagramiXStorySaveJob {
++    enum Event {
++        case progress(Float)
++        case saved
++        case failed(NagramiXStorySaveError)
++    }
++
++    static var jobs: [String: NagramiXStorySaveJob] = [:]
++    private let key: String
++    private var observers: [UUID: (Event) -> Void] = [:]
++    private var event: Event = .progress(0.0)
++    private var operation: Disposable?
++    private var committing = false
++    private var finished = false
++
++    init(key: String) {
++        self.key = key
++    }
++
++    func subscribe(_ observer: @escaping (Event) -> Void) -> Disposable {
++        assert(Thread.isMainThread)
++        let token = UUID()
++        self.observers[token] = observer
++        observer(self.event)
++        return ActionDisposable { [weak self] in
++            Queue.mainQueue().async {
++                guard let self else { return }
++                self.observers.removeValue(forKey: token)
++                if self.observers.isEmpty && !self.committing && !self.finished {
++                    self.finished = true
++                    self.remove()
++                    self.operation?.dispose()
++                    self.operation = nil
++                }
++            }
++        }
++    }
++
++    func start(_ makeOperation: (@escaping () -> Void) -> Signal<Float, NagramiXStorySaveError>) {
++        assert(Thread.isMainThread)
++        guard !self.finished, !self.observers.isEmpty, self.operation == nil else { return }
++        let operation = (makeOperation({ [weak self] in
++            assert(Thread.isMainThread)
++            self?.committing = true
++        }) |> deliverOnMainQueue).start(next: { [weak self] value in
++            self?.publish(.progress(value))
++        }, error: { [weak self] error in
++            self?.finish(.failed(error), keepSaved: false)
++        }, completed: { [weak self] in
++            self?.finish(.saved, keepSaved: true)
++        })
++        // A cached resource or permission denial can finish synchronously.
++        if self.finished { operation.dispose() }
++        else { self.operation = operation }
++    }
++
++    private func publish(_ event: Event) {
++        guard !self.finished else { return }
++        self.event = event
++        for observer in Array(self.observers.values) { observer(event) }
++    }
++
++    private func finish(_ event: Event, keepSaved: Bool) {
++        guard !self.finished else { return }
++        self.finished = true
++        self.event = event
++        let operation = self.operation
++        self.operation = nil
++        operation?.dispose()
++        if keepSaved {
++            // Coalesce taps from the header and a menu that was already open.
++            Queue.mainQueue().after(30.0, { [weak self] in self?.remove() })
++        } else {
++            self.remove()
++        }
++        for observer in Array(self.observers.values) { observer(event) }
++        self.observers.removeAll()
++    }
++
++    private func remove() {
++        if Self.jobs[self.key] === self { Self.jobs.removeValue(forKey: self.key) }
++    }
++}
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/Stories.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/Stories.swift
+index 1974dcae7435c84b4b46af140be9bcb3b8c56cb6..2779bb9b5378f9691ff452892e1a3a7e013d2d47 100644
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/Stories.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/Stories.swift
+@@ -1,4 +1,5 @@
+ import Foundation
++import NagramiXMediaSettings
+ import SwiftSignalKit
+ import Postbox
+ internal import TelegramApi
+@@ -2107,9 +2108,31 @@ func _internal_deleteStories(account: Account, peerId: PeerId, ids: [Int32]) ->
+     }
+ }
+ 
++// Только явное согласие на один story ID; не меняет maxReadId и общую приватность.
++func _internal_nagramiXRecordStoryView(account: Account, peerId: PeerId, id: Int32) -> Signal<Bool, NoError> {
++    guard id > 0, peerId != account.peerId else { return .single(false) }
++    return account.postbox.transaction { transaction -> Api.InputPeer? in
++        return transaction.getPeer(peerId).flatMap(apiInputPeer)
++    }
++    |> mapToSignal { inputPeer -> Signal<Bool, NoError> in
++        guard let inputPeer else { return .single(false) }
++        return account.network.request(Api.functions.stories.incrementStoryViews(peer: inputPeer, id: [id]))
++        // Like TDLib IncrementStoryViewsQuery, accept a completed RPC even
++        // when its Bool payload is false. Transport/RPC errors stay failures.
++        |> map { _ -> Bool in return true }
++        |> `catch` { _ -> Signal<Bool, NoError> in return .single(false) }
++    }
++}
++
+ func _internal_markStoryAsSeen(account: Account, peerId: PeerId, id: Int32, asPinned: Bool) -> Signal<Never, NoError> {
++    guard !NagramiXStorySettings.effectiveAnonymousViewingEnabled || peerId == account.peerId else {
++        return .complete()
++    }
+     if asPinned {
+         return account.postbox.transaction { transaction -> Api.InputPeer? in
++            guard !NagramiXStorySettings.effectiveAnonymousViewingEnabled || peerId == account.peerId else {
++                return nil
++            }
+             return transaction.getPeer(peerId).flatMap(apiInputPeer)
+         }
+         |> mapToSignal { inputPeer -> Signal<Never, NoError> in
+@@ -2123,6 +2146,9 @@ func _internal_markStoryAsSeen(account: Account, peerId: PeerId, id: Int32, asPi
+             }
+             #endif
+             
++            guard !NagramiXStorySettings.effectiveAnonymousViewingEnabled || peerId == account.peerId else {
++                return .complete()
++            }
+             return account.network.request(Api.functions.stories.incrementStoryViews(peer: inputPeer, id: [id]))
+             |> `catch` { _ -> Signal<Api.Bool, NoError> in
+                 return .single(.boolFalse)
+@@ -2130,7 +2156,10 @@ func _internal_markStoryAsSeen(account: Account, peerId: PeerId, id: Int32, asPi
+             |> ignoreValues
+         }
+     } else {
+-        return account.postbox.transaction { transaction -> Api.InputUser? in
++        return account.postbox.transaction { transaction -> Bool in
++            guard !NagramiXStorySettings.effectiveAnonymousViewingEnabled || peerId == account.peerId else {
++                return false
++            }
+             if let peerStoryState = transaction.getPeerStoryState(peerId: peerId)?.entry.get(Stories.PeerState.self) {
+                 transaction.setPeerStoryState(peerId: peerId, state: Stories.PeerState(
+                     maxReadId: max(peerStoryState.maxReadId, id)
+@@ -2142,9 +2171,12 @@ func _internal_markStoryAsSeen(account: Account, peerId: PeerId, id: Int32, asPi
+             _internal_addSynchronizeViewStoriesOperation(peerId: peerId, storyId: id, transaction: transaction)
+             #endif
+             
+-            return transaction.getPeer(peerId).flatMap(apiInputUser)
++            return true
+         }
+-        |> mapToSignal { _ -> Signal<Never, NoError> in
++        |> mapToSignal { didMark -> Signal<Never, NoError> in
++            guard didMark else {
++                return .complete()
++            }
+             account.stateManager.injectStoryUpdates(updates: [.read(peerId: peerId, maxId: id)])
+             
+             return .complete()
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift
+index 7feca91713dd0f921c592c1fe53338911f510605..f9b2114f2ee6194dcec3511ae83c4ac4026ee172 100644
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift
+@@ -2032,6 +2032,10 @@ public extension TelegramEngine {
+             return _internal_deleteStories(account: self.account, peerId: peerId, ids: ids)
+         }
+         
++        public func nagramiXRecordStoryView(peerId: EnginePeer.Id, id: Int32) -> Signal<Bool, NoError> {
++            return _internal_nagramiXRecordStoryView(account: self.account, peerId: peerId, id: id)
++        }
++
+         public func markStoryAsSeen(peerId: EnginePeer.Id, id: Int32, asPinned: Bool) -> Signal<Never, NoError> {
+             return _internal_markStoryAsSeen(account: self.account, peerId: peerId, id: id, asPinned: asPinned)
+         }
+diff --git a/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/NagramiXStoryDownloadQuality.swift b/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/NagramiXStoryDownloadQuality.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..0a77fa9f674c566edd85ecbff5d90de8e825986d
+--- /dev/null
++++ b/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/NagramiXStoryDownloadQuality.swift
+@@ -0,0 +1,29 @@
++import TelegramCore
++
++// Основное media — штатный HQ-источник истории. Настройки плеера и наличие
++// уменьшенной копии в кэше не должны менять источник для сохранения.
++func nagramiXBestStoryMediaForSaving(_ item: EngineStoryItem) -> EngineMedia {
++    guard case let .file(original) = item.media,
++          original.isVideo || original.mimeType.hasPrefix("video/"),
++          let dimensions = original.dimensions, dimensions.width > 0, dimensions.height > 0 else {
++        return item.media
++    }
++    var best = original
++    var bestPixels = Int64(dimensions.width) * Int64(dimensions.height)
++    // При равном разрешении оставляем основной вариант: размер файла сам по
++    // себе не определяет качество при разных кодеках. Не экспортируем HLS-плейлист.
++    for media in item.alternativeMediaList {
++        guard case let .file(candidate) = media,
++              candidate.isVideo || candidate.mimeType.hasPrefix("video/"),
++              let size = candidate.dimensions, size.width > 0, size.height > 0 else { continue }
++        let mime = candidate.mimeType.lowercased()
++        guard mime != "application/x-mpegurl", mime != "application/vnd.apple.mpegurl",
++              candidate.fileName?.lowercased().hasSuffix(".m3u8") != true else { continue }
++        let pixels = Int64(size.width) * Int64(size.height)
++        if pixels > bestPixels {
++            best = candidate
++            bestPixels = pixels
++        }
++    }
++    return .file(best)
++}
+diff --git a/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/NagramiXStoryViewDisclosure.swift b/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/NagramiXStoryViewDisclosure.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..e54e902551ef9bcf01076e09ecd7d12652c459f2
+--- /dev/null
++++ b/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/NagramiXStoryViewDisclosure.swift
+@@ -0,0 +1,34 @@
++import Foundation
++
++/// Согласие действует только в текущем просмотрщике и для точного account/peer/story.
++public final class NagramiXStoryViewDisclosure {
++    public struct Key: Hashable {
++        public let accountId: Int64
++        public let peerId: Int64
++        public let storyId: Int32
++        public init(accountId: Int64, peerId: Int64, storyId: Int32) {
++            self.accountId = accountId; self.peerId = peerId; self.storyId = storyId
++        }
++    }
++    public enum Status { case anonymous, pending, recorded }
++    private var recorded = Set<Key>()
++    private var pending: [Key: UUID] = [:]
++    public init() {}
++    public func status(for key: Key) -> Status {
++        if self.recorded.contains(key) { return .recorded }
++        return self.pending[key] == nil ? .anonymous : .pending
++    }
++    public func begin(_ key: Key) -> UUID? {
++        guard key.storyId > 0, key.peerId != key.accountId, self.status(for: key) == .anonymous else { return nil }
++        let request = UUID()
++        self.pending[key] = request
++        return request
++    }
++    @discardableResult
++    public func complete(_ key: Key, request: UUID, success: Bool) -> Bool {
++        guard self.pending[key] == request else { return false }
++        self.pending[key] = nil
++        if success { self.recorded.insert(key) }
++        return true
++    }
++}
+diff --git a/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/OpenStories.swift b/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/OpenStories.swift
+index 71192f87636984794c1fbc146d9df05812058c03..6212cbf100bd16b0ae6139deca4111bcfc00e5d7 100644
+--- a/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/OpenStories.swift
++++ b/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/OpenStories.swift
+@@ -30,9 +30,11 @@ public extension StoryContainerScreen {
+                     sourceView: avatarNode.view,
+                     sourceRect: avatarNode.view.bounds,
+                     sourceCornerRadius: avatarNode.view.bounds.width * 0.5,
+-                    sourceIsAvatar: false
++                    sourceIsAvatar: false,
++                    sourceHiddenUpdated: { [weak avatarNode] hidden in
++                        avatarNode?.isHidden = hidden
++                    }
+                 )
+-                avatarNode.isHidden = true
+             }
+             
+             let storyContainerScreen = StoryContainerScreen(
+@@ -77,7 +79,9 @@ public extension StoryContainerScreen {
+                     }
+                 }
+             )
+-            parentController?.push(storyContainerScreen)
++            if let parentController {
++                storyContainerScreen.nagramiXPush(from: parentController)
++            }
+         }
+         |> ignoreValues
+         
+@@ -100,9 +104,11 @@ public extension StoryContainerScreen {
+                         sourceView: avatarNode.view,
+                         sourceRect: avatarNode.view.bounds,
+                         sourceCornerRadius: avatarNode.view.bounds.width * 0.5,
+-                        sourceIsAvatar: false
++                        sourceIsAvatar: false,
++                        sourceHiddenUpdated: { [weak avatarNode] hidden in
++                            avatarNode?.isHidden = hidden
++                        }
+                     )
+-                    avatarNode.isHidden = true
+                     return transitionIn
+                 } else {
+                     return nil
+@@ -211,8 +217,11 @@ public extension StoryContainerScreen {
+                 }
+             )
+             setFocusedItem(storyContainerScreen.focusedItem)
+-            parentController?.push(storyContainerScreen)
+-            completion(storyContainerScreen)
++            if let parentController {
++                storyContainerScreen.nagramiXPush(from: parentController, completion: {
++                    completion(storyContainerScreen)
++                })
++            }
+         }
+         |> ignoreValues
+         
+diff --git a/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryContainerScreen.swift b/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryContainerScreen.swift
+index 4ebe39eb1aa727b17225b21b9f40d4e335fe4839..1d51e52f1763d5974f14e1ef3dbe7ad568aaccf1 100644
+--- a/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryContainerScreen.swift
++++ b/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryContainerScreen.swift
+@@ -8,6 +8,9 @@ import SwiftSignalKit
+ import AppBundle
+ import MessageInputPanelComponent
+ import TelegramCore
++import TelegramPresentationData
++import PhotoResources
++import NagramiXCore
+ import UndoUI
+ import ReactionSelectionNode
+ import EntityKeyboard
+@@ -871,7 +874,7 @@ private final class StoryContainerScreenComponent: Component {
+             if var itemSetPanState = self.itemSetPanState {
+                 var shouldDismiss = false
+                 
+-                if let component = self.component, let stateValue = self.stateValue, let _ = stateValue.slice {
++                if let component = self.component, let stateValue = self.stateValue, let _ = stateValue.slice, let environment = self.environment, let controller = environment.controller() as? StoryContainerScreen {
+                     var direction: StoryContentContextNavigation.PeerDirection?
+                     var mayDismiss = false
+                     if itemSetPanState.fraction <= -0.3 {
+@@ -895,8 +898,22 @@ private final class StoryContainerScreenComponent: Component {
+                     }
+                     
+                     if let direction {
+-                        component.content.navigate(navigation: .peer(direction))
+-                        
++                        let targetSlice: StoryContentContextState.FocusedSlice?
++                        switch direction {
++                        case .previous:
++                            targetSlice = stateValue.previousSlice
++                        case .next:
++                            targetSlice = stateValue.nextSlice
++                        }
++                        if let targetSlice {
++                            controller.nagramiXConfirmNavigation(peer: targetSlice.effectivePeer, item: targetSlice.item, action: { [weak self] in
++                                guard let self, let component = self.component else { return }
++                                component.content.navigate(navigation: .peer(direction))
++                            })
++                        } else {
++                            component.content.navigate(navigation: .peer(direction))
++                        }
++
+                         if case .previous = direction {
+                             itemSetPanState.fraction = 1.0 + itemSetPanState.fraction
+                         } else {
+@@ -1283,7 +1300,7 @@ private final class StoryContainerScreenComponent: Component {
+         
+         private var previousBackNavigationTime: Double?
+         private func navigate(direction: StoryItemSetContainerComponent.NavigationDirection) {
+-            guard let component = self.component, let environment = self.environment, let controller = environment.controller() as? StoryContainerScreen else {
++            guard let environment = self.environment, let controller = environment.controller() as? StoryContainerScreen else {
+                 return
+             }
+             
+@@ -1328,9 +1345,12 @@ private final class StoryContainerScreenComponent: Component {
+                     case let .id(id):
+                         mappedId = id
+                     }
+-                    if let mappedId {
+-                        self.pendingNavigationToItemId = mappedId
+-                        component.content.navigate(navigation: .item(.id(mappedId)))
++                    if let mappedId, let targetItem = slice.allItems.first(where: { $0.id == mappedId }) {
++                        controller.nagramiXConfirmNavigation(peer: targetItem.itemPeer ?? slice.peer, item: targetItem, action: { [weak self] in
++                            guard let self, let component = self.component else { return }
++                            self.pendingNavigationToItemId = mappedId
++                            component.content.navigate(navigation: .item(.id(mappedId)))
++                        })
+                     }
+                 }
+             }
+@@ -1924,7 +1944,7 @@ private final class StoryContainerScreenComponent: Component {
+                                     }
+                                 },
+                                 markAsSeen: { [weak self] id in
+-                                    guard let self, let component = self.component else {
++                                    guard let self, let component = self.component, let environment = self.environment, let controller = environment.controller() as? StoryContainerScreen, controller.nagramiXCanMarkStoryAsSeen(id) else {
+                                         return
+                                     }
+                                     component.content.markAsSeen(id: id)
+@@ -2024,6 +2044,8 @@ private final class StoryContainerScreenComponent: Component {
+                                 blockedPeers: self.blockedPeers,
+                                 sharedViewListsContext: self.sharedViewListsContext,
+                                 stealthModeTimeout: stealthModeTimeout,
++                                nagramiXAnonymousViewing: component.content.nagramiXAnonymousViewing,
++                                nagramiXViewDisclosure: (environment.controller() as? StoryContainerScreen)?.nagramiXViewDisclosure,
+                                 isDismissed: self.isDismissedExlusively
+                             )),
+                             environment: {},
+@@ -2260,6 +2282,146 @@ private final class StoryContainerScreenComponent: Component {
+     }
+ }
+ 
++// Never upscale Telegram's already blurred tiny placeholder behind the confirmation.
++// Fetch only the photo or the video's preview image; this does not mark a story seen.
++private func nagramiXStoryPhotoPreview(context: AccountContext, peer: PeerReference, id: Int32, image: TelegramMediaImage) -> Signal<UIImage?, NoError> {
++    return nagramiXStoryPhotoDatas(account: context.account, userLocation: .peer(peer.id), photoReference: .story(peer: peer, id: id, media: image))
++    |> filter { $0._3 && $0._1 != nil }
++    |> take(1)
++    |> map { value in
++        return value._1.flatMap { UIImage(data: $0) }
++    }
++}
++
++private func nagramiXStoryVideoPreview(context: AccountContext, peer: PeerReference, id: Int32, file: TelegramMediaFile) -> Signal<UIImage?, NoError> {
++    guard let representation = largestImageRepresentation(file.previewRepresentations) else {
++        return .single(nil)
++    }
++    let reference = FileMediaReference.story(peer: peer, id: id, media: file)
++    return Signal { subscriber in
++        let fetched = context.engine.resources.fetch(reference: reference.resourceReference(representation.resource), userLocation: .peer(peer.id), userContentType: .story, statsCategory: .image).start()
++        let data = (nagramiXMediaResourceData(account: context.account, resource: representation.resource)
++        |> filter { $0.complete }
++        |> take(1)).start(next: { resource in
++            let image = (try? Data(contentsOf: URL(fileURLWithPath: resource.path), options: .mappedIfSafe)).flatMap { UIImage(data: $0) }
++            subscriber.putNext(image)
++        }, completed: {
++            subscriber.putCompletion()
++        })
++        return ActionDisposable {
++            data.dispose()
++            fetched.dispose()
++        }
++    }
++}
++
++private final class NagramiXStoryConfirmationController: ViewController {
++    private var theme: PresentationTheme
++    private var themeDisposable: Disposable?
++    private let previewSignal: Signal<UIImage?, NoError>?
++    private let confirmed: () -> Void
++    private let cancelled: () -> Void
++    private var previewDisposable: Disposable?
++    private var finished = false
++    private let imageView = UIImageView()
++    private let blurView = UIVisualEffectView(effect: UIBlurEffect(style: .dark))
++    private let dimView = UIView()
++    private let titleLabel = UILabel()
++    private let bodyLabel = UILabel()
++    private let closeButton = UIButton(type: .system)
++    private let actionButton = UIButton(type: .system)
++
++    init(context: AccountContext, previewSignal: Signal<UIImage?, NoError>?, title: String, body: String, action: String, confirmed: @escaping () -> Void, cancelled: @escaping () -> Void) {
++        self.theme = context.sharedContext.currentPresentationData.with { $0 }.theme
++        self.previewSignal = previewSignal
++        self.confirmed = confirmed
++        self.cancelled = cancelled
++        super.init(navigationBarPresentationData: nil)
++        self.navigationPresentation = .flatModal
++        self.statusBar.statusBarStyle = .White
++        self.titleLabel.text = title
++        self.bodyLabel.text = body
++        self.actionButton.setTitle(action, for: .normal)
++        self.themeDisposable = (context.sharedContext.presentationData |> deliverOnMainQueue).start(next: { [weak self] data in
++            guard let self else { return }
++            self.theme = data.theme
++            if self.isNodeLoaded { self.updateTheme() }
++        })
++    }
++
++    required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
++    deinit {
++        self.previewDisposable?.dispose()
++        self.themeDisposable?.dispose()
++    }
++
++    private func updateTheme() {
++        // Same paired fill/foreground keys as SolidRoundedButtonTheme(theme:).
++        self.actionButton.backgroundColor = self.theme.list.itemCheckColors.fillColor
++        self.actionButton.setTitleColor(self.theme.list.itemCheckColors.foregroundColor, for: .normal)
++    }
++
++    override func loadDisplayNode() {
++        self.displayNode = ASDisplayNode()
++        self.displayNode.backgroundColor = .black
++        self.displayNodeDidLoad()
++        self.imageView.contentMode = .scaleAspectFill
++        self.imageView.clipsToBounds = true
++        self.blurView.alpha = 0.5
++        self.blurView.isUserInteractionEnabled = false
++        self.dimView.backgroundColor = UIColor(white: 0.0, alpha: 0.18)
++        self.titleLabel.textColor = .white
++        self.titleLabel.font = UIFont.systemFont(ofSize: 28.0, weight: .bold)
++        self.titleLabel.textAlignment = .center
++        self.titleLabel.numberOfLines = 0
++        self.bodyLabel.textColor = UIColor(white: 1.0, alpha: 0.84)
++        self.bodyLabel.font = UIFont.systemFont(ofSize: 17.0)
++        self.bodyLabel.textAlignment = .center
++        self.bodyLabel.numberOfLines = 0
++        self.closeButton.setTitle("×", for: .normal)
++        self.closeButton.setTitleColor(.white, for: .normal)
++        self.closeButton.titleLabel?.font = UIFont.systemFont(ofSize: 36.0)
++        self.closeButton.addTarget(self, action: #selector(self.closePressed), for: .touchUpInside)
++        self.actionButton.titleLabel?.font = UIFont.systemFont(ofSize: 17.0, weight: .semibold)
++        self.updateTheme()
++        self.actionButton.layer.cornerRadius = 14.0
++        self.actionButton.addTarget(self, action: #selector(self.confirmPressed), for: .touchUpInside)
++        [self.imageView, self.blurView, self.dimView, self.titleLabel, self.bodyLabel, self.closeButton, self.actionButton].forEach { self.displayNode.view.addSubview($0) }
++        if let previewSignal = self.previewSignal {
++            self.previewDisposable = (previewSignal |> deliverOnMainQueue).start(next: { [weak self] image in
++                self?.imageView.image = image
++            })
++        }
++    }
++
++    override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
++        super.containerLayoutUpdated(layout, transition: transition)
++        let bounds = CGRect(origin: .zero, size: layout.size)
++        transition.updateFrame(view: self.imageView, frame: bounds)
++        transition.updateFrame(view: self.blurView, frame: bounds)
++        transition.updateFrame(view: self.dimView, frame: bounds)
++        let inset: CGFloat = 28.0
++        transition.updateFrame(view: self.closeButton, frame: CGRect(x: layout.size.width - 60.0, y: layout.safeInsets.top + 8.0, width: 44.0, height: 44.0))
++        let titleSize = self.titleLabel.sizeThatFits(CGSize(width: layout.size.width - inset * 2.0, height: 80.0))
++        let bodySize = self.bodyLabel.sizeThatFits(CGSize(width: layout.size.width - inset * 2.0, height: 180.0))
++        let top = floor((layout.size.height - titleSize.height - bodySize.height - 12.0) * 0.46)
++        transition.updateFrame(view: self.titleLabel, frame: CGRect(x: inset, y: top, width: layout.size.width - inset * 2.0, height: titleSize.height))
++        transition.updateFrame(view: self.bodyLabel, frame: CGRect(x: inset, y: top + titleSize.height + 12.0, width: layout.size.width - inset * 2.0, height: bodySize.height))
++        transition.updateFrame(view: self.actionButton, frame: CGRect(x: inset, y: layout.size.height - layout.safeInsets.bottom - 72.0, width: layout.size.width - inset * 2.0, height: 52.0))
++    }
++
++    @objc private func closePressed() {
++        guard !self.finished else { return }
++        self.finished = true
++        self.dismiss(completion: self.cancelled)
++    }
++    @objc private func confirmPressed() {
++        guard !self.finished else { return }
++        self.finished = true
++        self.dismiss(completion: self.confirmed)
++    }
++}
++
+ public class StoryContainerScreen: ViewControllerComponentContainer, KeyShortcutResponder {
+     public struct TransitionState: Equatable {
+         public var sourceSize: CGSize
+@@ -2298,17 +2460,27 @@ public class StoryContainerScreen: ViewControllerComponentContainer, KeyShortcut
+         public let sourceRect: CGRect
+         public let sourceCornerRadius: CGFloat
+         public let sourceIsAvatar: Bool
++        private let sourceHiddenUpdated: ((Bool) -> Void)?
++        private var sourceIsHidden = false
+         
+         public init(
+             sourceView: UIView,
+             sourceRect: CGRect,
+             sourceCornerRadius: CGFloat,
+-            sourceIsAvatar: Bool
++            sourceIsAvatar: Bool,
++            sourceHiddenUpdated: ((Bool) -> Void)? = nil
+         ) {
+             self.sourceView = sourceView
+             self.sourceRect = sourceRect
+             self.sourceCornerRadius = sourceCornerRadius
+             self.sourceIsAvatar = sourceIsAvatar
++            self.sourceHiddenUpdated = sourceHiddenUpdated
++        }
++
++        fileprivate func setSourceHidden(_ hidden: Bool) {
++            guard self.sourceIsHidden != hidden else { return }
++            self.sourceIsHidden = hidden
++            self.sourceHiddenUpdated?(hidden)
+         }
+     }
+     
+@@ -2339,7 +2511,14 @@ public class StoryContainerScreen: ViewControllerComponentContainer, KeyShortcut
+     
+     private let context: AccountContext
+     private var didAnimateIn: Bool = false
++    private let nagramiXSourceTransition: TransitionIn?
+     private var isDismissed: Bool = false
++    private let nagramiXContent: StoryContentContext
++    fileprivate let nagramiXViewDisclosure = NagramiXStoryViewDisclosure()
++    private var nagramiXPresentationDisposable: Disposable?
++    private var nagramiXIsPresentingConfirmation = false
++    private var nagramiXApprovedStoryId: EngineStoryId?
++    private var nagramiXAcknowledgedAnonymousViewing = false
+     
+     private let focusedItemPromise = Promise<EngineStoryId?>()
+     public var focusedItem: Signal<EngineStoryId?, NoError> {
+@@ -2356,7 +2535,9 @@ public class StoryContainerScreen: ViewControllerComponentContainer, KeyShortcut
+         transitionOut: @escaping (EnginePeer.Id, AnyHashable) -> TransitionOut?
+     ) {
+         self.context = context
+-        
++        self.nagramiXContent = content
++        self.nagramiXSourceTransition = transitionIn
++
+         super.init(context: context, component: StoryContainerScreenComponent(
+             context: context,
+             content: content,
+@@ -2379,6 +2560,8 @@ public class StoryContainerScreen: ViewControllerComponentContainer, KeyShortcut
+     }
+     
+     deinit {
++        self.nagramiXPresentationDisposable?.dispose()
++        self.nagramiXSourceTransition?.setSourceHidden(false)
+         self.context.sharedContext.hasPreloadBlockingContent.set(.single(false))
+         self.focusedItemPromise.set(.single(nil))
+     }
+@@ -2386,6 +2569,165 @@ public class StoryContainerScreen: ViewControllerComponentContainer, KeyShortcut
+     override public func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
+         super.containerLayoutUpdated(layout, transition: transition)
+     }
++
++    private func nagramiXUsesAnonymousViewing(peer: EnginePeer, item: StoryContentItem) -> Bool {
++        if case .liveStream = item.storyItem.media { return false }
++        return self.nagramiXContent.nagramiXAnonymousViewing && (item.itemPeer ?? peer).id != self.context.account.peerId
++    }
++
++    fileprivate func nagramiXConfirmNavigation(peer: EnginePeer, item: StoryContentItem, action: @escaping () -> Void) {
++        let anonymousViewing = self.nagramiXUsesAnonymousViewing(peer: peer, item: item)
++        let needsConfirmation = anonymousViewing ? !self.nagramiXAcknowledgedAnonymousViewing : NagramiXTabSettings.current.confirmStoryViewing
++        guard needsConfirmation, peer.id != self.context.account.peerId else {
++            action()
++            return
++        }
++        guard !self.nagramiXIsPresentingConfirmation else { return }
++        self.nagramiXIsPresentingConfirmation = true
++
++        let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
++        let effectivePeer = item.itemPeer ?? peer
++        let owner = effectivePeer.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
++        var previewSignal: Signal<UIImage?, NoError>?
++        if let peerReference = PeerReference(effectivePeer) {
++            switch item.storyItem.media {
++            case let .image(image):
++                previewSignal = nagramiXStoryPhotoPreview(context: self.context, peer: peerReference, id: item.storyItem.id, image: image)
++            case let .file(file):
++                previewSignal = nagramiXStoryVideoPreview(context: self.context, peer: peerReference, id: item.storyItem.id, file: file)
++            default:
++                break
++            }
++        }
++        let confirmationController = NagramiXStoryConfirmationController(
++            context: self.context,
++            previewSignal: previewSignal,
++            title: anonymousViewing ? presentationData.strings.nagramiXAnonymousStoryPreviewTitle : presentationData.strings.nagramiXStoryConfirmationTitle,
++            body: anonymousViewing ? presentationData.strings.nagramiXAnonymousStoryPreviewText : presentationData.strings.nagramiXStoryConfirmationText(owner: owner),
++            action: anonymousViewing ? presentationData.strings.nagramiXAnonymousStoryPreviewAction : presentationData.strings.nagramiXViewStoryAction,
++            confirmed: { [weak self] in
++                guard let self else { return }
++                self.nagramiXIsPresentingConfirmation = false
++                if anonymousViewing { self.nagramiXAcknowledgedAnonymousViewing = true }
++                self.nagramiXApprovedStoryId = item.id
++                action()
++            },
++            cancelled: { [weak self] in
++                self?.nagramiXIsPresentingConfirmation = false
++            }
++        )
++        self.present(confirmationController, in: .window(.root))
++    }
++
++    fileprivate func nagramiXCanMarkStoryAsSeen(_ id: EngineStoryId) -> Bool {
++        guard NagramiXTabSettings.current.confirmStoryViewing else { return true }
++        guard let slice = self.nagramiXContent.stateValue?.slice else { return false }
++        if slice.effectivePeer.id == self.context.account.peerId { return true }
++        guard self.nagramiXApprovedStoryId == id else { return false }
++        self.nagramiXApprovedStoryId = nil
++        return true
++    }
++
++    public func nagramiXPresent(from parentController: ViewController, action: @escaping () -> Void) {
++        guard NagramiXTabSettings.current.confirmStoryViewing || self.nagramiXContent.nagramiXAnonymousViewing else {
++            action()
++            return
++        }
++        guard !self.nagramiXIsPresentingConfirmation else {
++            return
++        }
++
++        let presentForState: (StoryContentContextState) -> Void = { [weak self, weak parentController] state in
++            guard let self, let parentController else {
++                return
++            }
++            guard let slice = state.slice else {
++                action()
++                return
++            }
++            let anonymousViewing = self.nagramiXUsesAnonymousViewing(peer: slice.effectivePeer, item: slice.item)
++            let needsConfirmation = anonymousViewing ? !self.nagramiXAcknowledgedAnonymousViewing : NagramiXTabSettings.current.confirmStoryViewing
++            if slice.effectivePeer.id == self.context.account.peerId || !needsConfirmation {
++                action()
++                return
++            }
++
++            self.nagramiXIsPresentingConfirmation = true
++            let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
++            let owner = slice.effectivePeer.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
++            var previewSignal: Signal<UIImage?, NoError>?
++            if let peerReference = PeerReference(slice.effectivePeer) {
++                switch slice.item.storyItem.media {
++                case let .image(image):
++                    previewSignal = nagramiXStoryPhotoPreview(context: self.context, peer: peerReference, id: slice.item.storyItem.id, image: image)
++                case let .file(file):
++                    previewSignal = nagramiXStoryVideoPreview(context: self.context, peer: peerReference, id: slice.item.storyItem.id, file: file)
++                default:
++                    break
++                }
++            }
++            let confirmationController = NagramiXStoryConfirmationController(
++                context: self.context,
++                previewSignal: previewSignal,
++                title: anonymousViewing ? presentationData.strings.nagramiXAnonymousStoryPreviewTitle : presentationData.strings.nagramiXStoryConfirmationTitle,
++                body: anonymousViewing ? presentationData.strings.nagramiXAnonymousStoryPreviewText : presentationData.strings.nagramiXStoryConfirmationText(owner: owner),
++                action: anonymousViewing ? presentationData.strings.nagramiXAnonymousStoryPreviewAction : presentationData.strings.nagramiXViewStoryAction,
++                // Navigation does not own the story screen until acceptance.
++                // The presented confirmation retains it until confirm/cancel.
++                confirmed: { [self] in
++                    self.nagramiXIsPresentingConfirmation = false
++                    if anonymousViewing { self.nagramiXAcknowledgedAnonymousViewing = true }
++                    self.nagramiXApprovedStoryId = slice.item.id
++                    action()
++                },
++                cancelled: { [weak self] in
++                    self?.nagramiXIsPresentingConfirmation = false
++                }
++            )
++            parentController.present(confirmationController, in: .window(.root))
++        }
++
++        if let state = self.nagramiXContent.stateValue {
++            presentForState(state)
++        } else {
++            self.nagramiXPresentationDisposable?.dispose()
++            self.nagramiXPresentationDisposable = (self.nagramiXContent.state
++            |> take(1)
++            |> timeout(30.0, queue: .mainQueue(), alternate: .complete())
++            |> deliverOnMainQueue).start(next: { [self] state in
++                // Keep the screen alive until the first state; the confirmation
++                // takes ownership next. Timeout bounds an unavailable source.
++                self.nagramiXPresentationDisposable?.dispose()
++                self.nagramiXPresentationDisposable = nil
++                presentForState(state)
++            })
++        }
++    }
++
++    public func nagramiXPush(from parentController: ViewController, completion: @escaping () -> Void = {}) {
++        self.nagramiXPresent(from: parentController, action: { [weak self, weak parentController] in
++            guard let self, let parentController else {
++                return
++            }
++            parentController.push(self)
++            completion()
++        })
++    }
++
++    public func nagramiXPush(from navigationController: NavigationController, completion: @escaping () -> Void = {}) {
++        guard let parentController = navigationController.topViewController as? ViewController else {
++            navigationController.pushViewController(self)
++            completion()
++            return
++        }
++        self.nagramiXPresent(from: parentController, action: { [weak self, weak navigationController] in
++            guard let self, let navigationController else {
++                return
++            }
++            navigationController.pushViewController(self)
++            completion()
++        })
++    }
+     
+     override public func viewDidAppear(_ animated: Bool) {
+         super.viewDidAppear(animated)
+@@ -2394,6 +2736,8 @@ public class StoryContainerScreen: ViewControllerComponentContainer, KeyShortcut
+         
+         if !self.didAnimateIn {
+             self.didAnimateIn = true
++            // Keep the source visible while confirmation is pending or cancelled.
++            self.nagramiXSourceTransition?.setSourceHidden(true)
+             
+             if let componentView = self.node.hostView.componentView as? StoryContainerScreenComponent.View {
+                 componentView.animateIn()
+diff --git a/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryContent.swift b/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryContent.swift
+index 2530a4d73e0f970bbf7ec7410210e71a944a15d1..56da66f1f5994be687eb02273bd6ca648f7f1403 100644
+--- a/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryContent.swift
++++ b/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryContent.swift
+@@ -114,6 +114,7 @@ public final class StoryContentItem: Equatable {
+     public let storyItem: EngineStoryItem
+     public let entityFiles: [EngineMedia.Id: TelegramMediaFile]
+     public let itemPeer: EnginePeer?
++    public let isSeen: Bool
+ 
+     public init(
+         id: EngineStoryId,
+@@ -122,7 +123,8 @@ public final class StoryContentItem: Equatable {
+         peerId: EnginePeer.Id?,
+         storyItem: EngineStoryItem,
+         entityFiles: [EngineMedia.Id: TelegramMediaFile],
+-        itemPeer: EnginePeer?
++        itemPeer: EnginePeer?,
++        isSeen: Bool = false
+     ) {
+         self.id = id
+         self.position = position
+@@ -131,6 +133,7 @@ public final class StoryContentItem: Equatable {
+         self.storyItem = storyItem
+         self.entityFiles = entityFiles
+         self.itemPeer = itemPeer
++        self.isSeen = isSeen
+     }
+     
+     public static func ==(lhs: StoryContentItem, rhs: StoryContentItem) -> Bool {
+@@ -155,6 +158,9 @@ public final class StoryContentItem: Equatable {
+         if lhs.itemPeer != rhs.itemPeer {
+             return false
+         }
++        if lhs.isSeen != rhs.isSeen {
++            return false
++        }
+         return true
+     }
+ }
+@@ -317,6 +323,7 @@ public enum StoryContentContextNavigation {
+ }
+ 
+ public protocol StoryContentContext: AnyObject {
++    var nagramiXAnonymousViewing: Bool { get }
+     var stateValue: StoryContentContextState? { get }
+     var state: Signal<StoryContentContextState, NoError> { get }
+     var updated: Signal<Void, NoError> { get }
+diff --git a/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemSetContainerComponent.swift b/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemSetContainerComponent.swift
+index 55e255d3260db7a8e69ea9923055291ebb131cf5..09c753c5daec13690fd256afe8dd35dfb685f967 100644
+--- a/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemSetContainerComponent.swift
++++ b/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemSetContainerComponent.swift
+@@ -14,6 +14,7 @@ import LegacyInstantVideoController
+ import UndoUI
+ import ContextUI
+ import TelegramCore
++import NagramiXCore
+ import AvatarNode
+ import MediaEditorScreen
+ import ImageCompression
+@@ -143,6 +144,21 @@ public final class StoryItemSetContainerComponent: Component {
+     public let blockedPeers: BlockedPeersContext?
+     let sharedViewListsContext: StoryItemSetViewListComponent.SharedListsContext
+     let stealthModeTimeout: Int32?
++    let nagramiXAnonymousViewing: Bool
++    let nagramiXViewDisclosure: NagramiXStoryViewDisclosure
++
++    var nagramiXViewDisclosureKey: NagramiXStoryViewDisclosure.Key {
++        return NagramiXStoryViewDisclosure.Key(accountId: self.context.account.peerId.toInt64(),
++            peerId: self.slice.item.id.peerId.toInt64(), storyId: self.slice.item.id.id)
++    }
++
++    var nagramiXUsesAnonymousViewing: Bool {
++        if case .liveStream = self.slice.item.storyItem.media {
++            return false
++        }
++        return self.nagramiXAnonymousViewing && self.slice.effectivePeer.id != self.context.account.peerId
++            && self.nagramiXViewDisclosure.status(for: self.nagramiXViewDisclosureKey) != .recorded
++    }
+     public let isDismissed: Bool
+     
+     public init(
+@@ -187,6 +203,8 @@ public final class StoryItemSetContainerComponent: Component {
+         blockedPeers: BlockedPeersContext?,
+         sharedViewListsContext: StoryItemSetViewListComponent.SharedListsContext,
+         stealthModeTimeout: Int32?,
++        nagramiXAnonymousViewing: Bool = false,
++        nagramiXViewDisclosure: NagramiXStoryViewDisclosure? = nil,
+         isDismissed: Bool
+     ) {
+         self.context = context
+@@ -230,6 +248,8 @@ public final class StoryItemSetContainerComponent: Component {
+         self.blockedPeers = blockedPeers
+         self.sharedViewListsContext = sharedViewListsContext
+         self.stealthModeTimeout = stealthModeTimeout
++        self.nagramiXAnonymousViewing = nagramiXAnonymousViewing
++        self.nagramiXViewDisclosure = nagramiXViewDisclosure ?? NagramiXStoryViewDisclosure()
+         self.isDismissed = isDismissed
+     }
+     
+@@ -303,6 +323,12 @@ public final class StoryItemSetContainerComponent: Component {
+         if lhs.pinchState != rhs.pinchState {
+             return false
+         }
++        if lhs.nagramiXViewDisclosure !== rhs.nagramiXViewDisclosure {
++            return false
++        }
++        if lhs.nagramiXAnonymousViewing != rhs.nagramiXAnonymousViewing {
++            return false
++        }
+         if lhs.stealthModeTimeout != rhs.stealthModeTimeout {
+             return false
+         }
+@@ -480,6 +506,65 @@ public final class StoryItemSetContainerComponent: Component {
+     }
+     
+     public final class View: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
++        private func nagramiXRecordViewItem(_ snapshot: StoryItemSetContainerComponent) -> ContextMenuItem {
++            let status = snapshot.nagramiXViewDisclosure.status(for: snapshot.nagramiXViewDisclosureKey)
++            let text: String
++            switch status {
++            case .anonymous: text = snapshot.strings.nagramiXStoryRecordView
++            case .pending: text = snapshot.strings.nagramiXStoryRecordingView
++            case .recorded: text = snapshot.strings.nagramiXStoryViewRecorded
++            }
++            let action: ((ContextMenuActionItem.Action) -> Void)?
++            if status == .anonymous {
++                action = { [weak self] item in
++                    item.dismissWithResult(.default)
++                    self?.nagramiXRecordView(snapshot)
++                }
++            } else { action = nil }
++            return .action(ContextMenuActionItem(text: text, textColor: status == .anonymous ? .primary : .disabled, icon: { theme in
++                guard let symbol = UIImage(systemName: status == .recorded ? "checkmark" : "eye") else { return nil }
++                // Растровая alpha-маска, как у остальных иконок ContextMenu.
++                let image = UIGraphicsImageRenderer(size: symbol.size).image { _ in symbol.draw(at: .zero) }
++                return generateTintedImage(image: image, color: theme.contextMenu.primaryColor)
++            }, action: action))
++        }
++
++        private func nagramiXRecordView(_ snapshot: StoryItemSetContainerComponent) {
++            let target = snapshot.slice.item.id
++            guard let current = self.component, current.isCentral, snapshot.isCentral,
++                  !current.isDismissed, !snapshot.isDismissed,
++                  current.context.account === snapshot.context.account,
++                  current.nagramiXViewDisclosure === snapshot.nagramiXViewDisclosure,
++                  current.slice.item.id == target, snapshot.nagramiXUsesAnonymousViewing else { return }
++            // Серверный Premium Stealth Mode нельзя отключить для одной истории.
++            if let timeout = current.stealthModeTimeout, timeout > 0 {
++                self.nagramiXRecordViewError(snapshot, text: snapshot.strings.nagramiXStoryServerStealthActive)
++                return
++            }
++            let disclosure = snapshot.nagramiXViewDisclosure
++            let key = snapshot.nagramiXViewDisclosureKey
++            guard let request = disclosure.begin(key) else { return }
++            self.state?.updated(transition: .immediate)
++            let _ = (snapshot.context.engine.messages.nagramiXRecordStoryView(peerId: target.peerId, id: target.id)
++            |> deliverOnMainQueue).startStandalone(next: { [weak self] success in
++                guard disclosure.complete(key, request: request, success: success) else { return }
++                guard let self else { return }
++                self.state?.updated(transition: .immediate)
++                if !success, let current = self.component, current.isCentral, !current.isDismissed,
++                   current.context.account === snapshot.context.account,
++                   current.nagramiXViewDisclosure === disclosure, current.slice.item.id == target {
++                    self.nagramiXRecordViewError(snapshot, text: snapshot.strings.nagramiXStoryRecordViewFailed)
++                }
++            })
++        }
++
++        private func nagramiXRecordViewError(_ snapshot: StoryItemSetContainerComponent, text: String) {
++            let data = snapshot.context.sharedContext.currentPresentationData.with { $0 }.withUpdated(theme: snapshot.theme)
++            snapshot.presentController(UndoOverlayController(presentationData: data,
++                content: .info(title: nil, text: text, timeout: nil, customUndoText: nil),
++                elevatedLayout: false, animateInAsReplacement: false, action: { _ in false }), nil)
++        }
++
+         let sendMessageContext: StoryItemSetContainerSendMessage
+         
+         private let scroller: Scroller
+@@ -504,6 +589,12 @@ public final class StoryItemSetContainerComponent: Component {
+         var leftInfoItem: InfoItem?
+         
+         let moreButton = ComponentView<Empty>()
++        private let nagramiXAnonymousIcon = UIImageView()
++        private let nagramiXStoryDownloadButton = UIButton(type: .custom)
++        private var nagramiXStoryDownloadObserver: NSObjectProtocol?
++        private let nagramiXStorySaveDisposable = MetaDisposable()
++        private var nagramiXStorySaveActive = false
++        private weak var nagramiXStorySaveProgress: SaveProgressScreen?
+         var currentSoundButtonState: Bool?
+         let soundButton = ComponentView<Empty>()
+         var privacyIcon: ComponentView<Empty>?
+@@ -713,7 +804,14 @@ public final class StoryItemSetContainerComponent: Component {
+             self.viewListsContainer.clipsToBounds = true
+             
+             super.init(frame: frame)
+-            
++
++            self.nagramiXStoryDownloadButton.setImage(generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Save"), color: .white), for: .normal)
++            self.nagramiXStoryDownloadButton.tintColor = .white
++            self.nagramiXStoryDownloadButton.addTarget(self, action: #selector(self.nagramiXDownloadStoryPressed), for: .touchUpInside)
++            self.nagramiXStoryDownloadObserver = NotificationCenter.default.addObserver(forName: NagramiXStoryDownloadSettings.changedNotification, object: nil, queue: .main) { [weak self] _ in
++                self?.state?.updated(transition: .immediate)
++            }
++
+             self.addSubview(self.componentContainerView)
+             self.addSubview(self.overlayContainerView)
+ 
+@@ -866,6 +964,9 @@ public final class StoryItemSetContainerComponent: Component {
+         }
+         
+         deinit {
++            self.nagramiXStorySaveDisposable.dispose()
++            self.nagramiXStorySaveProgress?.dismiss()
++            if let observer = self.nagramiXStoryDownloadObserver { NotificationCenter.default.removeObserver(observer) }
+             self.audioRecorderDisposable?.dispose()
+             self.audioRecorderStatusDisposable?.dispose()
+             self.audioRecorderStatusDisposable?.dispose()
+@@ -1617,7 +1718,7 @@ public final class StoryItemSetContainerComponent: Component {
+             if self.contextController != nil {
+                 return .blurred
+             }
+-            if self.inputPanelExternalState.isEditing || component.isProgressPaused || self.sendMessageContext.actionSheet != nil || self.sendMessageContext.isViewingAttachedStickers || self.sendMessageContext.audioRecorderValue != nil || self.sendMessageContext.videoRecorderValue != nil || self.viewListDisplayState != .hidden {
++            if self.inputPanelExternalState.isEditing || component.isProgressPaused || self.sendMessageContext.actionSheet != nil || self.sendMessageContext.nagramiXAnonymousConfirmation != nil || self.sendMessageContext.isViewingAttachedStickers || self.sendMessageContext.audioRecorderValue != nil || self.sendMessageContext.videoRecorderValue != nil || self.viewListDisplayState != .hidden {
+                 return .pause
+             }
+             if let reactionContextNode = self.reactionContextNode, reactionContextNode.isReactionSearchActive {
+@@ -2038,6 +2139,7 @@ public final class StoryItemSetContainerComponent: Component {
+                                     isChannel: isChannel,
+                                     canViewChannelStats: component.slice.additionalPeerData.canViewStats,
+                                     canShare: canShare,
++                                    canRepost: canShare && NagramiXTabSettings.current.enableStoryRepost,
+                                     externalViews: nil,
+                                     displayViews: displayFooterViews,
+                                     expandFraction: footerExpandFraction,
+@@ -4241,6 +4343,35 @@ public final class StoryItemSetContainerComponent: Component {
+                 headerRightOffset -= moreButtonSize.width + 12.0
+             }
+             
++            if component.nagramiXUsesAnonymousViewing {
++                if self.nagramiXAnonymousIcon.superview == nil {
++                    self.nagramiXAnonymousIcon.image = UIImage(systemName: "eye.slash")
++                    self.nagramiXAnonymousIcon.tintColor = .white
++                    self.nagramiXAnonymousIcon.contentMode = .scaleAspectFit
++                    self.nagramiXAnonymousIcon.isUserInteractionEnabled = false
++                    self.nagramiXAnonymousIcon.isAccessibilityElement = true
++                    self.controlsClippingView.addSubview(self.nagramiXAnonymousIcon)
++                }
++                self.nagramiXAnonymousIcon.accessibilityLabel = component.strings.nagramiXAnonymousStoryViewing
++                transition.setFrame(view: self.nagramiXAnonymousIcon, frame: CGRect(x: headerRightOffset - 22.0, y: 23.0, width: 22.0, height: 22.0))
++                headerRightOffset -= 34.0
++            } else {
++                self.nagramiXAnonymousIcon.removeFromSuperview()
++            }
++
++            if self.nagramiXCanDownloadStory {
++                if self.nagramiXStoryDownloadButton.superview == nil {
++                    self.controlsClippingView.addSubview(self.nagramiXStoryDownloadButton)
++                }
++                self.nagramiXStoryDownloadButton.accessibilityLabel = component.strings.nagramiXDownloadStory
++                self.nagramiXStoryDownloadButton.isEnabled = !self.nagramiXStorySaveActive
++                self.nagramiXStoryDownloadButton.alpha = self.nagramiXStorySaveActive ? 0.5 : 1.0
++                transition.setFrame(view: self.nagramiXStoryDownloadButton, frame: CGRect(x: headerRightOffset - 33.0, y: 12.0, width: 44.0, height: 44.0))
++                headerRightOffset -= 44.0
++            } else {
++                self.nagramiXStoryDownloadButton.removeFromSuperview()
++            }
++
+             var isSilentVideo = false
+             var isVideo = false
+             var soundAlpha: CGFloat = 0.0
+@@ -5890,7 +6021,7 @@ public final class StoryItemSetContainerComponent: Component {
+                     }
+                 )
+                 viewListView?.setPreviewedItem(signal: storyContainerScreen.focusedItem)
+-                controller.push(storyContainerScreen)
++                storyContainerScreen.nagramiXPush(from: controller)
+             })
+         }
+         
+@@ -6133,7 +6264,66 @@ public final class StoryItemSetContainerComponent: Component {
+             component.controller()?.push(controller)
+         }
+         
++        private var nagramiXCanDownloadStory: Bool {
++            guard NagramiXStoryDownloadSettings.enabled, let component = self.component else { return false }
++            let item = component.slice.item.storyItem
++            guard !item.isForwardingDisabled else { return false }
++            switch item.media {
++            case let .image(image): return !image.representations.isEmpty
++            case let .file(file): return file.isVideo || file.mimeType.hasPrefix("video/")
++            default: return false
++            }
++        }
++
++        @objc private func nagramiXDownloadStoryPressed() {
++            guard self.nagramiXCanDownloadStory, !self.nagramiXStorySaveActive,
++                  let component = self.component, let peer = PeerReference(component.slice.effectivePeer),
++                  let controller = component.controller() else { return }
++            // Snapshot the selected story before any permission or fetch callback.
++            let item = component.slice.item.storyItem
++            let media = nagramiXBestStoryMediaForSaving(item)
++            let reference: AnyMediaReference = .story(peer: peer, id: item.id, media: media._asMedia())
++            self.nagramiXStorySaveActive = true
++            self.state?.updated(transition: .immediate)
++            let progress = SaveProgressScreen(context: component.context, content: .progress(component.strings.Story_TooltipSaving, 0.0))
++            self.nagramiXStorySaveProgress = progress
++            // The context menu may still be dismissing; present above its window.
++            controller.present(progress, in: .window(.root))
++            let savingText = component.strings.Story_TooltipSaving
++            let savedText = component.strings.Story_TooltipSaved
++            self.nagramiXStorySaveDisposable.set((nagramiXSaveStoryToCameraRoll(context: component.context, userLocation: .peer(peer.id), mediaReference: reference)
++            |> deliverOnMainQueue).start(next: { [weak progress] value in
++                progress?.content = .progress(savingText, value)
++            }, error: { [weak self, weak progress] error in
++                progress?.dismiss()
++                guard let self else { return }
++                self.nagramiXStorySaveActive = false
++                self.state?.updated(transition: .immediate)
++                // DeviceAccess already explains a denied Photos permission.
++                guard error != .permissionDenied, let current = self.component else { return }
++                let data = current.context.sharedContext.currentPresentationData.with { $0 }
++                let notice = UndoOverlayController(presentationData: data,
++                    content: .info(title: nil, text: current.strings.nagramiXStorySaveFailed, timeout: nil, customUndoText: nil),
++                    elevatedLayout: false, animateInAsReplacement: false, appearance: UndoOverlayController.Appearance(isBlurred: true), action: { _ in false })
++                current.presentController(notice, nil)
++            }, completed: { [weak self, weak progress] in
++                self?.nagramiXStorySaveActive = false
++                self?.state?.updated(transition: .immediate)
++                progress?.content = .completion(savedText)
++                Queue.mainQueue().after(3.0, { [weak progress] in progress?.dismiss() })
++            }))
++            progress.cancelled = { [weak self] in
++                self?.nagramiXStorySaveDisposable.set(nil)
++                self?.nagramiXStorySaveActive = false
++                self?.state?.updated(transition: .immediate)
++            }
++        }
++
+         private func requestSave() {
++            if self.nagramiXCanDownloadStory {
++                self.nagramiXDownloadStoryPressed()
++                return
++            }
+             guard let component = self.component, let peerReference = PeerReference(component.slice.effectivePeer) else {
+                 return
+             }
+@@ -6842,7 +7032,9 @@ public final class StoryItemSetContainerComponent: Component {
+                         self.requestSave()
+                     })))
+                     
+-                    if case let .user(accountUser) = component.slice.effectivePeer, !isLiveStream {
++                    if component.nagramiXAnonymousViewing, component.slice.item.id.peerId != component.context.account.peerId, !isLiveStream {
++                        items.append(self.nagramiXRecordViewItem(component))
++                    } else if case let .user(accountUser) = component.slice.effectivePeer, !isLiveStream {
+                         items.append(.action(ContextMenuActionItem(text: component.strings.Story_ContextStealthMode, icon: { theme in
+                             return generateTintedImage(image: UIImage(bundleImageName: accountUser.isPremium ? "Chat/Context Menu/Eye" : "Chat/Context Menu/EyeLocked"), color: theme.contextMenu.primaryColor)
+                         }, action: { [weak self] _, a in
+@@ -7555,24 +7747,30 @@ public final class StoryItemSetContainerComponent: Component {
+                         })))
+                     } else if !component.slice.item.storyItem.isForwardingDisabled {
+                         let saveText: String = component.strings.Story_Context_SaveToGallery
++                        let nagramiXCanSaveStory = self.nagramiXCanDownloadStory
+                         items.append(.action(ContextMenuActionItem(text: saveText, icon: { theme in
+-                            return generateTintedImage(image: UIImage(bundleImageName: accountUser.isPremium ? "Chat/Context Menu/Download" : "Chat/Context Menu/DownloadLocked"), color: theme.contextMenu.primaryColor)
++                            return generateTintedImage(image: UIImage(bundleImageName: (accountUser.isPremium || nagramiXCanSaveStory) ? "Chat/Context Menu/Download" : "Chat/Context Menu/DownloadLocked"), color: theme.contextMenu.primaryColor)
+                         }, action: { [weak self] _, a in
+                             a(.default)
+-                            
+-                            guard let self else {
++
++                            guard let self, let current = self.component,
++                                  current.slice.effectivePeer.id == component.slice.effectivePeer.id,
++                                  current.slice.item.storyItem.id == component.slice.item.storyItem.id else {
+                                 return
+                             }
+-                            
+-                            if accountUser.isPremium {
++                            // Recheck the opt-in at tap time. An already open
++                            // menu must not retain permission after it is OFF.
++                            if self.nagramiXCanDownloadStory || (accountUser.isPremium && !current.slice.item.storyItem.isForwardingDisabled) {
+                                 self.requestSave()
+-                            } else {
++                            } else if !current.slice.item.storyItem.isForwardingDisabled {
+                                 self.presentSaveUpgradeScreen()
+                             }
+                         })))
+                     }
+                     
+-                    if case .user = component.slice.effectivePeer, !isLiveStream {
++                    if component.nagramiXAnonymousViewing, component.slice.item.id.peerId != component.context.account.peerId, !isLiveStream {
++                        items.append(self.nagramiXRecordViewItem(component))
++                    } else if case .user = component.slice.effectivePeer, !isLiveStream {
+                         items.append(.action(ContextMenuActionItem(text: component.strings.Story_ContextStealthMode, icon: { theme in
+                             return generateTintedImage(image: UIImage(bundleImageName: accountUser.isPremium ? "Chat/Context Menu/Eye" : "Chat/Context Menu/EyeLocked"), color: theme.contextMenu.primaryColor)
+                         }, action: { [weak self] _, a in
+diff --git a/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemSetContainerViewSendMessage.swift b/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemSetContainerViewSendMessage.swift
+index 67ff0d7ae91d0a1b214fae285854e43657613d1c..b4dd00ef0e7331bef8d618b0ca6f2a8d95c2ce54 100644
+--- a/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemSetContainerViewSendMessage.swift
++++ b/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemSetContainerViewSendMessage.swift
+@@ -1,6 +1,7 @@
+ import Foundation
+ import SwiftSignalKit
+ import TelegramCore
++import NagramiXCore
+ import AccountContext
+ import Display
+ import ComponentFlow
+@@ -76,6 +77,7 @@ final class StoryItemSetContainerSendMessage: @unchecked(Sendable) {
+     weak var shareController: ViewController?
+     weak var tooltipScreen: ViewController?
+     weak var actionSheet: ViewController?
++    weak var nagramiXAnonymousConfirmation: AlertScreen?
+     weak var statusController: ViewController?
+     weak var lookupController: UIViewController?
+     weak var menuController: ViewController?
+@@ -644,6 +646,44 @@ final class StoryItemSetContainerSendMessage: @unchecked(Sendable) {
+     }
+ 
+     func performWithPossibleStealthModeConfirmation(view: StoryItemSetContainerComponent.View, action: @escaping () -> Void) {
++        if let component = view.component, component.nagramiXUsesAnonymousViewing {
++            guard self.nagramiXAnonymousConfirmation == nil else {
++                return
++            }
++            let storyId = component.slice.item.id
++            let updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>) = (component.context.sharedContext.currentPresentationData.with({ $0 }).withUpdated(theme: component.theme), component.context.sharedContext.presentationData |> map { $0.withUpdated(theme: component.theme) })
++            let alertController = AlertScreen(
++                title: component.strings.nagramiXAnonymousStoryWarningTitle,
++                text: component.strings.nagramiXAnonymousStoryWarningText,
++                actions: [
++                    .init(title: component.strings.Common_Cancel, type: .default),
++                    .init(title: component.strings.nagramiXAnonymousStoryContinue, type: .generic, action: { [weak view] in
++                        guard let view, view.component?.slice.item.id == storyId else {
++                            return
++                        }
++                        action()
++                    })
++                ],
++                updatedPresentationData: updatedPresentationData
++            )
++            alertController.dismissed = { [weak self, weak view, weak alertController] _ in
++                guard let self else {
++                    return
++                }
++                if self.nagramiXAnonymousConfirmation === alertController {
++                    self.nagramiXAnonymousConfirmation = nil
++                }
++                if self.actionSheet === alertController {
++                    self.actionSheet = nil
++                }
++                view?.updateIsProgressPaused()
++            }
++            self.nagramiXAnonymousConfirmation = alertController
++            self.actionSheet = alertController
++            view.updateIsProgressPaused()
++            component.controller()?.presentInGlobalOverlay(alertController)
++            return
++        }
+         guard let component = view.component, component.stealthModeTimeout != nil else {
+             action()
+             return
+@@ -1357,6 +1397,18 @@ final class StoryItemSetContainerSendMessage: @unchecked(Sendable) {
+                 }))
+             }
+ 
++            let shareStory: (() -> Void)?
++            if NagramiXTabSettings.current.enableStoryRepost {
++                shareStory = { [weak view] in
++                    guard let view else {
++                        return
++                    }
++                    view.openStoryEditing(repost: true)
++                }
++            } else {
++                shareStory = nil
++            }
++
+             let shareController = component.context.sharedContext.makeShareScreen(context: component.context, params: ShareControllerParams(
+                 subject: .media(AnyMediaReference.standalone(media: TelegramMediaStory(storyId: EngineStoryId(peerId: peerId, id: focusedItem.storyItem.id), isMention: false)), nil),
+                 preferredAction: preferredAction ?? .default,
+@@ -1438,12 +1490,7 @@ final class StoryItemSetContainerSendMessage: @unchecked(Sendable) {
+                         }
+                     })
+                 },
+-                shareStory: { [weak view] in
+-                    guard let view else {
+-                        return
+-                    }
+-                    view.openStoryEditing(repost: true)
+-                }
++                shareStory: shareStory
+             ))
+ 
+             self.shareController = shareController
+diff --git a/submodules/TelegramUI/Sources/AccountContext.swift b/submodules/TelegramUI/Sources/AccountContext.swift
+index fcb2d3abe7b877e59eea014aa1a09c967bf89385..3bfbdbe2c82369c6aa12fa8ebcfa5772855a5e63 100644
+--- a/submodules/TelegramUI/Sources/AccountContext.swift
++++ b/submodules/TelegramUI/Sources/AccountContext.swift
+@@ -27,6 +27,9 @@ import DCTAnimationCacheImpl
+ import DCTMultiAnimationRendererImpl
+ import AppBundle
+ import DirectMediaImageCache
++import NagramiXCore
++import NagramiXTranscription
++import TranslateUI
+ import WalletContext
+ import WalletConnectScreen
+ import AlertUI
+@@ -126,6 +129,7 @@ private func messageWidgetSwitches(_ data: JSON?) -> MessageWidgetAppConfigurati
+ }
+ 
+ public final class AccountContextImpl: AccountContext {
++    private let nagramiXArchiveStorageDisposable = MetaDisposable()
+     /// This context's entry in the process-wide widget switches (`MessageWidgetAppConfiguration`).
+     private let messageWidgetSwitchesOwner = AnyHashable(UUID())
+ 
+@@ -612,6 +616,10 @@ public final class AccountContextImpl: AccountContext {
+         
+         self.userLimitsConfigurationDisposable = (self.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: account.peerId))
+         |> mapToSignal { peer -> Signal<(Bool, EngineConfiguration.UserLimits), NoError> in
++            if let peer {
++                NagramiXTranscriptionSettings.registerAccountDefault(accountId: account.id.int64, isPremium: peer.isPremium)
++                NagramiXTranslationSettings.registerAccountDefault(accountId: account.id.int64, isPremium: peer.isPremium)
++            }
+             let isPremium = peer?.isPremium ?? false
+             return self.engine.data.subscribe(TelegramEngine.EngineData.Item.Configuration.UserLimits(isPremium: isPremium))
+             |> map { userLimits in
+@@ -733,9 +741,33 @@ public final class AccountContextImpl: AccountContext {
+                 return try await requestPasscodeAuthentication(context: self, scope: .resource(namespace: request.namespace), lifetime: request.lifetime, biometricReason: self.sharedContext.currentPresentationData.with { $0 }.strings.Wallet_AuthenticationReason, authenticateBiometrics: authenticateBiometrics)
+             }
+         }
++        if !temp {
++            var presentedFailure: NagramiXArchiveStorageFailure?
++            self.nagramiXArchiveStorageDisposable.set((combineLatest(account.nagramiXMessageArchive.storageStatus, sharedContext.applicationBindings.applicationInForeground)
++            |> deliverOnMainQueue).start(next: { [weak self] status, foreground in
++                guard let self else { return }
++                guard case let .failed(failure) = status else { presentedFailure = nil; return }
++                guard foreground, presentedFailure != failure, let window = self.sharedContext.mainWindow else { return }
++                presentedFailure = failure
++                let data = self.sharedContext.currentPresentationData.with { $0 }
++                let text: String
++                switch failure {
++                case .noSpace: text = data.strings.nagramiXArchiveStorageNoSpace
++                case .writeFailed: text = data.strings.nagramiXArchiveStorageWriteFailed
++                case .unreadable: text = data.strings.nagramiXArchiveStorageUnreadable
++                }
++                window.present(textAlertController(context: self, title: data.strings.nagramiXArchiveStorageTitle, text: text, actions: [
++                    TextAlertAction(type: .defaultAction, title: data.strings.Common_OK, action: {}),
++                    TextAlertAction(type: .genericAction, title: data.strings.nagramiXArchiveStorageRetry, action: { [weak self] in
++                        self?.account.nagramiXMessageArchive.retryPersistence()
++                    })
++                ]), on: .root)
++            }))
++        }
+     }
+ 
+     deinit {
++        self.nagramiXArchiveStorageDisposable.dispose()
+         MessageWidgetAppConfiguration.set(nil, owner: self.messageWidgetSwitchesOwner)
+         if self.walletContext != nil {
+             self.account.walletTransferTasksRunning.set(.single(false))
+@@ -1063,6 +1095,25 @@ public final class AccountContextImpl: AccountContext {
+     }
+     
+     public func requestCall(peerId: EnginePeer.Id, isVideo: Bool, completion: @escaping () -> Void) {
++        self.requestCall(peerId: peerId, isVideo: isVideo, completion: completion, skipNagramiXConfirmation: false)
++    }
++
++    private func requestCall(peerId: EnginePeer.Id, isVideo: Bool, completion: @escaping () -> Void, skipNagramiXConfirmation: Bool) {
++        if NagramiXTabSettings.current.confirmOutgoingCalls && !skipNagramiXConfirmation {
++            let presentationData = self.sharedContext.currentPresentationData.with { $0 }
++            self.sharedContext.mainWindow?.present(textAlertController(
++                context: self,
++                title: presentationData.strings.nagramiXCallConfirmationTitle,
++                text: presentationData.strings.nagramiXCallConfirmationText,
++                actions: [
++                    TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_Cancel, action: {}),
++                    TextAlertAction(type: .genericAction, title: presentationData.strings.nagramiXCallAction, action: { [weak self] in
++                        self?.requestCall(peerId: peerId, isVideo: isVideo, completion: completion, skipNagramiXConfirmation: true)
++                    }),
++                ]
++            ), on: .root)
++            return
++        }
+         guard let callResult = self.sharedContext.callManager?.requestCall(context: self, peerId: peerId, isVideo: isVideo, endCurrentIfAny: false) else {
+             return
+         }
+diff --git a/submodules/TelegramUI/Sources/AppDelegate.swift b/submodules/TelegramUI/Sources/AppDelegate.swift
+index 6444271d57e366de89bc3974befc5873eccec2cc..9ba34fd7f3a2538dbb67cfc244813b03542dd786 100644
+--- a/submodules/TelegramUI/Sources/AppDelegate.swift
++++ b/submodules/TelegramUI/Sources/AppDelegate.swift
+@@ -8,6 +8,7 @@ import Postbox
+ import PushKit
+ import AsyncDisplayKit
+ import TelegramUIPreferences
++import NagramiXCore
+ import TelegramPresentationData
+ import TelegramCallsUI
+ import TelegramVoip
+@@ -228,20 +229,117 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+     )
+ }
+ 
++private struct NagramiXLaunchStorage {
++    let baseURL: URL
++    let sharedGroup: String?
++
++    static func resolve(group: String, groupURL: @autoclosure () -> URL?, standalone: Bool, applicationSupport: () throws -> URL) throws -> Self {
++        func shared() throws -> Self {
++            guard let url = groupURL() else { throw CocoaError(.fileReadNoPermission) }
++            return Self(baseURL: url, sharedGroup: group)
++        }
++        guard standalone else { return try shared() }
++
++        let files = FileManager.default
++        var directory = try applicationSupport().appendingPathComponent("NagramiXStorage", isDirectory: true)
++        try files.createDirectory(at: directory, withIntermediateDirectories: true)
++        // Account data and the record selecting its Keychain domain stay on this device.
++        var attributes = URLResourceValues()
++        attributes.isExcludedFromBackup = true
++        try directory.setResourceValues(attributes)
++        let selection = directory.appendingPathComponent("container")
++        let local = directory.appendingPathComponent("AppData", isDirectory: true)
++        let previous: Data?
++        do {
++            previous = try Data(contentsOf: selection)
++        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
++            previous = nil
++        }
++
++        let storage: Self
++        switch previous {
++        case Data("shared".utf8):
++            return try shared()
++        case Data("local".utf8):
++            storage = Self(baseURL: local, sharedGroup: nil)
++        case nil:
++            // Keep pre-existing installations (including ones with a passcode) in their original domain.
++            if let url = groupURL(), try hasExistingData(at: url) {
++                storage = Self(baseURL: url, sharedGroup: group)
++            } else {
++                storage = Self(baseURL: local, sharedGroup: nil)
++            }
++        default:
++            throw CocoaError(.fileReadCorruptFile)
++        }
++        if storage.sharedGroup == nil {
++            let root = URL(fileURLWithPath: rootPathForBasePath(local.path), isDirectory: true)
++            try files.createDirectory(at: root, withIntermediateDirectories: true)
++        }
++        if previous == nil {
++            try Data((storage.sharedGroup == nil ? "local" : "shared").utf8).write(to: selection, options: .atomic)
++        }
++        return storage
++    }
++
++    private static func hasExistingData(at baseURL: URL) throws -> Bool {
++        for path in [rootPathForBasePath(baseURL.path), baseURL.appendingPathComponent("Documents/importcompleted").path] {
++            do {
++                _ = try FileManager.default.attributesOfItem(atPath: path)
++                return true
++            } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
++                continue
++            }
++        }
++        return false
++    }
++}
++
+ @objc(AppDelegate) class AppDelegate: UIResponder, UIApplicationDelegate, PKPushRegistryDelegate, UNUserNotificationCenterDelegate, URLSessionDelegate, URLSessionTaskDelegate {
+     @objc var window: UIWindow?
+     var nativeWindow: (UIWindow & WindowHost)?
+     var mainWindow: Window1!
+     private var statusBarHost: ApplicationStatusBarHost?
++    private var launchStorage: NagramiXLaunchStorage?
++    private var launchStorageError: Error?
+     private var dataImportSplash: LegacyDataImportSplash?
+     private var memoryUsageOverlayView: UILabel?
+     
++    private let installationMetrics = NagramiXInstallationMetrics()
++    private let installationLoginDisposable = MetaDisposable()
+     private let crashReportPromptDisposable = MetaDisposable()
+     private var buildConfig: BuildConfig?
+     let episodeId = arc4random()
+     
+     private let isInForegroundPromise = ValuePromise<Bool>(false, ignoreRepeated: true)
+     private var isInForegroundValue = false
++    private lazy var nagramiXAppIconController = NagramiXAppIconController(
++        defaults: .standard,
++        canChange: {
++            return UIApplication.shared.supportsAlternateIcons && UIApplication.shared.applicationState == .active
++        },
++        declaredNames: {
++            let icons = Bundle.main.infoDictionary?["CFBundleIcons"] as? [String: Any]
++            let alternates = icons?["CFBundleAlternateIcons"] as? [String: Any]
++            return Set(alternates?.keys.map { $0 } ?? [])
++        },
++        currentName: { UIApplication.shared.alternateIconName },
++        apply: { name, completion in
++            UIApplication.shared.setAlternateIconName(name, completionHandler: { error in
++                if let error {
++                    Logger.shared.log("AppIcon", "Failed to change icon: \(error.localizedDescription)")
++                }
++                completion(error == nil)
++            })
++        },
++        performOnMain: { action in
++            if Thread.isMainThread {
++                action()
++            } else {
++                DispatchQueue.main.async(execute: action)
++            }
++        }
++    )
+     private let isActivePromise = ValuePromise<Bool>(false, ignoreRepeated: true)
+     private var isActiveValue = false
+     private let chatReadHold = ApplicationChatReadHold()
+@@ -304,11 +402,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+             return existingSession
+         }
+         
+-        let baseAppBundleId = Bundle.main.bundleIdentifier!
+-        let appGroupName = "group.\(baseAppBundleId)"
+-
+         let configuration = URLSessionConfiguration.background(withIdentifier: identifier)
+-        configuration.sharedContainerIdentifier = appGroupName
++        configuration.sharedContainerIdentifier = self.launchStorage?.sharedGroup
+         configuration.isDiscretionary = false
+         let session = URLSession(configuration: configuration, delegate: self, delegateQueue: .main)
+         self.urlSessions.append(session)
+@@ -561,10 +656,22 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+         
+         let baseAppBundleId = Bundle.main.bundleIdentifier!
+         let appGroupName = "group.\(baseAppBundleId)"
+-        try! PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .mainApp, biometricKeychainService: walletBiometricKeychainService), privateAccessGroup: {
+-            BuildConfig.keychainAccessGroup(baseAppBundleId: baseAppBundleId)
+-        })
+-        let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
++        let appGroupUrl: URL
++        do {
++            let standalone = Bundle.main.object(forInfoDictionaryKey: "NagramiXStandaloneStorage") as? Bool == true
++                && (baseAppBundleId == "com.nagramix.ios" || baseAppBundleId.hasPrefix("com.nagramix.ios."))
++            let storage = try NagramiXLaunchStorage.resolve(group: appGroupName, groupURL: FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName), standalone: standalone) {
++                try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
++            }
++            try PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .mainApp, biometricKeychainService: walletBiometricKeychainService, appOnlyStorage: storage.sharedGroup == nil), privateAccessGroup: {
++                BuildConfig.keychainAccessGroup(baseAppBundleId: baseAppBundleId)
++            })
++            self.launchStorage = storage
++            appGroupUrl = storage.baseURL
++        } catch {
++            self.launchStorageError = error
++            return true
++        }
+         
+         let buildConfig = BuildConfig(baseAppBundleId: baseAppBundleId)
+         self.buildConfig = buildConfig
+@@ -687,11 +794,6 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+             networkEngineFactory: RustNetworkEngineFactory()
+         )
+         
+-        guard let appGroupUrl = maybeAppGroupUrl else {
+-            self.mainWindow?.presentNative(UIAlertController(title: nil, message: "Error 2", preferredStyle: .alert))
+-            return true
+-        }
+-        
+         var isDebugConfiguration = false
+         #if DEBUG
+         isDebugConfiguration = true
+@@ -995,25 +1097,16 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+             self.window?.rootViewController?.dismiss(animated: true, completion: nil)
+         }, getAvailableAlternateIcons: {
+             if #available(iOS 10.3, *) {
+-                var icons = [
+-                    PresentationAppIcon(name: "BlueIcon", imageName: "BlueIcon", isDefault: buildConfig.isAppStoreBuild),
+-                    PresentationAppIcon(name: "New2", imageName: "New2"),
+-                    PresentationAppIcon(name: "New1", imageName: "New1"),
+-                    PresentationAppIcon(name: "BlackIcon", imageName: "BlackIcon"),
+-                    PresentationAppIcon(name: "BlueClassicIcon", imageName: "BlueClassicIcon"),
+-                    PresentationAppIcon(name: "BlackClassicIcon", imageName: "BlackClassicIcon"),
+-                    PresentationAppIcon(name: "BlueFilledIcon", imageName: "BlueFilledIcon"),
+-                    PresentationAppIcon(name: "BlackFilledIcon", imageName: "BlackFilledIcon")
++                return [
++                    PresentationAppIcon(name: "NagramiX1", imageName: "NagramiX1Preview", isDefault: true),
++                    PresentationAppIcon(name: "NagramiX2", imageName: "NagramiX2"),
++                    PresentationAppIcon(name: "NagramiX3", imageName: "NagramiX3"),
++                    PresentationAppIcon(name: "NagramiX4", imageName: "NagramiX4"),
++                    PresentationAppIcon(name: "NagramiX5", imageName: "NagramiX5"),
++                    PresentationAppIcon(name: "NagramiX6", imageName: "NagramiX6"),
++                    PresentationAppIcon(name: "NagramiX7", imageName: "NagramiX7"),
++                    PresentationAppIcon(name: "NagramiX8", imageName: "NagramiX8")
+                 ]
+-                if buildConfig.isInternalBuild {
+-                    icons.append(PresentationAppIcon(name: "WhiteFilledIcon", imageName: "WhiteFilledIcon"))
+-                }
+-                
+-                icons.append(PresentationAppIcon(name: "Premium", imageName: "Premium", isPremium: true))
+-                icons.append(PresentationAppIcon(name: "PremiumTurbo", imageName: "PremiumTurbo", isPremium: true))
+-                icons.append(PresentationAppIcon(name: "PremiumBlack", imageName: "PremiumBlack", isPremium: true))
+-                
+-                return icons
+             } else {
+                 return []
+             }
+@@ -1024,12 +1117,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+                 return nil
+             }
+         }, requestSetAlternateIconName: { name, completion in
+-            application.setAlternateIconName(name, completionHandler: { error in
+-                if let error = error {
+-                   Logger.shared.log("App \(self.episodeId)", "failed to set alternate icon with error \(error.localizedDescription)")
+-                }
+-                completion(error == nil)
+-            })
++            self.nagramiXAppIconController.request(name, completion: completion)
+         }, forceOrientation: { orientation in
+             let value = orientation.rawValue
+             if #available(iOSApplicationExtension 16.0, iOS 16.0, *) {
+@@ -1119,7 +1207,21 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+             }
+         }
+         
+-        let sharedContextSignal = currentPresentationDataAndSettings(accountManager: accountManager, systemUserInterfaceStyle: systemUserInterfaceStyle)
++        // Seed only a missing theme preference before the first UI is constructed.
++        // Keep Telegram's default day theme; select System and builtin Dark (Tinted)
++        // for night mode. All later choices use the stock presentation pipeline.
++        let nagramiXInitialTheme = accountManager.transaction { transaction -> Void in
++            transaction.updateSharedData(ApplicationSpecificSharedDataKeys.presentationThemeSettings, { entry in
++                guard entry == nil else { return entry }
++                let settings = PresentationThemeSettings.defaultSettings
++                    .withUpdatedAutomaticThemeSwitchSetting(AutomaticThemeSwitchSetting(force: false, trigger: .system, theme: .builtin(.nightAccent)))
++                return EnginePreferencesEntry(settings)
++            })
++        }
++        let sharedContextSignal = nagramiXInitialTheme
++        |> mapToSignal { _ in
++            return currentPresentationDataAndSettings(accountManager: accountManager, systemUserInterfaceStyle: systemUserInterfaceStyle)
++        }
+         |> map { initialPresentationDataAndSettings -> (AccountManager, InitialPresentationDataAndSettings) in
+             return (accountManager, initialPresentationDataAndSettings)
+         }
+@@ -1176,6 +1278,12 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+                 mainWindow.presentInGlobalOverlay(contextController)
+             }
+             
++            self.installationLoginDisposable.set((sharedContext.activeAccountContexts
++            |> filter { !$0.accounts.isEmpty }
++            |> take(1)).start(next: { [metrics = self.installationMetrics] _ in
++                Task { await metrics.observe(isAuthorized: true) }
++            }))
++
+             presentationDataPromise.set(sharedContext.presentationData)
+             #if targetEnvironment(simulator)
+             if CommandLine.arguments.contains("--context-menu-morph-gallery") {
+@@ -1299,6 +1407,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+             }
+             let wakeupManager = SharedWakeupManager(beginBackgroundTask: { name, expiration in
+                 let id = application.beginBackgroundTask(withName: name, expirationHandler: expiration)
++                guard id != .invalid else { return nil }
+                 Logger.shared.log("App \(self.episodeId)", "Begin background task \(name): \(id)")
+                 print("App \(self.episodeId)", "Begin background task \(name): \(id)")
+                 return id
+@@ -1368,10 +1477,20 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+             // Read while the accounts are still opening, so that the primary account's context is not followed by a
+             // transaction on the account manager's queue and another hop to the main queue before the root is made.
+             let callListSettings = Promise<CallListSettings>()
+-            callListSettings.set(sharedApplicationContext.sharedContext.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.callListSettings])
++            let accountManager = sharedApplicationContext.sharedContext.accountManager
++            let callListSettingsKey = ApplicationSpecificSharedDataKeys.callListSettings
++            callListSettings.set(accountManager.transaction { transaction -> Void in
++                let current = transaction.getSharedData(callListSettingsKey)?.get(CallListSettings.self) ?? .defaultSettings
++                let migrated = current.migratingCallsTabVisibility(legacyHidden: NagramiXTabSettings.storedHideCalls)
++                if migrated != current {
++                    transaction.updateSharedData(callListSettingsKey, { _ in SharedPreferencesEntry(migrated) })
++                }
++            }
++            |> ignoreValues
++            |> then(accountManager.sharedData(keys: [callListSettingsKey])
+             |> map { sharedData -> CallListSettings in
+-                return sharedData.entries[ApplicationSpecificSharedDataKeys.callListSettings]?.get(CallListSettings.self) ?? .defaultSettings
+-            })
++                return sharedData.entries[callListSettingsKey]?.get(CallListSettings.self) ?? .defaultSettings
++            }))
+ 
+             // On a cold start with several accounts the primary one arrives before the others are open
+             // (`launchPrimaryAccountContext`); `activeAccountContexts` later carries the same context object.
+@@ -1911,6 +2030,13 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+         self.mainWindow?.updateDeviceMetrics()
+         self.window?.makeKeyAndVisible()
+ 
++        if let error = self.launchStorageError {
++            let alert = UIAlertController(title: nil, message: error.localizedDescription, preferredStyle: .alert)
++            alert.addAction(UIAlertAction(title: defaultPresentationStrings.Common_OK, style: .default))
++            self.window?.rootViewController?.present(alert, animated: false)
++            return
++        }
++
+         for context in connectionOptions.urlContexts {
+             let url = context.url
+             if let buildConfig = self.buildConfig, url.scheme == "tg" || url.scheme == "ton" || url.scheme == buildConfig.appSpecificUrlScheme || WalletContext.isTonConnectUrl(url.absoluteString) {
+@@ -2229,6 +2355,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+     }
+     
+     func runForegroundTasks() {
++        Task { [metrics = self.installationMetrics] in
++            await metrics.observe(isAuthorized: false)
++        }
+         let _ = (self.sharedContextPromise.get()
+         |> take(1)
+         |> deliverOnMainQueue).start(next: { sharedApplicationContext in
+@@ -2243,6 +2372,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+     }
+ 
+     func handleDidBecomeActive() {
++        self.nagramiXAppIconController.restoreIfNeeded()
+         self.isInForegroundValue = true
+         self.isInForegroundPromise.set(true)
+         self.isActiveValue = true
+diff --git a/submodules/TelegramUI/Sources/ApplicationContext.swift b/submodules/TelegramUI/Sources/ApplicationContext.swift
+index 36e9aaa02cd323f4d9ac9bc7d84c24779b534bda..d53c0a6ba7b73556b591064787e9eec85e4f4962 100644
+--- a/submodules/TelegramUI/Sources/ApplicationContext.swift
++++ b/submodules/TelegramUI/Sources/ApplicationContext.swift
+@@ -1,4 +1,5 @@
+ import Foundation
++import NagramiXCore
+ import UIKit
+ import Intents
+ import TelegramPresentationData
+@@ -147,6 +148,9 @@ final class AuthorizedApplicationContext {
+     
+     private var presentationDataDisposable: Disposable?
+     private var displayAlertsDisposable: Disposable?
++    private weak var nagramiXAuthorizationAlert: ViewController?
++    private var nagramiXLastAuthorizationAlertText: String?
++    private var nagramiXLastAuthorizationAlertTime: TimeInterval = -.infinity
+     private var removeNotificationsDisposable: Disposable?
+     
+     private var applicationInForegroundDisposable: Disposable?
+@@ -169,6 +173,7 @@ final class AuthorizedApplicationContext {
+         self.context = context
+ 
+         self.showCallsTab = showCallsTab
++        NagramiXTabSettings.reflectCallsTabVisibility(showCallsTab)
+         // `context.isPremium` is the stored account peer's from the context's creation (`AccountInitialData.premium`), so
+         // under `news_feed = premium` a Premium account's tab bar is built with News, not given it once the peer is read.
+         self.showNewsTab = isNewsFeedEnabled(appConfiguration: context.currentAppConfiguration.with { $0 }, isPremium: context.isPremium)
+@@ -613,12 +618,14 @@ final class AuthorizedApplicationContext {
+                     return
+                 }
+                 
+-                let contactsTimestamp = contactsPermissionWarningNotice.value.flatMap({ ApplicationSpecificNotice.getTimestampValue($0) })
++                let savedContactsTimestamp = contactsPermissionWarningNotice.value.flatMap({ ApplicationSpecificNotice.getTimestampValue($0) })
++                // The native "Not Allow" continuation acknowledges this notice.
++                // Complete it silently, without requesting or faking OS access.
++                if savedContactsTimestamp != 0 {
++                    ApplicationSpecificNotice.setPermissionWarning(accountManager: context.sharedContext.accountManager, permission: .contacts, value: 0)
++                }
+                 let notificationsTimestamp = notificationsPermissionWarningNotice.value.flatMap({ ApplicationSpecificNotice.getTimestampValue($0) })
+                 let cellularDataTimestamp = cellularDataPermissionWarningNotice.value.flatMap({ ApplicationSpecificNotice.getTimestampValue($0) })
+-                if contactsTimestamp == nil, case .requestable = required.0.status {
+-                    ApplicationSpecificNotice.setPermissionWarning(accountManager: context.sharedContext.accountManager, permission: .contacts, value: 1)
+-                }
+                 if notificationsTimestamp == nil, case .requestable = required.1.status {
+                     ApplicationSpecificNotice.setPermissionWarning(accountManager: context.sharedContext.accountManager, permission: .notifications, value: 1)
+                 }
+@@ -641,12 +648,9 @@ final class AuthorizedApplicationContext {
+                     var modal = false
+                     switch subject {
+                         case .contacts:
+-                            if case .modal = config.contacts {
+-                                modal = true
+-                            }
+-                            if case .requestable = required.0.status, contactsTimestamp != 0 {
+-                                requestedPermissions.append((required.0, modal))
+-                            }
++                            // Already acknowledged above as Not Allow. Keep the
++                            // native permission order and continue other requests.
++                            break
+                         case .notifications:
+                             if case .modal = config.notifications {
+                                 modal = true
+@@ -760,19 +764,44 @@ final class AuthorizedApplicationContext {
+         |> deliverOnMainQueue).start(next: { [weak self] alerts in
+             if let strongSelf = self {
+                 for (text, isDropAuth) in alerts {
++                    guard let presenter = strongSelf.rootController.viewControllers.last as? ViewController else { continue }
++                    let now = ProcessInfo.processInfo.systemUptime
++                    if isDropAuth {
++                        let repeatedRecently = strongSelf.nagramiXLastAuthorizationAlertText == text
++                            && now - strongSelf.nagramiXLastAuthorizationAlertTime < 60.0
++                        if strongSelf.nagramiXAuthorizationAlert != nil || repeatedRecently {
++                            Logger.shared.log("ApplicationContext", "duplicate authorization alert deferred")
++                            continue
++                        }
++                    }
+                     let presentationData = strongSelf.context.sharedContext.currentPresentationData.with { $0 }
++                    // Translate the known stock notice only; preserve other server instructions.
++                    let displayText: String
++                    if isDropAuth && text.hasPrefix("Authorization error. Use the \"Log out\" button to log out, then log in again with your phone number.") {
++                        displayText = presentationData.strings.nagramiXAuthorizationError
++                    } else {
++                        displayText = text
++                    }
+                     let actions: [TextAlertAction]
+                     if isDropAuth {
+-                        actions = [TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}), TextAlertAction(type: .genericAction, title: presentationData.strings.LogoutOptions_LogOut, action: {
++                        actions = [TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: { [weak self] in
++                            self?.nagramiXAuthorizationAlert = nil
++                        }), TextAlertAction(type: .genericAction, title: presentationData.strings.LogoutOptions_LogOut, action: { [weak self] in
+                             if let strongSelf = self {
++                                strongSelf.nagramiXAuthorizationAlert = nil
+                                 let _ = logoutFromAccount(id: strongSelf.context.account.id, accountManager: strongSelf.context.sharedContext.accountManager, alreadyLoggedOutRemotely: false).start()
+                             }
+                         })]
+                     } else {
+                         actions = [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})]
+                     }
+-                    let controller = textAlertController(context: strongSelf.context, title: nil, text: text, actions: actions)
+-                    (strongSelf.rootController.viewControllers.last as? ViewController)?.present(controller, in: .window(.root))
++                    let controller = textAlertController(context: strongSelf.context, title: nil, text: displayText, actions: actions)
++                    if isDropAuth {
++                        strongSelf.nagramiXAuthorizationAlert = controller
++                        strongSelf.nagramiXLastAuthorizationAlertText = text
++                        strongSelf.nagramiXLastAuthorizationAlertTime = now
++                    }
++                    presenter.present(controller, in: .window(.root))
+                 }
+             }
+         })
+@@ -823,7 +852,7 @@ final class AuthorizedApplicationContext {
+             if let strongSelf = self {
+                 if strongSelf.showCallsTab != value {
+                     strongSelf.showCallsTab = value
+-                    strongSelf.rootController.updateRootControllers(showCallsTab: value, showNewsTab: strongSelf.showNewsTab)
++                    NagramiXTabSettings.reflectCallsTabVisibility(value)
+                 }
+             }
+         })

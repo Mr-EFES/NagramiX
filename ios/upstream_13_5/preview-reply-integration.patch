@@ -1,0 +1,127 @@
+diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
+index 493271562adc38e6e5583ba837ec4026da7bfaff..d389e73bfed4c1e28e1e5eafa97ceb317b4677dc 100644
+--- a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
++++ b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
+@@ -595,6 +595,8 @@ extension ChatControllerImpl {
+             
+             let initialInterfaceState = contentData.initialInterfaceState
+             contentData.initialInterfaceState = nil
++            let pendingPreviewReply = self.nagramiXPendingPreviewReply
++            self.nagramiXPendingPreviewReply = nil
+             let initialTextInputState = self.initialTextInputState
+             self.initialTextInputState = nil
+             
+@@ -648,6 +650,14 @@ extension ChatControllerImpl {
+                 self.editingUrlPreviewQueryState = updatedPreviewQueryState
+             }
+             
++            if let pendingPreviewReply, !self.nagramiXReadHistoryDisabled, self.chatLocation == pendingPreviewReply.location {
++                presentationInterfaceState = presentationInterfaceState.updatedInterfaceState {
++                    $0.withUpdatedReplyMessageSubject(pendingPreviewReply.subject).withUpdatedEditMessage(nil)
++                }.updatedReplyMessage(pendingPreviewReply.message).updatedEditMessageState(nil).updatedSearch(nil).updatedShowCommands(false)
++                self.editingUrlPreviewQueryState?.1.dispose()
++                self.editingUrlPreviewQueryState = nil
++            }
++
+             return presentationInterfaceState
+         })
+         
+@@ -1991,6 +2001,64 @@ extension ChatControllerImpl {
+             guard let strongSelf = self, strongSelf.isNodeLoaded else {
+                 return
+             }
++            if strongSelf.nagramiXReadHistoryDisabled {
++                guard let messageId,
++                      canSendMessagesToChat(strongSelf.presentationInterfaceState),
++                      !strongSelf.presentAccountFrozenInfoIfNeeded(delay: true),
++                      let message = strongSelf.chatDisplayNode.historyNode.messageInCurrentHistoryView(messageId)?._asMessage(),
++                      nagramiXCanProcessOrdinaryMessage(message),
++                      let navigationController = strongSelf.navigationController as? NavigationController else {
++                    completion(.immediate, {})
++                    return
++                }
++                let location: NavigateToChatControllerParams.Location
++                switch strongSelf.chatLocation {
++                case let .peer(peerId):
++                    guard let peer = strongSelf.presentationInterfaceState.renderedPeer?.peer, peer.id == peerId else {
++                        completion(.immediate, {})
++                        return
++                    }
++                    location = .peer(EnginePeer(peer))
++                case let .replyThread(thread):
++                    location = .replyThread(thread)
++                case .customChatContents:
++                    completion(.immediate, {})
++                    return
++                }
++                // Wait for native context-menu dismissal before normal navigation.
++                // The readonly controller's immutable policy is never weakened.
++                completion(.immediate, { [weak self] in
++                    guard let self, navigationController.viewControllers.last === self else { return }
++                    let active = ChatControllerImpl(context: self.context, chatLocation: location.asChatLocation,
++                        chatLocationContextHolder: self.chatLocationContextHolder, chatListFilter: self.currentChatListFilter)
++                    active.nagramiXKeepFullChatForPreviewReply = true
++                    guard active.nagramiXStagePreviewReply(message: message, subject: ChatInterfaceState.ReplyMessageSubject(
++                        messageId: message.id, quote: nil, innerSubject: innerSubject
++                    )) else { return }
++                    self.context.sharedContext.navigateToChatController(NavigateToChatControllerParams(
++                        navigationController: navigationController, chatController: active, context: self.context, chatLocation: location,
++                        chatLocationContextHolder: self.chatLocationContextHolder,
++                        activateInput: .text, keepStack: .always, useExisting: false,
++                        chatListFilter: self.currentChatListFilter,
++                        pushController: { [weak self] controller, animated, completion in
++                            // Commit only while this preview is still the current screen.
++                            // Native navigation has already passed its readiness/age gates.
++                            guard let self, navigationController.viewControllers.last === self else { return }
++                            navigationController.replaceControllersAndPush(
++                                controllers: navigationController.viewControllers.filter { $0 !== self },
++                                controller: controller, animated: animated, completion: completion
++                            )
++                        },
++                        completion: { [weak active] controller in
++                            guard let active, let committed = controller as? ChatControllerImpl,
++                                  committed === active, !active.nagramiXReadHistoryDisabled,
++                                  navigationController.viewControllers.last === active else { return }
++                            active.chatDisplayNode.ensureInputViewFocused()
++                        }, forceOpenChat: true
++                    ))
++                })
++                return
++            }
+             
+             guard !strongSelf.presentAccountFrozenInfoIfNeeded(delay: true) else {
+                 completion(.immediate, {})
+diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/TelegramUI/Sources/ChatController.swift
+index 35d55bb4a69fe336c9df0b620bec47a45a976739..8c2b4cd629d7eb1265927f837482b11072ababb7 100644
+--- a/submodules/TelegramUI/Sources/ChatController.swift
++++ b/submodules/TelegramUI/Sources/ChatController.swift
+@@ -466,6 +466,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+     
+     public let canReadHistory = ValuePromise<Bool>(true, ignoreRepeated: true)
+     let nagramiXReadHistoryDisabled: Bool
++    var nagramiXKeepFullChatForPreviewReply = false
++    var nagramiXPendingPreviewReply: (location: ChatLocation, message: Message, subject: ChatInterfaceState.ReplyMessageSubject)?
+     var nagramiXVisibleForDeferredReactions = false
+     private let nagramiXReactionView = MetaDisposable()
+     private var nagramiXReactionIntents: [NagramiXDeferredReactionsStore.Intent] = []
+@@ -7769,6 +7771,20 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+         }
+     }
+ 
++    func nagramiXStagePreviewReply(message: Message, subject: ChatInterfaceState.ReplyMessageSubject) -> Bool {
++        guard !self.nagramiXReadHistoryDisabled, self.chatLocation.peerId == message.id.peerId, subject.messageId == message.id else {
++            return false
++        }
++        self.nagramiXPendingPreviewReply = (location: self.chatLocation, message: message, subject: subject)
++        _ = self.displayNode
++        self.updateChatPresentationInterfaceState(animated: false, interactive: true, saveInterfaceState: false, {
++            $0.updatedInterfaceState {
++                $0.withUpdatedReplyMessageSubject(subject).withUpdatedEditMessage(nil)
++            }.updatedReplyMessage(message).updatedEditMessageState(nil).updatedSearch(nil).updatedShowCommands(false)
++        })
++        return true
++    }
++
+     func nagramiXUpdateMessageReactions(message: Message, reactions: [UpdateMessageReaction], isLarge: Bool, storeAsRecentlyUsed: Bool) {
+         if self.nagramiXReadHistoryDisabled && nagramiXCanProcessOrdinaryMessage(message) {
+             self.context.account.nagramiXMessageArchive.deferredReactions.stage(

@@ -59,7 +59,11 @@ def source_files(source):
     return sorted(paths)
 
 
-def source_contract(source):
+def raw_sink(value, prefix):
+    return re.search('[A-Za-zА-Яа-яЁё]', value) and SINK.search(prefix)
+
+
+def source_contract(source, native_pin=None):
     english=strings(source/'submodules/NagramiXCore/Resources/en.lproj/Localizable.strings')
     errors=[];calls=0;paths=source_files(source)
     for path in paths:
@@ -82,8 +86,16 @@ def source_contract(source):
                 calls+=1;continue
             if re.search('[А-Яа-яЁё]',value) and name not in INTENTIONAL and value not in UI_CATALOG:
                 errors.append(location+': неизвестный русский текст вне каталога '+value)
-            if re.search('[A-Za-zА-Яа-яЁё]',value) and SINK.search(prefix):raw[value]+=1
+            if raw_sink(value, prefix):raw[value]+=1
         allowed=Counter(REVIEWED.get(name,{}))
+        if native_pin and raw - allowed:
+            baseline = subprocess.run(['git', '-C', source, 'show', f'{native_pin}:{name}'],
+                                      capture_output=True, text=True)
+            if baseline.returncode == 0:
+                # Count the existing upstream text at the same path. Additional
+                # literals still need a translation even in a stock screen.
+                allowed |= Counter(canonical(parts) for start, _, parts in literals(baseline.stdout)
+                                   if raw_sink(canonical(parts), baseline.stdout[max(0, start - 100):start]))
         for value,count in (raw-allowed).items():errors.append(name+': жёстко заданный UI-текст '+repr(value)+f' ({count})')
     if errors:raise ValueError('\n'.join(errors))
     return len(paths),calls
@@ -387,25 +399,55 @@ def final_upstream_catalog_contract(source):
     return languages,keys
 
 
+def telegram_13_5_catalog_contract(source):
+    from fetch_upstream_submodules import PIN_135
+    from validate_unsigned_ipa import expected_nagramix_catalogs
+
+    version = json.loads((ROOT / 'product/features/registry.json').read_text())['release']
+    expected = expected_nagramix_catalogs(version, upstream_pin=PIN_135)
+    languages, keys = catalog_contract(source, set(expected))
+    if languages != len(expected):
+        raise ValueError('Неожиданные каталоги в Telegram 13.5')
+    for code, values in expected.items():
+        path = source / f'submodules/NagramiXCore/Resources/{code}.lproj/Localizable.strings'
+        if strings(path) != values:
+            raise ValueError('Изменён каталог Telegram 13.5: ' + code)
+    return languages, keys
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source',type=Path,required=True)
     parser.add_argument('--swiftc',type=Path)
     parser.add_argument('--source-contract-only',action='store_true',help='Только локальная проверка исходников; не готовность локализации к выпуску')
-    parser.add_argument('--final-upstream-13-2',action='store_true',help='Проверить итоговые 71×635 каталоги после переноса на Telegram13.2 и поздних исходных стадий')
+    final = parser.add_mutually_exclusive_group()
+    final.add_argument('--final-upstream-13-2',action='store_true',help='Проверить итоговые каталоги Telegram 13.2')
+    final.add_argument('--final-upstream-13-5',action='store_true',help='Проверить итоговые каталоги Telegram 13.5')
     args=parser.parse_args()
-    if args.final_upstream_13_2 and (args.source_contract_only or not args.swiftc):
-        parser.error('--final-upstream-13-2 требует --swiftc и полную проверку')
-    paths,calls=source_contract(args.source)
+    final_catalogs = args.final_upstream_13_2 or args.final_upstream_13_5
+    if final_catalogs and (args.source_contract_only or not args.swiftc):
+        parser.error('Итоговая проверка требует --swiftc и полную композицию')
+    if args.final_upstream_13_5:
+        from fetch_upstream_submodules import PIN_135
+        if subprocess.check_output(['git', '-C', args.source, 'rev-parse', 'HEAD'], text=True).strip() != PIN_135:
+            parser.error('Итоговая проверка 13.5 требует закреплённый исходник')
+        paths, calls = source_contract(args.source, native_pin=PIN_135)
+    else:
+        paths, calls = source_contract(args.source)
     print(f'PASS: {paths} файлов настроек/debug/NagramiX; {calls} обращений к локализации; новых raw UI-строк нет.',flush=True)
     if args.source_contract_only:
         print('Полнота языков не проверялась. Это не проверка готовности выпуска.')
         return
     # Inspect the final tree before historical validators unwrap late stages.
     # A future feature cannot hide a missing new key by restoring old resources.
-    languages,keys=final_upstream_catalog_contract(args.source) if args.final_upstream_13_2 else catalog_contract(args.source)
+    if args.final_upstream_13_5:
+        languages, keys = telegram_13_5_catalog_contract(args.source)
+    elif args.final_upstream_13_2:
+        languages, keys = final_upstream_catalog_contract(args.source)
+    else:
+        languages, keys = catalog_contract(args.source)
     print(f'PASS: текущая композиция — {languages} языков по {keys} ключей.',flush=True)
-    if args.final_upstream_13_2:
+    if final_catalogs:
         from settings_header_contract import check as section_header_check, SETTINGS
         headers=section_header_check((args.source/SETTINGS).read_text())
         print(f'PASS: {headers["section_headers"]} заголовков категорий в едином верхнем регистре.',flush=True)

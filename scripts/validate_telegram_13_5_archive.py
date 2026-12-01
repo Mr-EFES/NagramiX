@@ -12,6 +12,7 @@ def validate(source, swiftc):
     utils = source / 'submodules/TelegramCore/Sources/Utils'
     archive = (utils / 'NagramiXMessageArchive.swift').read_text()
     store = (utils / 'NagramiXArchivedMediaStore.swift').read_text()
+    processing = (utils.parent / 'TelegramEngine/Messages/NagramiXLocalMessageData.swift').read_text()
     test = (Path(__file__).with_name('tests') / 'NagramiXArchiveUpgrade.swift').read_text()
     markers = {
         '// IDENTIFIER': 'private static func isRegularArchiveIdentifier(',
@@ -22,6 +23,8 @@ def validate(source, swiftc):
     for marker, start in markers.items():
         test = test.replace(marker, block(archive, start))
     test = test.replace('// MEDIA_INDEX', block(store, 'func load(owned:'))
+    test = test.replace('// PROCESSING', block(processing, 'public func nagramiXCanProcessOrdinaryMessage(')
+                        .replace('public func ', 'static func ', 1))
     load = block(archive, 'private func loadPersistedState()')
     validate_record = block(archive, 'private static func makeRecord(message: StoreMessage')
     assert load.index('loaded.records = loaded.records.filter') < load.index('self.state.swap(loaded)')

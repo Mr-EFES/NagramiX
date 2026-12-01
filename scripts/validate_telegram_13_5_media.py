@@ -18,6 +18,11 @@ NATIVE_FILES = (
     'submodules/TelegramCore/Sources/State/ManagedSecretChatOutgoingOperations.swift',
 )
 ENGINE = 'submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift'
+CHAT = 'submodules/TelegramUI/Sources/ChatController.swift'
+NATIVE_METHODS = {
+    ENGINE: 'public func addSecretChatMessageScreenshot(',
+    CHAT: 'private func setupScreenCaptureDetectionIfNeeded()',
+}
 NATIVE_PLAYERS = (
     'submodules/MediaPlayer/Sources/MediaPlayerNode.swift',
     'submodules/TelegramUniversalVideoContent/Sources/NativeVideoContent.swift',
@@ -25,6 +30,10 @@ NATIVE_PLAYERS = (
     'submodules/TelegramUI/Components/Chat/ChatMessageInteractiveMediaNode/Sources/ChatMessageInteractiveMediaNode.swift',
     'submodules/TelegramUI/Sources/ChatPinnedMessageTitlePanelNode.swift',
     'submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift',
+    'submodules/GalleryUI/Sources/GalleryController.swift',
+    'submodules/GalleryUI/Sources/Items/ChatImageGalleryItem.swift',
+    'submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift',
+    'submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift',
 )
 
 
@@ -37,11 +46,11 @@ def capture_checks(source):
 
 def validate(source, swiftc):
     pin = json.loads((ROOT / 'ios/upstream_13_5/dependencies.json').read_text())['target_pin']
-    for path in (*NATIVE_FILES, ENGINE):
+    for path in (*NATIVE_FILES, *NATIVE_METHODS):
         native = subprocess.check_output(['git', '-C', source, 'show', f'{pin}:{path}'])
         candidate = (source / path).read_bytes()
-        if path == ENGINE:
-            method = 'public func addSecretChatMessageScreenshot('
+        if path in NATIVE_METHODS:
+            method = NATIVE_METHODS[path]
             assert block(candidate.decode(), method) == block(native.decode(), method), path
         else:
             assert candidate == native, path
@@ -49,7 +58,11 @@ def validate(source, swiftc):
     for path in NATIVE_PLAYERS:
         native = subprocess.check_output(['git', '-C', source, 'show', f'{pin}:{path}'], text=True)
         candidate = (source / path).read_text()
-        assert capture_checks(candidate) == capture_checks(native), path
+        checks = capture_checks(candidate)
+        if path.endswith('/UniversalVideoGalleryItem.swift'):
+            # The custom PiP poster needs its own layer protection.
+            checks[0].remove('setLayerDisableScreenshots(self.imageNode.layer, item.isSecret || item.peerIsCopyProtected)')
+        assert checks == capture_checks(native), path
 
     settings = source / 'submodules/NagramiXMediaSettings/Sources'
     suite = ROOT / 'scripts/tests/NagramiXNativeCaptureSettings.swift'

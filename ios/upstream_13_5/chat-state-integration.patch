@@ -1,0 +1,1433 @@
+diff --git a/submodules/ChatListUI/Sources/Node/ChatListItem.swift b/submodules/ChatListUI/Sources/Node/ChatListItem.swift
+index fda06c0cf362cda89da209587540aed9b5c87523..ff4c61ca09db8fb6641b545b0207a61dc04410f1 100644
+--- a/submodules/ChatListUI/Sources/Node/ChatListItem.swift
++++ b/submodules/ChatListUI/Sources/Node/ChatListItem.swift
+@@ -6,6 +6,7 @@ import SwiftSignalKit
+ import TelegramCore
+ import TelegramPresentationData
+ import ItemListUI
++import NagramiXCore
+ import PresentationDataUtils
+ import AvatarNode
+ import TelegramStringFormatting
+@@ -554,6 +555,23 @@ public class ChatListItem: ListViewItem {
+     
+     public let selectable: Bool = true
+     
++    fileprivate var nagramiXCompactLayout: Bool {
++        guard NagramiXTabSettings.compactChatListEnabled, !self.interaction.isInlineMode, !self.useCommunityViewLayout else {
++            return false
++        }
++        switch self.chatListLocation {
++        case .chatList, .savedMessagesChats:
++            break
++        default:
++            return false
++        }
++        if case .forum = self.index { return false }
++        if case let .peer(data) = self.content, data.displayAsMessage || data.customMessageListData != nil {
++            return false
++        }
++        return true
++    }
++
+     public var approximateHeight: CGFloat {
+         return self.hiddenOffset ? 0.0 : 44.0
+     }
+@@ -1582,6 +1600,67 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+         }
+     }
+     
++    private var nagramiXRevealSettingsObserver: NSObjectProtocol?
++    private var nagramiXStockRevealOptions: (left: [ItemListRevealOption], right: [ItemListRevealOption]) = ([], [])
++    private var nagramiXRevealAnimationsEnabled = true
++    private var nagramiXLastActionsOnHold = true
++    private var nagramiXHoldBeganOnAvatar = false
++
++    override public func didLoad() {
++        super.didLoad()
++        self.nagramiXLastActionsOnHold = NagramiXTabSettings.current.chatActionsOnHold
++        self.nagramiXApplyRevealSettings()
++        self.nagramiXRevealSettingsObserver = NotificationCenter.default.addObserver(forName: NagramiXTabSettings.changedNotification, object: nil, queue: .main, using: { [weak self] _ in
++            guard let self else { return }
++            let actionsOnHold = NagramiXTabSettings.current.chatActionsOnHold
++            guard actionsOnHold != self.nagramiXLastActionsOnHold else { return }
++            self.nagramiXLastActionsOnHold = actionsOnHold
++            self.contextContainer.cancelGesture()
++            self.nagramiXApplyRevealSettings()
++        })
++    }
++
++    override public func setRevealOptions(_ options: (left: [ItemListRevealOption], right: [ItemListRevealOption]), enableAnimations: Bool = true) {
++        self.nagramiXStockRevealOptions = options
++        self.nagramiXRevealAnimationsEnabled = enableAnimations
++        self.nagramiXApplyRevealSettings()
++    }
++
++    private func nagramiXApplyRevealSettings() {
++        if NagramiXTabSettings.current.chatActionsOnHold {
++            let wasRevealed = !self.revealOffset.isZero
++            // Clear native options before cancelling an active full swipe so
++            // cancellation cannot select its old extended action.
++            super.setRevealOptions((left: [], right: []), enableAnimations: self.nagramiXRevealAnimationsEnabled)
++            super.setRevealOptionsOpened(false, animated: false)
++            if wasRevealed {
++                self.revealOptionsInteractivelyClosed()
++            }
++        } else {
++            super.setRevealOptions(self.nagramiXStockRevealOptions, enableAnimations: self.nagramiXRevealAnimationsEnabled)
++        }
++    }
++
++    override public func setRevealOptionsOpened(_ value: Bool, animated: Bool) {
++        if NagramiXTabSettings.current.chatActionsOnHold {
++            self.nagramiXApplyRevealSettings()
++            if value {
++                self.revealOptionsInteractivelyClosed()
++            }
++        } else {
++            super.setRevealOptionsOpened(value, animated: animated)
++        }
++    }
++
++    override public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
++        if gestureRecognizer is ItemListRevealOptionsGestureRecognizer && NagramiXTabSettings.current.chatActionsOnHold {
++            return false
++        }
++        return super.gestureRecognizerShouldBegin(gestureRecognizer)
++    }
++
++    private var nagramiXWasCompactAvatar = false
++
+     public private(set) var item: ChatListItem?
+     
+     private let backgroundNode: ASDisplayNode
+@@ -1661,6 +1740,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+     
+     private var hierarchyTrackingLayer: HierarchyTrackingLayer?
+     private var cachedDataDisposable = MetaDisposable()
++    private let nagramiXPreviewEmoji = NagramiXChatListPreviewEmoji()
+     
+     private var currentTextLeftCutout: CGFloat = 0.0
+     private var currentMediaPreviewSpecs: [ContentImageSpec] = []
+@@ -2046,6 +2126,11 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+                 return false
+             }
+             
++            // Use the current native avatar bounds, including compact layout,
++            // and capture the area before the context activation animation.
++            let avatarLocation = strongSelf.avatarNode.view.convert(location, from: strongSelf.contextContainer.view)
++            strongSelf.nagramiXHoldBeganOnAvatar = !strongSelf.avatarContainerNode.isHidden && strongSelf.avatarNode.bounds.contains(avatarLocation)
++
+             strongSelf.contextContainer.additionalActivationProgressLayer = nil
+             if let inlineNavigationLocation = item.interaction.inlineNavigationLocation {
+                 if case let .peer(peerId) = inlineNavigationLocation.location {
+@@ -2074,6 +2159,20 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+                     threadId = topicItem.id
+                 }
+             }
++            if strongSelf.nagramiXHoldBeganOnAvatar && strongSelf.nagramiXCanOpenAvatarWithoutReadReceipts {
++                // Cancel native extraction and the pending short tap before navigation.
++                // The same read-only route applies with the preference on or off.
++                strongSelf.contextContainer.cancelGesture()
++                strongSelf.avatarTapRecognizer?.isEnabled = false
++                strongSelf.avatarTapRecognizer?.isEnabled = true
++                item.interaction.nagramiXOpenChatWithoutReadReceipts?(item)
++                return
++            }
++            if NagramiXTabSettings.current.chatActionsOnHold && !strongSelf.nagramiXHoldBeganOnAvatar {
++                let menuLocation = strongSelf.contextContainer.view.convert(location, to: nil)
++                item.interaction.activateChatPreview?(item, threadId, strongSelf.contextContainer, gesture, menuLocation)
++                return
++            }
+             item.interaction.activateChatPreview?(item, threadId, strongSelf.contextContainer, gesture, nil)
+         }
+         
+@@ -2088,6 +2187,9 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+     }
+ 
+     deinit {
++        if let observer = self.nagramiXRevealSettingsObserver {
++            NotificationCenter.default.removeObserver(observer)
++        }
+         self.cachedDataDisposable.dispose()
+     }
+     
+@@ -2098,9 +2200,32 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+         item.interaction.activateChatPreview?(item, nil, self.contextContainer, nil, point)
+     }
+     
++    private var nagramiXCanOpenAvatarWithoutReadReceipts: Bool {
++        guard let item = self.item, !item.editing, !item.hasActiveRevealControls,
++              !item.useCommunityViewLayout, item.interaction.inlineNavigationLocation == nil,
++              !item.interaction.isInlineMode, item.interaction.nagramiXOpenChatWithoutReadReceipts != nil,
++              case let .peer(peerData) = item.content, !peerData.displayAsMessage,
++              let peer = peerData.peer.peer else {
++            return false
++        }
++        if case .community = peer {
++            return false
++        }
++        // setupItem precedes the avatar visibility/layout update on reused rows.
++        // UIKit's hit test still excludes a hidden avatar at touch time.
++        return true
++    }
++
+     func setupItem(item: ChatListItem, synchronousLoads: Bool) {
+         let previousItem = self.item
+         self.item = item
++        let nagramiXPreviewMessageId: EngineMessage.Id?
++        switch item.content {
++        case let .peer(peerData): nagramiXPreviewMessageId = peerData.messages.last?.id
++        case let .groupReference(data): nagramiXPreviewMessageId = data.message?.id
++        case .loading: nagramiXPreviewMessageId = nil
++        }
++        self.nagramiXPreviewEmoji.prepare(accountPeerId: item.context.account.peerId, messageId: nagramiXPreviewMessageId)
+         
+         var storyState: ChatListItemContent.StoryState?
+         if case let .peer(peerData) = item.content {
+@@ -2161,7 +2286,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+             lineWidth: 2.33,
+             inactiveLineWidth: 1.33
+         ), transition: .immediate)
+-        self.avatarNode.isUserInteractionEnabled = item.peerSelection == nil && !item.useCommunityViewLayout && ((storyState != nil && !peerIsCommunity) || peerLinkedCommunityId != nil)
++        self.avatarNode.isUserInteractionEnabled = item.peerSelection == nil && (self.nagramiXCanOpenAvatarWithoutReadReceipts || (!item.useCommunityViewLayout && ((storyState != nil && !peerIsCommunity) || peerLinkedCommunityId != nil)))
+         
+         if let stats = storyState?.stats, stats.hasLiveItems {
+             if self.avatarLiveBadge == nil {
+@@ -2292,6 +2417,9 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+             }
+             
+             var avatarDiameter = min(60.0, floor(item.presentationData.fontSize.baseDisplaySize * 60.0 / 17.0))
++            if item.nagramiXCompactLayout {
++                avatarDiameter = min(36.0, floor(item.presentationData.fontSize.baseDisplaySize * 36.0 / 17.0))
++            }
+             
+             if case let .peer(peerData) = item.content, let customMessageListData = peerData.customMessageListData, customMessageListData.commandPrefix != nil {
+                 avatarDiameter = 40.0
+@@ -2300,12 +2428,13 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+                 avatarDiameter = ChatListItem.sideListInlineAvatarDiameter
+             }
+                 
+-            if avatarDiameter != 60.0 {
++            if avatarDiameter != 60.0 || self.nagramiXWasCompactAvatar {
+                 let avatarFontSize = floor(avatarDiameter * 26.0 / 60.0)
+                 if self.avatarNode.font.pointSize != avatarFontSize {
+                     self.avatarNode.font = avatarPlaceholderFont(size: avatarFontSize)
+                 }
+             }
++            self.nagramiXWasCompactAvatar = item.nagramiXCompactLayout
+             let avatarClipStyle: AvatarNodeClipStyle
+             if peerIsMonoforum {
+                 avatarClipStyle = .bubble
+@@ -2320,7 +2449,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+             } else if avatarPeer.smallProfileImage != nil && overrideImage == nil {
+                 self.avatarNode.setPeerV2(context: item.context, theme: item.presentationData.theme, peer: avatarPeer, overrideImage: overrideImage, emptyColor: item.presentationData.theme.list.mediaPlaceholderColor, clipStyle: avatarClipStyle, synchronousLoad: synchronousLoads, displayDimensions: CGSize(width: avatarDiameter, height: avatarDiameter))
+             } else {
+-                self.avatarNode.setPeer(context: item.context, theme: item.baseTheme ?? item.presentationData.theme, peer: avatarPeer, overrideImage: overrideImage, emptyColor: item.presentationData.theme.list.mediaPlaceholderColor, clipStyle: avatarClipStyle, synchronousLoad: synchronousLoads, displayDimensions: CGSize(width: 60.0, height: 60.0))
++                self.avatarNode.setPeer(context: item.context, theme: item.baseTheme ?? item.presentationData.theme, peer: avatarPeer, overrideImage: overrideImage, emptyColor: item.presentationData.theme.list.mediaPlaceholderColor, clipStyle: avatarClipStyle, synchronousLoad: synchronousLoads, displayDimensions: item.nagramiXCompactLayout ? CGSize(width: avatarDiameter, height: avatarDiameter) : CGSize(width: 60.0, height: 60.0))
+             }
+             
+             if peer.isPremium && peer.id != item.context.account.peerId {
+@@ -2596,12 +2725,15 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+         let currentChatListSearchResult = self.cachedChatListSearchResult
+         let currentChatListQuoteSearchResult = self.cachedChatListQuoteSearchResult
+         let currentCustomTextEntities = self.cachedCustomTextEntities
++        let nagramiXPreviewEmojiSnapshot = self.nagramiXPreviewEmoji.snapshot()
+         
+         return { [weak self] item, params, first, last, firstWithHeader, nextIsPinned, nextHasActiveRevealControls in
+-            let titleFont = Font.semibold(floor(item.presentationData.fontSize.itemListBaseFontSize * 16.0 / 17.0))
+-            let textFont = Font.regular(floor(item.presentationData.fontSize.itemListBaseFontSize * 15.0 / 17.0))
+-            let italicTextFont = Font.italic(floor(item.presentationData.fontSize.itemListBaseFontSize * 15.0 / 17.0))
+-            let dateFont = Font.regular(floor(item.presentationData.fontSize.itemListBaseFontSize * 14.0 / 17.0))
++            let nagramiXCompact = item.nagramiXCompactLayout
++            let nagramiXCompactVerticalInset = floor(5.0 * item.presentationData.fontSize.itemListBaseFontSize / 17.0)
++            let titleFont = Font.semibold(floor(item.presentationData.fontSize.itemListBaseFontSize * (nagramiXCompact ? 15.0 : 16.0) / 17.0))
++            let textFont = Font.regular(floor(item.presentationData.fontSize.itemListBaseFontSize * (nagramiXCompact ? 14.0 : 15.0) / 17.0))
++            let italicTextFont = Font.italic(floor(item.presentationData.fontSize.itemListBaseFontSize * (nagramiXCompact ? 14.0 : 15.0) / 17.0))
++            let dateFont = Font.regular(floor(item.presentationData.fontSize.itemListBaseFontSize * (nagramiXCompact ? 12.0 : 14.0) / 17.0))
+             let badgeFont = Font.with(size: floor(item.presentationData.fontSize.itemListBaseFontSize * 12.0 / 17.0), design: .regular, weight: .semibold, traits: [.monospacedNumbers])
+             let avatarBadgeFont = Font.with(size: floor(item.presentationData.fontSize.itemListBaseFontSize * 16.0 / 17.0), design: .regular, weight: .regular, traits: [.monospacedNumbers])
+             
+@@ -2872,7 +3004,10 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+             
+             // if changed, adjust setupItem accordingly
+             var avatarDiameter = min(60.0, floor(item.presentationData.fontSize.baseDisplaySize * 60.0 / 17.0))
+-            let avatarLeftEdgeInset: CGFloat = item.useCommunityViewLayout ? 10.0 : 16.0
++            if item.nagramiXCompactLayout {
++                avatarDiameter = min(36.0, floor(item.presentationData.fontSize.baseDisplaySize * 36.0 / 17.0))
++            }
++            let avatarLeftEdgeInset: CGFloat = nagramiXCompact ? 14.0 : (item.useCommunityViewLayout ? 10.0 : 16.0)
+             let avatarLeftInset: CGFloat
+             
+             if case let .peer(peerData) = item.content, let customMessageListData = peerData.customMessageListData, customMessageListData.commandPrefix != nil {
+@@ -2889,7 +3024,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+                 } else if !useChatListLayout {
+                     avatarLeftInset = 50.0
+                 } else {
+-                    avatarLeftInset = 24.0 + avatarDiameter
++                    avatarLeftInset = (nagramiXCompact ? 22.0 : 24.0) + avatarDiameter
+                 }
+             }
+             
+@@ -4081,6 +4216,15 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+                 actionButtonTitleNodeLayoutAndApply = makeActionButtonTitleNodeLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: item.presentationData.strings.ChatList_InlineButtonOpenApp, font: Font.semibold(floor(item.presentationData.fontSize.itemListBaseFontSize * 15.0 / 17.0)), textColor: theme.unreadBadgeActiveTextColor), backgroundColor: nil, maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: rawContentWidth, height: CGFloat.greatestFiniteMagnitude), alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
+             }
+             
++            var nagramiXCompactActionSize: CGSize?
++            if nagramiXCompact, let (buttonTitleLayout, _) = actionButtonTitleNodeLayoutAndApply {
++                let fontSize = item.presentationData.fontSize.itemListBaseFontSize
++                nagramiXCompactActionSize = CGSize(
++                    width: buttonTitleLayout.size.width + floor(fontSize * 12.0 / 17.0) * 2.0,
++                    height: buttonTitleLayout.size.height + floor(fontSize * 5.0 / 17.0) + floor(fontSize * 4.0 / 17.0)
++                )
++            }
++
+             var badgeSize: CGFloat = 0.0
+             if !badgeLayout.width.isZero {
+                 badgeSize += badgeLayout.width + 5.0
+@@ -4107,9 +4251,16 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+                 } else {
+                     badgeSize += 5.0
+                 }
+-                badgeSize += actionButtonTitleNodeLayout.size.width + 12.0 * 2.0
++                badgeSize += nagramiXCompactActionSize?.width ?? (actionButtonTitleNodeLayout.size.width + 12.0 * 2.0)
+             }
+             badgeSize = max(badgeSize, reorderInset)
++            // Share one reserved column between title/date/status and preview.
++            // If large text leaves too little room, retain the stock stacked
++            // date/button arrangement and measure a taller compact row below.
++            let nagramiXActionColumnWidth: CGFloat = nagramiXCompactActionSize != nil ? badgeSize + 4.0 : 0.0
++            let nagramiXActionTitleWidth = rawContentWidth - dateLayout.size.width - 10.0 - statusWidth - titleIconsWidth - nagramiXActionColumnWidth
++            let nagramiXCompactActionInline = nagramiXActionColumnWidth > 0.0 && nagramiXActionTitleWidth >= floor(40.0 * item.presentationData.fontSize.itemListBaseFontSize / 17.0)
++            let nagramiXActionDateInset: CGFloat = nagramiXCompactActionInline ? nagramiXActionColumnWidth : 0.0
+             
+             if !itemTags.isEmpty || (sideListInlineAuthor && !hasDraft) {
+                 authorAttributedString = nil
+@@ -4188,6 +4339,14 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+                 authorTopicArrowColor = theme.messageTextColor
+             }
+ 
++            if nagramiXCompact && forumThreads.isEmpty, let author = effectiveAuthorTitle, let preview = textAttributedString {
++                let combinedPreview = NSMutableAttributedString(attributedString: author)
++                combinedPreview.append(NSAttributedString(string: ": ", font: textFont, textColor: theme.authorNameColor))
++                combinedPreview.append(preview)
++                textAttributedString = combinedPreview
++                effectiveAuthorTitle = nil
++            }
++
+             let (authorLayout, authorApply) = authorLayout(item.context, rawContentWidth - badgeSize, item.presentationData.theme, effectiveAuthorTitle, forumThreads, authorTopicArrowColor)
+             
+             var textBottomRightCutout: CGFloat = 0.0
+@@ -4216,12 +4375,17 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+                 textMaxWidth -= 18.0
+             }
+             
++            let nagramiXPreviewEmojiText = textAttributedString ?? NSAttributedString(string: "")
++            let nagramiXPreviewEmojiMessageId = messages.last?.id
++            if let text = textAttributedString {
++                textAttributedString = nagramiXPreviewEmojiSnapshot.applying(to: text, accountPeerId: account.peerId, messageId: nagramiXPreviewEmojiMessageId)
++            }
+             let textLineSpacing: CGFloat = min(0.2, item.presentationData.fontSize.itemListBaseFontSize * 0.2 / 17.0)
+             let tintedText = TextNodeTint.white(textAttributedString, enabled: item.tintsText)
+             let textArguments = TextNodeLayoutArguments(
+                 attributedString: tintedText.text,
+                 backgroundColor: nil,
+-                maximumNumberOfLines: (authorAttributedString == nil && itemTags.isEmpty && forumThread == nil && topForumTopicItems.isEmpty) ? 2 : 1,
++                maximumNumberOfLines: nagramiXCompact ? 1 : ((authorAttributedString == nil && itemTags.isEmpty && forumThread == nil && topForumTopicItems.isEmpty) ? 2 : 1),
+                 truncationType: .end,
+                 constrainedSize: CGSize(width: textMaxWidth, height: .greatestFiniteMagnitude),
+                 alignment: .natural,
+@@ -4250,6 +4414,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+             }
+                         
+             var titleRectWidth = rawContentWidth - dateLayout.size.width - 10.0 - statusWidth - titleIconsWidth - titleLeftOffset
++            titleRectWidth -= nagramiXActionDateInset
+             var titleCutout: TextNodeCutout?
+             if !titleLeftCutout.isZero {
+                 titleCutout = TextNodeCutout(topLeft: CGSize(width: titleLeftCutout, height: 10.0), topRight: nil, bottomRight: nil)
+@@ -4271,6 +4436,9 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+             let (titleLayout, titleApply) = titleLayout(titleArguments)
+             let titleTwinApply = item.tintsText && titleLayout.hasEmojiContent ? makeTitleTwinLayout(TextNodeTint.twinArguments(titleArguments)).1 : nil
+         
++            // ChatListInputActivitiesNode returns its boundingSize even for .none.
++            // In compact rows, bound it to one preview line, not the stock 40pt area.
++            let inputActivitiesHeight: CGFloat = nagramiXCompact ? max(textLayout.size.height, ceil(titleFont.lineHeight) + 4.0) : 40.0
+             var inputActivitiesSize: CGSize?
+             var inputActivitiesApply: (() -> Void)?
+             var chatPeerId: EnginePeer.Id?
+@@ -4280,11 +4448,11 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+                 chatPeerId = peerId
+             }
+             if let inputActivities = inputActivities, !inputActivities.isEmpty, let chatPeerId {
+-                let (size, apply) = inputActivitiesLayout(CGSize(width: rawContentWidth - badgeSize, height: 40.0), item.presentationData, item.presentationData.theme.chatList.messageTextColor, chatPeerId, inputActivities)
++                let (size, apply) = inputActivitiesLayout(CGSize(width: rawContentWidth - badgeSize, height: inputActivitiesHeight), item.presentationData, item.presentationData.theme.chatList.messageTextColor, chatPeerId, inputActivities)
+                 inputActivitiesSize = size
+                 inputActivitiesApply = apply
+             } else {
+-                let (size, apply) = inputActivitiesLayout(CGSize(width: rawContentWidth - badgeSize, height: 40.0), item.presentationData, item.presentationData.theme.chatList.messageTextColor, nil, [])
++                let (size, apply) = inputActivitiesLayout(CGSize(width: rawContentWidth - badgeSize, height: inputActivitiesHeight), item.presentationData, item.presentationData.theme.chatList.messageTextColor, nil, [])
+                 inputActivitiesSize = size
+                 inputActivitiesApply = apply
+             }
+@@ -4474,7 +4642,28 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+                         
+             // A side-list row centers its title and preview between the paddings.
+             let sideListContentOffset: CGFloat = (item.isSideListCompactPeerRow || (item.interaction.isSideListMode && item.interaction.isInlineMode)) ? 4.0 : 0.0
+-            let rawContentRect = CGRect(origin: CGPoint(x: 2.0, y: layoutOffset + floor(item.presentationData.fontSize.itemListBaseFontSize * 8.0 / 17.0) + sideListContentOffset), size: CGSize(width: rawContentWidth, height: itemHeight - 12.0 - 9.0))
++            if nagramiXCompact {
++                let fontScale = item.presentationData.fontSize.itemListBaseFontSize / 17.0
++                let topPadding = nagramiXCompactVerticalInset
++                let activityHeight: CGFloat = inputActivities?.isEmpty == false ? (inputActivitiesSize?.height ?? 0.0) : 0.0
++                let previewHeight = max(textLayout.size.height, activityHeight)
++                let textBottom = topPadding + titleLayout.size.height - 2.0 + max(0.0, authorLayout.height - 3.0) + previewHeight
++                var compactHeight = max(48.0, max(avatarDiameter + 12.0, ceil(textBottom + nagramiXCompactVerticalInset)))
++                if !itemTags.isEmpty {
++                    let tagBottom = topPadding + measureLayout.size.height * 2.0 + floorToScreenPixels(22.0 * fontScale)
++                    compactHeight = max(compactHeight, ceil(tagBottom + nagramiXCompactVerticalInset))
++                }
++                if let buttonSize = nagramiXCompactActionSize {
++                    compactHeight = max(compactHeight, ceil(buttonSize.height + topPadding * 2.0))
++                    if !nagramiXCompactActionInline {
++                        let buttonBottom = topPadding + 2.0 + dateLayout.size.height + floor(item.presentationData.fontSize.itemListBaseFontSize * 4.0 / 17.0) + 4.0 + buttonSize.height
++                        compactHeight = max(compactHeight, ceil(buttonBottom + topPadding))
++                    }
++                }
++                itemHeight = compactHeight
++            }
++
++            let rawContentRect = CGRect(origin: CGPoint(x: 2.0, y: layoutOffset + (nagramiXCompact ? nagramiXCompactVerticalInset : floor(item.presentationData.fontSize.itemListBaseFontSize * 8.0 / 17.0)) + sideListContentOffset), size: CGSize(width: rawContentWidth, height: nagramiXCompact ? max(0.0, itemHeight - nagramiXCompactVerticalInset * 2.0) : itemHeight - 12.0 - 9.0))
+             
+             let insets = ChatListItemNode.insets(first: first, last: last, firstWithHeader: firstWithHeader)
+             var heightOffset: CGFloat = 0.0
+@@ -4994,6 +5183,15 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+                     let textTwin = textTwinApply?(nil)
+                     strongSelf.textTint.apply(node: strongSelf.textNode.textNode, twin: textTwin, twinTextNode: textTwin?.textNode, enabled: item.tintsText, tint: tintedText.tint, size: textLayout.size, transition: tintTransition)
+ 
++                    strongSelf.nagramiXPreviewEmoji.update(accountPeerId: account.peerId, messageId: nagramiXPreviewEmojiMessageId, text: nagramiXPreviewEmojiText, rendered: nagramiXPreviewEmojiSnapshot, resolve: { ids, completion in
++                        return (item.context.engine.stickers.resolveInlineStickers(fileIds: ids)
++                        |> deliverOnMainQueue).start(next: completion)
++                    }, refresh: { [weak strongSelf] in
++                        guard let strongSelf, let params = strongSelf.layoutParams, strongSelf.item === params.0 else { return }
++                        let (_, apply) = strongSelf.asyncLayout()(params.0, params.6, params.1, params.2, params.3, params.4, params.5)
++                        apply(false, false)
++                    })
++                    
+                     var topForumTopicRect = authorApply()
+                     if !isFirstForumThreadSelectable {
+                         topForumTopicRect = nil
+@@ -5006,7 +5204,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+                     let _ = mentionBadgeApply(animateBadges, true)
+                     let _ = onlineApply(animateContent && animateOnline)
+                     
+-                    var dateFrame = CGRect(origin: CGPoint(x: contentRect.maxX - dateLayout.size.width, y: contentRect.origin.y + 2.0), size: dateLayout.size)
++                    var dateFrame = CGRect(origin: CGPoint(x: contentRect.maxX - dateLayout.size.width - nagramiXActionDateInset, y: contentRect.origin.y + 2.0), size: dateLayout.size)
+                     
+                     if case let .peer(peerData) = item.content, let customMessageListData = peerData.customMessageListData, customMessageListData.messageCount != nil, customMessageListData.commandPrefix == nil {
+                         dateFrame.origin.x -= 10.0
+@@ -5049,7 +5247,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+                         
+                         var dateStatusX: CGFloat = contentRect.origin.x
+                         dateStatusX += contentRect.size.width
+-                        dateStatusX += -dateLayout.size.width - 4.0 - dateIconImage.size.width
++                        dateStatusX += -dateLayout.size.width - 4.0 - dateIconImage.size.width - nagramiXActionDateInset
+                         
+                         var dateStatusY: CGFloat = contentRect.origin.y + 2.0 + UIScreenPixel
+                         dateStatusY += -UIScreenPixel + floor((dateLayout.size.height - dateIconImage.size.height) / 2.0)
+@@ -5064,7 +5262,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+                     
+                     var statusX: CGFloat = contentRect.origin.x
+                     statusX += contentRect.size.width
+-                    statusX += -dateLayout.size.width - statusSize.width - statusOffset
++                    statusX += -dateLayout.size.width - statusSize.width - statusOffset - nagramiXActionDateInset
+                     
+                     strongSelf.statusNode.frame = CGRect(origin: CGPoint(x: statusX, y: contentRect.origin.y + 2.0 - UIScreenPixel + floor((dateLayout.size.height - statusSize.height) / 2.0)), size: statusSize)
+                     strongSelf.statusNode.fontSize = item.presentationData.fontSize.itemListBaseFontSize
+@@ -5127,8 +5325,12 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+                         
+                         let actionButtonSize = CGSize(width: actionButtonTitleNodeLayout.size.width + actionButtonSideInset * 2.0, height: actionButtonTitleNodeLayout.size.height + actionButtonTopInset + actionButtonBottomInset)
+                         var actionButtonFrame = CGRect(x: nextBadgeX - actionButtonSize.width, y: contentRect.minY + floor((contentRect.height - actionButtonSize.height) * 0.5), width: actionButtonSize.width, height: actionButtonSize.height)
+-                        actionButtonFrame.origin.y = max(actionButtonFrame.origin.y, dateFrame.maxY + floor(item.presentationData.fontSize.itemListBaseFontSize * 4.0 / 17.0))
+-                        actionButtonFrame.origin.y += 4.0
++                        if nagramiXCompactActionInline {
++                            actionButtonFrame.origin.y = layoutOffset + floorToScreenPixels((itemHeight - actionButtonSize.height) * 0.5)
++                        } else {
++                            actionButtonFrame.origin.y = max(actionButtonFrame.origin.y, dateFrame.maxY + floor(item.presentationData.fontSize.itemListBaseFontSize * 4.0 / 17.0))
++                            actionButtonFrame.origin.y += 4.0
++                        }
+                         
+                         let actionButtonNode: HighlightableButtonNode
+                         var animateActionButtonIn = false
+@@ -6480,7 +6682,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+             if case let .peer(peerData) = item.content, case .community = peerData.peer.peer {
+                 isCommunity = true
+             }
+-            var shouldHitTestAvatar = !isCommunity && self.avatarNode.storyStats != nil
++            var shouldHitTestAvatar = self.nagramiXCanOpenAvatarWithoutReadReceipts || (!isCommunity && self.avatarNode.storyStats != nil)
+             if case let .peer(peerData) = item.content, let peer = peerData.peer.peer, peer.containerPeerId != nil {
+                 shouldHitTestAvatar = true
+             }
+@@ -6502,6 +6704,16 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+             guard let item = self.item else {
+                 return
+             }
++            if self.nagramiXCanOpenAvatarWithoutReadReceipts,
++               case let .peer(peerData) = item.content, peerData.peer.peer?.containerPeerId == nil {
++                let hasStories = peerData.storyState.map { $0.stats.totalCount > 0 || $0.stats.hasLiveItems } ?? false
++                if !hasStories {
++                    item.activate()
++                    return
++                }
++                // Keep native story navigation, confirmation and viewing policy.
++                // Read-only preview is exclusively the avatar's long-press route.
++            }
+             switch item.content {
+             case .loading:
+                 break
+diff --git a/submodules/TelegramCore/Sources/State/Sync/StateReplay+Messages.swift b/submodules/TelegramCore/Sources/State/Sync/StateReplay+Messages.swift
+index 5244f7b51f129609dabde94b66ae2766878c6915..ed929d10e7b9220ee1ca1603e1d9cf32a49905c9 100644
+--- a/submodules/TelegramCore/Sources/State/Sync/StateReplay+Messages.swift
++++ b/submodules/TelegramCore/Sources/State/Sync/StateReplay+Messages.swift
+@@ -128,7 +128,50 @@ extension ReplayContext {
+             }
+         }
+ 
++        // History-page/sync replacements can carry edits without an
++        // EditMessage operation. Preserve the actual previous Postbox
++        // text before addMessages replaces it, including the first edit.
++        if let messageArchive = NagramiXMessageArchive.forPostbox(postbox), messageArchive.capturesMessageEdits {
++            for message in messages {
++                if case let .Id(id) = message.id, let previousMessage = transaction.getMessage(id) {
++                    let peers: [PeerId: Peer] = previousMessage.peers.reduce(into: [:]) { result, entry in
++                        result[entry.0] = entry.1
++                    }
++                    messageArchive.recordIncomingEdit(previousMessage: previousMessage, replacementMessage: message, peers: peers, receivedAt: Int32(CFAbsoluteTimeGetCurrent() + kCFAbsoluteTimeIntervalSince1970))
++                }
++            }
++        }
++        if case .UpperHistoryBlock = location, let archive = NagramiXMessageArchive.forPostbox(postbox) {
++            for message in messages {
++                if case let .Id(id) = message.id, !transaction.messageExists(id: id) {
++                    archive.receivedNewHistoryMessage(id: id, timestamp: message.timestamp, media: message.media)
++                }
++            }
++        }
+         let _ = transaction.addMessages(messages, location: location)
++        if let messageArchive = NagramiXMessageArchive.forPostbox(postbox) {
++            for message in messages {
++                var archivePeers: [PeerId: Peer] = [:]
++                var archivePeerIds = Set<PeerId>([message.id.peerId])
++                if let authorId = message.authorId {
++                    archivePeerIds.insert(authorId)
++                }
++                if let forward = message.forwardInfo {
++                    if let id = forward.authorId { archivePeerIds.insert(id) }
++                    if let id = forward.sourceId { archivePeerIds.insert(id) }
++                }
++                for media in message.media {
++                    archivePeerIds.formUnion(media.peerIds)
++                }
++                for attribute in message.attributes { archivePeerIds.formUnion(attribute.associatedPeerIds) }
++                for peerId in archivePeerIds {
++                    if let peer = transaction.getPeer(peerId) {
++                        archivePeers[peerId] = peer
++                    }
++                }
++                messageArchive.captureIncoming(message, peers: archivePeers)
++            }
++        }
+         if atTheTop {
+             for message in messages {
+                 let chatPeerId = message.id.peerId
+@@ -325,14 +368,17 @@ extension ReplayContext {
+     }
+     
+     func applyDeleteMessagesWithGlobalIds(_ ids: [Int32]) {
++        NagramiXMessageArchive.forPostbox(postbox)?.archiveMessagesBeforeDeletion(transaction.messageIdsForGlobalIds(ids).compactMap { transaction.getMessage($0) }, deletedAt: Int32(CFAbsoluteTimeGetCurrent() + kCFAbsoluteTimeIntervalSince1970))
++        NagramiXMessageArchive.forPostbox(postbox)?.archiveServerDeletion(globalIds: ids, deletedAt: Int32(CFAbsoluteTimeGetCurrent() + kCFAbsoluteTimeIntervalSince1970))
+         // An id that names no stored message names no chat: the counters that could count it are forgotten.
+         let attributed = transaction.messageIdsForGlobalIds(ids).count
+         var resourceIds: [MediaResourceId] = []
+         transaction.deleteMessagesWithGlobalIds(ids, forEachMedia: { media in
+             addMessageMediaResourceIdsToRemove(media: media, resourceIds: &resourceIds)
+         })
+-        if !resourceIds.isEmpty {
+-            let _ = mediaBox.removeCachedResources(Array(Set(resourceIds)), force: true).start()
++        let removableResourceIds = NagramiXMessageArchive.forPostbox(postbox)?.cacheResourcesToRemove(Array(Set(resourceIds))) ?? Array(Set(resourceIds))
++        if !removableResourceIds.isEmpty {
++            let _ = mediaBox.removeCachedResources(removableResourceIds, force: true).start()
+         }
+         deletedMessageIds.append(contentsOf: ids.map { .global($0) })
+         if attributed < Set(ids).count {
+@@ -341,6 +387,7 @@ extension ReplayContext {
+     }
+     
+     func applyDeleteMessages(_ ids: [MessageId]) {
++        NagramiXMessageArchive.forPostbox(postbox)?.archiveServerDeletion(messageIds: ids, deletedAt: Int32(CFAbsoluteTimeGetCurrent() + kCFAbsoluteTimeIntervalSince1970))
+         _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: ids, manualAddMessageThreadStatsDifference: { id, add, remove in
+             self.addMessageThreadStatsDifference(threadKey: id, remove: remove, addedMessagePeer: nil, addedMessageId: nil, isOutgoing: false)
+         })
+@@ -352,11 +399,14 @@ extension ReplayContext {
+             updatePeerChatInclusionWithMinTimestamp(transaction: transaction, id: id.peerId, minTimestamp: message.timestamp, forceRootGroupIfNotExists: false)
+         }
+         var resourceIds: [MediaResourceId] = []
++        NagramiXMessageArchive.forPostbox(postbox)?.archiveMessageRangeBeforeDeletion(transaction: transaction, peerId: id.peerId, namespace: id.namespace, minId: 1, maxId: id.id, deletedAt: Int32(CFAbsoluteTimeGetCurrent() + kCFAbsoluteTimeIntervalSince1970))
++        NagramiXMessageArchive.forPostbox(postbox)?.archiveServerDeletion(upToMessageId: id, deletedAt: Int32(CFAbsoluteTimeGetCurrent() + kCFAbsoluteTimeIntervalSince1970))
+         transaction.deleteMessagesInRange(peerId: id.peerId, namespace: id.namespace, minId: 1, maxId: id.id, forEachMedia: { media in
+             addMessageMediaResourceIdsToRemove(media: media, resourceIds: &resourceIds)
+         })
+-        if !resourceIds.isEmpty {
+-            let _ = mediaBox.removeCachedResources(Array(Set(resourceIds)), force: true).start()
++        let removableResourceIds = NagramiXMessageArchive.forPostbox(postbox)?.cacheResourcesToRemove(Array(Set(resourceIds))) ?? Array(Set(resourceIds))
++        if !removableResourceIds.isEmpty {
++            let _ = mediaBox.removeCachedResources(removableResourceIds, force: true).start()
+         }
+     }
+     
+@@ -369,6 +419,8 @@ extension ReplayContext {
+                 return current
+             })
+ 
++            NagramiXMessageArchive.forPostbox(postbox)?.recordIncomingEdit(previousMessage: previousMessage, replacementMessage: message, peers: peers, receivedAt: Int32(CFAbsoluteTimeGetCurrent() + kCFAbsoluteTimeIntervalSince1970))
++
+             if let message = locallyRenderedMessage(message: message, peers: peers) {
+                 generatedEvent = reactionGeneratedEvent(previousMessage.reactionsAttribute, message.reactionsAttribute, message: message, transaction: transaction)
+             }
+@@ -559,6 +611,7 @@ extension ReplayContext {
+     }
+     
+     func applyUpdateAudioTranscription(_ messageId: MessageId, _ id: Int64, _ isPending: Bool, _ text: String) {
++        NagramiXMessageArchive.forPostbox(postbox)?.retainTelegramTranscription(id: messageId, attribute: AudioTranscriptionMessageAttribute(id: id, text: text, isPending: isPending, didRate: false, error: nil))
+         transaction.updateMessage(messageId, update: { currentMessage in
+             var attributes = currentMessage.attributes
+             var found = false
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Resources/NagramiXResourceAccess.swift b/submodules/TelegramCore/Sources/TelegramEngine/Resources/NagramiXResourceAccess.swift
+index 3c5d70dd00c286be19176f9c0e6eb76af31b5e9d..528b953cfe336ab1406f17237efc8ec4d6197c9c 100644
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Resources/NagramiXResourceAccess.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Resources/NagramiXResourceAccess.swift
+@@ -7,3 +7,11 @@ public func nagramiXEnsureDownloadedNotificationSounds(account: Account) -> Sign
+ public func nagramiXRefreshNotificationSounds(account: Account) -> Signal<Never, NoError> {
+     return refreshNotificationSoundList(postbox: account.postbox, network: account.network)
+ }
++
++public func nagramiXKeepMediaResource(account: Account, resource: TelegramMediaResource) -> Disposable {
++    return account.postbox.mediaBox.keepResource(id: resource.id).start()
++}
++
++public func nagramiXMediaResourceData(account: Account, resource: TelegramMediaResource) -> Signal<EngineRawMediaResourceData, NoError> {
++    return account.postbox.mediaBox.resourceData(resource)
++}
+diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/TelegramUI/Sources/ChatController.swift
+index 1cb46f5c530cb44b566ebe82ffc81fc09f5a03cd..35d55bb4a69fe336c9df0b620bec47a45a976739 100644
+--- a/submodules/TelegramUI/Sources/ChatController.swift
++++ b/submodules/TelegramUI/Sources/ChatController.swift
+@@ -466,6 +466,10 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+     
+     public let canReadHistory = ValuePromise<Bool>(true, ignoreRepeated: true)
+     let nagramiXReadHistoryDisabled: Bool
++    var nagramiXVisibleForDeferredReactions = false
++    private let nagramiXReactionView = MetaDisposable()
++    private var nagramiXReactionIntents: [NagramiXDeferredReactionsStore.Intent] = []
++    private var nagramiXReactionConfirmation: (intent: NagramiXDeferredReactionsStore.Intent, sender: PeerId, alert: AlertScreen)?
+     public let hasBrowserOrAppInFront = Promise<Bool>(false)
+     
+     var canReadHistoryValue = false {
+@@ -6898,6 +6902,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+         } |> deliverOnMainQueue).startStrict(next: { [weak self] value in
+             if let strongSelf = self, strongSelf.canReadHistoryValue != value {
+                 strongSelf.canReadHistoryValue = value
++                strongSelf.nagramiXFlushDeferredReactionsIfActive()
+                 strongSelf.raiseToListen?.enabled = value
+             }
+         })
+@@ -6995,6 +7000,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+         self.editMessageDisposable.dispose()
+         self.editMessageErrorsDisposable.dispose()
+         self.loadEditDocumentDisposable.dispose()
++        self.nagramiXReactionView.dispose()
+         self.enqueueMediaMessageDisposable.dispose()
+         self.resolvePeerByNameDisposable?.dispose()
+         self.shareStatusDisposable?.dispose()
+@@ -7763,8 +7769,128 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+         }
+     }
+ 
++    func nagramiXUpdateMessageReactions(message: Message, reactions: [UpdateMessageReaction], isLarge: Bool, storeAsRecentlyUsed: Bool) {
++        if self.nagramiXReadHistoryDisabled && nagramiXCanProcessOrdinaryMessage(message) {
++            self.context.account.nagramiXMessageArchive.deferredReactions.stage(
++                message: message, threadId: self.chatLocation.threadId,
++                sendAsPeerId: self.presentationInterfaceState.currentSendAsPeerId,
++                reactions: reactions,
++                maxCount: self.presentationInterfaceState.isPremium ? Int(self.context.userLimits.maxReactionsPerMessage) : 1,
++                isLarge: isLarge, storeAsRecentlyUsed: storeAsRecentlyUsed
++            )
++        } else {
++            self.context.account.nagramiXMessageArchive.deferredReactions.discard(messageId: message.id)
++            let _ = updateMessageReactionsInteractively(account: self.context.account, messageIds: [message.id], reactions: reactions, isLarge: isLarge, storeAsRecentlyUsed: storeAsRecentlyUsed).startStandalone()
++        }
++    }
++
++    private var nagramiXDeferredReactionChatActive: Bool {
++        guard !self.nagramiXReadHistoryDisabled, self.nagramiXVisibleForDeferredReactions,
++              !self.isUpdatingChatLocationThread, self.canReadHistoryValue,
++              self.effectiveNavigationController?.topViewController === self,
++              case .standard(.default) = self.presentationInterfaceState.mode else { return false }
++        if let subject = self.subject {
++            if case .message = subject { return true }
++            return false
++        }
++        return true
++    }
++
++    func nagramiXFlushDeferredReactionsIfActive() {
++        let store = self.context.account.nagramiXMessageArchive.deferredReactions
++        let peerId = self.chatLocation.peerId
++        var pending: [NagramiXDeferredReactionsStore.Intent] = []
++        if let peerId, self.nagramiXDeferredReactionChatActive {
++            pending = store.pending(peerId: peerId, threadId: self.chatLocation.threadId)
++        }
++        if let confirmation = self.nagramiXReactionConfirmation, !pending.contains(confirmation.intent) {
++            self.nagramiXReactionConfirmation = nil
++            confirmation.alert.dismiss()
++        }
++        guard pending != self.nagramiXReactionIntents else { return }
++        self.nagramiXReactionIntents = pending
++        self.nagramiXReactionView.set(nil)
++        guard let peerId, !pending.isEmpty else { return }
++
++        let account = self.context.account
++        let messageKey = PostboxViewKey.messages(Set(pending.map(\.messageId)))
++        let peerKey = PostboxViewKey.cachedPeerDataWithMessages(peerId: peerId)
++        self.nagramiXReactionView.set((account.postbox.combinedView(keys: [messageKey, peerKey])
++        |> mapToSignal { view -> Signal<(Set<MessageId>, PeerId?, [PeerId: String]), NoError> in
++            let ids = Set((view.views[messageKey] as? MessagesView)?.messages.values
++                .filter(nagramiXCanProcessOrdinaryMessage).map(\.id) ?? [])
++            let channel = (view.views[peerKey] as? CachedPeerDataView)?.cachedPeerData as? CachedChannelData
++            guard peerId.namespace != Namespaces.Peer.CloudChannel || channel != nil else {
++                return .single((ids, nil, [:]))
++            }
++            let sender = channel?.sendAsPeerId ?? account.peerId
++            let previous = Set(pending.filter { ids.contains($0.messageId) && $0.senderId != sender }.map(\.senderId))
++            guard !previous.isEmpty else { return .single((ids, sender, [:])) }
++            return account.postbox.transaction { transaction in
++                var names: [PeerId: String] = [:]
++                for id in previous.union([sender]) {
++                    if let peer = transaction.getPeer(id) { names[id] = EnginePeer(peer).compactDisplayTitle }
++                }
++                return (ids, sender, names)
++            }
++        }
++        |> deliverOnMainQueue).startStrict(next: { [weak self] ids, sender, names in
++            guard let self, self.nagramiXDeferredReactionChatActive, self.nagramiXReactionIntents == pending else { return }
++            if let confirmation = self.nagramiXReactionConfirmation,
++               sender != confirmation.sender || !ids.contains(confirmation.intent.messageId) {
++                self.nagramiXReactionConfirmation = nil
++                confirmation.alert.dismiss()
++            }
++            guard let sender else { return }
++            let ready = pending.filter { ids.contains($0.messageId) }
++            for intent in ready where intent.senderId == sender {
++                store.enqueue(intent, account: account)
++            }
++            guard self.nagramiXReactionConfirmation == nil, let intent = ready.first(where: { $0.senderId != sender }) else { return }
++            let strings = self.presentationData.strings
++            let oldName = names[intent.senderId] ?? String(intent.senderId.toInt64())
++            let newName = names[sender] ?? String(sender.toInt64())
++            weak var presentedAlert: AlertScreen?
++            let resolve: (PeerId?) -> Void = { [weak self] approved in
++                guard let self, self.nagramiXDeferredReactionChatActive,
++                      let current = self.nagramiXReactionConfirmation, current.alert === presentedAlert,
++                      current.intent == intent, current.sender == sender else { return }
++                self.nagramiXReactionConfirmation = nil
++                store.resolveSender(for: intent, approvedSender: approved)
++            }
++            let alert = AlertScreen(
++                configuration: .init(dismissOnOutsideTap: false, allowInputInset: true),
++                title: strings.PeerInfo_AllowedReactions_Title,
++                text: strings.Conversation_SendMesageAs + "\n" + oldName + " → " + newName,
++                actions: [
++                    .init(title: strings.Common_Cancel, type: .generic, action: { resolve(nil) }),
++                    .init(title: strings.Common_OK, type: .default, action: { resolve(sender) })
++                ],
++                updatedPresentationData: self.updatedPresentationData
++            )
++            alert.dismissed = { [weak self, weak alert] _ in
++                guard let self, let alert, self.nagramiXReactionConfirmation?.alert === alert else { return }
++                self.nagramiXReactionConfirmation = nil
++                // An external dismissal leaves the decision pending for the next chat activation.
++                self.nagramiXReactionView.set(nil)
++                self.nagramiXReactionIntents = []
++            }
++            presentedAlert = alert
++            self.nagramiXReactionConfirmation = (intent, sender, alert)
++            self.present(alert, in: .window(.root))
++        }))
++    }
++
++    func nagramiXExplainPreviewPaidReactions() {
++        self.present(UndoOverlayController(presentationData: self.presentationData,
++            content: .info(title: nil, text: self.presentationData.strings.nagramiXPreviewPaidReactions,
++                timeout: nil, customUndoText: nil), action: { _ in return false }), in: .window(.root))
++    }
++
+     override public func viewDidAppear(_ animated: Bool) {
+         super.viewDidAppear(animated)
++        self.nagramiXVisibleForDeferredReactions = true
++        self.nagramiXFlushDeferredReactionsIfActive()
+         self.forwardSideListAppearance(.didAppear, animated: animated)
+         self.prewarmSideListPanel()
+         // The chat's unread counters are on screen again: asked again if it was away.
+@@ -8224,6 +8350,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+     
+     override public func viewWillDisappear(_ animated: Bool) {
+         super.viewWillDisappear(animated)
++        self.nagramiXVisibleForDeferredReactions = false
++        self.nagramiXFlushDeferredReactionsIfActive()
+         self.forwardSideListAppearance(.willDisappear, animated: animated)
+ 
+         self.walletTransferAnimationsVisible = false
+diff --git a/submodules/TelegramUI/Sources/ChatHistoryListNode.swift b/submodules/TelegramUI/Sources/ChatHistoryListNode.swift
+index 8ca5944c5ee6151c9c04f36dd308a5e86eeae41a..f57f3346a5a34f0befc7bb8c21112ef3fba30066 100644
+--- a/submodules/TelegramUI/Sources/ChatHistoryListNode.swift
++++ b/submodules/TelegramUI/Sources/ChatHistoryListNode.swift
+@@ -1,4 +1,7 @@
+ import Foundation
++import NagramiXCore
++import NagramiXTranscription
++import NagramiXMediaSettings
+ import UIKit
+ import SwiftSignalKit
+ import Display
+@@ -498,6 +501,13 @@ private struct ChatHistoryAnimatedEmojiConfiguration {
+ 
+ private var nextClientId: Int32 = 1
+ 
++// The dust snapshot must not keep a list cell alive or leave a cell reused
++// for an archived copy hidden after the original disappears from Postbox.
++private final class NagramiXDustHiddenMessageNode {
++    weak var node: ChatMessageItemView?
++    init(_ node: ChatMessageItemView) { self.node = node }
++}
++
+ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, ChatHistoryListNode {
+     /// Incoming messages arrived while the chat was open (not ones loaded with another window); true if one
+     /// of them is a sticker.
+@@ -629,6 +639,8 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+         }
+     }
+     
++    // Retained rows stay visible while a delete-for-me action can still be undone.
++    var nagramiXPendingRetainedDeletionIds: Set<EngineMessage.Id> = []
+     private let ignoreMessageIdsPromise = ValuePromise<Set<EngineMessage.Id>>(Set())
+     var ignoreMessageIds: Set<EngineMessage.Id> = Set() {
+         didSet {
+@@ -657,7 +669,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+     private let messageMentionProcessingManager = ChatMessageThrottledProcessingManager(delay: 0.2)
+     private let unseenReactionsProcessingManager = ChatMessageThrottledProcessingManager(delay: 0.2, submitInterval: 0.0)
+     private let extendedMediaProcessingManager = ChatMessageVisibleThrottledProcessingManager(interval: 5.0)
+-    private let translationProcessingManager = ChatMessageThrottledProcessingManager(submitInterval: 1.0)
++    private let translationProcessingManager = ChatMessageThrottledProcessingManager(delay: 0.25, submitInterval: 1.0)
+     private let refreshStoriesProcessingManager = ChatMessageThrottledProcessingManager()
+     private let factCheckProcessingManager = ChatMessageThrottledProcessingManager(submitInterval: 1.0)
+     private let inlineGroupCallsProcessingManager = ChatMessageThrottledProcessingManager(submitInterval: 1.0)
+@@ -1018,6 +1030,8 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+     
+     private let clientId: Atomic<Int32>
+     
++    private lazy var nagramiXAutomaticTranscription = NagramiXTranscriptionAutomatic(context: self.context)
++    private var nagramiXTranslationRefreshKey: String?
+     private var translationLang: (fromLang: String?, toLang: String)?
+     
+     private var allowDustEffect: Bool = true
+@@ -1475,7 +1489,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+             let overscrollActionDrag = strongSelf.overscrollActionDrag
+             strongSelf.overscrollActionDrag = nil
+             let expandProgress = strongSelf.currentOverscrollExpandProgress
+-            let firesOverscrollAction = strongSelf.offerNextChannelToRead && overscrollActionDrag?.firesOnRelease(expandProgress: expandProgress) == true
++            let firesOverscrollAction = strongSelf.offerNextChannelToRead && !NagramiXNextSwipeSettings.isDisabled() && overscrollActionDrag?.firesOnRelease(expandProgress: expandProgress) == true
+             if firesOverscrollAction {
+                 strongSelf.currentOverscrollExpandProgress = 0.0
+                 if let nextChannelToRead = strongSelf.nextChannelToRead {
+@@ -1557,6 +1571,8 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+         // selection drag scrolls the chat instead of selecting.
+         self.listView.scrollGestureHostView.addGestureRecognizer(selectionRecognizer)
+ 
++        self.nagramiXBindSingleSelection()
++
+         self.loadNextGenericReactionEffect(context: context)
+     }
+     
+@@ -1642,6 +1658,16 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+                 return
+             }
+             
++            if !NagramiXAdvertisingSettings.showAdvertising {
++                self.pendingDynamicAdMessages = []
++                self.pendingDynamicAdMessageInterval = nil
++                self.remainingDynamicAdMessageInterval = nil
++                self.remainingDynamicAdMessageDistance = nil
++                self.preloadAdPeerName = nil
++                self.preloadAdPeerDisposable.set(nil)
++                self.allAdMessages = (nil, [], self.allAdMessages.version + 1)
++                return
++            }
+             if let interPostInterval = interPostInterval {
+                 self.pendingDynamicAdMessages = messages
+                 self.pendingDynamicAdMessageInterval = Int(interPostInterval)
+@@ -1928,6 +1954,11 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+             }
+         }
+         
++        historyViewUpdate = combineLatest(historyViewUpdate, context.account.nagramiXMessageArchive.updates, context.account.nagramiXMessageArchive.deferredReactions.updates, context.account.nagramiXBlockedMessageFilter.updates)
++        |> map { update, _, _, _ in
++            return update
++        }
++
+         let previousView = self.previousView
+         let automaticDownloadNetworkType = context.account.networkType
+         |> map { type -> MediaAutoDownloadNetworkType in
+@@ -2122,6 +2153,26 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+         let translationState: Signal<ChatTranslationState?, NoError>
+         if let peerId = chatLocation.peerId, peerId.namespace != Namespaces.Peer.SecretChat && peerId != context.account.peerId && subject != .scheduledMessages {
+             translationState = chatTranslationState(context: context, peerId: peerId, threadId: self.chatLocation.threadId)
++            |> afterNext { [weak self] state in
++                Queue.mainQueue().async { [weak self] in
++                    guard let self else { return }
++                    let configuration = NagramiXTranslationSettings.current
++                    guard configuration.enabled, let state, state.isEnabled else { self.nagramiXTranslationRefreshKey = nil; return }
++                    let target = state.toLang ?? self.currentPresentationData.strings.baseLanguageCode
++                    let key = configuration.revision + ":" + target
++                    guard self.nagramiXTranslationRefreshKey != key else { return }
++                    self.nagramiXTranslationRefreshKey = key
++                    var ids: [EngineMessage.Id] = []
++                    self.forEachVisibleItemNode { node in
++                        guard let item = (node as? ChatMessageItemView)?.item else { return }
++                        switch item.content {
++                        case let .message(message, _, _, _, _): ids.append(message.id)
++                        case let .group(messages): ids.append(contentsOf: messages.map { $0.0.id })
++                        }
++                    }
++                    let _ = NagramiXTranslationRuntime.translate(context: context, messageIds: ids, target: target, chatSource: state.fromLang).startStandalone()
++                }
++            }
+         } else {
+             translationState = .single(nil)
+         }
+@@ -2480,7 +2531,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+                 )
+                 
+                 var translateToLanguage: (fromLang: String, toLang: String)?
+-                if let translationState, (isPremium || autoTranslate)  && translationState.isEnabled {
++                if let translationState, (NagramiXTranslationSettings.current.enabled || isPremium || autoTranslate) && translationState.isEnabled {
+                     var languageCode = translationState.toLang ?? chatPresentationData.strings.baseLanguageCode
+                     let rawSuffix = "-raw"
+                     if languageCode.hasSuffix(rawSuffix) {
+@@ -2563,17 +2614,32 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+                     historyAppearsCleared: historyAppearsCleared,
+                     skipViewOnceMedia: mode != .bubbles,
+                     pendingUnpinnedAllMessages: pendingUnpinnedAllMessages,
+-                    pendingRemovedMessages: pendingRemovedMessages,
++                    pendingRemovedMessages: pendingRemovedMessages.union(update.4),
+                     associatedData: associatedData,
+                     updatingMedia: updatingMedia,
+                     customChannelDiscussionReadState: customChannelDiscussionReadState,
+                     customThreadOutgoingReadState: customThreadOutgoingReadState,
+                     cachedData: data.cachedData,
+-                    adMessage: allAdMessages.fixed,
+-                    dynamicAdMessages: allAdMessages.opportunistic,
++                    adMessage: NagramiXAdvertisingSettings.showAdvertising ? allAdMessages.fixed : nil,
++                    dynamicAdMessages: NagramiXAdvertisingSettings.showAdvertising ? allAdMessages.opportunistic : [],
+                     isMusicPlaylist: isMusicPlaylist,
+                     pinToTopStableId: pinToTopStableId
+                 )
++                // Пропускаем целиком скрытое окно, чтобы не застрять перед более старой видимой историей.
++                if case .default = source, mode == .bubbles, NagramiXBlockedMessageFilter.enabled,
++                   view.earlierId != nil, !view.entries.isEmpty,
++                   view.entries.allSatisfy({ context.account.nagramiXBlockedMessageFilter.shouldHide($0.message, enabled: true) }),
++                   !filteredEntries.contains(where: { entry in
++                       switch entry { case .MessageEntry, .MessageGroupEntry: return true; default: return false }
++                   }), let firstEntry = view.entries.first {
++                    Queue.mainQueue().async { [weak self] in
++                        guard let self, self.chatHistoryLocationValue == update.2, NagramiXBlockedMessageFilter.enabled else { return }
++                        let location: ChatHistoryLocation = .Navigation(index: .message(firstEntry.message.index), anchorIndex: .message(firstEntry.message.index), count: historyMessageCount, highlight: false)
++                        if self.chatHistoryLocationValue?.content != location {
++                            self.chatHistoryLocationValue = ChatHistoryLocationInput(content: location, id: self.takeNextHistoryLocationId())
++                        }
++                    }
++                }
+                 let lastHeaderId = filteredEntries.last.flatMap { listMessageDateHeaderId(timestamp: $0.index.timestamp) } ?? 0
+                 let processedView = ChatHistoryView(originalView: view, filteredEntries: filteredEntries, associatedData: associatedData, lastHeaderId: lastHeaderId, id: id, locationInput: update.2, ignoreMessagesInTimestampRange: update.3, ignoreMessageIds: update.4)
+                 let previousValueAndVersion = previousView.swap((processedView, update.1, selectedMessages, allAdMessages.version))
+@@ -2869,9 +2935,10 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+     
+     private func beginReadHistoryManagement() {
+         let previousMaxIncomingMessageIndexByNamespace = Atomic<[MessageId.Namespace: MessageIndex]>(value: [:])
+-        let readHistory = combineLatest(self.maxVisibleIncomingMessageIndex.get(), self.canReadHistory.get())
++        let readHistory = combineLatest(self.maxVisibleIncomingMessageIndex.get(), self.canReadHistory.get(), nagramiXPrivacySettingsSignal())
++        var previousPrivateReading: Bool?
+         
+-        self.readHistoryDisposable.set((readHistory |> deliverOnMainQueue).startStrict(next: { [weak self] messageIndex, canRead in
++        self.readHistoryDisposable.set((readHistory |> deliverOnMainQueue).startStrict(next: { [weak self] messageIndex, canRead, privacy in
+             guard let strongSelf = self else {
+                 return
+             }
+@@ -2879,6 +2946,10 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+                 return
+             }
+             
++            if previousPrivateReading != privacy.hidesMessageReads {
++                previousPrivateReading = privacy.hidesMessageReads
++                let _ = previousMaxIncomingMessageIndexByNamespace.swap([:])
++            }
+             var apply = false
+             let _ = previousMaxIncomingMessageIndexByNamespace.modify { dict in
+                 let previousIndex = dict[messageIndex.id.namespace]
+@@ -3087,7 +3158,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+         }
+         // Bubble-free mode: the next channel is an island growing out of the input panel's glass, when the panel has
+         // glass to grow it from; otherwise, and with bubbles, the control below.
+-        if !self.currentPresentationData.chatBubbleCorners.bubbleMode, let offset = offset, offset < -0.1, self.offerNextChannelToRead, let chatControllerNode = self.controllerInteraction.chatControllerNode() as? ChatControllerNode, chatControllerNode.shouldAllowOverscrollActions, let inputPanelNode = chatControllerNode.inputPanelNode, self.updateOverscrollIsland(offset: offset, inputPanelNode: inputPanelNode) {
++        if !self.currentPresentationData.chatBubbleCorners.bubbleMode, let offset = offset, offset < -0.1, self.offerNextChannelToRead, !NagramiXNextSwipeSettings.isDisabled(), let chatControllerNode = self.controllerInteraction.chatControllerNode() as? ChatControllerNode, chatControllerNode.shouldAllowOverscrollActions, let inputPanelNode = chatControllerNode.inputPanelNode, self.updateOverscrollIsland(offset: offset, inputPanelNode: inputPanelNode) {
+             if let overscrollView = self.overscrollView {
+                 self.overscrollView = nil
+                 overscrollView.removeFromSuperview()
+@@ -3103,7 +3174,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+             }
+             self.dismissOverscrollIsland(animated: true)
+         }
+-        if let offset = offset, offset < -0.1, self.offerNextChannelToRead, let chatControllerNode = self.controllerInteraction.chatControllerNode() as? ChatControllerNode, chatControllerNode.shouldAllowOverscrollActions {
++        if let offset = offset, offset < -0.1, self.offerNextChannelToRead, !NagramiXNextSwipeSettings.isDisabled(), let chatControllerNode = self.controllerInteraction.chatControllerNode() as? ChatControllerNode, chatControllerNode.shouldAllowOverscrollActions {
+             let overscrollView: ComponentHostView<Empty>
+             if let current = self.overscrollView {
+                 overscrollView = current
+@@ -3273,6 +3344,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+     }
+     
+     private func maybeInsertPendingAdMessage(historyView: ChatHistoryView, toLaterRange: (Int, Int), toEarlierRange: (Int, Int)) {
++        guard NagramiXAdvertisingSettings.showAdvertising else { return }
+         if self.pendingDynamicAdMessages.isEmpty {
+             return
+         }
+@@ -3386,6 +3458,17 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+     
+     private func processDisplayedItemRangeChanged(displayedRange: ListViewDisplayedItemRange, transactionState: ChatHistoryTransactionOpaqueState) {
+         let historyView = transactionState.historyView
++        var transcriptionIds: [MessageId] = []
++        if self.subject != .scheduledMessages, let visible = displayedRange.visibleRange {
++            let lower = max(0, historyView.filteredEntries.count - 1 - visible.lastIndex)
++            let upper = min(historyView.filteredEntries.count - 1, historyView.filteredEntries.count - 1 - visible.firstIndex)
++            if lower <= upper {
++                for index in lower ... upper {
++                    if case let .MessageEntry(message, presentation, _, _, _, _) = historyView.filteredEntries[index], !presentation.isPreview, NagramiXTranscriptionRuntime.file(message) != nil { transcriptionIds.append(message.id) }
++                }
++            }
++        }
++        self.nagramiXAutomaticTranscription.update(transcriptionIds)
+         var isTopReplyThreadMessageShownValue = false
+         var topVisibleMessageRange: ChatTopVisibleMessageRange?
+         let isLoading = historyView.originalView.isLoading
+@@ -3401,7 +3484,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+             var messageIdsToTranslate: [MessageId] = []
+             var messageIdsToFactCheck: [MessageId] = []
+             if let translateToLanguage {
+-                let extendedRange: Int = 2
++                let extendedRange: Int = 4
+                 var wideIndexRange = (historyView.filteredEntries.count - 1 - visible.lastIndex - extendedRange, historyView.filteredEntries.count - 1 - visible.firstIndex + extendedRange)
+                 wideIndexRange = (max(0, min(historyView.filteredEntries.count - 1, wideIndexRange.0)), max(0, min(historyView.filteredEntries.count - 1, wideIndexRange.1)))
+                 if wideIndexRange.0 > wideIndexRange.1 {
+@@ -3419,7 +3502,8 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+                             guard message.author?.id != self.context.account.peerId else {
+                                 continue
+                             }
+-                            if let translation = message.attributes.first(where: { $0 is TranslationMessageAttribute }) as? TranslationMessageAttribute, translation.toLang == translateToLanguage {
++                            if nagramiXInlineTranslationTarget(message) != nil { continue }
++                            if let translation = message.attributes.first(where: { $0 is TranslationMessageAttribute }) as? TranslationMessageAttribute, translation.toLang == translateToLanguage, NagramiXTranslationRuntime.hasTranslation(context: self.context, message: message, target: translateToLanguage) {
+                                 continue
+                             }
+                             if !message.text.isEmpty || message.richText != nil {
+@@ -3437,7 +3521,8 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+                                 guard message.author?.id != self.context.account.peerId else {
+                                     continue
+                                 }
+-                                if let translation = message.attributes.first(where: { $0 is TranslationMessageAttribute }) as? TranslationMessageAttribute, translation.toLang == translateToLanguage {
++                                if nagramiXInlineTranslationTarget(message) != nil { continue }
++                                if let translation = message.attributes.first(where: { $0 is TranslationMessageAttribute }) as? TranslationMessageAttribute, translation.toLang == translateToLanguage, NagramiXTranslationRuntime.hasTranslation(context: self.context, message: message, target: translateToLanguage) {
+                                     continue
+                                 }
+                                 if !message.text.isEmpty || message.richText != nil {
+@@ -4571,6 +4656,58 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+             }
+         }
+         
++        // A native -> local replacement changes stableId, but keeps the
++        // logical message ID and album key. It is still a displayed row.
++        var nagramiXExistingMessageIds = Set<EngineMessage.Id>()
++        var nagramiXArchivedMessageIds = Set<EngineMessage.Id>()
++        for entry in transition.historyView.filteredEntries {
++            switch entry {
++            case let .MessageEntry(message, _, _, _, _, _):
++                nagramiXExistingMessageIds.insert(message.id)
++                if message.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute }) {
++                    nagramiXArchivedMessageIds.insert(message.id)
++                }
++            case let .MessageGroupEntry(_, messages, _):
++                for value in messages {
++                    nagramiXExistingMessageIds.insert(value.0.id)
++                    if value.0.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute }) {
++                        nagramiXArchivedMessageIds.insert(value.0.id)
++                    }
++                }
++            default:
++                break
++            }
++        }
++        // The first deletion replaces a live message with an archived display
++        // copy. Animate its old snapshot, without deleting or hiding the row.
++        // An already archived row, initial load, edit, or stable-ID change is
++        // not a new deletion. Logical identity includes peer and namespace.
++        var nagramiXPreviousLiveMessageIds = Set<EngineMessage.Id>()
++        if let previousHistoryView = self.historyView {
++            for entry in previousHistoryView.filteredEntries {
++                switch entry {
++                case let .MessageEntry(message, _, _, _, _, _):
++                    if !message.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute }) {
++                        nagramiXPreviousLiveMessageIds.insert(message.id)
++                    }
++                case let .MessageGroupEntry(_, messages, _):
++                    for value in messages where !value.0.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute }) {
++                        nagramiXPreviousLiveMessageIds.insert(value.0.id)
++                    }
++                default:
++                    break
++                }
++            }
++        }
++        let nagramiXNewlyArchivedMessageIds = nagramiXArchivedMessageIds.intersection(nagramiXPreviousLiveMessageIds)
++        // Also handle a delayed archive update and non-animated transitions.
++        self.nagramiXRestoreRetainedDeletionNodes(existingMessageIds: nagramiXExistingMessageIds)
++        self.forEachItemNode { itemNode in
++            guard let itemNode = itemNode as? ChatMessageItemView, let item = itemNode.item,
++                  item.content.contains(where: { nagramiXExistingMessageIds.contains($0.0.id) }) else { return }
++            self.currentDeleteAnimationCorrelationIds.subtract(item.content.map { $0.0.stableId })
++        }
++
+         var expiredMessageStableIds = Set<UInt32>()
+         if let previousHistoryView = self.historyView, transition.options.contains(.AnimateInsertion) {
+             var existingStableIds = Set<UInt32>()
+@@ -4591,7 +4728,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+             for entry in previousHistoryView.filteredEntries {
+                 switch entry {
+                 case let .MessageEntry(message, _, _, _, _, _):
+-                    if !existingStableIds.contains(message.stableId) {
++                    if !existingStableIds.contains(message.stableId) && !nagramiXExistingMessageIds.contains(message.id) {
+                         if let autoremoveAttribute = message.autoremoveAttribute, let countdownBeginTime = autoremoveAttribute.countdownBeginTime {
+                             let exipiresAt = autoremoveExpiryTimestamp(countdownBeginTime: countdownBeginTime, timeout: autoremoveAttribute.timeout)
+                             if exipiresAt >= currentTimestamp - 1 {
+@@ -4604,7 +4741,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+                 case let .MessageGroupEntry(_, messages, _):
+                     var isRemoved = true
+                     inner: for message in messages {
+-                        if existingStableIds.contains(message.0.stableId) {
++                        if existingStableIds.contains(message.0.stableId) || nagramiXExistingMessageIds.contains(message.0.id) {
+                             isRemoved = false
+                             break inner
+                         }
+@@ -4652,9 +4789,16 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+         }
+         self.currentDeleteAnimationCorrelationIds.formUnion(expiredMessageStableIds)
+         
++        let deletionEffectEnabled = NagramiXDeletionEffectSettings.isEnabled()
++        if !deletionEffectEnabled {
++            self.currentDeleteAnimationCorrelationIds.removeAll()
++        }
+         var appliedDeleteAnimationCorrelationIds = Set<UInt32>()
+-        if !self.currentDeleteAnimationCorrelationIds.isEmpty && self.allowDustEffect {
++        if (!self.currentDeleteAnimationCorrelationIds.isEmpty || !nagramiXNewlyArchivedMessageIds.isEmpty) && self.allowDustEffect && deletionEffectEnabled {
+             var foundItemNodes: [ChatMessageItemView] = []
++            var foundItemNodeIds = Set<ObjectIdentifier>()
++            var nagramiXRetainedDustNodeIds = Set<ObjectIdentifier>()
++            var matchedDeleteAnimationCorrelationIds = Set<UInt32>()
+             self.forEachItemNode { itemNode in
+                 if let itemNode = itemNode as? ChatMessageItemView, let item = itemNode.item {
+                     for (message, _) in item.content {
+@@ -4664,10 +4808,17 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+                             }
+                         }
+                         
+-                        if self.currentDeleteAnimationCorrelationIds.contains(message.stableId) {
+-                            appliedDeleteAnimationCorrelationIds.insert(message.stableId)
++                        let nagramiXRetainedDeletion = nagramiXNewlyArchivedMessageIds.contains(message.id)
++                        if nagramiXRetainedDeletion || self.currentDeleteAnimationCorrelationIds.contains(message.stableId) {
++                            if nagramiXRetainedDeletion {
++                                nagramiXRetainedDustNodeIds.insert(ObjectIdentifier(itemNode))
++                            } else {
++                                matchedDeleteAnimationCorrelationIds.insert(message.stableId)
++                            }
+                             self.currentDeleteAnimationCorrelationIds.remove(message.stableId)
+-                            foundItemNodes.append(itemNode)
++                            if foundItemNodeIds.insert(ObjectIdentifier(itemNode)).inserted {
++                                foundItemNodes.append(itemNode)
++                            }
+                         }
+                     }
+                 }
+@@ -4698,15 +4849,26 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+                         }
+                         let itemFrame = itemNode.layer.convert(subFrame, to: dustEffectLayer)
+                         dustEffectLayer.addItem(frame: itemFrame, image: image)
++                        // First deletion burns only this snapshot. The local
++                        // copy keeps its native layout, 50% content opacity and
++                        // notice underneath; never hide it or reserve collapse.
++                        if nagramiXRetainedDustNodeIds.contains(ObjectIdentifier(itemNode)) {
++                            continue
++                        }
++                        // Reserve the 0.8s dust duration only for a real snapshot.
++                        // Failed snapshots use the native list collapse instead.
++                        if let item = itemNode.item {
++                            for (message, _) in item.content where matchedDeleteAnimationCorrelationIds.contains(message.stableId) {
++                                appliedDeleteAnimationCorrelationIds.insert(message.stableId)
++                            }
++                        }
++                        self.nagramiXDustHiddenMessageNodes[ObjectIdentifier(itemNode)] = NagramiXDustHiddenMessageNode(itemNode)
+                         itemNode.isHidden = true
+                     }
+                 }
+             } else {
+-                // The batch is not eligible for the dust effect (empty, or a found item is too tall to snapshot).
+-                // The ids were tentatively marked applied above, which would give them the custom 0.8s delete
+-                // duration (getCustomItemDeleteAnimationDuration) WITHOUT any dust — a slow, dust-less collapse
+-                // with the item never hidden. Drop them so they fall back to the default list delete animation.
+-                // They stay consumed from currentDeleteAnimationCorrelationIds, so they are not re-processed.
++                // Empty/too-tall batches keep the native list collapse. Their
++                // candidates were consumed, but no snapshot reserved a dust duration.
+                 appliedDeleteAnimationCorrelationIds.removeAll()
+             }
+         }
+@@ -5769,6 +5931,123 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+         return found
+     }
+     
++    private func nagramiXBindSingleSelection() {
++        let singleSelection = NagramiXMessageDragSelectionRecognizer(target: self, action: #selector(self.nagramiXSingleSelectionPan(_:)))
++        singleSelection.shouldBeginAt = { [weak self, weak singleSelection] point in
++            guard let self, let host = singleSelection?.view, self.isSelectionGestureEnabled,
++                  self.controllerInteraction.selectionState != nil else { return false }
++            let location = host.convert(point, to: self.listView.view)
++            // The history wrapper is rotated, while each message is upright.
++            // Mirror only the column test; row hit testing and edge scrolling stay in list space.
++            let columnX = self.rotated ? self.listView.view.bounds.maxX - location.x : location.x
++            let columnLocation = CGPoint(x: columnX, y: location.y)
++            return NagramiXMessageSelectionColumn.contains(columnLocation, leftInset: self.insets.left, topInset: self.insets.top, bottomInset: self.insets.bottom, height: self.frame.height)
++        }
++        let scrollHost = self.listView.scrollGestureHostView
++        for case let pan as UIPanGestureRecognizer in scrollHost.gestureRecognizers ?? [] where pan.minimumNumberOfTouches == 1 {
++            pan.require(toFail: singleSelection)
++        }
++        scrollHost.addGestureRecognizer(singleSelection)
++    }
++
++    private var nagramiXSingleSelection: NagramiXMessageDragSelection<MessageId, MessageIndex>?
++    private var nagramiXSingleSelectionView: (MessageHistoryView, Int32)?
++
++    private func nagramiXDragRows() -> [(MessageIndex, [MessageId])] {
++        guard let historyView = self.historyView else { return [] }
++        return historyView.filteredEntries.compactMap { entry in
++            let messages: [Message]
++            switch entry {
++            case let .MessageEntry(message, _, _, _, _, _): messages = [message]
++            case let .MessageGroupEntry(_, group, _): messages = group.map { $0.0 }
++            default: return nil
++            }
++            let ids = messages.filter { message in !message.media.contains { $0 is TelegramMediaAction } }.map { $0.id }
++            return ids.isEmpty ? nil : (entry.firstIndex, ids)
++        }
++    }
++
++    private func nagramiXCacheDragRows() {
++        guard let historyView = self.historyView else { return }
++        let token = (historyView.originalView, historyView.id)
++        if let previous = self.nagramiXSingleSelectionView, previous.0 === token.0 && previous.1 == token.1 { return }
++        self.nagramiXSingleSelection?.cache(self.nagramiXDragRows())
++        self.nagramiXSingleSelectionView = token
++    }
++
++    // The checkbox column also spans small gaps/date rows and very tall posts.
++    private func nagramiXDragMessages(at point: CGPoint) -> [Message]? {
++        if let messages = self.messagesAtPoint(point), !messages.isEmpty { return messages }
++        var nearest: (CGFloat, [Message])?
++        self.forEachVisibleMessageItemNode { node in
++            guard let item = node.item, let frame = self.listView.itemNodeFrame(node) else { return }
++            let messages: [Message]
++            switch item.content {
++            case let .message(message, _, _, _, _): messages = [message]
++            case let .group(group): messages = group.map { $0.0 }
++            }
++            let selectable = messages.filter { message in !message.media.contains { $0 is TelegramMediaAction } }
++            guard !selectable.isEmpty else { return }
++            let distance = max(frame.minY - point.y, point.y - frame.maxY, 0.0)
++            if nearest == nil || distance < nearest!.0 { nearest = (distance, selectable) }
++        }
++        return nearest?.1
++    }
++
++    private func nagramiXApplySingleSelection(at location: CGPoint) {
++        guard self.isSelectionGestureEnabled, self.controllerInteraction.selectionState != nil else {
++            self.nagramiXFinishSingleSelection()
++            return
++        }
++        self.nagramiXCacheDragRows()
++        guard let messages = self.nagramiXDragMessages(at: location), let first = messages.first else { return }
++        // A just-realized row can precede its next history-view delivery.
++        self.nagramiXSingleSelection?.cacheMissing(order: first.index, ids: messages.map { $0.id })
++        guard let change = self.nagramiXSingleSelection?.update(targetId: first.id, fallbackOrder: first.index) else { return }
++        if !change.remove.isEmpty { self.controllerInteraction.toggleMessagesSelection(Array(change.remove), false) }
++        if !change.add.isEmpty { self.controllerInteraction.toggleMessagesSelection(Array(change.add), true) }
++    }
++
++    private func nagramiXFinishSingleSelection() {
++        guard self.nagramiXSingleSelection != nil else { return }
++        self.nagramiXSingleSelection = nil
++        self.nagramiXSingleSelectionView = nil
++        self.selectionPanState = nil
++        self.selectionScrollDisplayLink = nil
++        self.selectionScrollActivationTimer?.invalidate()
++        self.selectionScrollActivationTimer = nil
++        self.selectionScrollDelta = nil
++        self.selectionLastLocation = nil
++        self.selectionScrollSkipUpdate = false
++    }
++
++    @objc private func nagramiXSingleSelectionPan(_ recognizer: NagramiXMessageDragSelectionRecognizer) {
++        let location = recognizer.location(in: self.listView.view)
++        switch recognizer.state {
++        case .began:
++            guard self.isSelectionGestureEnabled, let selection = self.controllerInteraction.selectionState,
++                  let host = recognizer.view,
++                  let messages = self.nagramiXDragMessages(at: host.convert(recognizer.initialPoint, to: self.listView.view)),
++                  let first = messages.first else { recognizer.state = .cancelled; return }
++            self.nagramiXSingleSelection = NagramiXMessageDragSelection(baseline: selection.selectedIds, anchorId: first.id, anchorOrder: first.index)
++            self.nagramiXSingleSelection?.cacheMissing(order: first.index, ids: messages.map { $0.id })
++            self.nagramiXSingleSelectionView = nil
++            self.nagramiXCacheDragRows()
++            self.selectionPanState = (true, first.id, [])
++            self.selectionLastLocation = location
++            self.handlePanSelection(location: location)
++        case .changed:
++            guard self.isSelectionGestureEnabled, self.controllerInteraction.selectionState != nil else {
++                self.nagramiXFinishSingleSelection(); recognizer.state = .cancelled; return
++            }
++            self.selectionLastLocation = location
++            self.handlePanSelection(location: location)
++        case .ended, .failed, .cancelled: self.nagramiXFinishSingleSelection()
++        case .possible: break
++        @unknown default: self.nagramiXFinishSingleSelection()
++        }
++    }
++
+     private var selectionPanState: (selecting: Bool, initialMessageId: MessageId, toggledMessageIds: [[MessageId]])?
+     private var selectionScrollActivationTimer: SwiftSignalKit.Timer?
+     private var selectionScrollDisplayLink: ConstantDisplayLinkAnimator?
+@@ -5779,6 +6058,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+         let location = recognizer.location(in: self.listView.view)
+         switch recognizer.state {
+             case .began:
++                self.nagramiXFinishSingleSelection()
+                 if let messages = self.messagesAtPoint(location), let message = messages.first {
+                     let selecting = !(self.controllerInteraction.selectionState?.selectedIds.contains(message.id) ?? false)
+                     self.selectionPanState = (selecting, message.id, [])
+@@ -5811,39 +6091,44 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+         }
+         
+         if let state = self.selectionPanState {
+-            if let messages = self.messagesAtPoint(location), let message = messages.first {
+-                if message.id == state.initialMessageId {
+-                    if !state.toggledMessageIds.isEmpty {
+-                        self.controllerInteraction.toggleMessagesSelection(state.toggledMessageIds.flatMap { $0 }, !state.selecting)
+-                        self.selectionPanState = (state.selecting, state.initialMessageId, [])
+-                    }
+-                } else if state.toggledMessageIds.last?.first != message.id {
+-                    var updatedToggledMessageIds: [[MessageId]] = []
+-                    var previouslyToggled = false
+-                    for i in (0 ..< state.toggledMessageIds.count) {
+-                        if let messageId = state.toggledMessageIds[i].first {
+-                            if messageId == message.id {
+-                                previouslyToggled = true
+-                                updatedToggledMessageIds = Array(state.toggledMessageIds.prefix(i + 1))
++            if self.nagramiXSingleSelection != nil {
++                self.nagramiXApplySingleSelection(at: location)
++                guard self.selectionPanState != nil else { return }
++            } else {
++                if let messages = self.messagesAtPoint(location), let message = messages.first {
++                    if message.id == state.initialMessageId {
++                        if !state.toggledMessageIds.isEmpty {
++                            self.controllerInteraction.toggleMessagesSelection(state.toggledMessageIds.flatMap { $0 }, !state.selecting)
++                            self.selectionPanState = (state.selecting, state.initialMessageId, [])
++                        }
++                    } else if state.toggledMessageIds.last?.first != message.id {
++                        var updatedToggledMessageIds: [[MessageId]] = []
++                        var previouslyToggled = false
++                        for i in (0 ..< state.toggledMessageIds.count) {
++                            if let messageId = state.toggledMessageIds[i].first {
++                                if messageId == message.id {
++                                    previouslyToggled = true
++                                    updatedToggledMessageIds = Array(state.toggledMessageIds.prefix(i + 1))
+                                 
+-                                let messageIdsToToggle = Array(state.toggledMessageIds.suffix(state.toggledMessageIds.count - i - 1)).flatMap { $0 }
+-                                self.controllerInteraction.toggleMessagesSelection(messageIdsToToggle, !state.selecting)
+-                                break
++                                    let messageIdsToToggle = Array(state.toggledMessageIds.suffix(state.toggledMessageIds.count - i - 1)).flatMap { $0 }
++                                    self.controllerInteraction.toggleMessagesSelection(messageIdsToToggle, !state.selecting)
++                                    break
++                                }
+                             }
+                         }
+-                    }
+                     
+-                    if !previouslyToggled {
+-                        updatedToggledMessageIds = state.toggledMessageIds
+-                        let isSelected = (self.controllerInteraction.selectionState?.selectedIds.contains(message.id) ?? false)
+-                        if state.selecting != isSelected {
+-                            let messageIds = messages.map { $0.id }
+-                            updatedToggledMessageIds.append(messageIds)
+-                            self.controllerInteraction.toggleMessagesSelection(messageIds, state.selecting)
++                        if !previouslyToggled {
++                            updatedToggledMessageIds = state.toggledMessageIds
++                            let isSelected = (self.controllerInteraction.selectionState?.selectedIds.contains(message.id) ?? false)
++                            if state.selecting != isSelected {
++                                let messageIds = messages.map { $0.id }
++                                updatedToggledMessageIds.append(messageIds)
++                                self.controllerInteraction.toggleMessagesSelection(messageIds, state.selecting)
++                            }
+                         }
+-                    }
+                     
+-                    self.selectionPanState = (state.selecting, state.initialMessageId, updatedToggledMessageIds)
++                        self.selectionPanState = (state.selecting, state.initialMessageId, updatedToggledMessageIds)
++                    }
+                 }
+             }
+         
+@@ -5928,6 +6213,23 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+         self.currentSendAnimationCorrelationIds = value
+     }
+     
++    private var nagramiXDustHiddenMessageNodes: [ObjectIdentifier: NagramiXDustHiddenMessageNode] = [:]
++
++    private func nagramiXRestoreRetainedDeletionNodes(existingMessageIds: Set<EngineMessage.Id>) {
++        for (key, value) in self.nagramiXDustHiddenMessageNodes {
++            guard let node = value.node else {
++                self.nagramiXDustHiddenMessageNodes.removeValue(forKey: key)
++                continue
++            }
++            guard let item = node.item, item.content.contains(where: { existingMessageIds.contains($0.0.id) }) else { continue }
++            // Only undo a visibility change owned by this dust path. Other
++            // hidden cells (gallery, preview, etc.) keep their native owner.
++            node.isHidden = false
++            self.currentDeleteAnimationCorrelationIds.subtract(item.content.map { $0.0.stableId })
++            self.nagramiXDustHiddenMessageNodes.removeValue(forKey: key)
++        }
++    }
++
+     private var currentDeleteAnimationCorrelationIds = Set<UInt32>()
+     func setCurrentDeleteAnimationCorrelationIds(_ value: Set<UInt32>) {
+         self.currentDeleteAnimationCorrelationIds = value

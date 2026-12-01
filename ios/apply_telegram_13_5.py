@@ -12,7 +12,10 @@ OVERLAY = Path(__file__).resolve().parent
 PORT = OVERLAY / 'upstream_13_5'
 PATCHES = ('mtproto-socket-streams.patch', 'editor-attachments.patch', 'client-components.patch',
            'branding-network.patch', 'chat-editor-integration.patch', 'interface-integration.patch',
-           'contacts-playback.patch', 'ordinary-archive.patch', 'chat-history-playback.patch')
+           'contacts-playback.patch', 'ordinary-archive.patch', 'chat-history-playback.patch',
+           'ordinary-message-processing.patch', 'stories-and-launch.patch', 'chat-state-integration.patch',
+           'gallery-integration.patch', 'voice-transcription-ui.patch',
+           'settings-screen-integration.patch', 'preview-reply-integration.patch')
 RETIRED_SETTING_LABELS = {key.encode() for key in json.loads((PORT / 'retired-settings.json').read_text())}
 
 

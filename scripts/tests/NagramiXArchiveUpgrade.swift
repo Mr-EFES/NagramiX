@@ -24,6 +24,16 @@ private struct StoreMessage {
     var attributes: [MessageAttribute] = []
     var media: [Media] = [Image()]
 }
+private struct EngineRawMessage {
+    let id: MessageId
+    let peers: [PeerId: Peer]
+    var flags: Set<StoreMessage.Flag> = []
+    var attributes: [MessageAttribute] = []
+    var media: [Media] = [Image()]
+    var containsSecretMedia = false
+    var isSelfExpiring = false
+    var minAutoremoveOrClearTimeout: Int32?
+}
 private struct LegacyRecord: Decodable {
     let originalViewOnce: Bool?
     let sourceWasTemporary: Bool?
@@ -55,11 +65,25 @@ private struct MediaStore {
     // IDENTIFIER
     // CONTENT
     // MESSAGE
+    // PROCESSING
 
     static func main() throws {
         let peer = PeerId(namespace: 1)
         let id = MessageId(peerId: peer)
         let peers = [peer: Peer()]
+        precondition(nagramiXCanProcessOrdinaryMessage(EngineRawMessage(id: id, peers: peers)))
+        precondition(!nagramiXCanProcessOrdinaryMessage(EngineRawMessage(id: id, peers: [:])))
+        precondition(!nagramiXCanProcessOrdinaryMessage(EngineRawMessage(id: id, peers: [peer: Peer(isCopyProtectionEnabled: true)])))
+        precondition(!nagramiXCanProcessOrdinaryMessage(EngineRawMessage(id: id, peers: peers, flags: [.CopyProtected])))
+        precondition(!nagramiXCanProcessOrdinaryMessage(EngineRawMessage(id: id, peers: peers, minAutoremoveOrClearTimeout: 1)))
+        precondition(!nagramiXCanProcessOrdinaryMessage(EngineRawMessage(id: id, peers: peers, containsSecretMedia: true)))
+        precondition(!nagramiXCanProcessOrdinaryMessage(EngineRawMessage(id: id, peers: peers, isSelfExpiring: true)))
+        for attribute: MessageAttribute in [EphemeralMessageAttribute(), EphemeralOutgoingMessageAttribute()] {
+            precondition(!nagramiXCanProcessOrdinaryMessage(EngineRawMessage(id: id, peers: peers, attributes: [attribute])))
+        }
+        for item: Media in [TelegramMediaExpiredContent(), TelegramMediaPaidContent()] {
+            precondition(!nagramiXCanProcessOrdinaryMessage(EngineRawMessage(id: id, peers: peers, media: [item])))
+        }
         precondition(accepts(StoreMessage(), id: id, peers: peers))
         precondition(!accepts(StoreMessage(), id: id, peers: [:]))
         precondition(!accepts(StoreMessage(), id: id, peers: [peer: Peer(isCopyProtectionEnabled: true)]))

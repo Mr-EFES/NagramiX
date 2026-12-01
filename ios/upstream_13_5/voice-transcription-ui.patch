@@ -1,0 +1,2112 @@
+diff --git a/submodules/AccountContext/Sources/NagramiXArchivedPlaybackAction.swift b/submodules/AccountContext/Sources/NagramiXArchivedPlaybackAction.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..cbbf0c861eb0753fe5bdf50e29a06507c348bedd
+--- /dev/null
++++ b/submodules/AccountContext/Sources/NagramiXArchivedPlaybackAction.swift
+@@ -0,0 +1,124 @@
++import Foundation
++import QuartzCore
++import SwiftSignalKit
++import TelegramCore
++
++/// A row's visual status can briefly describe a player that has already ended.
++/// Resolve the exact native voice playlist before toggling, otherwise open the
++/// supplied retained snapshot. No removed Postbox message lookup is required.
++public final class NagramiXArchivedPlaybackAction {
++    private let disposable = MetaDisposable()
++    private var generation: UInt64 = 0
++
++    public init() {
++    }
++
++    deinit {
++        self.disposable.dispose()
++    }
++
++    public func activate(context: AccountContext, message: EngineRawMessage, isCurrent: @escaping () -> Bool, openAt: ((Double) -> Void)? = nil, open: @escaping () -> Void) {
++        self.generation &+= 1
++        let generation = self.generation
++        let manager = context.sharedContext.mediaManager
++        guard let (playlistId, itemId) = peerMessagesMediaPlaylistAndItemId(EngineMessage(message), isRecentActions: false, isGlobalSearch: false, isDownloadList: false, isSavedMusic: false, isAttachMusic: false) else { return }
++        if message.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute }),
++           let file = message.media.compactMap({ $0 as? TelegramMediaFile }).first(where: { $0.isInstantVideo }) {
++            self.activateArchivedRound(context: context, message: message, file: file, playlistId: playlistId, itemId: itemId, generation: generation, isCurrent: isCurrent, openAt: openAt, open: open)
++            return
++        }
++        self.disposable.set((manager.filteredPlaylistState(
++            accountId: context.account.id,
++            playlistId: playlistId,
++            itemId: itemId,
++            type: .voice
++        )
++        |> take(1)
++        |> deliverOnMainQueue).start(next: { [weak self] state in
++            guard let self, self.generation == generation, isCurrent() else {
++                return
++            }
++            var ended = false
++            if let state, case .paused = state.status.status,
++               state.status.duration.isFinite, state.status.duration > 0.0,
++               state.status.timestamp.isFinite,
++               state.status.timestamp >= state.status.duration - 0.05 {
++                ended = true
++            }
++            if state != nil && !ended {
++                manager.playlistControl(.playback(.togglePlayPause), type: .voice)
++            } else {
++                open()
++            }
++        }))
++    }
++
++    // Loading is not evidence that this message has no player. The filtered API
++    // collapses that state to nil, which used to reopen the post and reset its
++    // playback/row size. Resolve the real native owner before issuing controls.
++    private func activateArchivedRound(context: AccountContext, message: EngineRawMessage, file: TelegramMediaFile, playlistId: SharedMediaPlaylistId, itemId: SharedMediaPlaylistItemId, generation: UInt64, isCurrent: @escaping () -> Bool, openAt: ((Double) -> Void)?, open: @escaping () -> Void) {
++        let manager = context.sharedContext.mediaManager
++        let accountId = context.account.id
++        self.disposable.set((manager.globalMediaPlayerState
++        |> filter { value in
++            if let (account, state, type) = value, account.id == accountId,
++               case .voice = type, case .loading = state {
++                return false
++            }
++            return true
++        }
++        |> timeout(0.5, queue: .mainQueue(), alternate: .single(nil))
++        |> take(1)
++        |> deliverOnMainQueue).start(next: { [weak self] value in
++            guard let self, self.generation == generation, isCurrent() else {
++                return
++            }
++            guard let (account, stateOrLoading, type) = value, account.id == accountId,
++                  case .voice = type, case let .state(state) = stateOrLoading,
++                  state.item.id.isEqual(to: itemId),
++                  state.playlistId.isEqual(to: playlistId) || state.playlistId.isEqual(to: PeerMessagesMediaPlaylistId.peer(message.id.peerId)),
++                  let data = state.item.playbackData, case .instantVideo = data.type,
++                  case let .telegramFile(reference, _, _) = data.source,
++                  reference.media.fileId == file.fileId else {
++                open()
++                return
++            }
++            var ended = false
++            if case .paused = state.status.status, state.status.duration.isFinite,
++               state.status.duration > 0.0, state.status.timestamp.isFinite,
++               state.status.timestamp >= state.status.duration - 0.05 {
++                ended = true
++            }
++            if reference.media.resource.id == file.resource.id {
++                if ended {
++                    // Restart the same native decoder, preserving its owner,
++                    // rate and geometry instead of constructing another player.
++                    manager.playlistControl(.seek(0.0), type: .voice)
++                    manager.playlistControl(.playback(.play), type: .voice)
++                } else {
++                    manager.playlistControl(.playback(.togglePlayPause), type: .voice)
++                }
++            } else if let openAt {
++                // A live message can become an independent local snapshot
++                // during playback. Migrate once, retaining its current time.
++                var position = state.status.timestamp
++                if case .playing = state.status.status,
++                   state.status.generationTimestamp.isFinite, state.status.generationTimestamp > 0.0,
++                   state.status.baseRate.isFinite, state.status.baseRate > 0.0 {
++                    position += max(0.0, CACurrentMediaTime() - state.status.generationTimestamp) * state.status.baseRate
++                }
++                let timestamp: Double
++                if ended || !position.isFinite {
++                    timestamp = 0.0
++                } else if state.status.duration.isFinite && state.status.duration > 0.0 {
++                    timestamp = min(state.status.duration, max(0.0, position))
++                } else {
++                    timestamp = max(0.0, position)
++                }
++                openAt(timestamp)
++            } else {
++                open()
++            }
++        }))
++    }
++}
+diff --git a/submodules/NagramiXTranscription/Sources/Runtime.swift b/submodules/NagramiXTranscription/Sources/Runtime.swift
+index 3df012cd396ffe44930865e578a0174c6fdb8079..f392045f1ed94a604ada211eff777f1951a0a21a 100644
+--- a/submodules/NagramiXTranscription/Sources/Runtime.swift
++++ b/submodules/NagramiXTranscription/Sources/Runtime.swift
+@@ -122,7 +122,7 @@ public enum NagramiXTranscriptionRuntime {
+                 let current = NagramiXTranscriptionSettings.configuration(accountId: context.account.id.int64)
+                 guard current.enabled, current.provider == .telegram, current.revision == configuration.revision else { return .single(.failure(.cancelled)) }
+                 guard let message = messages.first else { return .single(.failure(.unavailableMedia)) }
+-                if Self.canUseTelegramFile(message) {
++                if Self.isArchivedVoice(message) {
+                     return Self.transcribe(context: context, messageId: messageId, forceRefresh: true)
+                 }
+                 guard Self.canUseTelegram(message) else { return .single(.failure(.unavailableMedia)) }
+@@ -141,7 +141,7 @@ public enum NagramiXTranscriptionRuntime {
+     public static func handlesContext(_ message: EngineRawMessage, context: AccountContext? = nil) -> Bool {
+         let configuration = self.configuration(for: message, context: context)
+         return configuration.enabled && self.file(message) != nil
+-            && (configuration.provider != .telegram || self.canUseTelegram(message) || self.canUseTelegramFile(message))
++            && (configuration.provider != .telegram || self.canUseTelegram(message) || self.isArchivedVoice(message))
+     }
+ 
+     private static func configuration(for message: EngineRawMessage, context: AccountContext? = nil) -> NagramiXTranscriptionConfiguration {
+@@ -157,11 +157,11 @@ public enum NagramiXTranscriptionRuntime {
+         return message.media.compactMap { $0 as? TelegramMediaFile }.first { $0.isVoice || $0.isInstantVideo }
+     }
+     public static func showsRetainedTranscriptionButton(_ message: EngineRawMessage, isPreview: Bool) -> Bool {
+-        return !isPreview && self.canUseTelegramFile(message) && (self.requestsEnabled || self.hasReadyTranscript(message))
++        return !isPreview && self.isArchivedVoice(message) && (self.requestsEnabled || self.hasReadyTranscript(message))
+     }
+ 
+     public static func hasArchivedTranscript(_ message: EngineRawMessage, context: AccountContext? = nil, expanded: Bool = false) -> Bool {
+-        guard self.canUseTelegramFile(message), self.hasReadyTranscript(message) else { return false }
++        guard self.isArchivedVoice(message), self.hasReadyTranscript(message) else { return false }
+         // A saved archive result remains readable across provider, model and language changes.
+         if expanded || message.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute }) { return true }
+         // Imported Telegram transcripts have no local provider stamp and remain readable.
+@@ -175,14 +175,14 @@ public enum NagramiXTranscriptionRuntime {
+             && message.id.peerId.namespace != Namespaces.Peer.SecretChat
+             && self.file(message) != nil && !message.attributes.contains { $0 is NagramiXArchivedMessageAttribute }
+     }
+-    private static func canUseTelegramFile(_ message: EngineRawMessage) -> Bool {
++    public static func isArchivedVoice(_ message: EngineRawMessage) -> Bool {
+         // A global Premium preference must not export decrypted secret-chat audio.
+         return self.file(message) != nil
+             && message.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute })
+     }
+     public static func handles(_ message: EngineRawMessage, context: AccountContext? = nil) -> Bool {
+         let config = self.configuration(for: message, context: context)
+-        return config.enabled && self.file(message) != nil && (config.provider != .telegram || self.canUseTelegramFile(message))
++        return config.enabled && self.file(message) != nil && (config.provider != .telegram || self.isArchivedVoice(message))
+     }
+     private static func identity(_ file: TelegramMediaFile) -> String {
+         // Archive capture replaces the resource but preserves the Telegram file ID.
+@@ -214,7 +214,7 @@ public enum NagramiXTranscriptionRuntime {
+                     subscriber.putCompletion()
+                     return
+                 }
+-                let telegramFile = config.provider == .telegram && Self.canUseTelegramFile(message)
++                let telegramFile = config.provider == .telegram && Self.isArchivedVoice(message)
+                 guard config.enabled, config.provider != .telegram || telegramFile,
+                       !automatic || (!telegramFile && config.automatic && message.flags.contains(.Incoming)) else {
+                     subscriber.putNext(.failure(.disabled)); subscriber.putCompletion(); return
+@@ -272,7 +272,7 @@ public enum NagramiXTranscriptionRuntime {
+                                             }
+                                         }
+                                         if provider == .telegram {
+-                                            guard Self.canUseTelegramFile(message), !automatic else { completed(.failure(.unavailableMedia)); return }
++                                            guard Self.isArchivedVoice(message), !automatic else { completed(.failure(.unavailableMedia)); return }
+                                             Self.transcribeTelegramFile(context: context, message: message, media: media, config: config, token: token, completion: completed)
+                                         } else if provider == .apple {
+                                             // A fallback must not trigger a new permission prompt.
+@@ -320,17 +320,17 @@ public enum NagramiXTranscriptionRuntime {
+         token.add { finish(.failure(.cancelled)) }
+         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 120, execute: timeout)
+         DispatchQueue.global(qos: .utility).async {
+-            guard Self.valid(config, token, message: message, context: context), Self.canUseTelegramFile(message) else { finish(.failure(.cancelled)); return }
++            guard Self.valid(config, token, message: message, context: context), Self.isArchivedVoice(message) else { finish(.failure(.cancelled)); return }
+             bag.add((context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
+             |> take(1)
+             |> mapToSignal { peer -> Signal<Result<String, EngineAudioFileTranscriptionError>, NoError> in
+-                guard Self.valid(config, token, message: message, context: context), Self.canUseTelegramFile(message) else { return .single(.failure(.cancelled)) }
++                guard Self.valid(config, token, message: message, context: context), Self.isArchivedVoice(message) else { return .single(.failure(.cancelled)) }
+                 guard peer?.isPremium == true else { return .single(.failure(.premiumRequired)) }
+                 return context.engine.messages.nagramiXTranscribeAudioFile(path: media.audio.path, isAllowed: {
+-                    Self.valid(config, token, message: message, context: context) && Self.canUseTelegramFile(message)
++                    Self.valid(config, token, message: message, context: context) && Self.isArchivedVoice(message)
+                 })
+             }).start(next: { result in
+-                guard Self.valid(config, token, message: message, context: context), Self.canUseTelegramFile(message) else { finish(.failure(.cancelled)); return }
++                guard Self.valid(config, token, message: message, context: context), Self.isArchivedVoice(message) else { finish(.failure(.cancelled)); return }
+                 finish(result.mapError { error -> NagramiXTranscriptionFailure in
+                     switch error {
+                     case .cancelled: return .cancelled
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageAnimatedStickerItemNode/Sources/ChatMessageAnimatedStickerItemNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageAnimatedStickerItemNode/Sources/ChatMessageAnimatedStickerItemNode.swift
+index 6b2da6e4eda69150b73db60765c814f45abffb9d..fc0876d667ee48582a70d08793d5774d667bc1f2 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageAnimatedStickerItemNode/Sources/ChatMessageAnimatedStickerItemNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageAnimatedStickerItemNode/Sources/ChatMessageAnimatedStickerItemNode.swift
+@@ -1,4 +1,6 @@
+ import Foundation
++import NagramiXCore
++import NagramiXMediaSettings
+ import UIKit
+ import AVFoundation
+ import AsyncDisplayKit
+@@ -217,7 +219,7 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
+                 return false
+             }
+             let location = strongSelf.pressLocation(location)
+-            if !strongSelf.imageNode.frame.contains(location) {
++            if !(strongSelf.nagramiXWidePostFrame ?? strongSelf.imageNode.frame).contains(location) {
+                 return false
+             }
+             if let action = strongSelf.gestureRecognized(gesture: .tap, location: location, recognizer: nil) {
+@@ -851,14 +853,16 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
+                     }
+                 case .options:
+                     if let item = self.item {
+-                        item.controllerInteraction.openMessageContextMenu(item.message, false, self, self.imageNode.frame, nil, nil)
++                        item.controllerInteraction.openMessageContextMenu(item.message, false, self, self.nagramiXWidePostFrame ?? self.imageNode.frame, nil, nil)
+                     }
+             }
+         }
+     }
+         
+     override public func asyncLayout() -> (_ item: ChatMessageItem, _ params: ListViewItemLayoutParams, _ mergedTop: ChatMessageMerge, _ mergedBottom: ChatMessageMerge, _ dateHeaderAtBottom: ChatMessageHeaderSpec) -> (ListViewItemNodeLayout, (ListViewItemUpdateAnimation, ListViewItemApply, Bool) -> Void) {
+-        var displaySize = CGSize(width: 180.0, height: 180.0)
++        let mediaSettings = NagramiXMediaSettings.current
++        let stickerScale: CGFloat = self.telegramDice == nil ? CGFloat(mediaSettings.stickerScale) : 1.0
++        var displaySize = CGSize(width: 180.0 * stickerScale, height: 180.0 * stickerScale)
+         let telegramFile = self.telegramFile
+         let emojiFile = self.emojiFile
+         let telegramDice = self.telegramDice
+@@ -897,7 +901,7 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
+             var imageBottomPadding: CGFloat = 0.0
+             var imageHorizontalOffset: CGFloat = 0.0
+             if !(telegramFile?.videoThumbnails.isEmpty ?? true) {
+-                displaySize = CGSize(width: 240.0, height: 240.0)
++                displaySize = CGSize(width: 240.0 * stickerScale, height: 240.0 * stickerScale)
+                 imageVerticalInset = -20.0
+                 imageHorizontalOffset = 12.0
+             }
+@@ -995,6 +999,7 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
+             }
+             
+             // Without bubbles an incoming sticker lines up with the text column (less the image's transparent inset).
++            let nagramiXWidePost = nagramiXIsWideChannelPost(item: item, enabled: NagramiXTabSettings.current.wideChannelPosts)
+             let isBubbleless = item.bubbleStyle.isBubbleless
+             if isBubbleless {
+                 avatarInset = chatMessageBubblelessStickerInset(hasAvatarColumn: hasAvatar, edgeInset: layoutConstants.bubble.edgeInset, contentInsetLeft: layoutConstants.bubble.contentInsets.left, transparentInset: 0.0)
+@@ -1067,6 +1072,7 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
+                 needsShareButton = false
+             }
+             
++            if nagramiXWidePost { needsShareButton = false }
+             var isEmoji = false
+             if let _ = telegramDice {
+                 imageSize = displaySize
+@@ -1116,10 +1122,11 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
+                 
+                 let maximumContentWidth = floor(tmpWidth - layoutConstants.bubble.edgeInset - layoutConstants.bubble.edgeInset - layoutConstants.bubble.contentInsets.left - layoutConstants.bubble.contentInsets.right - avatarInset)
+ 
+-                let font = Font.regular(fontSizeForEmojiString(item.message.text))
++                let font = Font.regular(max(1.0, fontSizeForEmojiString(item.message.text) * stickerScale))
+                 let textColor = item.presentationData.theme.theme.list.itemPrimaryTextColor
+                 let attributedText = stringWithAppliedEntities(item.message.text, entities: item.message.textEntitiesAttribute?.entities ?? [], baseColor: textColor, linkColor: textColor, baseFont: font, linkFont: font, boldFont: font, italicFont: font, boldItalicFont: font, fixedFont: font, blockQuoteFont: font, message: item.message, adjustQuoteFontSize: true)
+-                textLayoutAndApply = textLayout(TextNodeLayoutArguments(attributedString: attributedText, backgroundColor: nil, maximumNumberOfLines: 0, truncationType: .end, constrainedSize: CGSize(width: maximumContentWidth, height: CGFloat.greatestFiniteMagnitude), alignment: .natural))
++                let nagramiXEmojiWidth = nagramiXWidePost ? nagramiXWideChannelPostColumn(width: params.width, leftInset: params.leftInset, rightInset: params.rightInset, edgeInset: layoutConstants.bubble.edgeInset, contentLeft: layoutConstants.bubble.contentInsets.left, contentRight: layoutConstants.bubble.contentInsets.right, avatarInset: avatarInset, deliveryFailedInset: deliveryFailedInset, selectionInset: item.content.isInSelection ? max(0.0, chatMessageSelectionContentOffset(incoming: incoming, bubbleMode: item.presentationData.chatBubbleCorners.bubbleMode)) : 0.0).width : maximumContentWidth
++                textLayoutAndApply = textLayout(TextNodeLayoutArguments(attributedString: attributedText, backgroundColor: nil, maximumNumberOfLines: 0, truncationType: .end, constrainedSize: CGSize(width: nagramiXEmojiWidth, height: CGFloat.greatestFiniteMagnitude), alignment: .natural))
+                 
+                 imageSize = CGSize(width: textLayoutAndApply!.0.size.width, height: textLayoutAndApply!.0.size.height)
+                 isEmoji = true
+@@ -1149,7 +1156,9 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
+             
+             var innerImageSize = imageSize
+             imageSize = CGSize(width: imageSize.width + imageInset * 2.0, height: imageSize.height + imageInset * 2.0)
++            let wideColumn: CGRect? = nagramiXWidePost ? nagramiXWideChannelPostColumn(width: params.width, leftInset: params.leftInset, rightInset: params.rightInset, edgeInset: layoutConstants.bubble.edgeInset, contentLeft: layoutConstants.bubble.contentInsets.left, contentRight: layoutConstants.bubble.contentInsets.right, avatarInset: avatarInset, deliveryFailedInset: deliveryFailedInset, selectionInset: item.content.isInSelection ? max(0.0, chatMessageSelectionContentOffset(incoming: incoming, bubbleMode: item.presentationData.chatBubbleCorners.bubbleMode)) : 0.0) : nil
+             var imageFrame = CGRect(origin: CGPoint(x: 0.0 + (incoming ? (params.leftInset + layoutConstants.bubble.edgeInset + avatarInset + layoutConstants.bubble.contentInsets.left) : (params.width - params.rightInset - imageSize.width - layoutConstants.bubble.edgeInset - layoutConstants.bubble.contentInsets.left - deliveryFailedInset - imageHorizontalOffset)), y: imageVerticalInset + imageTopPadding), size: CGSize(width: imageSize.width, height: imageSize.height))
++            if let column = wideColumn, !incoming { imageFrame.origin.x = min(imageFrame.minX, column.maxX - imageFrame.width) }
+             if isEmoji {
+                 innerImageSize = imageSize
+             }
+@@ -1160,14 +1169,14 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
+             
+             let statusType: ChatMessageDateAndStatusType
+             if item.message.effectivelyIncoming(item.context.account.peerId) {
+-                statusType = .FreeIncoming
++                statusType = nagramiXWidePost && item.presentationData.chatBubbleCorners.bubbleMode ? .BubbleIncoming : .FreeIncoming
+             } else {
+                 if isFailed {
+-                    statusType = .FreeOutgoing(.Failed)
++                    statusType = nagramiXWidePost && item.presentationData.chatBubbleCorners.bubbleMode ? .BubbleOutgoing(.Failed) : .FreeOutgoing(.Failed)
+                 } else if item.message.flags.isSending && !item.message.isSentOrAcknowledged {
+-                    statusType = .FreeOutgoing(.Sending)
++                    statusType = nagramiXWidePost && item.presentationData.chatBubbleCorners.bubbleMode ? .BubbleOutgoing(.Sending) : .FreeOutgoing(.Sending)
+                 } else {
+-                    statusType = .FreeOutgoing(.Sent(read: item.read))
++                    statusType = nagramiXWidePost && item.presentationData.chatBubbleCorners.bubbleMode ? .BubbleOutgoing(.Sent(read: item.read)) : .FreeOutgoing(.Sent(read: item.read))
+                 }
+             }
+             
+@@ -1230,7 +1239,8 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
+                 presentationData: item.presentationData,
+                 edited: edited,
+                 impressionCount: viewCount,
+-                dateText: dateText,
++                dateText: (mediaSettings.showStickerTime || telegramDice != nil) ? dateText : "",
++                dateTextForHeight: (mediaSettings.showStickerTime || telegramDice != nil) ? nil : dateText,
+                 type: statusType,
+                 layoutInput: .standalone(reactionSettings: shouldDisplayInlineDateReactions(message: EngineMessage(item.message), isPremium: item.associatedData.isPremium, forceInline: item.associatedData.forceInlineReactions) ? ChatMessageDateAndStatusNode.StandaloneReactionSettings() : nil),
+                 constrainedSize: CGSize(width: params.width, height: CGFloat.greatestFiniteMagnitude),
+@@ -1384,6 +1394,7 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
+                 }
+             }
+                         
++            if nagramiXWidePost { needsShareButton = false }
+             var updatedShareButtonNode: ChatMessageShareButton?
+             if needsShareButton {
+                 if let currentShareButtonNode = currentShareButtonNode {
+@@ -1429,13 +1440,13 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
+                 needsForwardBackground = true
+             }
+             
+-            let baseWidth = params.width - params.leftInset - params.rightInset
++            let baseWidth = wideColumn?.width ?? (params.width - params.leftInset - params.rightInset)
+             
+-            var maxContentWidth = imageSize.width
++            var maxContentWidth = wideColumn?.width ?? imageSize.width
+             var actionButtonsFinalize: ((CGFloat) -> (CGSize, (_ animation: ListViewItemUpdateAnimation) -> ChatMessageActionButtonsNode))?
+             if let replyMarkup = replyMarkup {
+                 let (minWidth, buttonsLayout) = actionButtonsLayout(item.context, item.presentationData.theme, item.presentationData.chatBubbleCorners, item.presentationData.strings, item.controllerInteraction.presentationContext.backgroundNode, replyMarkup, [:], EngineMessage(item.message), baseWidth)
+-                maxContentWidth = max(maxContentWidth, minWidth)
++                maxContentWidth = wideColumn?.width ?? max(maxContentWidth, minWidth)
+                 actionButtonsFinalize = buttonsLayout
+             } else if incoming, let attribute = item.message.attributes.first(where: { $0 is SuggestedPostMessageAttribute }) as? SuggestedPostMessageAttribute, attribute.state == nil {
+                 var canApprove = true
+@@ -1484,7 +1495,7 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
+                         flags: [],
+                         placeholder: nil
+                 ), customInfos, EngineMessage(item.message), baseWidth)
+-                maxContentWidth = max(maxContentWidth, minWidth)
++                maxContentWidth = wideColumn?.width ?? max(maxContentWidth, minWidth)
+                 actionButtonsFinalize = buttonsLayout
+             }
+             
+@@ -1494,7 +1505,7 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
+             }
+             
+             let reactions: ReactionsMessageAttribute
+-            if shouldDisplayInlineDateReactions(message: EngineMessage(item.message), isPremium: item.associatedData.isPremium, forceInline: item.associatedData.forceInlineReactions) {
++            if NagramiXTabSettings.hideReactionsEnabled || shouldDisplayInlineDateReactions(message: EngineMessage(item.message), isPremium: item.associatedData.isPremium, forceInline: item.associatedData.forceInlineReactions) {
+                 reactions = ReactionsMessageAttribute(canViewList: false, isTags: false, reactions: [], recentPeers: [], topPeers: [])
+             } else {
+                 reactions = mergedMessageReactions(attributes: item.message.attributes, isTags: item.message.areReactionsTags(accountPeerId: item.context.account.peerId)) ?? ReactionsMessageAttribute(canViewList: false, isTags: false, reactions: [], recentPeers: [], topPeers: [])
+@@ -1503,7 +1514,7 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
+             if !reactions.reactions.isEmpty {
+                 let totalInset = params.leftInset + layoutConstants.bubble.edgeInset * 2.0 + avatarInset + layoutConstants.bubble.contentInsets.left * 2.0 + params.rightInset
+                 
+-                let maxReactionsWidth = params.width - totalInset
++                let maxReactionsWidth = wideColumn?.width ?? (params.width - totalInset)
+                 let (minWidth, buttonsLayout) = reactionButtonsLayout(ChatMessageReactionButtonsNode.Arguments(
+                     context: item.context,
+                     presentationData: item.presentationData,
+@@ -1517,9 +1528,9 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
+                     isIncoming: item.message.effectivelyIncoming(item.context.account.peerId),
+                     constrainedWidth: maxReactionsWidth,
+                     centerAligned: false,
+-                    colorType: item.presentationData.chatBubbleCorners.bubbleMode ? .freeform : .incoming
++                    colorType: nagramiXWidePost || !item.presentationData.chatBubbleCorners.bubbleMode ? .incoming : .freeform
+                 ))
+-                maxContentWidth = max(maxContentWidth, minWidth)
++                maxContentWidth = wideColumn?.width ?? max(maxContentWidth, minWidth)
+                 reactionButtonsFinalize = buttonsLayout
+             }
+             
+@@ -1782,7 +1793,11 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
+                     
+                     animation.animator.updateFrame(layer: strongSelf.imageNode.layer, frame: updatedContentFrame, completion: nil)
+                     
+-                    strongSelf.contextSourceNode.contentRect = contextContentFrame
++                    let wideFrame = wideColumn.map { column in
++                        CGRect(x: column.minX - layoutConstants.bubble.contentInsets.left, y: 0.0, width: column.width + layoutConstants.bubble.contentInsets.left + layoutConstants.bubble.contentInsets.right, height: layoutSize.height)
++                    }
++                    strongSelf.updateNagramiXWidePostContainer(item: item, parent: strongSelf.contextSourceNode.contentNode, frame: wideFrame)
++                    strongSelf.contextSourceNode.contentRect = wideFrame.map { $0.union(contextContentFrame) } ?? contextContentFrame
+                     strongSelf.containerNode.targetNodeForActivationProgressContentRect = strongSelf.contextSourceNode.contentRect
+                     
+                     var animationNodeFrame = updatedContentFrame.insetBy(dx: imageInset, dy: imageInset)
+@@ -1856,7 +1871,7 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
+                         strongSelf.shareButtonNode = nil
+                     }
+                     
+-                    let dateAndStatusFrame = CGRect(origin: CGPoint(x: max(displayLeftInset, updatedImageFrame.maxX - dateAndStatusSize.width - 4.0), y: updatedImageFrame.maxY - dateAndStatusSize.height - 4.0 + imageBottomPadding), size: dateAndStatusSize)
++                    let dateAndStatusFrame = CGRect(origin: CGPoint(x: wideColumn.map { max($0.minX, $0.maxX - dateAndStatusSize.width) } ?? max(displayLeftInset, updatedImageFrame.maxX - dateAndStatusSize.width - 4.0), y: updatedImageFrame.maxY - dateAndStatusSize.height - 4.0 + imageBottomPadding), size: dateAndStatusSize)
+                     animation.animator.updateFrame(layer: strongSelf.dateAndStatusNode.layer, frame: dateAndStatusFrame, completion: nil)
+                     dateAndStatusApply(animation)
+                     if case .customChatContents = item.associatedData.subject {
+@@ -2059,7 +2074,7 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
+                     if let actionButtonsSizeAndApply = actionButtonsSizeAndApply {
+                         let actionButtonsNode = actionButtonsSizeAndApply.1(animation)
+                         let previousFrame = actionButtonsNode.frame
+-                        let actionButtonsFrame = CGRect(origin: CGPoint(x: imageFrame.minX, y: imageFrame.maxY + imageVerticalInset + imageBottomPadding), size: actionButtonsSizeAndApply.0)
++                        let actionButtonsFrame = CGRect(origin: CGPoint(x: wideColumn?.minX ?? imageFrame.minX, y: imageFrame.maxY + imageVerticalInset + imageBottomPadding), size: actionButtonsSizeAndApply.0)
+                         actionButtonsNode.frame = actionButtonsFrame
+                         if actionButtonsNode !== strongSelf.actionButtonsNode {
+                             strongSelf.actionButtonsNode = actionButtonsNode
+@@ -2096,7 +2111,7 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
+                     
+                     if let reactionButtonsSizeAndApply = reactionButtonsSizeAndApply {
+                         let reactionButtonsNode = reactionButtonsSizeAndApply.1(animation)
+-                        var reactionButtonsFrame = CGRect(origin: CGPoint(x: imageFrame.minX, y: imageFrame.maxY + imageVerticalInset + imageBottomPadding), size: reactionButtonsSizeAndApply.0)
++                        var reactionButtonsFrame = CGRect(origin: CGPoint(x: wideColumn?.minX ?? imageFrame.minX, y: imageFrame.maxY + imageVerticalInset + imageBottomPadding), size: reactionButtonsSizeAndApply.0)
+                         if !incoming {
+                             reactionButtonsFrame.origin.x = imageFrame.maxX - reactionButtonsSizeAndApply.0.width
+                         }
+@@ -2208,6 +2223,9 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
+                     case let .optionalAction(f):
+                         f()
+                     case let .openContextMenu(openContextMenu):
++                        if case .doubleTap = gesture, item.controllerInteraction.nagramiXEditMessageOnDoubleTap(openContextMenu.tapMessage) {
++                            return
++                        }
+                         if canAddMessageReactions(message: EngineMessage(item.message)) {
+                             item.controllerInteraction.updateMessageReaction(item.message, .default, false, nil)
+                         } else {
+@@ -2217,6 +2235,9 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
+                 } else if case .tap = gesture {
+                     item.controllerInteraction.clickThroughMessage(self.view, location)
+                 } else if case .doubleTap = gesture {
++                    if item.controllerInteraction.nagramiXEditMessageOnDoubleTap(item.message) {
++                        return
++                    }
+                     if canAddMessageReactions(message: EngineMessage(item.message)) {
+                         item.controllerInteraction.updateMessageReaction(item.message, .default, false, nil)
+                     }
+@@ -2758,8 +2779,8 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
+             }
+             return nil
+         case .longTap, .doubleTap, .secondaryTap:
+-            if let item = self.item, self.imageNode.frame.contains(location) {
+-                return .openContextMenu(InternalBubbleTapAction.OpenContextMenu(tapMessage: item.message, selectAll: false, subFrame: self.imageNode.frame))
++            if let item = self.item, (self.nagramiXWidePostFrame ?? self.imageNode.frame).contains(location) {
++                return .openContextMenu(InternalBubbleTapAction.OpenContextMenu(tapMessage: item.message, selectAll: false, subFrame: self.nagramiXWidePostFrame ?? self.imageNode.frame))
+             }
+         case .hold:
+             break
+@@ -3400,7 +3421,7 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
+         guard let item = self.item else {
+             return
+         }
+-        item.controllerInteraction.openMessageContextMenu(item.message, false, self, self.imageNode.frame, nil, nil)
++        item.controllerInteraction.openMessageContextMenu(item.message, false, self, self.nagramiXWidePostFrame ?? self.imageNode.frame, nil, nil)
+     }
+     
+     override public func targetReactionView(value: MessageReaction.Reaction) -> UIView? {
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift
+index 6013f52575888b23cd4854b22a2275c8dd945021..c1ea6d5fd53160d082cc29c70f2a577a59fdbed3 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift
+@@ -9,6 +9,7 @@ import TelegramPresentationData
+ import TelegramUIPreferences
+ import TextFormat
+ import AccountContext
++import NagramiXCore
+ import TemporaryCachedPeerDataManager
+ import LocalizedPeerData
+ import ContextUI
+@@ -90,6 +91,41 @@ import AvatarNode
+ import ChatMessageSuggestedPostInfoNode
+ import PremiumAlertController
+ 
++private func nagramiXBubbleCanHaveSelection(_ item: ChatMessageItem) -> Bool {
++    var canHaveSelection = true
++    switch item.content {
++        case let .message(message, _, _, _, _):
++            for media in message.media {
++                if let action = media as? TelegramMediaAction {
++                    if case .phoneCall = action.action {
++                    } else if case .conferenceCall = action.action {
++                    } else {
++                        canHaveSelection = false
++                        break
++                    }
++                } else if media is TelegramMediaExpiredContent {
++                    canHaveSelection = false
++                }
++            }
++            if message.adAttribute != nil {
++                canHaveSelection = false
++            }
++        default:
++            break
++    }
++    if case let .replyThread(replyThreadMessage) = item.chatLocation, replyThreadMessage.effectiveTopId == item.message.id {
++        canHaveSelection = false
++    }
++    return canHaveSelection
++}
++
++private func nagramiXBubbleSelectionWidthInset(item: ChatMessageItem, incoming: Bool, hasBubble: Bool) -> CGFloat {
++    guard hasBubble, item.content.isInSelection, nagramiXBubbleCanHaveSelection(item) else { return 0.0 }
++    // Reserve the exact native translation before measuring content. The
++    // normal width policy and safe-edge gap remain the reference in selection.
++    return max(0.0, chatMessageSelectionContentOffset(incoming: incoming, bubbleMode: item.presentationData.chatBubbleCorners.bubbleMode))
++}
++
+ /// Without bubbles, the time after the author's name (and a post's views after it), as offsets from the end of the name.
+ private struct BubblelessHeaderTime {
+     var dateSize: CGSize
+@@ -123,6 +159,26 @@ private final class ChatMessageBubbleClippingNode: ASDisplayNode {
+     }
+ }
+ 
++private func nagramiXWideChannelMosaicLayout(maxSize: CGSize, itemSizes: [CGSize], fillWidth: Bool) -> ([(CGRect, MosaicItemPosition)], CGSize) {
++    let nativeLayout = chatMessageBubbleMosaicLayout(maxSize: maxSize, itemSizes: itemSizes, fillWidth: fillWidth)
++    guard fillWidth, maxSize.width.isFinite, maxSize.width > 0.0, !nativeLayout.0.isEmpty else {
++        return nativeLayout
++    }
++    // Native layouts can retain a narrower column (notably portrait albums),
++    // or exceed the budget by rounding. Keep their rows, ordering, corner flags
++    // and relative geometry; fit the complete mosaic uniformly to this post.
++    let nativeWidth = nativeLayout.0.reduce(CGFloat(0.0), { max($0, $1.0.maxX) })
++    let nativeHeight = nativeLayout.0.reduce(CGFloat(0.0), { max($0, $1.0.maxY) })
++    guard nativeWidth.isFinite, nativeWidth > 0.0, nativeHeight.isFinite, nativeHeight > 0.0 else {
++        return nativeLayout
++    }
++    let scale = maxSize.width / nativeWidth
++    let frames = nativeLayout.0.map { frame, position -> (CGRect, MosaicItemPosition) in
++        return (CGRect(x: frame.minX * scale, y: frame.minY * scale, width: frame.width * scale, height: frame.height * scale), position)
++    }
++    return (frames, CGSize(width: maxSize.width, height: nativeHeight * scale))
++}
++
+ private func contentNodeMessagesAndClassesForItem(_ item: ChatMessageItem) -> ([(Message, AnyClass, ChatMessageEntryAttributes, BubbleItemAttributes)], Bool, Bool, Bool) {
+     var result: [(Message, AnyClass, ChatMessageEntryAttributes, BubbleItemAttributes)] = []
+     var skipText = false
+@@ -515,7 +571,7 @@ private func contentNodeMessagesAndClassesForItem(_ item: ChatMessageItem) -> ([
+         }
+     }
+     
+-    if !reactionsAreInline && !hideAllAdditionalInfo, let reactionsAttribute = mergedMessageReactions(attributes: firstMessage.attributes, isTags: firstMessage.areReactionsTags(accountPeerId: item.context.account.peerId)), !reactionsAttribute.reactions.isEmpty {
++    if !NagramiXTabSettings.hideReactionsEnabled && !reactionsAreInline && !hideAllAdditionalInfo, let reactionsAttribute = mergedMessageReactions(attributes: firstMessage.attributes, isTags: firstMessage.areReactionsTags(accountPeerId: item.context.account.peerId)), !reactionsAttribute.reactions.isEmpty {
+         if result.last?.1 == ChatMessageTextBubbleContentNode.self {
+         } else if item.bubbleStyle == .bubblelessCard && result.last?.1 != ChatMessageCommentFooterContentNode.self {
+             // Without bubbles a card keeps its reactions under its outline, as a message without a card does.
+@@ -896,6 +952,17 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+     }
+ 
+     private var mosaicStatusNode: ChatMessageDateAndStatusNode?
++    private var nagramiXDeletedStatusNode: ImmediateTextNode?
++
++    private var nagramiXArchivedVoiceBodyMenuEnabled: Bool {
++        guard self.selectionNode == nil, let item = self.item, item.controllerInteraction.tapMessage == nil else {
++            return false
++        }
++        return item.message.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute })
++            && item.message.media.contains(where: { ($0 as? TelegramMediaFile)?.isVoice == true })
++    }
++    private var nagramiXDeletedStatusIconNode: ASImageNode?
++    private var nagramiXOriginalClippingGroupOpacity: Bool?
+     private var actionButtonsNode: ChatMessageActionButtonsNode?
+     private var reactionButtonsNode: ChatMessageReactionButtonsNode?
+     
+@@ -1554,6 +1621,9 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+                     return .fail
+                 }
+                 
++                if strongSelf.nagramiXArchivedVoiceBodyMenuEnabled && strongSelf.pressFrame().contains(point) {
++                    return .waitForSingleTap
++                }
+                 if !strongSelf.pressFrame().contains(point) {
+                     return .waitForDoubleTap
+                 }
+@@ -1893,6 +1963,18 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+         
+         var allowFullWidth = false
+         let chatLocationPeerId: PeerId = item.chatLocation.peerId ?? item.content.firstMessage.id.peerId
++        let nagramiXArchivedMessage = firstMessage.nagramiXShowsArchiveNotice
++        let nagramiXWideChannelPost: Bool
++        if NagramiXTabSettings.current.wideChannelPosts,
++           case .peer = item.chatLocation,
++           let channel = firstMessage.peers[firstMessage.id.peerId] as? TelegramChannel,
++           case .broadcast = channel.info,
++           firstMessage.adAttribute == nil,
++           !isPreview {
++            nagramiXWideChannelPost = true
++        } else {
++            nagramiXWideChannelPost = false
++        }
+         
+         /*let isInlinePage = false
+         for attribute in item.message.attributes {
+@@ -2227,6 +2309,12 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+             needsShareButton = false
+         }
+ 
++        if nagramiXWideChannelPost {
++            needsShareButton = false
++            needsSummarizeButton = false
++            allowFullWidth = true
++        }
++
+         var tmpWidth: CGFloat
+         if allowFullWidth {
+             tmpWidth = baseWidth
+@@ -2250,6 +2338,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+         }
+         
+         tmpWidth -= deliveryFailedInset
++        tmpWidth -= nagramiXBubbleSelectionWidthInset(item: item, incoming: incoming, hasBubble: !bubbleStyle.isBubbleless)
+ 
+         var maximumContentWidth = floor(tmpWidth - layoutConstants.bubble.edgeInset * 3.0 - layoutConstants.bubble.contentInsets.left - layoutConstants.bubble.contentInsets.right - avatarInset)
+         if (needsShareButton && !isSidePanelOpen) {
+@@ -2317,8 +2406,15 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+                 break
+             }
+         }
++        if nagramiXWideChannelPost {
++            // Content-type branches above retain Telegram's special sizing in
++            // every other chat. A broadcast post deliberately receives the
++            // common adaptive width so forwarded content, polls, media,
++            // instant video and grouped content all start from one geometry.
++            maximumContentWidth = floor(tmpWidth - layoutConstants.bubble.edgeInset * 3.0 - layoutConstants.bubble.contentInsets.left - layoutConstants.bubble.contentInsets.right - avatarInset)
++        }
+         maximumContentWidth = max(0.0, maximumContentWidth)
+-        
++
+         var contentPropertiesAndPrepareLayouts: [(Message, Bool, ChatMessageEntryAttributes, BubbleItemAttributes, (_ item: ChatMessageBubbleContentItem, _ layoutConstants: ChatMessageItemLayoutConstants, _ preparePosition: ChatMessageBubblePreparePosition, _ messageSelection: Bool?, _ constrainedSize: CGSize, _ avatarInset: CGFloat) -> (ChatMessageBubbleContentProperties, CGSize?, CGFloat, (CGSize, ChatMessageBubbleContentPosition) -> (CGFloat, (CGFloat) -> (CGSize, (ListViewItemUpdateAnimation, Bool, ListViewItemApply?) -> Void))))] = []
+         var addedContentNodes: [(Message, Bool, ChatMessageBubbleContentNode, Int?)]?
+         for contentNodeItemValue in contentNodeMessagesAndClasses {
+@@ -2669,12 +2765,23 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+             
+             index += 1
+         }
+-        
++
++        if nagramiXWideChannelPost {
++            // Each content node reports its preferred maximum width during the
++            // preparation pass. Telegram normally intersects those values, so
++            // an intrinsically narrow photo can reduce the shared constraint
++            // for the following caption, forward/reply headers and footers.
++            // Wide channel posts instead keep the adaptive parent-derived
++            // constraint for the common finalization pass. Individual nodes
++            // still own aspect fitting/cropping and height calculation.
++            maximumNodeWidth = maximumContentWidth
++        }
++
+         let topNodeMergeStatus: ChatMessageBubbleMergeStatus = mergedTop.merged ? (incoming ? .Left : .Right) : .None(incoming ? .Incoming : .Outgoing)
+         var bottomNodeMergeStatus: ChatMessageBubbleMergeStatus = mergedBottom.merged ? (incoming ? .Left : .Right) : .None(incoming ? .Incoming : .Outgoing)
+         
+         let bubbleReactions: ReactionsMessageAttribute
+-        if needReactions || forceReactionsOutside {
++        if !NagramiXTabSettings.hideReactionsEnabled && (needReactions || forceReactionsOutside) {
+             bubbleReactions = mergedMessageReactions(attributes: item.message.attributes, isTags: item.message.areReactionsTags(accountPeerId: item.context.account.peerId)) ?? ReactionsMessageAttribute(canViewList: false, isTags: false, reactions: [], recentPeers: [], topPeers: [])
+         } else {
+             bubbleReactions = ReactionsMessageAttribute(canViewList: false, isTags: false, reactions: [], recentPeers: [], topPeers: [])
+@@ -2918,13 +3025,22 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+         var mosaicStatusSizeAndApply: (CGSize, (ListViewItemUpdateAnimation) -> ChatMessageDateAndStatusNode)?
+         
+         if let mosaicRange = mosaicRange {
+-            let maxSize = layoutConstants.image.maxDimensions.fittedToWidthOrSmaller(maximumContentWidth - layoutConstants.image.bubbleInsets.left - layoutConstants.image.bubbleInsets.right)
+-            let (innerFramesAndPositions, innerSize) = chatMessageBubbleMosaicLayout(maxSize: maxSize, itemSizes: contentPropertiesAndLayouts[mosaicRange].map { item in
++            let availableMosaicWidth = max(0.0, maximumContentWidth - layoutConstants.image.bubbleInsets.left - layoutConstants.image.bubbleInsets.right)
++            let maxSize: CGSize
++            if nagramiXWideChannelPost {
++                // Albums must receive the same adaptive width as the rest of
++                // the post. Keep Telegram's own mosaic algorithm and aspect
++                // handling; only replace its stock narrow width input.
++                maxSize = CGSize(width: availableMosaicWidth, height: max(availableMosaicWidth, layoutConstants.image.maxDimensions.height))
++            } else {
++                maxSize = layoutConstants.image.maxDimensions.fittedToWidthOrSmaller(availableMosaicWidth)
++            }
++            let (innerFramesAndPositions, innerSize) = nagramiXWideChannelMosaicLayout(maxSize: maxSize, itemSizes: contentPropertiesAndLayouts[mosaicRange].map { item in
+                 guard let size = item.0, size.width > 0.0, size.height > 0 else {
+                     return CGSize(width: 256.0, height: 256.0)
+                 }
+                 return size
+-            })
++            }, fillWidth: nagramiXWideChannelPost)
+             
+             let framesAndPositions = innerFramesAndPositions.map { ($0.0.offsetBy(dx: layoutConstants.image.bubbleInsets.left, dy: layoutConstants.image.bubbleInsets.top), $0.1) }
+             
+@@ -2932,7 +3048,8 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+             
+             calculatedGroupFramesAndSize = (framesAndPositions, size)
+             
+-            maximumNodeWidth = size.width
++            // The mosaic cannot narrow the shared text/header/footer budget.
++            maximumNodeWidth = nagramiXWideChannelPost ? maximumContentWidth : size.width
+             
+             var hasText = false
+             for contentItem in contentNodeMessagesAndClasses {
+@@ -3714,7 +3831,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+             }
+ 
+             var maximumNodeWidth = maximumNodeWidth
+-            if hasInstantVideo {
++            if hasInstantVideo && !nagramiXWideChannelPost {
+                 maximumNodeWidth = min(309.0, baseWidth - 84.0)
+             }
+             let (minWidth, buttonsLayout) = reactionButtonsLayout(ChatMessageReactionButtonsNode.Arguments(
+@@ -3921,6 +4038,31 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+             maxContentWidth = max(maxContentWidth, maximumContentWidth)
+         }
+         
++        if nagramiXWideChannelPost {
++            // Keep the bubble, content containers, reactions and footer on the
++            // same width that was supplied to the content finalization pass.
++            maxContentWidth = max(maxContentWidth, maximumNodeWidth)
++        }
++        var nagramiXDeletedStatusHeight: CGFloat = 0.0
++        if nagramiXArchivedMessage {
++            let configuredLabel = NagramiXTabSettings.current.deletedMessageLabel
++            let label = configuredLabel.isEmpty ? item.presentationData.strings.nagramiXDeleted : configuredLabel
++            let labelColor = incoming ? item.presentationData.theme.theme.chat.message.incoming.secondaryTextColor : item.presentationData.theme.theme.chat.message.outgoing.secondaryTextColor
++            let labelString = NSAttributedString(string: label, font: Font.semibold(12.0), textColor: labelColor)
++            let iconAndSpacingWidth: CGFloat = 17.0
++            let horizontalInsets: CGFloat = 16.0
++            let singleLineWidth = ceil(labelString.size().width) + iconAndSpacingWidth + horizontalInsets
++            // Grow short bubbles for the status up to Telegram's ordinary
++            // available width; labels that still do not fit wrap below content.
++            maxContentWidth = max(maxContentWidth, min(maximumContentWidth, singleLineWidth))
++            let availableLabelWidth = max(1.0, maxContentWidth - horizontalInsets - iconAndSpacingWidth)
++            let labelBounds = labelString.boundingRect(
++                with: CGSize(width: availableLabelWidth, height: CGFloat.greatestFiniteMagnitude),
++                options: [.usesLineFragmentOrigin, .usesFontLeading],
++                context: nil
++            )
++            nagramiXDeletedStatusHeight = max(16.0, ceil(labelBounds.height) + 2.0)
++        }
+         var contentSize = CGSize(width: maxContentWidth, height: 0.0)
+         var contentNodeFramesPropertiesAndApply: [(CGRect, ChatMessageBubbleContentProperties, Bool, (ListViewItemUpdateAnimation, Bool, ListViewItemApply?) -> Void)] = []
+         var contentContainerNodeFrames: [(UInt32, CGRect, Bool?, CGFloat)] = []
+@@ -4037,7 +4179,18 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+                 if bubbleStyle == .bubbleless, let mediaWidth = bubblelessMediaWidths[i] {
+                     finalizeWidth = min(mediaWidth, maxContentWidth)
+                 }
+-                let (size, apply) = finalize(finalizeWidth)
++                let (intrinsicSize, apply) = finalize(finalizeWidth)
++                let size: CGSize
++                if nagramiXWideChannelPost {
++                    // Some content nodes intentionally return their intrinsic
++                    // width even after being finalized with a wider constraint.
++                    // Give every linear node the same wide frame so media,
++                    // text/caption, previews, files, polls and footers cannot
++                    // leave an unused strip inside the expanded background.
++                    size = CGSize(width: max(maxContentWidth, intrinsicSize.width), height: intrinsicSize.height)
++                } else {
++                    size = intrinsicSize
++                }
+                 let containerFrame = CGRect(origin: CGPoint(x: 0.0, y: contentNodeOriginY), size: size)
+                 contentNodeFramesPropertiesAndApply.append((containerFrame, properties, contentGroupId == nil, apply))
+                 
+@@ -4076,6 +4229,11 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+         }
+         
+         contentSize.height += totalContentNodesHeight
++        if nagramiXArchivedMessage {
++            // Keep the complete marker on its own measured footer row instead
++            // of competing with Telegram's date/views/edited metadata.
++            contentSize.height += nagramiXDeletedStatusHeight
++        }
+         
+         if let paidContent = item.message.media.first(where: { $0 is TelegramMediaPaidContent }) as? TelegramMediaPaidContent, let media = paidContent.extendedMedia.first {
+             var isLocked = false
+@@ -4130,7 +4288,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+         var reactionButtonsSizeAndApply: (CGSize, (ListViewItemUpdateAnimation) -> ChatMessageReactionButtonsNode)?
+         if let reactionButtonsFinalize = reactionButtonsFinalize {
+             var maxContentWidth = maxContentWidth
+-            if hasInstantVideo {
++            if hasInstantVideo && !nagramiXWideChannelPost {
+                 maxContentWidth = min(310.0, baseWidth - 84.0)
+             }
+             reactionButtonsSizeAndApply = reactionButtonsFinalize(maxContentWidth)
+@@ -6591,6 +6749,78 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+             contentContainer.containerNode.isGestureEnabled = hasMenuGesture
+         }
+         
++        let nagramiXIsArchived = item.content.firstMessage.nagramiXShowsArchiveNotice
++        let nagramiXContentAlpha: CGFloat = nagramiXIsArchived ? 0.5 : 1.0
++        // Reset every reused cell explicitly. Alpha changes presentation only;
++        // gesture recognizers and all native interactions remain enabled.
++        strongSelf.backgroundNode.alpha = nagramiXContentAlpha
++        strongSelf.backgroundWallpaperNode.alpha = nagramiXContentAlpha
++        strongSelf.shadowNode.alpha = nagramiXContentAlpha
++        strongSelf.clippingNode.alpha = nagramiXContentAlpha
++        // Composite the native thumbnail/video/control stack before dimming it.
++        // Otherwise each overlapping layer can blend separately at 50% alpha.
++        if nagramiXIsArchived {
++            if strongSelf.nagramiXOriginalClippingGroupOpacity == nil {
++                strongSelf.nagramiXOriginalClippingGroupOpacity = strongSelf.clippingNode.layer.allowsGroupOpacity
++            }
++            strongSelf.clippingNode.layer.allowsGroupOpacity = true
++        } else if let original = strongSelf.nagramiXOriginalClippingGroupOpacity {
++            strongSelf.clippingNode.layer.allowsGroupOpacity = original
++            strongSelf.nagramiXOriginalClippingGroupOpacity = nil
++        }
++        strongSelf.backgroundHighlightNode?.alpha = nagramiXContentAlpha
++        strongSelf.actionButtonsNode?.alpha = nagramiXContentAlpha
++        strongSelf.reactionButtonsNode?.alpha = nagramiXContentAlpha
++
++        if nagramiXIsArchived {
++            let nagramiXStatusWasVisible = strongSelf.nagramiXDeletedStatusNode != nil
++            let statusNode: ImmediateTextNode
++            if let current = strongSelf.nagramiXDeletedStatusNode {
++                statusNode = current
++            } else {
++                statusNode = ImmediateTextNode()
++                statusNode.maximumNumberOfLines = 0
++                statusNode.isUserInteractionEnabled = false
++                strongSelf.nagramiXDeletedStatusNode = statusNode
++                strongSelf.mainContextSourceNode.contentNode.addSubnode(statusNode)
++            }
++
++            let messageTheme = incoming ? item.presentationData.theme.theme.chat.message.incoming : item.presentationData.theme.theme.chat.message.outgoing
++            let configuredLabel = NagramiXTabSettings.current.deletedMessageLabel
++            let label = configuredLabel.isEmpty ? item.presentationData.strings.nagramiXDeleted : configuredLabel
++            let iconNode: ASImageNode
++            if let current = strongSelf.nagramiXDeletedStatusIconNode {
++                iconNode = current
++            } else {
++                iconNode = ASImageNode()
++                iconNode.isUserInteractionEnabled = false
++                strongSelf.nagramiXDeletedStatusIconNode = iconNode
++                strongSelf.mainContextSourceNode.contentNode.addSubnode(iconNode)
++            }
++            iconNode.image = generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: messageTheme.secondaryTextColor)
++            statusNode.attributedText = NSAttributedString(string: label, font: Font.semibold(12.0), textColor: messageTheme.secondaryTextColor)
++            let statusSize = statusNode.updateLayout(CGSize(width: max(1.0, backgroundFrame.width - 33.0), height: CGFloat.greatestFiniteMagnitude))
++            let statusFrame = CGRect(
++                x: max(backgroundFrame.minX + 25.0, backgroundFrame.maxX - 8.0 - statusSize.width),
++                y: backgroundFrame.maxY - statusSize.height - 4.0,
++                width: statusSize.width,
++                height: statusSize.height
++            )
++            let iconFrame = CGRect(x: statusFrame.minX - 17.0, y: statusFrame.minY + 1.0, width: 13.0, height: 13.0)
++            if nagramiXStatusWasVisible {
++                animation.animator.updateFrame(layer: statusNode.layer, frame: statusFrame, completion: nil)
++                animation.animator.updateFrame(layer: iconNode.layer, frame: iconFrame, completion: nil)
++            } else {
++                statusNode.frame = statusFrame
++                iconNode.frame = iconFrame
++            }
++        } else {
++            strongSelf.nagramiXDeletedStatusNode?.removeFromSupernode()
++            strongSelf.nagramiXDeletedStatusNode = nil
++            strongSelf.nagramiXDeletedStatusIconNode?.removeFromSupernode()
++            strongSelf.nagramiXDeletedStatusIconNode = nil
++        }
++
+         strongSelf.updateSearchTextHighlightState()
+         
+         strongSelf.updateVisibility(isScroll: false)
+@@ -6693,6 +6923,9 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+                     case let .optionalAction(f):
+                         f()
+                     case let .openContextMenu(openContextMenu):
++                        if case .doubleTap = gesture, item.controllerInteraction.nagramiXEditMessageOnDoubleTap(openContextMenu.tapMessage) {
++                            return
++                        }
+                         if canAddMessageReactions(message: EngineMessage(openContextMenu.tapMessage)) {
+                             item.controllerInteraction.updateMessageReaction(openContextMenu.tapMessage, .default, false, nil)
+                         } else {
+@@ -6702,6 +6935,9 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+                 } else if case .tap = gesture {
+                     item.controllerInteraction.clickThroughMessage(self.view, location)
+                 } else if case .doubleTap = gesture {
++                    if self.backgroundNode.frame.contains(location) && item.controllerInteraction.nagramiXEditMessageOnDoubleTap(item.message) {
++                        return
++                    }
+                     if canAddMessageReactions(message: EngineMessage(item.message)) {
+                         item.controllerInteraction.updateMessageReaction(item.message, .default, false, nil)
+                     }
+@@ -7145,6 +7381,14 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+                         }
+                     }
+                 }
++                if self.nagramiXArchivedVoiceBodyMenuEnabled && self.backgroundNode.frame.contains(location) {
++                    return .action(InternalBubbleTapAction.Action({ [weak self] in
++                        guard let self, let item = self.item else {
++                            return
++                        }
++                        item.controllerInteraction.openMessageContextMenu(item.message, false, self, self.backgroundNode.frame, nil, location)
++                    }, contextMenuOnLongPress: true))
++                }
+                 if self.currentMessageEffect() != nil {
+                     if self.backgroundNode.frame.contains(location) {
+                         return .action(InternalBubbleTapAction.Action({ [weak self] in
+@@ -7738,30 +7982,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+         let wasSelected = self.selectionNode?.selected
+         let previousContentShift = self.subnodeTransform.m41
+         
+-        var canHaveSelection = true
+-        switch item.content {
+-            case let .message(message, _, _, _, _):
+-                for media in message.media {
+-                    if let action = media as? TelegramMediaAction {
+-                        if case .phoneCall = action.action {
+-                        } else if case .conferenceCall = action.action {
+-                        } else {
+-                            canHaveSelection = false
+-                            break
+-                        }
+-                    } else if media is TelegramMediaExpiredContent {
+-                        canHaveSelection = false
+-                    }
+-                }
+-                if message.adAttribute != nil {
+-                    canHaveSelection = false
+-                }
+-            default:
+-                break
+-        }
+-        if case let .replyThread(replyThreadMessage) = item.chatLocation, replyThreadMessage.effectiveTopId == item.message.id {
+-            canHaveSelection = false
+-        }
++        let canHaveSelection = nagramiXBubbleCanHaveSelection(item)
+         
+         if let selectionState = item.controllerInteraction.selectionState, canHaveSelection {
+             var selected = false
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageInstantVideoBubbleContentNode/Sources/ChatMessageInstantVideoBubbleContentNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageInstantVideoBubbleContentNode/Sources/ChatMessageInstantVideoBubbleContentNode.swift
+index 8a9f478fd086c2e77206422302a9e515e17615b7..f95304567a7d2b0b6239ac11eaa701ffb35af205 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageInstantVideoBubbleContentNode/Sources/ChatMessageInstantVideoBubbleContentNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageInstantVideoBubbleContentNode/Sources/ChatMessageInstantVideoBubbleContentNode.swift
+@@ -286,7 +286,12 @@ public class ChatMessageInstantVideoBubbleContentNode: ChatMessageBubbleContentN
+             let videoInset: CGFloat = item.bubbleStyle == .bubbleless ? 0.0 : 1.0
+             let videoFrame = CGRect(origin: CGPoint(x: videoInset, y: videoInset), size: videoLayout.contentSize)
+             
+-            let contentProperties = ChatMessageBubbleContentProperties(hidesSimpleAuthorHeader: false, headerSpacing: 0.0, hidesBackground: .never, forceFullCorners: false, forceAlignment: .none, shareButtonOffset: isExpanded ? nil : CGPoint(x: avatarInset + displaySize.width + 4.0, y: -25.0), hidesHeaders: !isExpanded, avatarOffset: !isExpanded && isPlaying ? -100.0 : 0.0)
++            // Opaque stock video covers the bubble fill. A retained circle is
++            // composited at 50%, so that fill would show through the video and
++            // around its animated edge. Use the native background-free style;
++            // keep the bubble when the user expands the transcription text.
++            let nagramiXArchivedCircle = !isExpanded && item.message.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute })
++            let contentProperties = ChatMessageBubbleContentProperties(hidesSimpleAuthorHeader: false, headerSpacing: 0.0, hidesBackground: nagramiXArchivedCircle ? .always : .never, forceFullCorners: false, forceAlignment: .none, shareButtonOffset: isExpanded ? nil : CGPoint(x: avatarInset + displaySize.width + 4.0, y: -25.0), hidesHeaders: !isExpanded, avatarOffset: !isExpanded && isPlaying ? -100.0 : 0.0)
+             
+             let videoFrameWidth = videoFrame.width + videoInset * 2.0
+             
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageInstantVideoItemNode/Sources/ChatMessageInstantVideoItemNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageInstantVideoItemNode/Sources/ChatMessageInstantVideoItemNode.swift
+index 7012ff8fe9a012305fa444b85560db577632091f..5b2510de97305657b49e45356fa2bb88822489d7 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageInstantVideoItemNode/Sources/ChatMessageInstantVideoItemNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageInstantVideoItemNode/Sources/ChatMessageInstantVideoItemNode.swift
+@@ -1,4 +1,5 @@
+ import Foundation
++import NagramiXCore
+ import UIKit
+ import AsyncDisplayKit
+ import Display
+@@ -616,7 +617,7 @@ public class ChatMessageInstantVideoItemNode: ChatMessageItemView, ASGestureReco
+             }
+             
+             let reactions: ReactionsMessageAttribute
+-            if shouldDisplayInlineDateReactions(message: EngineMessage(item.message), isPremium: item.associatedData.isPremium, forceInline: item.associatedData.forceInlineReactions) {
++            if NagramiXTabSettings.hideReactionsEnabled || shouldDisplayInlineDateReactions(message: EngineMessage(item.message), isPremium: item.associatedData.isPremium, forceInline: item.associatedData.forceInlineReactions) {
+                 reactions = ReactionsMessageAttribute(canViewList: false, isTags: false, reactions: [], recentPeers: [], topPeers: [])
+             } else {
+                 reactions = mergedMessageReactions(attributes: item.message.attributes, isTags: item.message.areReactionsTags(accountPeerId: item.context.account.peerId)) ?? ReactionsMessageAttribute(canViewList: false, isTags: false, reactions: [], recentPeers: [], topPeers: [])
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift
+index 879072447d329e0f34259a1ca15172eb67232b71..b8fd69c670fcb0f0e541106a49d2985f5b72772e 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift
+@@ -1,4 +1,6 @@
++import NagramiXCore
+ import Foundation
++import NagramiXTranscription
+ import UIKit
+ import AsyncDisplayKit
+ import SwiftSignalKit
+@@ -45,7 +47,20 @@ private struct FetchControls {
+     let cancel: () -> Void
+ }
+ 
+-public final class ChatMessageInteractiveFileNode: ASDisplayNode {
++private func nagramiXDisplayedTranscription(_ message: EngineRawMessage, forced: TranscribedText?) -> TranscribedText? {
++    if message.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute }) {
++        // The round-video node can still be passing the text from its previous layout.
++        return transcribedText(message: EngineMessage(message))
++    }
++    return forced ?? transcribedText(message: EngineMessage(message))
++}
++
++private func nagramiXReadyForcedTranscript(_ value: TranscribedText?) -> Bool {
++    if case let .success(text, isPending)? = value { return !isPending && !text.isEmpty }
++    return false
++}
++
++public final class ChatMessageInteractiveFileNode: ASDisplayNode, ASGestureRecognizerDelegate {
+     public final class Arguments {
+         public let context: AccountContext
+         public let presentationData: ChatPresentationData
+@@ -162,6 +177,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+     private var tapRecognizer: UITapGestureRecognizer?
+     
+     private let statusDisposable = MetaDisposable()
++    private let nagramiXArchivedPlaybackAction = NagramiXArchivedPlaybackAction()
+     private let playbackStatusDisposable = MetaDisposable()
+     private let playbackStatus = Promise<MediaPlayerStatus>()
+     
+@@ -238,6 +254,9 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+     
+     public var audioTranscriptionState: AudioTranscriptionButtonComponent.TranscriptionState = .collapsed
+     public var forcedAudioTranscriptionText: TranscribedText?
++    private var nagramiXTranscriptionSettingsObserver: NSObjectProtocol?
++    private let nagramiXTranscriptionDisposable = MetaDisposable()
++    private var nagramiXTranscribingId: EngineMessage.Id?
+     private var transcribeDisposable: Disposable?
+     /// The size the preview was drawn for without bubbles (a 44pt row icon), so that it is drawn as master draws it again
+     /// once bubbles come back.
+@@ -306,6 +325,20 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+         self.statusContainerNode = ContextExtractedContentContainingNode()
+         
+         super.init()
++        self.nagramiXTranscriptionSettingsObserver = NotificationCenter.default.addObserver(forName: NagramiXTranscriptionSettings.changed, object: nil, queue: .main) { [weak self] _ in
++            guard let self else { return }
++            if !NagramiXTranscriptionRuntime.requestsEnabled {
++                self.transcribeDisposable?.dispose()
++                self.transcribeDisposable = nil
++                self.nagramiXTranscriptionDisposable.set(nil)
++                self.nagramiXTranscribingId = nil
++                if case .inProgress = self.audioTranscriptionState {
++                    self.audioTranscriptionState = .collapsed
++                    self.updateTranscriptionExpanded?(self.audioTranscriptionState)
++                }
++            }
++            self.requestUpdateLayout(false)
++        }
+         
+         self.addSubnode(self.titleNode)
+         self.addSubnode(self.descriptionNode)
+@@ -332,6 +365,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+     }
+ 
+     deinit {
++        if let observer = self.nagramiXTranscriptionSettingsObserver { NotificationCenter.default.removeObserver(observer) }
+         self.statusDisposable.dispose()
+         self.playbackStatusDisposable.dispose()
+         self.wordHighlightTimer?.invalidate()
+@@ -340,14 +374,27 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+         self.transcribeDisposable?.dispose()
+         self.transcriptionDownloadDisposable?.dispose()
+         self.compactThumbnailRedrawDisposable?.dispose()
++        self.nagramiXTranscriptionDisposable.dispose()
+     }
+     
+     override public func didLoad() {
+         let tapRecognizer = UITapGestureRecognizer(target: self, action: #selector(self.fileTap(_:)))
++        tapRecognizer.delegate = self.wrappedGestureRecognizerDelegate
+         self.view.addGestureRecognizer(tapRecognizer)
+         self.tapRecognizer = tapRecognizer
+     }
+-    
++
++    private var nagramiXIsArchivedVoice: Bool {
++        return self.file?.isVoice == true && self.message?.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute }) == true
++    }
++
++    public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
++        if gestureRecognizer === self.tapRecognizer && self.nagramiXIsArchivedVoice {
++            return self.statusContainerNode.frame.contains(touch.location(in: self.view))
++        }
++        return true
++    }
++
+     @objc private func cacheProgressPressed() {
+         guard let resourceStatus = self.resourceStatus else {
+             return
+@@ -367,6 +414,20 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+     }
+     
+     @objc private func progressPressed() {
++        if self.nagramiXIsArchivedVoice, self.arguments?.attributes.updatingMedia == nil,
++           let context = self.context, let message = self.message, !message.flags.isSending,
++           let file = self.file, file.resource is LocalFileReferenceMediaResource {
++            let messageId = message.id
++            let accountId = context.account.id
++            let resourceId = file.resource.id
++            self.nagramiXArchivedPlaybackAction.activate(context: context, message: message, isCurrent: { [weak self] in
++                guard let self else { return false }
++                return self.nagramiXIsArchivedVoice && self.context?.account.id == accountId && self.message?.id == messageId && self.file?.resource.id == resourceId
++            }, open: { [weak self] in
++                self?.activateLocalContent()
++            })
++            return
++        }
+         if let _ = self.arguments?.attributes.updatingMedia {
+             if let message = self.message {
+                 self.context?.account.pendingUpdateMessageManager.cancel(messageId: message.id)
+@@ -460,6 +521,59 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+             return
+         }
+         
++        if !NagramiXTranscriptionRuntime.requestsEnabled {
++            guard NagramiXTranscriptionRuntime.hasReadyTranscript(message) || nagramiXReadyForcedTranscript(self.forcedAudioTranscriptionText) else { return }
++            // Reading an existing result never enters native retry/permission paths.
++            if case .expanded = self.audioTranscriptionState {
++                self.audioTranscriptionState = .collapsed
++                self.isWaitingForCollapse = true
++            } else {
++                self.audioTranscriptionState = .expanded
++                self.isWaitingForCollapse = false
++            }
++            self.requestUpdateLayout(true)
++            self.updateTranscriptionExpanded?(self.audioTranscriptionState)
++            return
++        }
++
++        if NagramiXTranscriptionRuntime.hasArchivedTranscript(message, context: context, expanded: self.hasExpandedAudioTranscription) {
++            if case .expanded = self.audioTranscriptionState { self.audioTranscriptionState = .collapsed }
++            else { self.audioTranscriptionState = .expanded }
++            self.requestUpdateLayout(true); self.updateTranscriptionExpanded?(self.audioTranscriptionState)
++            return
++        }
++        let fileOnly = message.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute })
++        if fileOnly && !NagramiXTranscriptionRuntime.handles(message, context: context) {
++            let strings = context.sharedContext.currentPresentationData.with { $0 }.strings
++            arguments.controllerInteraction.displayUndo(.info(title: strings.nagramiXUILocalized("Расшифровка"), text: strings.nagramiXUILocalized(NagramiXTranscriptionFailure.unavailableMedia.text), timeout: nil, customUndoText: nil))
++            return
++        }
++        if NagramiXTranscriptionRuntime.handles(message, context: context) {
++            if self.nagramiXTranscribingId == message.id {
++                self.nagramiXTranscriptionDisposable.set(nil); self.nagramiXTranscribingId = nil
++                self.audioTranscriptionState = .collapsed
++            } else if NagramiXTranscriptionRuntime.cached(message, context: context) != nil {
++                if case .expanded = self.audioTranscriptionState { self.audioTranscriptionState = .collapsed }
++                else { self.audioTranscriptionState = .expanded }
++            } else {
++                let id = message.id
++                self.nagramiXTranscribingId = id; self.audioTranscriptionState = .inProgress
++                self.nagramiXTranscriptionDisposable.set((NagramiXTranscriptionRuntime.transcribe(context: context, messageId: id) |> deliverOnMainQueue).start(next: { [weak self] result in
++                    guard let self, self.nagramiXTranscribingId == id else { return }
++                    self.nagramiXTranscribingId = nil; self.nagramiXTranscriptionDisposable.set(nil)
++                    switch result {
++                    case .success: self.audioTranscriptionState = .expanded
++                    case let .failure(error):
++                        self.audioTranscriptionState = .collapsed
++                        if error != .cancelled { arguments.controllerInteraction.displayUndo(.info(title: context.sharedContext.currentPresentationData.with({ $0 }).strings.nagramiXUILocalized("Расшифровка"), text: context.sharedContext.currentPresentationData.with({ $0 }).strings.nagramiXUILocalized(error.text), timeout: nil, customUndoText: nil)) }
++                    }
++                    self.requestUpdateLayout(true); self.updateTranscriptionExpanded?(self.audioTranscriptionState)
++                }))
++            }
++            self.requestUpdateLayout(true); self.updateTranscriptionExpanded?(self.audioTranscriptionState)
++            return
++        }
++
+         if !context.isPremium, case .inProgress = self.audioTranscriptionState {
+             return
+         }
+@@ -496,6 +610,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+         }
+         
+         if shouldBeginTranscription {
++            guard NagramiXTranscriptionRuntime.requestsEnabled else { return }
+             if self.transcribeDisposable == nil {
+                 self.audioTranscriptionState = .inProgress
+                 self.requestUpdateLayout(true)
+@@ -550,6 +665,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+                         guard let result = result else {
+                             return .single(nil)
+                         }
++                        guard NagramiXTranscriptionRuntime.requestsEnabled else { return .complete() }
+                         return transcribeAudio(path: result, appLocale: appLocale)
+                     }
+                     
+@@ -899,7 +1015,16 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+                     }
+                 }
+                 
+-                let transcribedText = forcedAudioTranscriptionText ?? transcribedText(message: EngineMessage(arguments.message))
++                let retainedAudio = NagramiXTranscriptionRuntime.showsRetainedTranscriptionButton(arguments.message, isPreview: arguments.presentationData.isPreview)
++                if !arguments.presentationData.isPreview && (retainedAudio || NagramiXTranscriptionRuntime.handles(arguments.message, context: arguments.context)) {
++                    displayTranscribe = true
++                }
++
++                if !NagramiXTranscriptionRuntime.requestsEnabled {
++                    displayTranscribe = displayTranscribe && (NagramiXTranscriptionRuntime.hasReadyTranscript(arguments.message) || nagramiXReadyForcedTranscript(forcedAudioTranscriptionText))
++                }
++
++                let transcribedText = nagramiXDisplayedTranscription(arguments.message, forced: forcedAudioTranscriptionText)
+                 
+                 switch audioTranscriptionState {
+                 case .inProgress:
+@@ -911,7 +1036,9 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+                 }
+                 
+                 let currentTime = Int32(Date().timeIntervalSince1970)
+-                if LocalMessageTranscription.isLockedByTrialCooldown(context: arguments.context, message: EngineMessage(arguments.message), hasText: transcribedText != nil, cooldownUntil: arguments.associatedData.audioTranscriptionTrial.cooldownUntilTime, now: currentTime) {
++                if retainedAudio, case .locked = audioTranscriptionState {
++                    updatedAudioTranscriptionState = .collapsed
++                } else if LocalMessageTranscription.isLockedByTrialCooldown(context: arguments.context, message: EngineMessage(arguments.message), hasText: transcribedText != nil, cooldownUntil: arguments.associatedData.audioTranscriptionTrial.cooldownUntilTime, now: currentTime) {
+                     updatedAudioTranscriptionState = .locked
+                 }
+                 
+@@ -1085,6 +1212,10 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+                     let statusLayoutInput: ChatMessageDateAndStatusNode.LayoutInput
+                     if let _ = textString {
+                         statusLayoutInput = .trailingContent(contentWidth: textLayout.hasRTL ? 1000.0 : textLayout.trailingLineWidth, reactionSettings: reactionSettings)
++                    } else if !isVoice && !arguments.isAttachedContentBlock {
++                        // File title and size can extend below the thumbnail at
++                        // larger fonts; reserve a real line for date/reactions.
++                        statusLayoutInput = .trailingContent(contentWidth: nil, reactionSettings: reactionSettings)
+                     } else {
+                         statusLayoutInput = .trailingContent(contentWidth: iconFrame == nil ? 1000.0 : controlAreaWidth, reactionSettings: reactionSettings)
+                     }
+@@ -1209,6 +1340,17 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+                         }
+                     }
+                     
++                    // Keep the rendered status below both measured labels, not
++                    // just below the thumbnail/progress reference. Include the
++                    // actual reserved status height in the returned bubble size.
++                    if textString == nil, !isVoice, !arguments.isAttachedContentBlock,
++                       let statusSizeAndApply = statusSizeAndApply {
++                        let referenceBottom = iconFrame?.maxY ?? progressFrame.maxY + 8.0
++                        let originalStatusY = referenceBottom + statusOffset + statusHeightAddition
++                        let separateStatusY = max(originalStatusY, max(titleFrame.maxY, descriptionFrame.maxY) + 3.0)
++                        fittedLayoutSize.height = max(fittedLayoutSize.height, separateStatusY + statusSizeAndApply.0.height)
++                    }
++
+                     let streamingCacheStatusFrame: CGRect
+                     if (isAudio && !isVoice) || arguments.file.previewRepresentations.isEmpty {
+                         streamingCacheStatusFrame = CGRect(origin: CGPoint(x: progressFrame.maxX - streamingProgressDiameter + 2.0, y: progressFrame.maxY - streamingProgressDiameter + 2.0), size: CGSize(width: streamingProgressDiameter, height: streamingProgressDiameter))
+@@ -1220,6 +1362,9 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+                         if let strongSelf = self {
+                             strongSelf.context = arguments.context
+                             strongSelf.presentationData = arguments.presentationData
++                            if strongSelf.message?.id != arguments.message.id {
++                                strongSelf.nagramiXTranscriptionDisposable.set(nil); strongSelf.nagramiXTranscribingId = nil
++                            }
+                             strongSelf.message = arguments.message
+                             strongSelf.arguments = arguments
+                             strongSelf.observeTranscriptionDownload(messageId: arguments.message.id)
+@@ -1408,7 +1553,11 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+                                 if textString != nil {
+                                     statusFrame = CGRect(origin: CGPoint(x: fittedLayoutSize.width - 6.0 - statusSizeAndApply.0.width, y: textFrame.maxY + 4.0), size: statusSizeAndApply.0)
+                                 } else {
+-                                    statusFrame = CGRect(origin: CGPoint(x: statusReferenceFrame.minX, y: statusReferenceFrame.maxY + statusOffset + statusHeightAddition), size: statusSizeAndApply.0)
++                                    var statusY = statusReferenceFrame.maxY + statusOffset + statusHeightAddition
++                                    if !isVoice && !arguments.isAttachedContentBlock {
++                                        statusY = max(statusY, max(titleFrame.maxY, descriptionFrame.maxY) + 3.0)
++                                    }
++                                    statusFrame = CGRect(origin: CGPoint(x: statusReferenceFrame.minX, y: statusY), size: statusSizeAndApply.0)
+                                 }
+                                 if strongSelf.dateAndStatusNode.supernode == nil {
+                                     strongSelf.dateAndStatusNode.frame = statusFrame
+@@ -1422,7 +1571,9 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+                             }
+                             
+                             if isVoice {
+-                                var scrubbingFrame = CGRect(origin: CGPoint(x: 57.0, y: 1.0), size: CGSize(width: boundingWidth - 60.0, height: 18.0))
++                                // The enclosing bubble can be wider than this voice row, especially before it has text.
++                                let controlWidth = retainedAudio ? min(boundingWidth, fittedLayoutSize.width) : boundingWidth
++                                var scrubbingFrame = CGRect(origin: CGPoint(x: 57.0, y: 1.0), size: CGSize(width: controlWidth - 60.0, height: 18.0))
+                                 if displayTranscribe {
+                                     scrubbingFrame.size.width -= 30.0 + 4.0
+                                 }
+@@ -1463,9 +1614,9 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+                                 let _ = waveformView.update(
+                                     transition: waveformTransition.withUserData(ComponentHostViewSkipSettingFrame()),
+                                     component: AnyComponent(AudioWaveformComponent(
+-                                        backgroundColor: isTranscriptionInProgress ? messageTheme.mediaInactiveControlColor : waveformColor,
++                                        backgroundColor: isTranscriptionInProgress && !isViewOnceMessage ? messageTheme.mediaInactiveControlColor : waveformColor,
+                                         foregroundColor: messageTheme.mediaActiveControlColor,
+-                                        shimmerColor: isTranscriptionInProgress ? messageTheme.mediaActiveControlColor : nil,
++                                        shimmerColor: isTranscriptionInProgress && !isViewOnceMessage ? messageTheme.mediaActiveControlColor : nil,
+                                         style: .bottom,
+                                         samples: audioWaveform?.samples ?? Data(),
+                                         peak: audioWaveform?.peak ?? 0,
+@@ -1518,7 +1669,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+                                         containerSize: CGSize(width: 30.0, height: 30.0)
+                                     )
+                                     
+-                                    let audioTranscriptionButtonFrame = CGRect(origin: CGPoint(x: boundingWidth - 30.0 + 3.0, y: -6.0), size: audioTranscriptionButtonSize)
++                                    let audioTranscriptionButtonFrame = CGRect(origin: CGPoint(x: retainedAudio ? max(0.0, controlWidth - audioTranscriptionButtonSize.width) : controlWidth - 27.0, y: retainedAudio ? 0.0 : -6.0), size: audioTranscriptionButtonSize)
+                                     if added {
+                                         audioTranscriptionButton.layer.frame = audioTranscriptionButtonFrame
+                                         audioTranscriptionButton.layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.2)
+@@ -1822,6 +1973,9 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+             }
+         }
+         let isViewOnceMessage = isVoice && message.minAutoremoveOrClearTimeout == viewOnceTimeout
++        // Reset transient visibility on pause/end and row reuse. The native
++        // playing branch below hides it only while the flame is active.
++        self.consumableContentNode.isHidden = false
+         
+         var state: SemanticStatusNodeState
+         var streamingState: SemanticStatusNodeState = .none
+@@ -2424,6 +2578,11 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+     }
+     
+     override public func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
++        if let audioTranscriptionButton = self.audioTranscriptionButton {
++            if let result = audioTranscriptionButton.hitTest(self.view.convert(point, to: self.audioTranscriptionButton), with: event) {
++                return result
++            }
++        }
+         if self.dateAndStatusNode.supernode != nil {
+             if let result = self.dateAndStatusNode.hitTest(self.view.convert(point, to: self.dateAndStatusNode.view), with: event) {
+                 return result
+@@ -2434,15 +2593,15 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+                 }
+             }
+         }
+-        if let audioTranscriptionButton = self.audioTranscriptionButton {
+-            if let result = audioTranscriptionButton.hitTest(self.view.convert(point, to: self.audioTranscriptionButton), with: event) {
+-                return result
+-            }
+-        }
+         return super.hitTest(point, with: event)
+     }
+     
+     public func hasTapAction(at point: CGPoint) -> Bool {
++        if self.nagramiXIsArchivedVoice {
++            if self.statusContainerNode.frame.contains(point) || self.audioTranscriptionButton?.frame.contains(point) == true {
++                return true
++            }
++        }
+         if let _ = self.dateAndStatusNode.hitTest(self.view.convert(point, to: self.dateAndStatusNode.view), with: nil) {
+             return true
+         }
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift
+index b8e96eaeb96dbd5c62f685471b0f9863bb19f6e4..8e854c9298cf98c07097bdc8a237260988fa648f 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift
+@@ -1,4 +1,6 @@
++import NagramiXCore
+ import Foundation
++import NagramiXTranscription
+ import UIKit
+ import AsyncDisplayKit
+ import Display
+@@ -32,6 +34,25 @@ import InvisibleInkDustNode
+ import StaticGlassBackground
+ import ChatMessageLocalTranscription
+ 
++private typealias NagramiXInstantVideoReplacementGeometry = (bounds: CGRect, position: CGPoint, transform: CATransform3D)
++
++/// A retained replacement must inherit its removed predecessor's pose. Seed a
++/// new row at its target pose, and prepare the decoration before attaching a
++/// decoder, so no visible surface or animation starts at the zero origin.
++private func nagramiXPrepareInstantVideoReplacement(_ videoNode: UniversalVideoNode, previous: NagramiXInstantVideoReplacementGeometry?, bounds: CGRect, position: CGPoint, scale: CGFloat, contentSize: CGSize) -> Bool {
++    if let previous {
++        videoNode.bounds = previous.bounds
++        videoNode.position = previous.position
++        videoNode.transform = previous.transform
++    } else {
++        videoNode.bounds = bounds
++        videoNode.position = position
++        videoNode.transform = CATransform3DMakeScale(scale, scale, 1.0)
++    }
++    videoNode.updateLayout(size: contentSize, transition: .immediate)
++    return previous == nil
++}
++
+ public struct ChatMessageInstantVideoItemLayoutResult {
+     public let contentSize: CGSize
+     public let overflowLeft: CGFloat
+@@ -88,6 +109,13 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+     }
+     
+     private var videoNode: UniversalVideoNode?
++    private var nagramiXVideoUsesRetainedIdentity = false
++    private var nagramiXIsArchivedInstantVideo: Bool {
++        return self.item?.message.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute }) == true
++    }
++    private var nagramiXUsesRetainedPlayback: Bool {
++        return self.nagramiXIsArchivedInstantVideo
++    }
+     private let secretVideoPlaceholderBackground: ASImageNode
+     private let secretVideoPlaceholder: TransformImageNode
+     
+@@ -101,6 +129,7 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+     private var playbackStatusNode: InstantVideoRadialStatusNode?
+     public private(set) var videoFrame: CGRect?
+     private var imageScale: CGFloat = 1.0
++    private let nagramiXArchivedPlaybackAction = NagramiXArchivedPlaybackAction()
+     
+     private var item: ChatMessageBubbleContentItem?
+     private var automaticDownload: Bool?
+@@ -165,6 +194,9 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+     
+     public var audioTranscriptionState: AudioTranscriptionButtonComponent.TranscriptionState = .collapsed
+     public var audioTranscriptionText: TranscribedText?
++    private var nagramiXTranscriptionSettingsObserver: NSObjectProtocol?
++    private let nagramiXTranscriptionDisposable = MetaDisposable()
++    private var nagramiXTranscribingId: EngineMessage.Id?
+     private var transcribeDisposable: Disposable?
+     public var hasExpandedAudioTranscription: Bool {
+         if case .expanded = audioTranscriptionState {
+@@ -200,6 +232,20 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+         self.muteIconNode.displaysAsynchronously = false
+         
+         super.init()
++        self.nagramiXTranscriptionSettingsObserver = NotificationCenter.default.addObserver(forName: NagramiXTranscriptionSettings.changed, object: nil, queue: .main) { [weak self] _ in
++            guard let self else { return }
++            if !NagramiXTranscriptionRuntime.requestsEnabled {
++                self.transcribeDisposable?.dispose()
++                self.transcribeDisposable = nil
++                self.nagramiXTranscriptionDisposable.set(nil)
++                self.nagramiXTranscribingId = nil
++                if case .inProgress = self.audioTranscriptionState {
++                    self.audioTranscriptionState = .collapsed
++                    self.updateTranscriptionExpanded?(self.audioTranscriptionState)
++                }
++            }
++            self.requestUpdateLayout(false)
++        }
+         
+         self.addSubnode(self.dateAndStatusNode)
+         self.addSubnode(self.infoBackgroundNode)
+@@ -232,18 +278,24 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+     }
+     
+     deinit {
++        if let observer = self.nagramiXTranscriptionSettingsObserver { NotificationCenter.default.removeObserver(observer) }
+         self.fetchDisposable.dispose()
+         self.playbackStatusDisposable.dispose()
+         self.playerStatusDisposable.dispose()
+         self.fetchedThumbnailDisposable.dispose()
+         self.transcribeDisposable?.dispose()
++        self.nagramiXTranscriptionDisposable.dispose()
+     }
+     
+     override public func didLoad() {
+         super.didLoad()
+         
+         let recognizer = TapLongTapOrDoubleTapGestureRecognizer(target: self, action: #selector(self.tapLongTapOrDoubleTapGesture(_:)))
+-        recognizer.tapActionAtPoint = { point in
++        recognizer.tapActionAtPoint = { [weak self] point in
++            if let self, let button = self.audioTranscriptionButton,
++               button.hitTest(self.view.convert(point, to: button), with: nil) != nil {
++                return .fail
++            }
+             return .waitForSingleTap
+         }
+         self.view.addGestureRecognizer(recognizer)
+@@ -268,6 +320,7 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+     
+     public func asyncLayout() -> (_ item: ChatMessageBubbleContentItem, _ width: CGFloat, _ displaySize: CGSize, _ maximumDisplaySize: CGSize, _ scaleProgress: CGFloat, _ statusType: ChatMessageInteractiveInstantVideoNodeStatusType, _ automaticDownload: Bool, _ avatarInset: CGFloat) -> (ChatMessageInstantVideoItemLayoutResult, (ChatMessageInstantVideoItemLayoutData, ListViewItemUpdateAnimation) -> Void) {
+         let previousFile = self.media
++        let previouslyArchived = self.nagramiXVideoUsesRetainedIdentity
+         
+         let currentItem = self.item
+         let currentForwardInfo = self.appliedForwardInfo
+@@ -315,7 +368,9 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+                 updatedMuteIconImage = PresentationResourcesChat.chatInstantMessageMuteIconImage(item.presentationData.theme.theme)
+             }
+             
++            let nagramiXPersistentFileTranscription = NagramiXTranscriptionRuntime.showsRetainedTranscriptionButton(item.message, isPreview: item.presentationData.isPreview)
+             let isViewOnceMessage = item.message.minAutoremoveOrClearTimeout == viewOnceTimeout
++
+             
+             let theme = item.presentationData.theme
+             var isSecretMedia = item.message.containsSecretMedia
+@@ -351,6 +406,11 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+                 }
+             }
+             
++            let nagramiXArchivedInstantVideo = item.message.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute })
++            if nagramiXArchivedInstantVideo || previouslyArchived {
++                updatedMedia = updatedMedia || updatedMessageId || nagramiXArchivedInstantVideo != previouslyArchived
++            }
++
+             var ignoreForward = false
+             var ignoreSource = false
+             
+@@ -657,7 +717,9 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+             }
+             
+             let currentTime = Int32(Date().timeIntervalSince1970)
+-            if LocalMessageTranscription.isLockedByTrialCooldown(context: item.context, message: EngineMessage(item.message), hasText: transcribedText != nil, cooldownUntil: item.associatedData.audioTranscriptionTrial.cooldownUntilTime, now: currentTime) {
++            if nagramiXPersistentFileTranscription, case .locked = audioTranscriptionState {
++                updatedAudioTranscriptionState = .collapsed
++            } else if LocalMessageTranscription.isLockedByTrialCooldown(context: item.context, message: EngineMessage(item.message), hasText: transcribedText != nil, cooldownUntil: item.associatedData.audioTranscriptionTrial.cooldownUntilTime, now: currentTime) {
+                 updatedAudioTranscriptionState = .locked
+             }
+             
+@@ -668,6 +730,9 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+                         
+             return (result, { [weak self] layoutData, animation in
+                 if let strongSelf = self {
++                    if strongSelf.item?.message.id != item.message.id {
++                        strongSelf.nagramiXTranscriptionDisposable.set(nil); strongSelf.nagramiXTranscribingId = nil
++                    }
+                     strongSelf.item = item
+                     strongSelf.videoFrame = displayVideoFrame
+                     strongSelf.appliedForwardInfo = ChatMessageAppliedForwardInfo(messageId: item.message.id, source: forwardSource, authorSignature: forwardAuthorSignature)
+@@ -745,7 +810,11 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+                             durationBlurColor = isBubblelessDurationGlass ? (.clear, false) : transcribeButtonBlurColor
+                         case .bubble:
+                             durationBlurColor = nil
+-                            transcribeButtonBlurColor = nil
++                            if nagramiXPersistentFileTranscription {
++                                transcribeButtonBlurColor = (selectDateFillStaticColor(theme: theme.theme, wallpaper: theme.wallpaper), item.controllerInteraction.enableFullTranslucency && dateFillNeedsBlur(theme: theme.theme, wallpaper: theme.wallpaper))
++                            } else {
++                                transcribeButtonBlurColor = nil
++                            }
+                             if incoming {
+                                 durationTextColor = theme.theme.chat.message.incoming.secondaryTextColor
+                             } else {
+@@ -760,6 +829,7 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+                     if let telegramFile = updatedFile {
+                         if updatedMedia {
+                             previousVideoNode = strongSelf.videoNode
++                            let previousVideoGeometry = previousVideoNode.map { (bounds: $0.bounds, position: $0.position, transform: $0.transform) }
+                             if let durationBlurColor = durationBlurColor {
+                                 if let durationBackgroundNode = strongSelf.durationBackgroundNode {
+                                     durationBackgroundNode.updateColor(color: durationBlurColor.0, enableBlur: durationBlurColor.1 && !item.presentationData.isPreview, transition: .immediate)
+@@ -796,26 +866,45 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+                             
+                             let streamVideo = automaticDownload && isMediaStreamable(message: EngineMessage(item.message), media: telegramFile) && telegramFile.id?.namespace != Namespaces.Media.LocalFile
+                             if let videoNode = strongSelf.videoNode {
+-                                videoNode.layer.allowsGroupOpacity = true
+-                                videoNode.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.5, delay: 0.2, removeOnCompletion: false, completion: { [weak videoNode] _ in
+-                                    videoNode?.removeFromSupernode()
+-                                })
++                                if nagramiXArchivedInstantVideo || previouslyArchived {
++                                    // Do not leave the previous moving circle behind the local copy.
++                                    videoNode.canAttachContent = false
++                                    videoNode.removeFromSupernode()
++                                    previousVideoNode = nil
++                                } else {
++                                    videoNode.layer.allowsGroupOpacity = true
++                                    videoNode.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.5, delay: 0.2, removeOnCompletion: false, completion: { [weak videoNode] _ in
++                                        videoNode?.removeFromSupernode()
++                                    })
++                                }
+                             }
+                             let mediaManager = item.context.sharedContext.mediaManager
+                             let videoNode = UniversalVideoNode(context: item.context, postbox: item.context.account.postbox, audioSession: mediaManager.audioSession, manager: mediaManager.universalVideoManager, decoration: ChatBubbleInstantVideoDecoration(inset: 2.0, backgroundImage: instantVideoBackgroundImage, tapped: {
+                                 if let strongSelf = self {
+                                     if let item = strongSelf.item {
++                                        if strongSelf.nagramiXUsesRetainedPlayback {
++                                            strongSelf.activateVideoPlayback()
++                                            return
++                                        }
+                                         if strongSelf.infoBackgroundNode.alpha.isZero {
+                                             item.context.sharedContext.mediaManager.playlistControl(.playback(.togglePlayPause), type: .voice)
+                                         }
+                                     }
+                                 }
+-                            }), content: NativeVideoContent(id: .message(item.message.stableId, telegramFile.fileId), userLocation: .peer(item.message.id.peerId), fileReference: .message(message: MessageReference(item.message), media: telegramFile), streamVideo: streamVideo ? .conservative : .none, enableSound: false, fetchAutomatically: false, isAudioVideoMessage: true, captureProtected: item.associatedData.isCopyProtectionEnabled || item.message.isCopyProtected(), storeAfterDownload: nil), priority: item.associatedData.isStandalone ? .overlay : .embedded, autoplay: item.context.sharedContext.energyUsageSettings.autoplayVideo && !isViewOnceMessage)
++                            }), content: NativeVideoContent(id: .message(item.message.stableId, telegramFile.fileId), userLocation: .peer(item.message.id.peerId), fileReference: .message(message: MessageReference(item.message), media: telegramFile), streamVideo: streamVideo ? .conservative : .none, enableSound: false, fetchAutomatically: false, isAudioVideoMessage: true, captureProtected: item.associatedData.isCopyProtectionEnabled || item.message.isCopyProtected(), storeAfterDownload: nil, nagramiXArchivedMessageId: nagramiXArchivedInstantVideo ? item.message.id : nil), priority: item.associatedData.isStandalone ? .overlay : .embedded, autoplay: item.context.sharedContext.energyUsageSettings.autoplayVideo && !isViewOnceMessage)
+                             if let previousVideoNode = previousVideoNode {
+                                 videoNode.bounds = previousVideoNode.bounds
+                                 videoNode.position = previousVideoNode.position
+                                 videoNode.transform = previousVideoNode.transform
+                             }
++                            if nagramiXArchivedInstantVideo || previouslyArchived {
++                                if nagramiXPrepareInstantVideoReplacement(videoNode, previous: previousVideoGeometry, bounds: CGRect(origin: .zero, size: videoFrame.size), position: displayVideoFrame.center, scale: imageScale, contentSize: arguments.boundingSize) {
++                                    // Only a fresh row is already at the target scale.
++                                    // An inherited pose follows the native animator below.
++                                    strongSelf.imageScale = imageScale
++                                }
++                            }
++                            strongSelf.nagramiXVideoUsesRetainedIdentity = nagramiXArchivedInstantVideo
+                             strongSelf.videoNode = videoNode
+                             strongSelf.insertSubnode(videoNode, belowSubnode: previousVideoNode ?? strongSelf.dateAndStatusNode)
+                             videoNode.canAttachContent = strongSelf.shouldAcquireVideoContext
+@@ -893,6 +982,11 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+                         }
+                     }
+                     
++                    if nagramiXPersistentFileTranscription || (statusDisplayType == .free && !item.presentationData.isPreview && NagramiXTranscriptionRuntime.handles(item.message, context: item.context)) { displayTranscribe = true }
++                    if !NagramiXTranscriptionRuntime.requestsEnabled {
++                        displayTranscribe = displayTranscribe && NagramiXTranscriptionRuntime.hasReadyTranscript(item.message)
++                    }
++
+                     if displayTranscribe, let transcribeButtonBlurColor {
+                         var added = false
+                         let audioTranscriptionButton: ComponentHostView<Empty>
+@@ -907,7 +1001,7 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+                         let audioTranscriptionButtonSize = audioTranscriptionButton.update(
+                             transition: animation.isAnimated ? .easeInOut(duration: 0.3) : .immediate,
+                             component: AnyComponent(AudioTranscriptionButtonComponent(
+-                                theme: .freeform(transcribeButtonBlurColor, durationTextColor),
++                                theme: .freeform(transcribeButtonBlurColor, nagramiXPersistentFileTranscription ? serviceMessageColorComponents(theme: theme.theme, wallpaper: theme.wallpaper).primaryText : durationTextColor),
+                                 transcriptionState: effectiveAudioTranscriptionState,
+                                 pressed: {
+                                     guard let strongSelf = self else {
+@@ -933,14 +1027,18 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+                             }
+                         }
+                         
++                        if nagramiXPersistentFileTranscription {
++                            audioTranscriptionButtonFrame.origin.x = max(displayVideoFrame.minX, min(displayVideoFrame.maxX - audioTranscriptionButtonFrame.width, audioTranscriptionButtonFrame.minX))
++                            audioTranscriptionButtonFrame.origin.y = max(displayVideoFrame.minY, min(displayVideoFrame.maxY - audioTranscriptionButtonFrame.height, audioTranscriptionButtonFrame.minY))
++                        }
+                         if animation.isAnimated && added {
+                             audioTranscriptionButton.layer.frame = audioTranscriptionButtonFrame
+                             audioTranscriptionButton.layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.2)
+                         } else {
+                             animation.animator.updateFrame(layer: audioTranscriptionButton.layer, frame: audioTranscriptionButtonFrame, completion: nil)
+                         }
+-                        animation.animator.updateAlpha(layer: audioTranscriptionButton.layer, alpha: scaleProgress.isZero ? 1.0 : 0.0, completion: nil)
+-                        if !scaleProgress.isZero {
++                        animation.animator.updateAlpha(layer: audioTranscriptionButton.layer, alpha: nagramiXPersistentFileTranscription || scaleProgress.isZero ? 1.0 : 0.0, completion: nil)
++                        if !scaleProgress.isZero && !nagramiXPersistentFileTranscription {
+                             displayTranscribe = false
+                         }
+                     } else {
+@@ -1244,6 +1342,7 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+         }
+     
+         let isViewOnceMessage = item.message.minAutoremoveOrClearTimeout == viewOnceTimeout
++
+         
+         let isSecretMedia = item.message.containsSecretMedia
+         
+@@ -1338,7 +1437,7 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+                     overlayForegroundNodeColor: item.presentationData.theme.theme.chat.message.mediaOverlayControlColors.foregroundColor
+                 )
+                 statusNode.displaysAsynchronously = !item.presentationData.isPreview
+-                self.isUserInteractionEnabled = false
++                statusNode.isUserInteractionEnabled = false
+                 self.statusNode = statusNode
+                 self.addSubnode(statusNode)
+             }
+@@ -1560,6 +1659,9 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+                 dustNode.cornerRadius = videoFrame.width / 2.0
+                 dustNode.frame = videoFrame
+                 dustNode.update(size: videoFrame.size, color: .white, transition: .immediate)
++            } else if let dustNode = self.dustNode {
++                self.dustNode = nil
++                dustNode.removeFromSupernode()
+             }
+         }
+     }
+@@ -1635,10 +1737,7 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+                                     }
+                                 }
+                             }
+-                            if let audioTranscriptionButton = self.audioTranscriptionButton, !audioTranscriptionButton.isHidden, audioTranscriptionButton.frame.contains(location) {
+-                                self.transcribe()
+-                                return
+-                            }
++
+                         
+                             if let statusNode = self.statusNode, statusNode.supernode != nil, !statusNode.isHidden, statusNode.frame.contains(location) {
+                                 self.progressPressed()
+@@ -1666,6 +1765,23 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+         guard let item = self.item, self.shouldOpen() else {
+             return
+         }
++        if self.nagramiXUsesRetainedPlayback {
++            let messageId = item.message.id
++            let accountId = item.context.account.id
++            let fileId = self.media?.fileId
++            let resourceId = self.media?.resource.id
++            self.nagramiXArchivedPlaybackAction.activate(context: item.context, message: item.message, isCurrent: { [weak self] in
++                guard let self else { return false }
++                return (self.nagramiXUsesRetainedPlayback) && self.item?.context.account.id == accountId && self.item?.message.id == messageId && self.media?.fileId == fileId && self.media?.resource.id == resourceId
++            }, openAt: { [weak self] timestamp in
++                guard let self, let currentItem = self.item else { return }
++                let _ = currentItem.controllerInteraction.openMessage(currentItem.message, OpenMessageParams(mode: .timecode(timestamp)))
++            }, open: { [weak self] in
++                guard let self, let currentItem = self.item else { return }
++                let _ = currentItem.controllerInteraction.openMessage(currentItem.message, OpenMessageParams(mode: .default))
++            })
++            return
++        }
+         if self.infoBackgroundNode.alpha.isZero {
+             if let status = self.status, case let .fetchStatus(fetchStatus) = status.mediaStatus, case .Remote = fetchStatus {
+                 item.context.sharedContext.mediaManager.playlistControl(.playback(.pause), type: .voice)
+@@ -1680,8 +1796,9 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+     }
+     
+     override public func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+-        if let audioTranscriptionButton = self.audioTranscriptionButton, !audioTranscriptionButton.isHidden, audioTranscriptionButton.frame.contains(point) {
+-            return audioTranscriptionButton
++        if let button = self.audioTranscriptionButton,
++           let hit = button.hitTest(self.view.convert(point, to: button), with: event) {
++            return hit
+         }
+         if let playbackNode = self.playbackStatusNode, !self.isPlaying, !playbackNode.frame.insetBy(dx: 0.2 * playbackNode.frame.width, dy: 0.2 * playbackNode.frame.height).contains(point) {
+             let distanceFromCenter = sqrt(pow(point.x - playbackNode.position.x, 2.0) + pow(point.y - playbackNode.position.y, 2.0))
+@@ -1722,6 +1839,13 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+         guard let item = self.item, let file = self.media else {
+             return
+         }
++        // A retained round is playable while its independent copy is being
++        // fetched. The native shared player fetches and starts in one action;
++        // treating this tap only as a download would require a second tap.
++        if self.nagramiXUsesRetainedPlayback {
++            self.activateVideoPlayback()
++            return
++        }
+         if let status = self.status {
+             switch status.mediaStatus {
+                 case let .fetchStatus(fetchStatus):
+@@ -1925,10 +2049,63 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+     }
+ 
+     private func transcribe() {
+-        guard let item = self.item, LocalMessageTranscription.isTranscribable(item.message.id) else {
++        guard let item = self.item, LocalMessageTranscription.isTranscribable(item.message.id) || NagramiXTranscriptionRuntime.isArchivedVoice(item.message) else {
+             return
+         }
+         
++        if !NagramiXTranscriptionRuntime.requestsEnabled {
++            guard NagramiXTranscriptionRuntime.hasReadyTranscript(item.message) else { return }
++            // Reading an existing result never enters native retry/permission paths.
++            if case .expanded = self.audioTranscriptionState {
++                self.audioTranscriptionState = .collapsed
++                self.isWaitingForCollapse = true
++            } else {
++                self.audioTranscriptionState = .expanded
++                self.isWaitingForCollapse = false
++            }
++            self.requestUpdateLayout(true)
++            self.updateTranscriptionExpanded?(self.audioTranscriptionState)
++            return
++        }
++
++        if NagramiXTranscriptionRuntime.hasArchivedTranscript(item.message, context: item.context, expanded: self.hasExpandedAudioTranscription) {
++            if case .expanded = self.audioTranscriptionState { self.audioTranscriptionState = .collapsed }
++            else { self.audioTranscriptionState = .expanded }
++            self.requestUpdateLayout(true); self.updateTranscriptionExpanded?(self.audioTranscriptionState)
++            return
++        }
++        let fileOnly = item.message.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute })
++        if fileOnly && !NagramiXTranscriptionRuntime.handles(item.message, context: item.context) {
++            let strings = item.context.sharedContext.currentPresentationData.with { $0 }.strings
++            item.controllerInteraction.displayUndo(.info(title: strings.nagramiXUILocalized("Расшифровка"), text: strings.nagramiXUILocalized(NagramiXTranscriptionFailure.unavailableMedia.text), timeout: nil, customUndoText: nil))
++            return
++        }
++        if NagramiXTranscriptionRuntime.handles(item.message, context: item.context) {
++            if self.nagramiXTranscribingId == item.message.id {
++                self.nagramiXTranscriptionDisposable.set(nil); self.nagramiXTranscribingId = nil
++                self.audioTranscriptionState = .collapsed
++            } else if NagramiXTranscriptionRuntime.cached(item.message, context: item.context) != nil {
++                if case .expanded = self.audioTranscriptionState { self.audioTranscriptionState = .collapsed }
++                else { self.audioTranscriptionState = .expanded }
++            } else {
++                let id = item.message.id
++                self.nagramiXTranscribingId = id; self.audioTranscriptionState = .inProgress
++                self.nagramiXTranscriptionDisposable.set((NagramiXTranscriptionRuntime.transcribe(context: item.context, messageId: id) |> deliverOnMainQueue).start(next: { [weak self] result in
++                    guard let self, self.nagramiXTranscribingId == id else { return }
++                    self.nagramiXTranscribingId = nil; self.nagramiXTranscriptionDisposable.set(nil)
++                    switch result {
++                    case .success: self.audioTranscriptionState = .expanded
++                    case let .failure(error):
++                        self.audioTranscriptionState = .collapsed
++                        if error != .cancelled { item.controllerInteraction.displayUndo(.info(title: item.context.sharedContext.currentPresentationData.with({ $0 }).strings.nagramiXUILocalized("Расшифровка"), text: item.context.sharedContext.currentPresentationData.with({ $0 }).strings.nagramiXUILocalized(error.text), timeout: nil, customUndoText: nil)) }
++                    }
++                    self.requestUpdateLayout(true); self.updateTranscriptionExpanded?(self.audioTranscriptionState)
++                }))
++            }
++            self.requestUpdateLayout(true); self.updateTranscriptionExpanded?(self.audioTranscriptionState)
++            return
++        }
++
+         if !item.context.isPremium, case .inProgress = self.audioTranscriptionState {
+             return
+         }
+@@ -1965,6 +2142,7 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+         }
+         
+         if shouldBeginTranscription {
++            guard NagramiXTranscriptionRuntime.requestsEnabled else { return }
+             if self.transcribeDisposable == nil {
+                 self.audioTranscriptionState = .inProgress
+                 self.requestUpdateLayout(true)
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageItemView/Sources/ChatMessageItemView.swift b/submodules/TelegramUI/Components/Chat/ChatMessageItemView/Sources/ChatMessageItemView.swift
+index c445d7a114b94e7bb6db5daebd070e90076509f4..ec740a7d7fa8e4b11d7f2faff0547511bfc342c0 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageItemView/Sources/ChatMessageItemView.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageItemView/Sources/ChatMessageItemView.swift
+@@ -13,11 +13,28 @@ import ChatControllerInteraction
+ import ChatMessageItemCommon
+ import TextFormat
+ import ChatMessageItem
++import ChatMessageBackground
++import WallpaperBackgroundNode
+ import ChatMessageTransitionNode
+ import AnimatedStickerNode
+ import TelegramAnimatedStickerNode
+ import UrlEscaping
+ 
++// Shared channel-post envelope for native sticker, dice and emoji renderers.
++// Artwork and animation keep their native dimensions and playback paths.
++public func nagramiXIsWideChannelPost(item: ChatMessageItem, enabled: Bool) -> Bool {
++    guard enabled, case .peer = item.chatLocation,
++          let channel = item.message.peers[item.message.id.peerId] as? TelegramChannel,
++          case .broadcast = channel.info,
++          item.message.adAttribute == nil, !item.presentationData.isPreview else { return false }
++    return true
++}
++
++public func nagramiXWideChannelPostColumn(width: CGFloat, leftInset: CGFloat, rightInset: CGFloat, edgeInset: CGFloat, contentLeft: CGFloat, contentRight: CGFloat, avatarInset: CGFloat, deliveryFailedInset: CGFloat, selectionInset: CGFloat) -> CGRect {
++    let available = max(0.0, width - leftInset - rightInset - 3.0 - edgeInset * 3.0 - contentLeft - contentRight - avatarInset - deliveryFailedInset - max(0.0, selectionInset))
++    return CGRect(x: leftInset + edgeInset + avatarInset + contentLeft, y: 0.0, width: floor(available), height: 0.0)
++}
++
+ public func chatMessageItemLayoutConstants(_ constants: (ChatMessageItemLayoutConstants, ChatMessageItemLayoutConstants), params: ListViewItemLayoutParams, presentationData: ChatPresentationData) -> ChatMessageItemLayoutConstants {
+     var result: ChatMessageItemLayoutConstants
+     if params.width > 680.0 {
+@@ -701,6 +718,45 @@ public protocol ChatMessageBubblelessStickySelectionCheck: AnyObject {
+ }
+ 
+ open class ChatMessageItemView: ListViewItemNode, ChatMessageItemNodeProtocol {
++    public private(set) var nagramiXWidePostFrame: CGRect?
++    private var nagramiXWidePostBackground: ChatMessageBackground?
++    private var nagramiXWidePostBackdrop: ChatMessageBubbleBackdrop?
++
++    public func updateNagramiXWidePostContainer(item: ChatMessageItem, parent: ASDisplayNode, frame: CGRect?) {
++        self.nagramiXWidePostFrame = frame
++        guard let frame, item.presentationData.chatBubbleCorners.bubbleMode else {
++            self.nagramiXWidePostBackground?.removeFromSupernode()
++            self.nagramiXWidePostBackdrop?.removeFromSupernode()
++            self.nagramiXWidePostBackground = nil
++            self.nagramiXWidePostBackdrop = nil
++            return
++        }
++        let background: ChatMessageBackground
++        let backdrop: ChatMessageBubbleBackdrop
++        if let current = self.nagramiXWidePostBackground, let currentBackdrop = self.nagramiXWidePostBackdrop {
++            background = current
++            backdrop = currentBackdrop
++        } else {
++            background = ChatMessageBackground()
++            backdrop = ChatMessageBubbleBackdrop()
++            background.backdropNode = backdrop
++            parent.insertSubnode(backdrop, at: 0)
++            parent.insertSubnode(background, aboveSubnode: backdrop)
++            self.nagramiXWidePostBackground = background
++            self.nagramiXWidePostBackdrop = backdrop
++        }
++        let graphics = PresentationResourcesChat.principalGraphics(theme: item.presentationData.theme.theme, wallpaper: item.presentationData.theme.wallpaper, bubbleCorners: item.presentationData.chatBubbleCorners)
++        let incoming = item.message.effectivelyIncoming(item.context.account.peerId)
++        let merge: ChatMessageBackgroundMergeType = item.presentationData.chatBubbleCorners.hasTails ? .None : .Extracted
++        let type: ChatMessageBackgroundType = incoming ? .incoming(merge) : .outgoing(merge)
++        let wallpaper = item.controllerInteraction.presentationContext.backgroundNode
++        background.setType(type: type, highlighted: false, graphics: graphics, maskMode: false, hasWallpaper: item.presentationData.theme.wallpaper.hasWallpaper, transition: .immediate, backgroundNode: wallpaper)
++        backdrop.setType(type: type, theme: item.presentationData.theme, essentialGraphics: graphics, maskMode: false, backgroundNode: wallpaper)
++        background.frame = frame
++        background.updateLayout(size: frame.size, transition: ContainedViewLayoutTransition.immediate)
++        backdrop.updateFrame(frame, transition: ContainedViewLayoutTransition.immediate)
++    }
++
+     public let layoutConstants = (ChatMessageItemLayoutConstants.compact, ChatMessageItemLayoutConstants.regular)
+     
+     open var item: ChatMessageItem?
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageStickerItemNode/Sources/ChatMessageStickerItemNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageStickerItemNode/Sources/ChatMessageStickerItemNode.swift
+index 069165a255426c11eef99e7e690c1b7c022a3cc6..a6a687625f430aa38706fcb61693d3fb66977662 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageStickerItemNode/Sources/ChatMessageStickerItemNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageStickerItemNode/Sources/ChatMessageStickerItemNode.swift
+@@ -1,4 +1,6 @@
+ import Foundation
++import NagramiXCore
++import NagramiXMediaSettings
+ import UIKit
+ import AsyncDisplayKit
+ import Display
+@@ -180,7 +182,7 @@ public class ChatMessageStickerItemNode: ChatMessageItemView {
+                 return false
+             }
+             let location = strongSelf.pressLocation(location)
+-            if !strongSelf.imageNode.frame.contains(location) {
++            if !(strongSelf.nagramiXWidePostFrame ?? strongSelf.imageNode.frame).contains(location) {
+                 return false
+             }
+             if let action = strongSelf.gestureRecognized(gesture: .tap, location: location, recognizer: nil) {
+@@ -433,14 +435,16 @@ public class ChatMessageStickerItemNode: ChatMessageItemView {
+                     }
+                 case .options:
+                     if let item = self.item {
+-                        item.controllerInteraction.openMessageContextMenu(item.message, false, self, self.imageNode.frame, nil, nil)
++                        item.controllerInteraction.openMessageContextMenu(item.message, false, self, self.nagramiXWidePostFrame ?? self.imageNode.frame, nil, nil)
+                     }
+             }
+         }
+     }
+     
+     override public func asyncLayout() -> (_ item: ChatMessageItem, _ params: ListViewItemLayoutParams, _ mergedTop: ChatMessageMerge, _ mergedBottom: ChatMessageMerge, _ dateHeaderAtBottom: ChatMessageHeaderSpec) -> (ListViewItemNodeLayout, (ListViewItemUpdateAnimation, ListViewItemApply, Bool) -> Void) {
+-        let displaySize = CGSize(width: 184.0, height: 184.0)
++        let mediaSettings = NagramiXMediaSettings.current
++        let stickerScale = CGFloat(mediaSettings.stickerScale)
++        let displaySize = CGSize(width: 184.0 * stickerScale, height: 184.0 * stickerScale)
+         let telegramFile = self.telegramFile
+         let layoutConstants = self.layoutConstants
+         let imageLayout = self.imageNode.asyncLayout()
+@@ -477,13 +481,7 @@ public class ChatMessageStickerItemNode: ChatMessageItemView {
+             
+             var textLayoutAndApply: (TextNodeLayout, () -> TextNode)?
+             var isEmoji = false
+-            if item.presentationData.largeEmoji && messageIsEligibleForLargeEmoji(EngineMessage(item.message)) {
+-                let attributedText = NSAttributedString(string: item.message.text, font: item.presentationData.messageEmojiFont, textColor: .black)
+-                textLayoutAndApply = textLayout(TextNodeLayoutArguments(attributedString: attributedText, backgroundColor: nil, maximumNumberOfLines: 0, truncationType: .end, constrainedSize: CGSize(width: params.width, height: 90.0), alignment: .natural))
+-                
+-                imageSize = CGSize(width: textLayoutAndApply!.0.size.width, height: textLayoutAndApply!.0.size.height)
+-                isEmoji = true
+-            }
++
+             
+             let avatarInset: CGFloat
+             var hasAvatar = false
+@@ -541,6 +539,7 @@ public class ChatMessageStickerItemNode: ChatMessageItemView {
+             }
+             
+             // Without bubbles an incoming sticker lines up with the text column (less the image's transparent inset).
++            let nagramiXWidePost = nagramiXIsWideChannelPost(item: item, enabled: NagramiXTabSettings.current.wideChannelPosts)
+             let isBubbleless = item.bubbleStyle.isBubbleless
+             if isBubbleless {
+                 avatarInset = chatMessageBubblelessStickerInset(hasAvatarColumn: hasAvatar, edgeInset: layoutConstants.bubble.edgeInset, contentInsetLeft: layoutConstants.bubble.contentInsets.left, transparentInset: 10.0)
+@@ -552,6 +551,14 @@ public class ChatMessageStickerItemNode: ChatMessageItemView {
+             
+             let isFailed = item.content.firstMessage.effectivelyFailed(timestamp: item.context.account.network.getApproximateRemoteTimestamp())
+             
++            if item.presentationData.largeEmoji && messageIsEligibleForLargeEmoji(EngineMessage(item.message)) {
++                let attributedText = NSAttributedString(string: item.message.text, font: item.presentationData.messageEmojiFont.withSize(max(1.0, item.presentationData.messageEmojiFont.pointSize * stickerScale)), textColor: .black)
++                textLayoutAndApply = textLayout(TextNodeLayoutArguments(attributedString: attributedText, backgroundColor: nil, maximumNumberOfLines: 0, truncationType: .end, constrainedSize: CGSize(width: nagramiXWidePost ? nagramiXWideChannelPostColumn(width: params.width, leftInset: params.leftInset, rightInset: params.rightInset, edgeInset: layoutConstants.bubble.edgeInset, contentLeft: layoutConstants.bubble.contentInsets.left, contentRight: layoutConstants.bubble.contentInsets.right, avatarInset: avatarInset, deliveryFailedInset: isFailed ? 24.0 : 0.0, selectionInset: item.content.isInSelection ? max(0.0, chatMessageSelectionContentOffset(incoming: incoming, bubbleMode: item.presentationData.chatBubbleCorners.bubbleMode)) : 0.0).width : params.width, height: 90.0), alignment: .natural))
++                
++                imageSize = CGSize(width: textLayoutAndApply!.0.size.width, height: textLayoutAndApply!.0.size.height)
++                isEmoji = true
++            }
++
+             var needsShareButton = false
+             if case .pinnedMessages = item.associatedData.subject {
+                 needsShareButton = true
+@@ -634,7 +641,9 @@ public class ChatMessageStickerItemNode: ChatMessageItemView {
+             
+             let innerImageInset: CGFloat = 10.0
+             let innerImageSize = CGSize(width: imageSize.width + innerImageInset * 2.0, height: imageSize.height + innerImageInset * 2.0)
++            let wideColumn: CGRect? = nagramiXWidePost ? nagramiXWideChannelPostColumn(width: params.width, leftInset: params.leftInset, rightInset: params.rightInset, edgeInset: layoutConstants.bubble.edgeInset, contentLeft: layoutConstants.bubble.contentInsets.left, contentRight: layoutConstants.bubble.contentInsets.right, avatarInset: avatarInset, deliveryFailedInset: deliveryFailedInset, selectionInset: item.content.isInSelection ? max(0.0, chatMessageSelectionContentOffset(incoming: incoming, bubbleMode: item.presentationData.chatBubbleCorners.bubbleMode)) : 0.0) : nil
+             var imageFrame = CGRect(origin: CGPoint(x: 0.0 + (incoming ? (params.leftInset + layoutConstants.bubble.edgeInset + avatarInset + layoutConstants.bubble.contentInsets.left) : (params.width - params.rightInset - innerImageSize.width - layoutConstants.bubble.edgeInset - layoutConstants.bubble.contentInsets.left - deliveryFailedInset)), y: -innerImageInset), size: innerImageSize)
++            if let column = wideColumn, !incoming { imageFrame.origin.x = min(imageFrame.minX, column.maxX - imageFrame.width) }
+             
+             let arguments = TransformImageArguments(corners: ImageCorners(), imageSize: imageSize, boundingSize: imageSize, intrinsicInsets: UIEdgeInsets(top: innerImageInset, left: innerImageInset, bottom: innerImageInset, right: innerImageInset))
+             
+@@ -642,14 +651,14 @@ public class ChatMessageStickerItemNode: ChatMessageItemView {
+             
+             let statusType: ChatMessageDateAndStatusType
+             if item.message.effectivelyIncoming(item.context.account.peerId) {
+-                statusType = .FreeIncoming
++                statusType = nagramiXWidePost && item.presentationData.chatBubbleCorners.bubbleMode ? .BubbleIncoming : .FreeIncoming
+             } else {
+                 if isFailed {
+-                    statusType = .FreeOutgoing(.Failed)
++                    statusType = nagramiXWidePost && item.presentationData.chatBubbleCorners.bubbleMode ? .BubbleOutgoing(.Failed) : .FreeOutgoing(.Failed)
+                 } else if item.message.flags.isSending && !item.message.isSentOrAcknowledged {
+-                    statusType = .FreeOutgoing(.Sending)
++                    statusType = nagramiXWidePost && item.presentationData.chatBubbleCorners.bubbleMode ? .BubbleOutgoing(.Sending) : .FreeOutgoing(.Sending)
+                 } else {
+-                    statusType = .FreeOutgoing(.Sent(read: item.read))
++                    statusType = nagramiXWidePost && item.presentationData.chatBubbleCorners.bubbleMode ? .BubbleOutgoing(.Sent(read: item.read)) : .FreeOutgoing(.Sent(read: item.read))
+                 }
+             }
+             
+@@ -701,7 +710,8 @@ public class ChatMessageStickerItemNode: ChatMessageItemView {
+                 presentationData: item.presentationData,
+                 edited: edited,
+                 impressionCount: viewCount,
+-                dateText: dateText,
++                dateText: mediaSettings.showStickerTime ? dateText : "",
++                dateTextForHeight: mediaSettings.showStickerTime ? nil : dateText,
+                 type: statusType,
+                 layoutInput: .standalone(reactionSettings: shouldDisplayInlineDateReactions(message: EngineMessage(item.message), isPremium: item.associatedData.isPremium, forceInline: item.associatedData.forceInlineReactions) ? ChatMessageDateAndStatusNode.StandaloneReactionSettings() : nil),
+                 constrainedSize: CGSize(width: params.width, height: CGFloat.greatestFiniteMagnitude),
+@@ -858,6 +868,7 @@ public class ChatMessageStickerItemNode: ChatMessageItemView {
+                 }
+             }
+ 
++            if nagramiXWidePost { needsShareButton = false }
+             var updatedShareButtonNode: ChatMessageShareButton?
+             if needsShareButton {
+                 if let currentShareButtonNode = currentShareButtonNode {
+@@ -898,13 +909,13 @@ public class ChatMessageStickerItemNode: ChatMessageItemView {
+                 needsForwardBackground = true
+             }
+             
+-            let baseWidth = params.width - params.leftInset - params.rightInset
++            let baseWidth = wideColumn?.width ?? (params.width - params.leftInset - params.rightInset)
+             
+-            var maxContentWidth = imageSize.width
++            var maxContentWidth = wideColumn?.width ?? imageSize.width
+             var actionButtonsFinalize: ((CGFloat) -> (CGSize, (_ animation: ListViewItemUpdateAnimation) -> ChatMessageActionButtonsNode))?
+             if let replyMarkup = replyMarkup {
+                 let (minWidth, buttonsLayout) = actionButtonsLayout(item.context, item.presentationData.theme, item.presentationData.chatBubbleCorners, item.presentationData.strings, item.controllerInteraction.presentationContext.backgroundNode, replyMarkup, [:], EngineMessage(item.message), baseWidth)
+-                maxContentWidth = max(maxContentWidth, minWidth)
++                maxContentWidth = wideColumn?.width ?? max(maxContentWidth, minWidth)
+                 actionButtonsFinalize = buttonsLayout
+             } else if incoming, let attribute = item.message.attributes.first(where: { $0 is SuggestedPostMessageAttribute }) as? SuggestedPostMessageAttribute, attribute.state == nil {
+                 var canApprove = true
+@@ -953,7 +964,7 @@ public class ChatMessageStickerItemNode: ChatMessageItemView {
+                         flags: [],
+                         placeholder: nil
+                 ), customInfos, EngineMessage(item.message), baseWidth)
+-                maxContentWidth = max(maxContentWidth, minWidth)
++                maxContentWidth = wideColumn?.width ?? max(maxContentWidth, minWidth)
+                 actionButtonsFinalize = buttonsLayout
+             }
+             
+@@ -963,7 +974,7 @@ public class ChatMessageStickerItemNode: ChatMessageItemView {
+             }
+             
+             let reactions: ReactionsMessageAttribute
+-            if shouldDisplayInlineDateReactions(message: EngineMessage(item.message), isPremium: item.associatedData.isPremium, forceInline: item.associatedData.forceInlineReactions) {
++            if NagramiXTabSettings.hideReactionsEnabled || shouldDisplayInlineDateReactions(message: EngineMessage(item.message), isPremium: item.associatedData.isPremium, forceInline: item.associatedData.forceInlineReactions) {
+                 reactions = ReactionsMessageAttribute(canViewList: false, isTags: false, reactions: [], recentPeers: [], topPeers: [])
+             } else {
+                 reactions = mergedMessageReactions(attributes: item.message.attributes, isTags: item.message.areReactionsTags(accountPeerId: item.context.account.peerId)) ?? ReactionsMessageAttribute(canViewList: false, isTags: false, reactions: [], recentPeers: [], topPeers: [])
+@@ -973,7 +984,7 @@ public class ChatMessageStickerItemNode: ChatMessageItemView {
+             if !reactions.reactions.isEmpty {
+                 let totalInset = params.leftInset + layoutConstants.bubble.edgeInset * 2.0 + avatarInset + layoutConstants.bubble.contentInsets.left * 2.0 + params.rightInset
+                 
+-                let maxReactionsWidth = params.width - totalInset
++                let maxReactionsWidth = wideColumn?.width ?? (params.width - totalInset)
+                 let (minWidth, buttonsLayout) = reactionButtonsLayout(ChatMessageReactionButtonsNode.Arguments(
+                     context: item.context,
+                     presentationData: item.presentationData,
+@@ -987,9 +998,9 @@ public class ChatMessageStickerItemNode: ChatMessageItemView {
+                     isIncoming: item.message.effectivelyIncoming(item.context.account.peerId),
+                     constrainedWidth: maxReactionsWidth,
+                     centerAligned: false,
+-                    colorType: item.presentationData.chatBubbleCorners.bubbleMode ? .freeform : .incoming
++                    colorType: nagramiXWidePost || !item.presentationData.chatBubbleCorners.bubbleMode ? .incoming : .freeform
+                 ))
+-                maxContentWidth = max(maxContentWidth, minWidth)
++                maxContentWidth = wideColumn?.width ?? max(maxContentWidth, minWidth)
+                 reactionButtonsFinalize = buttonsLayout
+             }
+             
+@@ -1043,6 +1054,10 @@ public class ChatMessageStickerItemNode: ChatMessageItemView {
+             }
+             var dateAndStatusFrame = CGRect(origin: CGPoint(x: min(layoutSize.width - dateAndStatusSize.width - 14.0, max(displayLeftInset, updatedImageFrame.maxX - dateOffset.x)), y: updatedImageFrame.maxY - dateOffset.y), size: dateAndStatusSize)
+             
++            if let column = wideColumn {
++                dateAndStatusFrame.origin.x = max(column.minX, column.maxX - dateAndStatusFrame.width)
++            }
++
+             let baseShareButtonSize = CGSize(width: 30.0, height: 60.0)
+             var baseShareButtonFrame = CGRect(origin: CGPoint(x: !incoming ? updatedImageFrame.minX - baseShareButtonSize.width - 6.0 : updatedImageFrame.maxX + 6.0, y: updatedImageFrame.maxY - 10.0 - baseShareButtonSize.height - 4.0), size: baseShareButtonSize)
+             if isEmoji && incoming {
+@@ -1215,7 +1230,11 @@ public class ChatMessageStickerItemNode: ChatMessageItemView {
+                     strongSelf.containerNode.frame = CGRect(origin: CGPoint(), size: layoutSize)
+                     strongSelf.contextSourceNode.frame = CGRect(origin: CGPoint(), size: layoutSize)
+                     strongSelf.contextSourceNode.contentNode.frame = CGRect(origin: CGPoint(), size: layoutSize)
+-                    strongSelf.contextSourceNode.contentRect = strongSelf.imageNode.frame
++                    let wideFrame = wideColumn.map { column in
++                        CGRect(x: column.minX - layoutConstants.bubble.contentInsets.left, y: 0.0, width: column.width + layoutConstants.bubble.contentInsets.left + layoutConstants.bubble.contentInsets.right, height: layoutSize.height)
++                    }
++                    strongSelf.updateNagramiXWidePostContainer(item: item, parent: strongSelf.contextSourceNode.contentNode, frame: wideFrame)
++                    strongSelf.contextSourceNode.contentRect = wideFrame ?? strongSelf.imageNode.frame
+                     strongSelf.containerNode.targetNodeForActivationProgressContentRect = strongSelf.contextSourceNode.contentRect
+                     
+                     animation.animator.updateFrame(layer: strongSelf.dateAndStatusNode.layer, frame: dateAndStatusFrame, completion: nil)
+@@ -1476,7 +1495,7 @@ public class ChatMessageStickerItemNode: ChatMessageItemView {
+                     if let actionButtonsSizeAndApply = actionButtonsSizeAndApply {
+                         let actionButtonsNode = actionButtonsSizeAndApply.1(animation)
+                         let previousFrame = actionButtonsNode.frame
+-                        let actionButtonsFrame = CGRect(origin: CGPoint(x: imageFrame.minX, y: imageFrame.maxY - 10.0), size: actionButtonsSizeAndApply.0)
++                        let actionButtonsFrame = CGRect(origin: CGPoint(x: wideColumn?.minX ?? imageFrame.minX, y: imageFrame.maxY - 10.0), size: actionButtonsSizeAndApply.0)
+                         actionButtonsNode.frame = actionButtonsFrame
+                         if actionButtonsNode !== strongSelf.actionButtonsNode {
+                             strongSelf.actionButtonsNode = actionButtonsNode
+@@ -1513,7 +1532,7 @@ public class ChatMessageStickerItemNode: ChatMessageItemView {
+                     
+                     if let reactionButtonsSizeAndApply = reactionButtonsSizeAndApply {
+                         let reactionButtonsNode = reactionButtonsSizeAndApply.1(animation)
+-                        var reactionButtonsFrame = CGRect(origin: CGPoint(x: imageFrame.minX, y: dateAndStatusFrame.maxY + 6.0), size: reactionButtonsSizeAndApply.0)
++                        var reactionButtonsFrame = CGRect(origin: CGPoint(x: wideColumn?.minX ?? imageFrame.minX, y: dateAndStatusFrame.maxY + 6.0), size: reactionButtonsSizeAndApply.0)
+                         if !incoming {
+                             reactionButtonsFrame.origin.x = imageFrame.maxX - innerImageInset - reactionButtonsSizeAndApply.0.width
+                         }
+@@ -1728,8 +1747,8 @@ public class ChatMessageStickerItemNode: ChatMessageItemView {
+             
+                 return nil
+             case .longTap, .doubleTap, .secondaryTap:
+-                if let item = self.item, self.imageNode.frame.contains(location) {
+-                    return .openContextMenu(InternalBubbleTapAction.OpenContextMenu(tapMessage: item.message, selectAll: false, subFrame: self.imageNode.frame))
++                if let item = self.item, (self.nagramiXWidePostFrame ?? self.imageNode.frame).contains(location) {
++                    return .openContextMenu(InternalBubbleTapAction.OpenContextMenu(tapMessage: item.message, selectAll: false, subFrame: self.nagramiXWidePostFrame ?? self.imageNode.frame))
+                 }
+             case .hold:
+                 break
+@@ -2359,7 +2378,7 @@ public class ChatMessageStickerItemNode: ChatMessageItemView {
+         guard let item = self.item else {
+             return
+         }
+-        item.controllerInteraction.openMessageContextMenu(item.message, false, self, self.imageNode.frame, nil, nil)
++        item.controllerInteraction.openMessageContextMenu(item.message, false, self, self.nagramiXWidePostFrame ?? self.imageNode.frame, nil, nil)
+     }
+     
+     override public func targetForStoryTransition(id: EngineStoryId) -> UIView? {
