@@ -30,7 +30,7 @@ on:
         default: true
 
 env:
-  NAGRAMIX_VERSION: "1.0.7"
+  NAGRAMIX_VERSION: "1.0.8"
 
 permissions:
   contents: read
