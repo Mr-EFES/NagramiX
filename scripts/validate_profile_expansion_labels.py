@@ -54,10 +54,18 @@ def validate(source,swiftc,work):
     current=(source/RENDERER).read_text()
     for marker in ['    public func end(', '    private func apply(']:
         assert block(current,marker)==block(previous,marker),'label restoration and frame application stay native'
-    for result in execute(swiftc,work,'PreviousRange',fixture(source,previous),'LabelBoundary.begin',failure_code=-5 if sys.platform=='darwin' else -4):
-        if result['mode']=='debug':assert 'Range requires lowerBound <= upperBound' in result['output']
+    # The Apple runner can terminate on the Swift trap without a symbolized backtrace.
+    # Record the actual bounds immediately before evaluating the original range.
+    old_loop = 'for index in sourceLoan.labels.count ..< destinationLoan.labels.count {'
+    assert previous.count(old_loop) == 1
+    observe = r'FileHandle.standardError.write(Data("profile label range: \(sourceLoan.labels.count)..<\(destinationLoan.labels.count)\n".utf8))'
+    observed_previous = previous.replace(old_loop, observe + '\n        ' + old_loop)
+    for result in execute(swiftc, work, 'PreviousRange', fixture(source, observed_previous),
+                          'profile label range: 2..<1', failure_code=-5 if sys.platform == 'darwin' else -4):
+        if result['mode'] == 'debug':
+            assert 'Range requires lowerBound <= upperBound' in result['output']
         print(result['mode'],'build240 range crash reproduced',flush=True)
-    only_range=previous.replace('for index in sourceLoan.labels.count ..< destinationLoan.labels.count {','for index in destinationLoan.labels.indices.dropFirst(sourceLoan.labels.count) {')
+    only_range=previous.replace(old_loop,'for index in destinationLoan.labels.indices.dropFirst(sourceLoan.labels.count) {')
     for result in execute(swiftc,work,'RangeOnlyFix',fixture(source,only_range),'label host and frame counts must agree'):
         print(result['mode'],'incomplete range-only fix rejected',flush=True)
 

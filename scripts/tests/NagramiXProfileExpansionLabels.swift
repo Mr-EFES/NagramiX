@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 // UIKit view ownership is a controlled boundary; geometry/choreography and both
 // renderer loops below are extracted from the pinned production sources.
