@@ -1,4 +1,32 @@
 {
+  "Telegram/Telegram-iOS/Resources/NagramiXOnboarding/NagramiXOnboardingCommunication.png": {
+    "blob": "ba2c4c9b453edcbd9ec6d214371d9ff125b5866b",
+    "template": "ios/Resources/Onboarding/NagramiXOnboardingCommunication.png"
+  },
+  "Telegram/Telegram-iOS/Resources/NagramiXOnboarding/NagramiXOnboardingFree.png": {
+    "blob": "0d1a0407b0179e95bcd2adb09ebe133d9a37d657",
+    "template": "ios/Resources/Onboarding/NagramiXOnboardingFree.png"
+  },
+  "Telegram/Telegram-iOS/Resources/NagramiXOnboarding/NagramiXOnboardingLogo.png": {
+    "blob": "99f38de4b740be530f7466f5a9379a2d3ff48379",
+    "template": "ios/Resources/Onboarding/NagramiXOnboardingLogo.png"
+  },
+  "Telegram/Telegram-iOS/Resources/NagramiXOnboarding/NagramiXOnboardingNearby.png": {
+    "blob": "aea5fb38b75c5ef5efcaf21f6f2f3cdf8676dcb2",
+    "template": "ios/Resources/Onboarding/NagramiXOnboardingNearby.png"
+  },
+  "Telegram/Telegram-iOS/Resources/NagramiXOnboarding/NagramiXOnboardingPersonal.png": {
+    "blob": "8dc46630adee9883f53019e6aa33726eeae33a94",
+    "template": "ios/Resources/Onboarding/NagramiXOnboardingPersonal.png"
+  },
+  "Telegram/Telegram-iOS/Resources/NagramiXOnboarding/NagramiXOnboardingPhone.png": {
+    "blob": "a700fa9f64e23690dfdd549d045adb5af10f2942",
+    "template": "ios/Resources/Onboarding/NagramiXOnboardingPhone.png"
+  },
+  "Telegram/Telegram-iOS/Resources/NagramiXOnboarding/NagramiXOnboardingPrivacy.png": {
+    "blob": "0eb83ccd52b7676f12e5fa6e3d8a174c6c92cc49",
+    "template": "ios/Resources/Onboarding/NagramiXOnboardingPrivacy.png"
+  },
   "Telegram/Telegram-iOS/Resources/notifications/100.m4a": {
     "blob": "e3f9bdcb2ab57322b4f8f1ca46d8e2ae8065ba95",
     "template": "ios/Resources/NotificationSounds/100.m4a"
@@ -930,6 +958,14 @@
     "blob": "3aa5a7bcd7d86d345e14c3cba5cd6679275808bf",
     "template": "ios/Sources/TelegramCore/NagramiXNetworkRecovery.swift"
   },
+  "submodules/TelegramCore/Sources/TelegramEngine/Messages/NagramiXAuthorSelection.swift": {
+    "blob": "8db914d2e0bcd706bd65d5840353dda5b8e77404",
+    "template": "ios/author_selection_no_restore/After0.inc"
+  },
+  "submodules/TelegramCore/Sources/Utils/NagramiXDeferredReactionsStore.swift": {
+    "blob": "c89a93778dd245d2d28391729d733915c396ad29",
+    "template": "ios/message_delivery_recovery/NagramiXDeferredReactionsStore.swift.inc"
+  },
   "submodules/TelegramCore/Tests/NagramiXAntiCapsTests.swift": {
     "blob": "ff9c1802fc7150200c226080eac074eccc81b180",
     "template": "ios/Tests/TelegramCore/NagramiXAntiCapsTests.swift"
@@ -957,6 +993,26 @@
   "submodules/TelegramUI/Components/MediaEditor/Sources/NagramiXRoundVideoExport.swift": {
     "blob": "097faa49547ca5807e93c7e1c0d6f4a33901b174",
     "template": "ios/gallery_round_export/After5.inc"
+  },
+  "submodules/TelegramUI/Images.xcassets/Item List/Icons/NagramiXMutualContact.imageset/Contents.json": {
+    "blob": "45fcc5fdf13dafafb2f634d9a458273d41fdc978",
+    "template": "ios/Assets/SettingsIcons/NagramiXMutualContact.imageset/Contents.json"
+  },
+  "submodules/TelegramUI/Images.xcassets/Item List/Icons/NagramiXMutualContact.imageset/mutual-contact.svg": {
+    "blob": "8152833d33925913d1a4e43309347e788020aa4d",
+    "template": "ios/Assets/SettingsIcons/NagramiXMutualContact.imageset/mutual-contact.svg"
+  },
+  "submodules/TelegramUI/Images.xcassets/Item List/Icons/NagramiXUpdates.imageset/Contents.json": {
+    "blob": "5f9ce26ae2b9c0fee261146cd48d31e7eb17178a",
+    "template": "ios/Assets/SettingsIcons/NagramiXUpdates.imageset/Contents.json"
+  },
+  "submodules/TelegramUI/Images.xcassets/Item List/Icons/NagramiXUpdates.imageset/megaphone.svg": {
+    "blob": "8fc9849d5fa8c342ad39aa5b954ffea762669af4",
+    "template": "ios/Assets/SettingsIcons/NagramiXUpdates.imageset/megaphone.svg"
+  },
+  "submodules/TelegramUI/Sources/Chat/NagramiXMessageDragSelection.swift": {
+    "blob": "5387cdb0133ca6fa34274faa38eade54c1672475",
+    "template": "ios/selection_scroll_continuity/Guard0.inc"
   },
   "submodules/TelegramUI/Sources/NagramiXAppIconController.swift": {
     "blob": "0a45da410a1985bcb685abaa2d654cb6e51c8921",
