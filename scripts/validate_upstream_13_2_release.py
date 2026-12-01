@@ -133,7 +133,7 @@ def verify(source):
     versions = json.loads((source / 'versions.json').read_text())
     assert versions['app'] == '13.2' and versions['xcode'] == '27.1'
     pins = dict(line.split('=', 1) for line in (OVERLAY / 'upstream.env').read_text().splitlines() if '=' in line)
-    assert pins['TELEGRAM_IOS_REF'] == PIN and pins['TELEGRAM_IOS_VERSION'] == '13.2'
+    assert pins['TELEGRAM_IOS_VALIDATION_REF'] == PIN and pins['TELEGRAM_IOS_VALIDATION_VERSION'] == '13.2'
     pipeline = (OVERLAY / 'apply_overlay.py').read_text()
     assert pipeline.index('    apply_upstream_13_2_release_pre(') < pipeline.index('    apply_upstream_13_2_pre(')
     workflow = (ROOT / '.github/workflows/build-unsigned-ipa.yml').read_text()

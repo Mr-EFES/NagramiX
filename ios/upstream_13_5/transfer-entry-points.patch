@@ -1,0 +1,2053 @@
+diff --git a/submodules/ChatPresentationInterfaceState/Sources/ChatPanelInterfaceInteraction.swift b/submodules/ChatPresentationInterfaceState/Sources/ChatPanelInterfaceInteraction.swift
+index efae560fe2bed26b99a11d4e44006b94f94a1bcf..dfaadf2620658060a39447886258183bc8693828 100644
+--- a/submodules/ChatPresentationInterfaceState/Sources/ChatPanelInterfaceInteraction.swift
++++ b/submodules/ChatPresentationInterfaceState/Sources/ChatPanelInterfaceInteraction.swift
+@@ -91,6 +91,9 @@ public final class ChatPanelInterfaceInteraction {
+     public let forwardSelectedMessages: () -> Void
+     public let forwardCurrentForwardMessages: () -> Void
+     public let forwardMessages: ([EngineRawMessage]) -> Void
++    public let forwardEditHistoryVersion: ((EngineRawMessage) -> Void)?
++    public let forwardMessagesWithoutSource: (([EngineRawMessage]) -> Void)?
++    public let copyMessagesWithoutSource: (([EngineRawMessage]) -> Void)?
+     public let updateForwardOptionsState: ((ChatInterfaceForwardOptionsState) -> ChatInterfaceForwardOptionsState) -> Void
+     public let presentForwardOptions: (UIView) -> Void
+     public let presentReplyOptions: (UIView) -> Void
+@@ -227,6 +230,9 @@ public final class ChatPanelInterfaceInteraction {
+         forwardSelectedMessages: @escaping () -> Void,
+         forwardCurrentForwardMessages: @escaping () -> Void,
+         forwardMessages: @escaping ([EngineRawMessage]) -> Void,
++        forwardEditHistoryVersion: ((EngineRawMessage) -> Void)? = nil,
++        forwardMessagesWithoutSource: (([EngineRawMessage]) -> Void)? = nil,
++        copyMessagesWithoutSource: (([EngineRawMessage]) -> Void)? = nil,
+         updateForwardOptionsState: @escaping ((ChatInterfaceForwardOptionsState) -> ChatInterfaceForwardOptionsState) -> Void,
+         presentForwardOptions: @escaping (UIView) -> Void,
+         presentReplyOptions: @escaping (UIView) -> Void,
+@@ -361,6 +367,9 @@ public final class ChatPanelInterfaceInteraction {
+         self.forwardSelectedMessages = forwardSelectedMessages
+         self.forwardCurrentForwardMessages = forwardCurrentForwardMessages
+         self.forwardMessages = forwardMessages
++        self.forwardEditHistoryVersion = forwardEditHistoryVersion
++        self.forwardMessagesWithoutSource = forwardMessagesWithoutSource
++        self.copyMessagesWithoutSource = copyMessagesWithoutSource
+         self.updateForwardOptionsState = updateForwardOptionsState
+         self.presentForwardOptions = presentForwardOptions
+         self.presentReplyOptions = presentReplyOptions
+diff --git a/submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift b/submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift
+index 3c5082c58c6f2c7301ef9b261d5c31119a01d101..5dcb6545d07596fb62cd5e690e51916db10b67f1 100644
+--- a/submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift
++++ b/submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift
+@@ -1,4 +1,5 @@
+ import Foundation
++import NagramiXMediaSettings
+ import Postbox
+ internal import TelegramApi
+ import SwiftSignalKit
+@@ -311,6 +312,8 @@ private func convertForwardedMediaForSecretChat(_ media: Media) -> Media {
+ private func filterMessageAttributesForOutgoingMessage(_ attributes: [MessageAttribute]) -> [MessageAttribute] {
+     return attributes.filter { attribute in
+         switch attribute {
++        case _ as NagramiXAnonymousStickerMessageAttribute:
++            return true
+         case _ as TextEntitiesMessageAttribute:
+             return true
+         case _ as RichTextMessageAttribute:
+@@ -786,14 +789,21 @@ public func enqueueMessages(account: Account, peerId: PeerId, messages: [Enqueue
+     }
+     return signal
+     |> mapToSignal { messages -> Signal<[MessageId?], NoError> in
+-        return account.postbox.transaction { transaction -> ([MessageId?], [MessageId]) in
++        return account.postbox.transaction { transaction -> ([MessageId?], [MessageId], [NagramiXReadActionBoundary?]) in
++            // Snapshot every destination topic before enqueue, not the peer top.
++            let nagramiXReadBoundaries = messages.map { nagramiXReadBoundaryBeforeEnqueue(transaction: transaction, peerId: peerId, message: $0.1) }
+             var resultIds = Array<MessageId?>(repeating: nil, count: messages.count)
+             var ephemeralMessageIds: [MessageId] = []
+             var normalMessages: [(Bool, EnqueueMessage)] = []
+             var normalMessageIndices: [Int] = []
++            let anonymousStickersEnabled = UserDefaults.standard.object(forKey: "nagramix.stickers.anonymous") as? Bool ?? true
++            let antiCapsEnabled = UserDefaults.standard.object(forKey: "nagramix.messages.antiCaps") as? Bool ?? true
++            let antiCapsLimits = antiCapsEnabled ? UserLimitsConfiguration(appConfiguration: transaction.getPreferencesEntry(key: PreferencesKeys.appConfiguration)?.get(AppConfiguration.self) ?? .defaultValue, isPremium: (transaction.getPeer(account.peerId) as? TelegramUser)?.isPremium ?? false) : UserLimitsConfiguration.defaultValue
+ 
+             for i in 0 ..< messages.count {
+-                let (transformedMedia, message) = messages[i]
++                let (transformedMedia, originalMessage) = messages[i]
++                let anonymousMessage = nagramiXAnonymousStickerMessage(originalMessage, enabled: anonymousStickersEnabled)
++                let message = nagramiXAntiCapsMessage(anonymousMessage, enabled: antiCapsEnabled, limits: antiCapsLimits)
+                 if let botPeerId = ephemeralBotPeerIdForEnqueuedMessage(transaction: transaction, accountPeerId: account.peerId, message: message) {
+                     if let messageId = enqueueEphemeralOutgoingMessage(transaction: transaction, account: account, peerId: peerId, transformedMedia: transformedMedia, message: message, botPeerId: botPeerId) {
+                         resultIds[i] = messageId
+@@ -814,12 +824,18 @@ public func enqueueMessages(account: Account, peerId: PeerId, messages: [Enqueue
+                 }
+             }
+ 
+-            return (resultIds, ephemeralMessageIds)
++            return (resultIds, ephemeralMessageIds, nagramiXReadBoundaries)
+         }
+-        |> map { resultIds, ephemeralMessageIds -> [MessageId?] in
++        |> map { resultIds, ephemeralMessageIds, nagramiXReadBoundaries -> [MessageId?] in
+             for messageId in ephemeralMessageIds {
+                 let _ = _internal_sendEphemeralOutgoingMessage(account: account, messageId: messageId).startStandalone()
+             }
++            var nagramiXReadStarted = Set<NagramiXReadActionBoundary>()
++            for (resultId, boundary) in zip(resultIds, nagramiXReadBoundaries) {
++                if resultId != nil, let boundary, nagramiXReadStarted.insert(boundary).inserted {
++                    let _ = nagramiXReadAfterUserAction(account: account, peerId: peerId, upTo: boundary.messageId, threadId: boundary.threadId).startStandalone()
++                }
++            }
+             return resultIds
+         }
+     }
+@@ -915,11 +931,15 @@ public func resendMessages(account: Account, messageIds: [MessageId]) -> Signal<
+ }
+ 
+ func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId, messages: [(Bool, EnqueueMessage)], disableAutoremove: Bool = false, transformGroupingKeysWithPeerId: Bool = false) -> [MessageId?] {
++    let sendSilently = NagramiXSendSettings.sendSilently
++    let messages = messages.map { transformed, message in
++        return (transformed, nagramiXSilentSendMessage(message, enabled: sendSilently))
++    }
+     /**
+      * If it is a support account, mark messages as read here as they are
+      * not marked as read when chat is opened.
+      **/
+-    if account.isSupportUser {
++    if account.isSupportUser && !NagramiXPrivacySettings.current.hidesMessageReads {
+         let namespace: MessageId.Namespace
+         if peerId.namespace == Namespaces.Peer.SecretChat {
+             namespace = Namespaces.Message.SecretIncoming
+@@ -928,6 +948,7 @@ func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId,
+         }
+         if let index = transaction.getTopPeerMessageIndex(peerId: peerId, namespace: namespace) {
+             let _ = transaction.applyInteractiveReadMaxIndex(index)
++            if nagramiXRecordPrivateRead(transaction: transaction, index: index) { transaction.confirmSynchronizedIncomingReadState(peerId) }
+         }
+     }
+     
+diff --git a/submodules/TelegramCore/Sources/PendingMessages/PendingMessageUploadedContent.swift b/submodules/TelegramCore/Sources/PendingMessages/PendingMessageUploadedContent.swift
+index c7536bed2a01550fa817631d9a18b2b31391d3eb..c8446aabcf345aaa2171b6b9ddcb59ae02c3607b 100644
+--- a/submodules/TelegramCore/Sources/PendingMessages/PendingMessageUploadedContent.swift
++++ b/submodules/TelegramCore/Sources/PendingMessages/PendingMessageUploadedContent.swift
+@@ -3,6 +3,7 @@ import Postbox
+ internal import TelegramApi
+ import SwiftSignalKit
+ import CryptoUtils
++import MtProtoKit
+ 
+ enum PendingMessageUploadedContent {
+     case text(String)
+@@ -22,6 +23,8 @@ struct PendingMessageUploadedContentAndReuploadInfo {
+     let content: PendingMessageUploadedContent
+     let reuploadInfo: PendingMessageReuploadInfo?
+     let cacheReferenceKey: CachedSentMediaReferenceKey?
++    // A top-level preview and embedded files must share the fully uploaded rich payload.
++    var resolvedRichMessage: Api.InputRichMessage? = nil
+ }
+ 
+ struct PendingMessageUploadedContentProgress {
+@@ -114,6 +117,25 @@ func assembleInputRichMessage(instantPage: InstantPage, uploadedMedia: [MediaId:
+     ))
+ }
+ 
++
++// Preserve a source preview without letting it bypass the embedded-media upload.
++func nagramiXRichUploadWithPreview(_ result: PendingMessageUploadedContentResult, webpage: TelegramMediaWebpage?, text: String, attributes: [MessageAttribute]) -> PendingMessageUploadedContentResult {
++    guard case let .content(uploaded) = result,
++          case let .richMessage(richMessage) = uploaded.content,
++          let webpage, case let .Loaded(content) = webpage.content else { return result }
++    let disabled = attributes.contains { attribute in
++        (attribute as? OutgoingContentInfoMessageAttribute)?.flags.contains(.disableLinkPreviews) == true
++    }
++    guard !disabled else { return result }
++    var flags: Int32 = 1 << 2
++    if let large = (attributes.first(where: { $0 is WebpagePreviewMessageAttribute }) as? WebpagePreviewMessageAttribute)?.forceLargeMedia {
++        flags |= large ? 1 << 0 : 1 << 1
++    }
++    var combined = PendingMessageUploadedContentAndReuploadInfo(content: .media(.inputMediaWebPage(.init(flags: flags, url: content.url)), text), reuploadInfo: uploaded.reuploadInfo, cacheReferenceKey: uploaded.cacheReferenceKey)
++    combined.resolvedRichMessage = richMessage
++    return .content(combined)
++}
++
+ enum PendingMessageUploadError {
+     case generic
+ }
+@@ -132,11 +154,210 @@ enum MessageContentToUpload {
+     }
+ }
+ 
+-func messageContentToUpload(accountPeerId: PeerId, network: Network, postbox: Postbox, auxiliaryMethods: AccountAuxiliaryMethods, transformOutgoingMessageMedia: TransformOutgoingMessageMedia?, messageMediaPreuploadManager: MessageMediaPreuploadManager, revalidationContext: MediaReferenceRevalidationContext, forceReupload: Bool, isGrouped: Bool, passFetchProgress: Bool = false, message: Message) -> MessageContentToUpload {
+-    return messageContentToUpload(accountPeerId: accountPeerId, network: network, postbox: postbox, auxiliaryMethods: auxiliaryMethods, transformOutgoingMessageMedia: transformOutgoingMessageMedia, messageMediaPreuploadManager: messageMediaPreuploadManager, revalidationContext: revalidationContext, forceReupload: forceReupload, isGrouped: isGrouped, passFetchProgress: passFetchProgress, forceNoBigParts: false, peerId: message.id.peerId, messageId: message.id, attributes: message.attributes, text: message.text, media: message.media)
++// Copies must produce a terminal payload or an explicit error. A stalled
++// source may otherwise park this peer's native outbox in .uploading forever.
++// The budget counts only connected, observed idle time, not transfer duration
++// or periods when iOS suspended this queue and it could not observe progress.
++func nagramiXCopyDeliverySignal<Value, Failure>(_ source: Signal<Value, Failure>, queue: Queue, isOnline: Signal<Bool, NoError>, idleTimeout: Double = 60.0, progress: @escaping (Value) -> Double?, isContent: @escaping (Value) -> Bool, failure: Failure) -> Signal<Value, Failure> {
++    guard idleTimeout.isFinite, idleTimeout > 0.0 else { return .fail(failure) }
++    return Signal { subscriber in
++        let disposed = Atomic<Bool>(value: false)
++        let sourceDisposable = MetaDisposable()
++        let onlineDisposable = MetaDisposable()
++        var finished = false
++        var online = false
++        var lastProgress: Double?
++        var remaining = idleTimeout
++        var armedAt: Double?
++        var generation = 0
++        var timer: SwiftSignalKit.Timer?
++        let tick = min(1.0, idleTimeout)
++
++        func observeActiveIdle() {
++            if let since = armedAt {
++                let now = ProcessInfo.processInfo.systemUptime
++                let elapsed = now - since
++                // A late callback does not prove an idle transfer: the app or
++                // its queue may not have been executing during this interval.
++                if elapsed >= 0.0 && elapsed <= max(5.0, tick * 3.0) {
++                    remaining = max(0.0, remaining - elapsed)
++                }
++                armedAt = now
++            }
++        }
++        func pauseTimer() {
++            observeActiveIdle()
++            generation += 1
++            timer?.invalidate()
++            timer = nil
++            armedAt = nil
++        }
++        func cleanup() {
++            pauseTimer()
++            sourceDisposable.dispose()
++            onlineDisposable.dispose()
++        }
++        func fail(_ error: Failure) {
++            guard !finished, !disposed.with({ $0 }) else { return }
++            finished = true
++            cleanup()
++            subscriber.putError(error)
++        }
++        func armTimer() {
++            guard online, !finished, !disposed.with({ $0 }) else { return }
++            let current = generation
++            armedAt = ProcessInfo.processInfo.systemUptime
++            let next = SwiftSignalKit.Timer(timeout: tick, repeat: true, completion: {
++                guard current == generation, online, !finished, !disposed.with({ $0 }) else { return }
++                observeActiveIdle()
++                if remaining <= 0.0 { fail(failure) }
++            }, queue: queue)
++            timer = next
++            next.start()
++        }
++        queue.async {
++            guard !disposed.with({ $0 }) else { return }
++            onlineDisposable.set(isOnline.start(next: { value in
++                queue.async {
++                    guard !finished, !disposed.with({ $0 }), online != value else { return }
++                    pauseTimer()
++                    online = value
++                    armTimer()
++                }
++            }))
++            guard !finished, !disposed.with({ $0 }) else { return }
++            sourceDisposable.set(source.start(next: { value in
++                queue.async {
++                    guard !finished, !disposed.with({ $0 }) else { return }
++                    if isContent(value) {
++                        finished = true
++                        cleanup()
++                        subscriber.putNext(value)
++                        subscriber.putCompletion()
++                    } else {
++                        if let valueProgress = progress(value), valueProgress.isFinite, valueProgress != lastProgress {
++                            pauseTimer()
++                            lastProgress = valueProgress
++                            remaining = idleTimeout
++                            armTimer()
++                        }
++                        subscriber.putNext(value)
++                    }
++                }
++            }, error: { error in
++                queue.async { fail(error) }
++            }, completed: {
++                queue.async { fail(failure) }
++            }))
++        }
++        return ActionDisposable {
++            _ = disposed.swap(true)
++            queue.async {
++                guard !finished else { return }
++                finished = true
++                cleanup()
++            }
++        }
++    }
++}
++
++// An existing copied video already has its final encoding and metadata. Its
++// transport retry must not wait for a second full fetch merely to regenerate
++// an optional thumbnail. Draft/composer media keep the ordinary transform.
++func nagramiXCopyHasFinalVideoMetadata(_ file: TelegramMediaFile, attributes: [MessageAttribute]) -> Bool {
++    guard attributes.contains(where: { ($0 as? OutgoingContentInfoMessageAttribute)?.flags.contains(.nagramiXCopy) == true }),
++          !attributes.contains(where: { $0 is ForwardSourceInfoAttribute }),
++          file.mimeType.lowercased().hasPrefix("video/") else { return false }
++    for attribute in file.attributes {
++        if case let .Video(duration, size, _, _, _, _) = attribute,
++           duration.isFinite, duration > 0.0, size.width > 0, size.height > 0 {
++            return true
++        }
++    }
++    return false
++}
++
++// Default preview images are optional. A copied, already encoded video does
++// not need a remote thumbnail fetch before it can enter the native send path.
++// This check never starts a fetch; explicit author-selected videoCover remains
++// a separate required signal below.
++func nagramiXCopyVideoPreviewIsLocal(_ resource: MediaResource, mediaBox: MediaBox) -> Bool {
++    let reference = resource as? LocalFileReferenceMediaResource
++    guard let path = reference?.localFilePath ?? mediaBox.completedResourcePath(resource),
++          let attributes = try? FileManager.default.attributesOfItem(atPath: path),
++          attributes[.type] as? FileAttributeType == .typeRegular,
++          let size = (attributes[.size] as? NSNumber)?.int64Value, size > 0 else { return false }
++    return reference?.size == nil || reference?.size == size
+ }
+ 
+-func messageContentToUpload(accountPeerId: PeerId, network: Network, postbox: Postbox, auxiliaryMethods: AccountAuxiliaryMethods, transformOutgoingMessageMedia: TransformOutgoingMessageMedia?, messageMediaPreuploadManager: MessageMediaPreuploadManager, revalidationContext: MediaReferenceRevalidationContext, forceReupload: Bool, isGrouped: Bool, passFetchProgress: Bool, forceNoBigParts: Bool, peerId: PeerId, messageId: MessageId?, attributes: [MessageAttribute], text: String, media: [Media], mediaReference: AnyMediaReference? = nil) -> MessageContentToUpload {
++// Revalidation can complete without a value or leave an inaccessible source pending.
++// Both cases must release the native outbox to its byte-upload fallback.
++func nagramiXCopyRefreshSignal<Value>(_ source: Signal<Value, RevalidateMediaReferenceError>, timeoutInterval: Double = 15.0) -> Signal<Value?, NoError> {
++    return source
++    |> map(Optional.init)
++    |> `catch` { _ -> Signal<Value?, NoError> in
++        return .single(nil)
++    }
++    |> then(.single(nil))
++    |> timeout(timeoutInterval, queue: Queue.concurrentDefaultQueue(), alternate: .single(nil))
++    |> take(1)
++}
++
++// Retain the authored copy, including its new poll identity and every option.
++// Only a matching cloud object's transport reference may come from the source.
++func nagramiXCopyRefreshedMedia(_ media: [Media], from message: Message, partialReference: PartialMediaReference) -> [Media]? {
++    var sourceMedia: [MediaId: Media] = [:]
++    func collect(_ media: Media) {
++        if let poll = media as? TelegramMediaPoll {
++            for attachment in nagramiXPollMediaAttachments(poll) {
++                collect(attachment)
++            }
++        } else if media is TelegramMediaImage || media is TelegramMediaFile, let id = media.id {
++            sourceMedia[id] = media
++        }
++    }
++    for media in message.media {
++        collect(media)
++    }
++    var changedReference = false
++    func refresh(_ media: Media) -> Media? {
++        if let poll = media as? TelegramMediaPoll {
++            return nagramiXMapPollMedia(poll, transform: refresh)
++        } else if let image = media as? TelegramMediaImage,
++                  case let .cloud(id, accessHash, reference)? = image.reference {
++            guard let updated = sourceMedia[image.imageId] as? TelegramMediaImage,
++                  case let .cloud(updatedId, updatedAccessHash, updatedReference)? = updated.reference,
++                  updatedId == id, let updatedReference, !updatedReference.isEmpty else {
++                return nil
++            }
++            changedReference = changedReference || accessHash != updatedAccessHash || reference != updatedReference
++            return TelegramMediaImage(imageId: image.imageId, representations: image.representations, videoRepresentations: image.videoRepresentations, immediateThumbnailData: image.immediateThumbnailData, emojiMarkup: image.emojiMarkup, reference: updated.reference, partialReference: image.partialReference ?? partialReference, flags: image.flags, video: image.video)
++        } else if let file = media as? TelegramMediaFile,
++                  let resource = file.resource as? CloudDocumentMediaResource {
++            guard let updated = sourceMedia[file.fileId] as? TelegramMediaFile,
++                  let updatedResource = updated.resource as? CloudDocumentMediaResource,
++                  updatedResource.fileId == resource.fileId,
++                  let updatedReference = updatedResource.fileReference, !updatedReference.isEmpty else {
++                return nil
++            }
++            changedReference = changedReference || resource.accessHash != updatedResource.accessHash || resource.fileReference != updatedReference
++            return file.withUpdatedResource(updatedResource).withUpdatedPartialReference(file.partialReference ?? partialReference)
++        }
++        return media
++    }
++    var result: [Media] = []
++    for media in media {
++        guard let updated = refresh(media) else { return nil }
++        result.append(updated)
++    }
++    return changedReference ? result : nil
++}
++
++func messageContentToUpload(accountPeerId: PeerId, network: Network, postbox: Postbox, auxiliaryMethods: AccountAuxiliaryMethods, transformOutgoingMessageMedia: TransformOutgoingMessageMedia?, messageMediaPreuploadManager: MessageMediaPreuploadManager, revalidationContext: MediaReferenceRevalidationContext, forceReupload: Bool, isGrouped: Bool, passFetchProgress: Bool = false, message: Message, nagramiXRefreshCopyReferences: Bool = false) -> MessageContentToUpload {
++    return messageContentToUpload(accountPeerId: accountPeerId, network: network, postbox: postbox, auxiliaryMethods: auxiliaryMethods, transformOutgoingMessageMedia: transformOutgoingMessageMedia, messageMediaPreuploadManager: messageMediaPreuploadManager, revalidationContext: revalidationContext, forceReupload: forceReupload, isGrouped: isGrouped, passFetchProgress: passFetchProgress, forceNoBigParts: false, peerId: message.id.peerId, messageId: message.id, attributes: message.attributes, text: message.text, media: message.media, nagramiXRefreshCopyReferences: nagramiXRefreshCopyReferences)
++}
++
++func messageContentToUpload(accountPeerId: PeerId, network: Network, postbox: Postbox, auxiliaryMethods: AccountAuxiliaryMethods, transformOutgoingMessageMedia: TransformOutgoingMessageMedia?, messageMediaPreuploadManager: MessageMediaPreuploadManager, revalidationContext: MediaReferenceRevalidationContext, forceReupload: Bool, isGrouped: Bool, passFetchProgress: Bool, forceNoBigParts: Bool, peerId: PeerId, messageId: MessageId?, attributes: [MessageAttribute], text: String, media: [Media], mediaReference: AnyMediaReference? = nil, nagramiXRefreshCopyReferences: Bool = false) -> MessageContentToUpload {
+     var contextResult: OutgoingChatContextResultMessageAttribute?
+     var autoremoveMessageAttribute: AutoremoveTimeoutMessageAttribute?
+     var autoclearMessageAttribute: AutoclearTimeoutMessageAttribute?
+@@ -162,6 +383,31 @@ func messageContentToUpload(accountPeerId: PeerId, network: Network, postbox: Po
+         }
+     }
+ 
++    if nagramiXRefreshCopyReferences && !forceReupload && forwardInfo == nil,
++       attributes.contains(where: { ($0 as? OutgoingContentInfoMessageAttribute)?.flags.contains(.nagramiXCopy) == true }) {
++        let partialReference = explicitPartialReference ?? mediaReference?.partial
++        let refreshed: Signal<Message?, NoError>
++        if case let .message(source)? = partialReference {
++            refreshed = nagramiXCopyRefreshSignal(revalidationContext.message(accountPeerId: accountPeerId, postbox: postbox, network: network, background: false, message: source))
++        } else {
++            refreshed = .single(nil)
++        }
++        return .signal(refreshed
++        |> castError(PendingMessageUploadError.self)
++        |> mapToSignal { source -> Signal<PendingMessageUploadedContentResult, PendingMessageUploadError> in
++            let updatedMedia = source.flatMap { source in
++                return partialReference.flatMap { nagramiXCopyRefreshedMedia(media, from: source, partialReference: $0) }
++            }
++            let content = messageContentToUpload(accountPeerId: accountPeerId, network: network, postbox: postbox, auxiliaryMethods: auxiliaryMethods, transformOutgoingMessageMedia: transformOutgoingMessageMedia, messageMediaPreuploadManager: messageMediaPreuploadManager, revalidationContext: revalidationContext, forceReupload: updatedMedia == nil, isGrouped: isGrouped, passFetchProgress: passFetchProgress, forceNoBigParts: forceNoBigParts, peerId: peerId, messageId: messageId, attributes: attributes, text: text, media: updatedMedia ?? media, mediaReference: mediaReference)
++            switch content {
++            case let .immediate(result, _):
++                return .single(result)
++            case let .signal(signal, _):
++                return signal
++            }
++        }, .media)
++    }
++
+     if let media = media.first as? TelegramMediaAction, media.action == .historyScreenshot {
+         return .immediate(.content(PendingMessageUploadedContentAndReuploadInfo(content: .messageScreenshot, reuploadInfo: nil, cacheReferenceKey: nil)), .none)
+     } else if let forwardInfo = forwardInfo {
+@@ -176,6 +422,15 @@ func messageContentToUpload(accountPeerId: PeerId, network: Network, postbox: Po
+             return .content(PendingMessageUploadedContentAndReuploadInfo(content: .media(.inputMediaStory(.init(peer: inputPeer, id: media.storyId.id)), ""), reuploadInfo: nil, cacheReferenceKey: nil))
+         }
+         |> castError(PendingMessageUploadError.self), .text)
++    } else if peerId.namespace != Namespaces.Peer.SecretChat,
++              !media.isEmpty && media.allSatisfy({ $0 is TelegramMediaWebpage }),
++              let richAttribute = attributes.first(where: { $0 is RichTextMessageAttribute }) as? RichTextMessageAttribute,
++              !richAttribute.instantPage.rawMedia.isEmpty {
++        // Resolve every embedded file before a link preview can choose the text/media route.
++        return .signal(richMessageContentToUpload(network: network, postbox: postbox, auxiliaryMethods: auxiliaryMethods, messageMediaPreuploadManager: messageMediaPreuploadManager, forceReupload: forceReupload, peerId: peerId, instantPage: richAttribute.instantPage)
++        |> map { result in
++            return nagramiXRichUploadWithPreview(result, webpage: media.first as? TelegramMediaWebpage, text: text, attributes: attributes)
++        }, .media)
+     } else if let media = media.first as? TelegramMediaWebpage, case let .Loaded(content) = media.content {
+         return .signal(postbox.transaction { transaction -> PendingMessageUploadedContentResult in
+             var flags: Int32 = 0
+@@ -203,6 +458,88 @@ func messageContentToUpload(accountPeerId: PeerId, network: Network, postbox: Po
+     }
+ }
+ 
++// A copied poll is a newly created object. Register existing cloud attachments
++// for the destination with uploadMedia (reference-only, no video bytes), just
++// as the composer registers freshly prepared attachments before creating a poll.
++private func nagramiXPollCopyReferenceCanRetry(_ error: String) -> Bool {
++    return error.hasPrefix("FILEREF_INVALID") || error.hasPrefix("FILE_REFERENCE_")
++        || ["MEDIA_EMPTY", "MEDIA_INVALID", "DOCUMENT_INVALID", "PHOTO_INVALID", "PHOTO_ID_INVALID", "CHAT_FORWARDS_RESTRICTED", "NAGRAMIX_POLL_REFERENCE_INVALID"].contains(error)
++}
++
++private func nagramiXPollCopyMediaContent(accountPeerId: PeerId, network: Network, postbox: Postbox, auxiliaryMethods: AccountAuxiliaryMethods, transformOutgoingMessageMedia: TransformOutgoingMessageMedia?, messageMediaPreuploadManager: MessageMediaPreuploadManager, revalidationContext: MediaReferenceRevalidationContext, forceReupload: Bool, forceNoBigParts: Bool, peerId: PeerId, messageId: MessageId?, attributes: [MessageAttribute], media: Media, partialReference: PartialMediaReference?) -> Signal<PendingMessageUploadedContentResult, PendingMessageUploadError> {
++    func uploadBytes(_ media: Media) -> Signal<PendingMessageUploadedContentResult, PendingMessageUploadError> {
++        if let image = media as? TelegramMediaImage {
++            let image = image.withUpdatedPartialReference(image.partialReference ?? partialReference)
++            return uploadedMediaImageContent(network: network, postbox: postbox, transformOutgoingMessageMedia: transformOutgoingMessageMedia, messageMediaPreuploadManager: messageMediaPreuploadManager, forceReupload: true, isGrouped: true, peerId: peerId, image: image, messageId: messageId, text: "", attributes: attributes, autoremoveMessageAttribute: nil, autoclearMessageAttribute: nil, auxiliaryMethods: auxiliaryMethods)
++        } else if let file = media as? TelegramMediaFile {
++            let file = file.withUpdatedPartialReference(file.partialReference ?? partialReference)
++            return uploadedMediaFileContent(network: network, postbox: postbox, auxiliaryMethods: auxiliaryMethods, transformOutgoingMessageMedia: transformOutgoingMessageMedia, messageMediaPreuploadManager: messageMediaPreuploadManager, forceReupload: true, isGrouped: true, isPaid: false, passFetchProgress: true, forceNoBigParts: forceNoBigParts, peerId: peerId, messageId: messageId, text: "", attributes: attributes, autoremoveMessageAttribute: nil, autoclearMessageAttribute: nil, file: file)
++        }
++        return .fail(.generic)
++    }
++    func registerReference(_ media: Media) -> Signal<PendingMessageUploadedContentResult, MTRpcError> {
++        guard let inputMedia = pollCloudMediaToInputMedia(media) else {
++            return .fail(MTRpcError(errorCode: 400, errorDescription: "NAGRAMIX_POLL_REFERENCE_INVALID"))
++        }
++        return postbox.transaction { transaction -> Api.InputPeer? in
++            return transaction.getPeer(peerId).flatMap(apiInputPeer)
++        }
++        |> castError(MTRpcError.self)
++        |> mapToSignal { inputPeer -> Signal<PendingMessageUploadedContentResult, MTRpcError> in
++            guard let inputPeer else { return .fail(MTRpcError(errorCode: 400, errorDescription: "PEER_ID_INVALID")) }
++            return network.request(Api.functions.messages.uploadMedia(flags: 0, businessConnectionId: nil, peer: inputPeer, media: inputMedia), automaticFloodWait: false)
++            |> mapToSignal { result -> Signal<PendingMessageUploadedContentResult, MTRpcError> in
++                let resolved: Media?
++                switch result {
++                case let .messageMediaPhoto(data):
++                    resolved = data.photo.flatMap { telegramMediaImageFromApiPhoto($0, video: data.video) }
++                case let .messageMediaDocument(data):
++                    resolved = data.document.flatMap { telegramMediaFileFromApiDocument($0, altDocuments: data.altDocuments) }
++                default:
++                    resolved = nil
++                }
++                let hasFileReference: Bool
++                if let file = resolved as? TelegramMediaFile, let resource = file.resource as? CloudDocumentMediaResource {
++                    hasFileReference = resource.fileReference?.isEmpty == false
++                } else if let image = resolved as? TelegramMediaImage, case let .cloud(_, _, reference)? = image.reference {
++                    hasFileReference = reference?.isEmpty == false
++                } else {
++                    hasFileReference = false
++                }
++                guard let resolved, hasFileReference, (media is TelegramMediaImage && resolved is TelegramMediaImage) || (media is TelegramMediaFile && resolved is TelegramMediaFile),
++                      let input = pollCloudMediaToInputMedia(resolved) else {
++                    return .fail(MTRpcError(errorCode: 400, errorDescription: "NAGRAMIX_POLL_REFERENCE_INVALID"))
++                }
++                return .single(.content(PendingMessageUploadedContentAndReuploadInfo(content: .media(input, ""), reuploadInfo: nil, cacheReferenceKey: nil)))
++            }
++        }
++    }
++    guard !forceReupload, pollCloudMediaToInputMedia(media) != nil else { return uploadBytes(media) }
++    return registerReference(media)
++    |> `catch` { error -> Signal<PendingMessageUploadedContentResult, PendingMessageUploadError> in
++        guard nagramiXPollCopyReferenceCanRetry(error.errorDescription) else { return .fail(.generic) }
++        let refreshed: Signal<Message?, NoError>
++        if case let .message(source)? = partialReference {
++            refreshed = nagramiXCopyRefreshSignal(revalidationContext.message(accountPeerId: accountPeerId, postbox: postbox, network: network, background: false, message: source))
++        } else {
++            refreshed = .single(nil)
++        }
++        return refreshed
++        |> castError(PendingMessageUploadError.self)
++        |> mapToSignal { source -> Signal<PendingMessageUploadedContentResult, PendingMessageUploadError> in
++            guard let source, let partialReference,
++                  let updated = nagramiXCopyRefreshedMedia([media], from: source, partialReference: partialReference)?.first else {
++                return uploadBytes(media)
++            }
++            return registerReference(updated)
++            |> `catch` { error -> Signal<PendingMessageUploadedContentResult, PendingMessageUploadError> in
++                guard nagramiXPollCopyReferenceCanRetry(error.errorDescription) else { return .fail(.generic) }
++                return uploadBytes(updated)
++            }
++        }
++    }
++}
++
+ func mediaContentToUpload(accountPeerId: PeerId, network: Network, postbox: Postbox, auxiliaryMethods: AccountAuxiliaryMethods, transformOutgoingMessageMedia: TransformOutgoingMessageMedia?, messageMediaPreuploadManager: MessageMediaPreuploadManager, revalidationContext: MediaReferenceRevalidationContext, forceReupload: Bool, isGrouped: Bool, passFetchProgress: Bool, forceNoBigParts: Bool, peerId: PeerId, media: Media, text: String, autoremoveMessageAttribute: AutoremoveTimeoutMessageAttribute?, autoclearMessageAttribute: AutoclearTimeoutMessageAttribute?, messageId: MessageId?, attributes: [MessageAttribute], mediaReference: AnyMediaReference?, explicitPartialReference: PartialMediaReference?) -> Signal<PendingMessageUploadedContentResult, PendingMessageUploadError>? {
+     if let paidContent = media as? TelegramMediaPaidContent {
+         var signals: [Signal<PendingMessageUploadedContentResult, PendingMessageUploadError>] = []
+@@ -254,15 +591,21 @@ func mediaContentToUpload(accountPeerId: PeerId, network: Network, postbox: Post
+         }
+     }
+     if let image = media as? TelegramMediaImage, let largest = largestImageRepresentation(image.representations) {
++        let image = image.withUpdatedPartialReference(image.partialReference ?? explicitPartialReference ?? mediaReference?.partial)
+         if peerId.namespace == Namespaces.Peer.SecretChat, let resource = largest.resource as? SecretFileMediaResource {
+             return .single(.content(PendingMessageUploadedContentAndReuploadInfo(content: .secretMedia(.inputEncryptedFile(.init(id: resource.fileId, accessHash: resource.accessHash)), resource.decryptedSize, resource.key), reuploadInfo: nil, cacheReferenceKey: nil)))
+         }
+-        if peerId.namespace != Namespaces.Peer.SecretChat, let reference = image.reference, case let .cloud(id, accessHash, maybeFileReference) = reference, let fileReference = maybeFileReference {
++        if !forceReupload, peerId.namespace != Namespaces.Peer.SecretChat, let reference = image.reference, case let .cloud(id, accessHash, maybeFileReference) = reference, let fileReference = maybeFileReference {
+             return .single(.content(PendingMessageUploadedContentAndReuploadInfo(content: .media(Api.InputMedia.inputMediaPhoto(.init(flags: 0, id: Api.InputPhoto.inputPhoto(.init(id: id, accessHash: accessHash, fileReference: Buffer(data: fileReference))), ttlSeconds: nil, video: nil)), text), reuploadInfo: nil, cacheReferenceKey: nil)))
+         } else {
+             return uploadedMediaImageContent(network: network, postbox: postbox, transformOutgoingMessageMedia: transformOutgoingMessageMedia, messageMediaPreuploadManager: messageMediaPreuploadManager, forceReupload: forceReupload, isGrouped: isGrouped, peerId: peerId, image: image, messageId: messageId, text: text, attributes: attributes, autoremoveMessageAttribute: autoremoveMessageAttribute, autoclearMessageAttribute: autoclearMessageAttribute, auxiliaryMethods: auxiliaryMethods)
+         }
+     } else if let file = media as? TelegramMediaFile {
++        let file = file.withUpdatedPartialReference(file.partialReference ?? explicitPartialReference ?? mediaReference?.partial)
++        if let anonymous = attributes.first(where: { $0 is NagramiXAnonymousStickerMessageAttribute }) as? NagramiXAnonymousStickerMessageAttribute, file.isSticker {
++            guard let source = anonymous.source else { return .fail(.generic) }
++            return uploadedMediaFileContent(network: network, postbox: postbox, auxiliaryMethods: auxiliaryMethods, transformOutgoingMessageMedia: nil, messageMediaPreuploadManager: messageMediaPreuploadManager, forceReupload: true, isGrouped: isGrouped, isPaid: false, passFetchProgress: passFetchProgress, forceNoBigParts: forceNoBigParts, peerId: peerId, messageId: messageId, text: text, attributes: attributes, autoremoveMessageAttribute: autoremoveMessageAttribute, autoclearMessageAttribute: autoclearMessageAttribute, file: file, anonymousStickerSource: source)
++        }
+         if let resource = file.resource as? CloudDocumentMediaResource {
+             if peerId.namespace == Namespaces.Peer.SecretChat {
+                 for attribute in file.attributes {
+@@ -274,6 +617,11 @@ func mediaContentToUpload(accountPeerId: PeerId, network: Network, postbox: Post
+                 }
+                 return uploadedMediaFileContent(network: network, postbox: postbox, auxiliaryMethods: auxiliaryMethods, transformOutgoingMessageMedia: transformOutgoingMessageMedia, messageMediaPreuploadManager: messageMediaPreuploadManager, forceReupload: true, isGrouped: isGrouped, isPaid: false, passFetchProgress: false, forceNoBigParts: false, peerId: peerId, messageId: messageId, text: text, attributes: attributes, autoremoveMessageAttribute: autoremoveMessageAttribute, autoclearMessageAttribute: autoclearMessageAttribute, file: file)
+             } else {
++                if forceReupload && attributes.contains(where: { ($0 as? OutgoingContentInfoMessageAttribute)?.flags.contains(.nagramiXCopy) == true }) {
++                    // A rejected copy needs new bytes/upload, not the same cloud
++                    // ID with a refreshed file reference. Preserve native sends.
++                    return uploadedMediaFileContent(network: network, postbox: postbox, auxiliaryMethods: auxiliaryMethods, transformOutgoingMessageMedia: transformOutgoingMessageMedia, messageMediaPreuploadManager: messageMediaPreuploadManager, forceReupload: true, isGrouped: isGrouped, isPaid: false, passFetchProgress: passFetchProgress, forceNoBigParts: forceNoBigParts, peerId: peerId, messageId: messageId, text: text, attributes: attributes, autoremoveMessageAttribute: autoremoveMessageAttribute, autoclearMessageAttribute: autoclearMessageAttribute, file: file)
++                }
+                 if forceReupload {
+                     let finalMediaReference: Signal<AnyMediaReference, NoError>
+                     if let mediaReference = mediaReference {
+@@ -372,6 +720,13 @@ func mediaContentToUpload(accountPeerId: PeerId, network: Network, postbox: Post
+         if peerId.namespace == Namespaces.Peer.SecretChat {
+             return .fail(.generic)
+         }
++        let isCopiedPoll = attributes.contains(where: { ($0 as? OutgoingContentInfoMessageAttribute)?.flags.contains(.nagramiXCopy) == true })
++            && !attributes.contains(where: { $0 is ForwardSourceInfoAttribute })
++        let assemble: ([MediaId: Api.InputMedia]) -> PendingMessageUploadedContentResult = { resolved in
++            func inputPollMedia(_ media: Media) -> Api.InputMedia? {
++                if let id = media.id, let uploaded = resolved[id] { return uploaded }
++                return pollCloudMediaToInputMedia(media)
++            }
+         var pollFlags: Int32 = 0
+         switch poll.kind {
+         case let .poll(multipleAnswers):
+@@ -442,18 +797,22 @@ func mediaContentToUpload(accountPeerId: PeerId, network: Network, postbox: Post
+         var apiAnswers: [Api.PollAnswer] = []
+         for (_, option) in poll.options.enumerated() {
+             let textWithEntities = Api.TextWithEntities.textWithEntities(.init(text: option.text, entities: apiEntitiesFromMessageTextEntities(option.entities, associatedPeers: SimpleDictionary())))
+-            if let media = option.media, let inputMedia = pollCloudMediaToInputMedia(media) {
++            if let media = option.media, let inputMedia = inputPollMedia(media) {
+                 apiAnswers.append(.inputPollAnswer(.init(flags: 1 << 0, text: textWithEntities, media: inputMedia)))
++            } else if isCopiedPoll {
++                // New answer constructor: do not serialize received option IDs
++                // or server-only author/date fields back into a new poll.
++                apiAnswers.append(.inputPollAnswer(.init(flags: 0, text: textWithEntities, media: nil)))
+             } else {
+                 apiAnswers.append(.pollAnswer(.init(flags: 0, text: textWithEntities, option: Buffer(data: option.opaqueIdentifier), media: nil, addedBy: nil, date: nil)))
+             }
+         }
+         
+-        let attachedInputMedia = poll.attachedMedia.flatMap(pollCloudMediaToInputMedia)
++        let attachedInputMedia = poll.attachedMedia.flatMap(inputPollMedia)
+         if attachedInputMedia != nil {
+             pollMediaFlags |= 1 << 3
+         }
+-        let solutionInputMedia = poll.results.solution?.media.flatMap(pollCloudMediaToInputMedia)
++        let solutionInputMedia = poll.results.solution?.media.flatMap(inputPollMedia)
+         if solutionInputMedia != nil {
+             pollMediaFlags |= 1 << 2
+         }
+@@ -475,7 +834,55 @@ func mediaContentToUpload(accountPeerId: PeerId, network: Network, postbox: Post
+             solutionEntities: mappedSolutionEntities,
+             solutionMedia: solutionInputMedia
+         ))
+-        return .single(.content(PendingMessageUploadedContentAndReuploadInfo(content: .media(inputPoll, text), reuploadInfo: nil, cacheReferenceKey: nil)))
++        return .content(PendingMessageUploadedContentAndReuploadInfo(content: .media(inputPoll, text), reuploadInfo: nil, cacheReferenceKey: nil))
++        }
++        var unique: [MediaId: Media] = [:]
++        let attachments = ([poll.attachedMedia, poll.results.solution?.media] + poll.options.map { $0.media }).compactMap { $0 }
++        for media in attachments {
++            if media is TelegramMediaImage || media is TelegramMediaFile {
++                guard let id = media.id else { return .fail(.generic) }
++                unique[id] = media
++            } else if pollCloudMediaToInputMedia(media) == nil {
++                return .fail(.generic)
++            }
++        }
++        if unique.isEmpty || (!isCopiedPoll && !forceReupload && attachments.allSatisfy({ pollCloudMediaToInputMedia($0) != nil })) { return .single(assemble([:])) }
++        let ordered = Array(unique)
++        // Keep only transport policy on nested attachments, never parent text,
++        // author, reply or poll state. Copy-specific retry guards need this flag.
++        let copyAttributes = attributes.filter {
++            ($0 as? OutgoingContentInfoMessageAttribute)?.flags.contains(.nagramiXCopy) == true
++        }
++        var uploads: [Signal<PendingMessageUploadedContentResult, PendingMessageUploadError>] = []
++        for (_, media) in ordered {
++            if isCopiedPoll {
++                uploads.append(nagramiXPollCopyMediaContent(accountPeerId: accountPeerId, network: network, postbox: postbox, auxiliaryMethods: auxiliaryMethods, transformOutgoingMessageMedia: transformOutgoingMessageMedia, messageMediaPreuploadManager: messageMediaPreuploadManager, revalidationContext: revalidationContext, forceReupload: forceReupload, forceNoBigParts: forceNoBigParts, peerId: peerId, messageId: messageId, attributes: copyAttributes, media: media, partialReference: explicitPartialReference ?? mediaReference?.partial))
++            } else if !forceReupload, let inputMedia = pollCloudMediaToInputMedia(media) {
++                uploads.append(.single(.content(PendingMessageUploadedContentAndReuploadInfo(content: .media(inputMedia, ""), reuploadInfo: nil, cacheReferenceKey: nil))))
++            } else if let image = media as? TelegramMediaImage {
++                let image = image.withUpdatedPartialReference(image.partialReference ?? explicitPartialReference ?? mediaReference?.partial)
++                uploads.append(uploadedMediaImageContent(network: network, postbox: postbox, transformOutgoingMessageMedia: transformOutgoingMessageMedia, messageMediaPreuploadManager: messageMediaPreuploadManager, forceReupload: forceReupload, isGrouped: true, peerId: peerId, image: image, messageId: messageId, text: "", attributes: copyAttributes, autoremoveMessageAttribute: nil, autoclearMessageAttribute: nil, auxiliaryMethods: auxiliaryMethods))
++            } else if let file = media as? TelegramMediaFile {
++                let file = file.withUpdatedPartialReference(file.partialReference ?? explicitPartialReference ?? mediaReference?.partial)
++                uploads.append(uploadedMediaFileContent(network: network, postbox: postbox, auxiliaryMethods: auxiliaryMethods, transformOutgoingMessageMedia: transformOutgoingMessageMedia, messageMediaPreuploadManager: messageMediaPreuploadManager, forceReupload: forceReupload, isGrouped: true, isPaid: false, passFetchProgress: true, forceNoBigParts: forceNoBigParts, peerId: peerId, messageId: messageId, text: "", attributes: copyAttributes, autoremoveMessageAttribute: nil, autoclearMessageAttribute: nil, file: file))
++            } else { return .fail(.generic) }
++        }
++        return combineLatest(uploads) |> map { values -> PendingMessageUploadedContentResult in
++            var resolved: [MediaId: Api.InputMedia] = [:]
++            var progress: Float = 0.0
++            for (i, value) in values.enumerated() {
++                switch value {
++                case let .content(content):
++                    if case let .media(media, _) = content.content { resolved[ordered[i].key] = media; progress += 1.0 }
++                case let .progress(value): progress += value.progress
++                }
++            }
++            if resolved.count == ordered.count { return assemble(resolved) }
++            return .progress(PendingMessageUploadedContentProgress(progress: progress / Float(ordered.count)))
++        }
++    } else if let game = media as? TelegramMediaGame {
++        let inputGame = Api.InputGame.inputGameID(.init(id: game.gameId, accessHash: game.accessHash))
++        return .single(.content(PendingMessageUploadedContentAndReuploadInfo(content: .media(.inputMediaGame(.init(id: inputGame)), text), reuploadInfo: nil, cacheReferenceKey: nil)))
+     } else if let todo = media as? TelegramMediaTodo {
+         var flags: Int32 = 0
+         if todo.flags.contains(.othersCanAppend) {
+@@ -663,11 +1070,8 @@ func richMessageContentToUpload(
+     }
+ }
+ 
+-// Resolves a rich attribute to its `Api.InputRichMessage`, uploading inline media via the reused
+-// `richMessageContentToUpload` routine. Already-cloud media short-circuits (no network round-trip).
+-// `nil` richText, secret chats, media-less rich, and upload failure fall back to the media-less
+-// serializer (`apiInputRichMessage(users:)`) so the send/edit still proceeds. Emits exactly once (`take(1)`):
+-// callers wrap this in `mapToSignal { ... <network request> }`, so a second emission would re-issue it.
++// A failed rich-media upload must fail the edit, never send a media-less replacement.
++// Progress is consumed here; the pending edit remains owned until upload and request complete.
+ func uploadedRichMessage(
+     network: Network,
+     postbox: Postbox,
+@@ -676,16 +1080,17 @@ func uploadedRichMessage(
+     forceReupload: Bool,
+     peerId: PeerId,
+     richText: RichTextMessageAttribute?
+-) -> Signal<Api.InputRichMessage?, NoError> {
++) -> Signal<Api.InputRichMessage?, PendingMessageUploadError> {
+     guard let richText else {
+         return .single(nil)
+     }
+-    let mediaLess: Signal<Api.InputRichMessage?, NoError> = postbox.transaction { transaction -> Api.InputRichMessage? in
+-        return richText.apiInputRichMessage(users: apiInputRichMessageUsers(richText.instantPage, peer: transaction.getPeer))
+-    }
+-    if peerId.namespace == Namespaces.Peer.SecretChat || richText.instantPage.rawMedia.isEmpty {
+-        return mediaLess
++    if richText.instantPage.rawMedia.isEmpty {
++        return postbox.transaction { transaction -> Api.InputRichMessage? in
++            return richText.apiInputRichMessage(users: apiInputRichMessageUsers(richText.instantPage, peer: transaction.getPeer))
++        }
++        |> castError(PendingMessageUploadError.self)
+     }
++    guard peerId.namespace != Namespaces.Peer.SecretChat else { return .fail(.generic) }
+     return richMessageContentToUpload(network: network, postbox: postbox, auxiliaryMethods: auxiliaryMethods, messageMediaPreuploadManager: messageMediaPreuploadManager, forceReupload: forceReupload, peerId: peerId, instantPage: richText.instantPage)
+     |> mapToSignal { result -> Signal<Api.InputRichMessage?, PendingMessageUploadError> in
+         switch result {
+@@ -693,15 +1098,12 @@ func uploadedRichMessage(
+             if case let .richMessage(assembled) = content.content {
+                 return .single(assembled)
+             }
+-            return mediaLess |> castError(PendingMessageUploadError.self)
++            return .fail(.generic)
+         case .progress:
+             return .complete()
+         }
+     }
+     |> take(1)
+-    |> `catch` { _ -> Signal<Api.InputRichMessage?, NoError> in
+-        return mediaLess
+-    }
+ }
+ 
+ enum PredownloadedResource {
+@@ -710,7 +1112,7 @@ enum PredownloadedResource {
+     case none
+ }
+ 
+-func maybePredownloadedImageResource(postbox: Postbox, peerId: PeerId, resource: MediaResource, forceRefresh: Bool) -> Signal<PredownloadedResource, PendingMessageUploadError> {
++func maybePredownloadedImageResource(postbox: Postbox, peerId: PeerId, resource: MediaResource, forceRefresh: Bool, resourceReference: MediaResourceReference? = nil) -> Signal<PredownloadedResource, PendingMessageUploadError> {
+     if peerId.namespace == Namespaces.Peer.SecretChat {
+         return .single(.none)
+     }
+@@ -755,7 +1157,13 @@ func maybePredownloadedImageResource(postbox: Postbox, peerId: PeerId, resource:
+                 }
+             }
+         })
+-        let fetched = postbox.mediaBox.fetchedResource(resource, parameters: nil).start(error: { _ in
++        let fetchedResource: Signal<FetchResourceSourceType, FetchResourceError>
++        if let resourceReference {
++            fetchedResource = fetchedMediaResource(mediaBox: postbox.mediaBox, userLocation: .peer(peerId), userContentType: .image, reference: resourceReference, statsCategory: .image)
++        } else {
++            fetchedResource = postbox.mediaBox.fetchedResource(resource, parameters: nil)
++        }
++        let fetched = fetchedResource.start(error: { _ in
+             subscriber.putError(.generic)
+         })
+         
+@@ -823,7 +1231,8 @@ private func uploadedMediaImageContent(network: Network, postbox: Postbox, trans
+     if image.video != nil {
+         predownloadedResource = .single(.none)
+     } else {
+-        predownloadedResource = maybePredownloadedImageResource(postbox: postbox, peerId: peerId, resource: largestRepresentation.resource, forceRefresh: forceReupload)
++        let resourceReference = image.partialReference?.mediaReference(image).resourceReference(largestRepresentation.resource)
++        predownloadedResource = maybePredownloadedImageResource(postbox: postbox, peerId: peerId, resource: largestRepresentation.resource, forceRefresh: forceReupload, resourceReference: resourceReference)
+     }
+     return predownloadedResource
+     |> mapToSignal { result -> Signal<PendingMessageUploadedContentResult, PendingMessageUploadError> in
+@@ -867,7 +1276,7 @@ private func uploadedMediaImageContent(network: Network, postbox: Postbox, trans
+         if let transformOutgoingMessageMedia = transformOutgoingMessageMedia, let messageId = messageId, !alreadyTransformed {
+             transform = .single(.pending)
+             |> then(
+-                transformOutgoingMessageMedia(postbox, network, .standalone(media: image), false)
++                transformOutgoingMessageMedia(postbox, network, image.partialReference?.mediaReference(image) ?? .standalone(media: image), false)
+                 |> mapToSignal { mediaReference -> Signal<UploadedMediaTransform, NoError> in
+                     return postbox.transaction { transaction -> UploadedMediaTransform in
+                         if let media = mediaReference?.media {
+@@ -1265,8 +1674,9 @@ public func statsCategoryForFileWithAttributes(_ attributes: [TelegramMediaFileA
+     return .file
+ }
+ 
+-private func uploadedMediaFileContent(network: Network, postbox: Postbox, auxiliaryMethods: AccountAuxiliaryMethods, transformOutgoingMessageMedia: TransformOutgoingMessageMedia?, messageMediaPreuploadManager: MessageMediaPreuploadManager, forceReupload: Bool, isGrouped: Bool, isPaid: Bool, passFetchProgress: Bool, forceNoBigParts: Bool, peerId: PeerId, messageId: MessageId?, text: String, attributes: [MessageAttribute], autoremoveMessageAttribute: AutoremoveTimeoutMessageAttribute?, autoclearMessageAttribute: AutoclearTimeoutMessageAttribute?, file: TelegramMediaFile) -> Signal<PendingMessageUploadedContentResult, PendingMessageUploadError> {
+-    return maybePredownloadedFileResource(postbox: postbox, auxiliaryMethods: auxiliaryMethods, peerId: peerId, resource: file.resource, autoRemove: autoremoveMessageAttribute != nil || autoclearMessageAttribute != nil, forceRefresh: forceReupload)
++private func uploadedMediaFileContent(network: Network, postbox: Postbox, auxiliaryMethods: AccountAuxiliaryMethods, transformOutgoingMessageMedia: TransformOutgoingMessageMedia?, messageMediaPreuploadManager: MessageMediaPreuploadManager, forceReupload: Bool, isGrouped: Bool, isPaid: Bool, passFetchProgress: Bool, forceNoBigParts: Bool, peerId: PeerId, messageId: MessageId?, text: String, attributes: [MessageAttribute], autoremoveMessageAttribute: AutoremoveTimeoutMessageAttribute?, autoclearMessageAttribute: AutoclearTimeoutMessageAttribute?, file: TelegramMediaFile, anonymousStickerSource: TelegramMediaFile? = nil) -> Signal<PendingMessageUploadedContentResult, PendingMessageUploadError> {
++    let cached: Signal<PredownloadedResource, PendingMessageUploadError> = anonymousStickerSource == nil ? maybePredownloadedFileResource(postbox: postbox, auxiliaryMethods: auxiliaryMethods, peerId: peerId, resource: file.resource, autoRemove: autoremoveMessageAttribute != nil || autoclearMessageAttribute != nil, forceRefresh: forceReupload) : .single(.none)
++    return cached
+     |> mapToSignal { result -> Signal<PendingMessageUploadedContentResult, PendingMessageUploadError> in
+         var referenceKey: CachedSentMediaReferenceKey?
+         switch result {
+@@ -1350,14 +1760,26 @@ private func uploadedMediaFileContent(network: Network, postbox: Postbox, auxili
+         }
+         
+         let fileReference: AnyMediaReference
+-        if let partialReference = file.partialReference {
++        if let source = anonymousStickerSource {
++            if let partialReference = source.partialReference {
++                fileReference = partialReference.mediaReference(source)
++            } else {
++                fileReference = .standalone(media: source)
++            }
++        } else if let partialReference = file.partialReference {
+             fileReference = partialReference.mediaReference(file)
+         } else {
+             fileReference = .standalone(media: file)
+         }
++        let fileUpload: Signal<MultipartUploadResult, MultipartUploadError>
++        if anonymousStickerSource != nil {
++            fileUpload = multipartUpload(network: network, postbox: postbox, source: .resource(fileReference.resourceReference(file.resource)), encrypt: peerId.namespace == Namespaces.Peer.SecretChat, tag: TelegramMediaResourceFetchTag(statsCategory: statsCategoryForFileWithAttributes(file.attributes), userContentType: nil), hintFileSize: hintSize, hintFileIsLarge: hintFileIsLarge, forceNoBigParts: forceNoBigParts)
++        } else {
++            fileUpload = messageMediaPreuploadManager.upload(network: network, postbox: postbox, source: .resource(fileReference.resourceReference(file.resource)), encrypt: peerId.namespace == Namespaces.Peer.SecretChat, tag: TelegramMediaResourceFetchTag(statsCategory: statsCategoryForFileWithAttributes(file.attributes), userContentType: nil), hintFileSize: hintSize, hintFileIsLarge: hintFileIsLarge, forceNoBigParts: forceNoBigParts)
++        }
+         let upload: Signal<MultipartUploadResult?, PendingMessageUploadError> = .single(nil)
+         |> then(
+-            messageMediaPreuploadManager.upload(network: network, postbox: postbox, source: .resource(fileReference.resourceReference(file.resource)), encrypt: peerId.namespace == Namespaces.Peer.SecretChat, tag: TelegramMediaResourceFetchTag(statsCategory: statsCategoryForFileWithAttributes(file.attributes), userContentType: nil), hintFileSize: hintSize, hintFileIsLarge: hintFileIsLarge, forceNoBigParts: forceNoBigParts)
++            fileUpload
+             |> mapError { _ -> PendingMessageUploadError in return .generic }
+             |> map(Optional.init)
+         )
+@@ -1369,7 +1791,7 @@ private func uploadedMediaFileContent(network: Network, postbox: Postbox, auxili
+         } else {
+             resourceStatus = .single(nil)
+         }
+-        var alreadyTransformed = false
++        var alreadyTransformed = nagramiXCopyHasFinalVideoMetadata(file, attributes: attributes)
+         for attribute in attributes {
+             if let attribute = attribute as? OutgoingMessageInfoAttribute {
+                 if attribute.flags.contains(.transformedMedia) {
+@@ -1381,7 +1803,7 @@ private func uploadedMediaFileContent(network: Network, postbox: Postbox, auxili
+         let transform: Signal<UploadedMediaTransform, NoError>
+         if let transformOutgoingMessageMedia = transformOutgoingMessageMedia, let messageId = messageId, !alreadyTransformed {
+             transform = .single(.pending)
+-            |> then(transformOutgoingMessageMedia(postbox, network, .standalone(media: file), false)
++            |> then(transformOutgoingMessageMedia(postbox, network, file.partialReference?.mediaReference(file) ?? .standalone(media: file), false)
+             |> mapToSignal { mediaReference -> Signal<UploadedMediaTransform, NoError> in
+                 return postbox.transaction { transaction -> UploadedMediaTransform in
+                     if let media = mediaReference?.media {
+@@ -1456,7 +1878,9 @@ private func uploadedMediaFileContent(network: Network, postbox: Postbox, auxili
+                         var videoCoverSignal: Signal<UploadedMediaThumbnailResult, PendingMessageUploadError> = .single(.none)
+                         
+                         if let media = media as? TelegramMediaFile {
+-                            if let smallestThumbnail = smallestImageRepresentation(media.previewRepresentations) {
++                            if let smallestThumbnail = smallestImageRepresentation(media.previewRepresentations),
++                               !nagramiXCopyHasFinalVideoMetadata(media, attributes: attributes)
++                                || nagramiXCopyVideoPreviewIsLocal(smallestThumbnail.resource, mediaBox: postbox.mediaBox) {
+                                 let fileReference: AnyMediaReference
+                                 if let partialReference = media.partialReference {
+                                     fileReference = partialReference.mediaReference(media)
+diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
+index d389e73bfed4c1e28e1e5eafa97ceb317b4677dc..18a8badb1ad6be6c770ac17620aece95d71a6dc8 100644
+--- a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
++++ b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
+@@ -2369,6 +2369,12 @@ extension ChatControllerImpl {
+                 let forwardMessageIds = messages.map { $0.id }.sorted()
+                 strongSelf.forwardMessages(messageIds: forwardMessageIds)
+             }
++        }, forwardEditHistoryVersion: { [weak self] message in
++            self?.nagramiXForwardEditHistoryVersion(message)
++        }, forwardMessagesWithoutSource: { [weak self] messages in
++            self?.forwardMessages(messages: messages, resetCurrent: false, transferMode: .forwardWithoutSource)
++        }, copyMessagesWithoutSource: { [weak self] messages in
++            self?.forwardMessages(messages: messages, resetCurrent: false, transferMode: .copyAsNew)
+         }, updateForwardOptionsState: { [weak self] f in
+             if let strongSelf = self {
+                 strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: true, { $0.updatedInterfaceState({ $0.withUpdatedForwardOptionsState(f($0.forwardOptionsState ?? ChatInterfaceForwardOptionsState(hideNames: false, hideCaptions: false, unhideNamesOnCaptionChange: false))) }) })
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXArchivedMediaSave.swift b/submodules/TelegramUI/Sources/Chat/NagramiXArchivedMediaSave.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..8dd9b7fb9de94408134bc6d0c9c2465393707ba3
+--- /dev/null
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXArchivedMediaSave.swift
+@@ -0,0 +1,161 @@
++import Foundation
++import UIKit
++import Photos
++import SwiftSignalKit
++import TelegramCore
++import AccountContext
++import DeviceAccess
++import Display
++import AppBundle
++import ContextUI
++import ChatControllerInteraction
++import TelegramPresentationData
++import TelegramStringFormatting
++import PresentationDataUtils
++import NagramiXCore
++import UndoUI
++import SettingsUI
++import SaveToCameraRoll
++
++private enum NagramiXArchivedVideoSaveResult {
++    case saved
++    case denied
++    case unavailable
++    case failed
++}
++
++/// Photos keeps its own copy. Pin an export URL before asking for permission so
++/// clearing the archive cannot remove bytes from an already requested save.
++private func nagramiXSaveArchivedVideo(context: AccountContext, file: TelegramMediaFile) -> Signal<NagramiXArchivedVideoSaveResult, NoError> {
++    return Signal { subscriber in
++        let cancelled = Atomic<Bool>(value: false)
++        Queue.concurrentDefaultQueue().async {
++            guard !cancelled.with({ $0 }) else { return }
++            let builder = NagramiXArchivedMediaCopy(account: context.account)
++            guard let retained = builder.prepare(file) as? TelegramMediaFile, let resource = retained.resource as? LocalFileReferenceMediaResource else {
++                subscriber.putNext(.unavailable)
++                subscriber.putCompletion()
++                return
++            }
++            let tempFile = EngineTempBox.shared.tempFile(fileName: file.mimeType.lowercased() == "video/quicktime" ? "video.mov" : "video.mp4")
++            do {
++                do {
++                    try FileManager.default.linkItem(atPath: resource.localFilePath, toPath: tempFile.path)
++                } catch {
++                    try FileManager.default.copyItem(atPath: resource.localFilePath, toPath: tempFile.path)
++                }
++            } catch {
++                EngineTempBox.shared.dispose(tempFile)
++                subscriber.putNext(.failed)
++                subscriber.putCompletion()
++                return
++            }
++            Queue.mainQueue().async {
++                guard !cancelled.with({ $0 }) else {
++                    EngineTempBox.shared.dispose(tempFile)
++                    return
++                }
++                DeviceAccess.authorizeAccess(to: .mediaLibrary(.save), presentationData: context.sharedContext.currentPresentationData.with { $0 }, present: { controller, arguments in
++                    context.sharedContext.presentGlobalController(controller, arguments)
++                }, openSettings: context.sharedContext.applicationBindings.openSettings, { authorized in
++                    guard authorized, !cancelled.with({ $0 }) else {
++                        EngineTempBox.shared.dispose(tempFile)
++                        if !cancelled.with({ $0 }) {
++                            subscriber.putNext(.denied)
++                            subscriber.putCompletion()
++                        }
++                        return
++                    }
++                    PHPhotoLibrary.shared().performChanges({
++                        PHAssetCreationRequest.forAsset().addResource(with: .video, fileURL: URL(fileURLWithPath: tempFile.path), options: nil)
++                    }, completionHandler: { success, _ in
++                        EngineTempBox.shared.dispose(tempFile)
++                        if !cancelled.with({ $0 }) {
++                            subscriber.putNext(success ? .saved : .failed)
++                            subscriber.putCompletion()
++                        }
++                    })
++                })
++            }
++        }
++        return ActionDisposable {
++            // A Photos write already submitted cannot be cancelled; its own
++            // completion still disposes the pinned URL, without a stale toast.
++            _ = cancelled.swap(true)
++        }
++    }
++}
++
++func nagramiXArchivedSaveMediaActions(context: AccountContext, message: EngineRawMessage, isCopyProtected: Bool, notificationSoundList: NotificationSoundList?, controllerInteraction: ChatControllerInteraction, strings: PresentationStrings) -> [ContextMenuItem] {
++    guard !isCopyProtected, nagramiXCanProcessOrdinaryMessage(message) else { return [] }
++    if let image = message.effectiveMedia.first as? TelegramMediaImage {
++        return [.action(ContextMenuActionItem(text: strings.Gallery_SaveImage, icon: { theme in
++            generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Save"), color: theme.actionSheet.primaryTextColor)
++        }, action: { _, dismiss in
++            dismiss(.default)
++
++            let _ = (saveToCameraRoll(context: context, userLocation: .peer(message.id.peerId), mediaReference: ImageMediaReference.standalone(media: image).abstract)
++            |> deliverOnMainQueue).startStandalone(completed: {
++                controllerInteraction.displayUndo(.mediaSaved(text: strings.Gallery_ImageSaved))
++            })
++        })), .separator]
++    }
++    for media in message.effectiveMedia {
++        guard let file = media as? TelegramMediaFile else { continue }
++        if file.isVideo || file.isInstantVideo {
++            return [.action(ContextMenuActionItem(text: strings.Gallery_SaveVideo, icon: { theme in
++                generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Save"), color: theme.actionSheet.primaryTextColor)
++            }, action: { _, dismiss in
++                dismiss(.default)
++
++                let _ = (nagramiXSaveArchivedVideo(context: context, file: file)
++                |> deliverOnMainQueue).startStandalone(next: { result in
++                    switch result {
++                    case .saved:
++                        controllerInteraction.displayUndo(.mediaSaved(text: strings.Gallery_VideoSaved))
++                    case .unavailable:
++                        controllerInteraction.displayUndo(.info(title: nil, text: strings.nagramiXArchiveSaveUnavailable, timeout: nil, customUndoText: nil))
++                    case .failed:
++                        controllerInteraction.displayUndo(.info(title: nil, text: strings.nagramiXArchiveSaveFailed, timeout: nil, customUndoText: nil))
++                    case .denied:
++                        break // DeviceAccess presents the native settings prompt.
++                    }
++                })
++            })), .separator]
++        }
++        // Match the native Save Sound eligibility and server-configured limits.
++        if let size = file.size, size < 1 * 1024 * 1024,
++           let duration = file.duration, duration < 60,
++           ["audio/mpeg", "audio/mp3", "audio/mpeg3", "audio/ogg"].contains(file.mimeType.lowercased()),
++           !(notificationSoundList?.sounds.contains(where: { $0.file.fileId == file.fileId }) ?? false) {
++            return [.action(ContextMenuActionItem(text: strings.Chat_SaveForNotifications, icon: { theme in
++                generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/DownloadTone"), color: theme.actionSheet.primaryTextColor)
++            }, action: { _, dismiss in
++                dismiss(.default)
++
++                let presentationData = context.sharedContext.currentPresentationData.with { $0 }
++                let settings = NotificationSoundSettings.extract(from: context.currentAppConfiguration.with { $0 })
++                if size > settings.maxSize {
++                    controllerInteraction.displayUndo(.info(title: strings.Notifications_UploadError_TooLarge_Title, text: strings.Notifications_UploadError_TooLarge_Text(dataSizeString(Int64(settings.maxSize), formatting: DataSizeStringFormatting(presentationData: presentationData))).string, timeout: nil, customUndoText: nil))
++                } else if Double(duration) > Double(settings.maxDuration) {
++                    controllerInteraction.displayUndo(.info(title: strings.Notifications_UploadError_TooLong_Title(file.fileName ?? "Tone").string, text: strings.Notifications_UploadError_TooLong_Text(stringForDuration(Int32(settings.maxDuration))).string, timeout: nil, customUndoText: nil))
++                } else {
++                    let _ = (nagramiXUploadArchivedNotificationSound(account: context.account, file: file, maxSize: Int64(settings.maxSize))
++                    |> deliverOnMainQueue).startStandalone(next: { _ in
++                        controllerInteraction.displayUndo(.notificationSoundAdded(title: strings.Notifications_UploadSuccess_Title, text: strings.Notifications_SaveSuccess_Text, action: {
++                            controllerInteraction.navigationController()?.pushViewController(notificationsAndSoundsController(context: context, exceptionsList: nil))
++                        }))
++                    }, error: { error in
++                        let text: String
++                        switch error {
++                        case .unavailable: text = strings.nagramiXArchiveSaveUnavailable
++                        case .upload: text = strings.nagramiXArchiveSaveFailed
++                        }
++                        controllerInteraction.displayUndo(.info(title: nil, text: text, timeout: nil, customUndoText: nil))
++                    })
++                }
++            })), .separator]
++        }
++    }
++    return []
++}
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXEditHistoryForwarding.swift b/submodules/TelegramUI/Sources/Chat/NagramiXEditHistoryForwarding.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..d1944357d8920fb6c8783a71cca0e959d50e8cbd
+--- /dev/null
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXEditHistoryForwarding.swift
+@@ -0,0 +1,90 @@
++import Foundation
++import TelegramCore
++import SwiftSignalKit
++import Display
++import AccountContext
++import ChatInterfaceState
++import TextFormat
++
++extension ChatControllerImpl {
++    func nagramiXForwardEditHistoryVersion(_ message: EngineRawMessage) {
++        guard !message.text.isEmpty, message.media.isEmpty,
++              nagramiXCanCopyMessagesAsNew([message]),
++              !self.presentAccountFrozenInfoIfNeeded(delay: true) else {
++            return
++        }
++        self.commitPurposefulAction()
++        let _ = self.presentVoiceMessageDiscardAlert(action: { [weak self] in
++            guard let self, let navigationController = self.effectiveNavigationController else { return }
++            let entities = (message.attributes.first(where: { $0 is TextEntitiesMessageAttribute }) as? TextEntitiesMessageAttribute)?.entities ?? []
++            // Не сохраняем исходный server ID в forward draft: его чтение
++            // подменило бы выбранную редакцию текущим текстом/вложением.
++            let inputState = ChatTextInputState(inputText: chatInputStateStringWithAppliedEntities(message.text, entities: entities))
++            let controller = self.context.sharedContext.makePeerSelectionController(PeerSelectionControllerParams(
++                context: self.context,
++                updatedPresentationData: self.updatedPresentationData,
++                filter: [.onlyWriteable, .excludeDisabled, .doNotSearchMessages],
++                hasFilters: true,
++                multipleSelection: false,
++                forwardedMessageIds: [],
++                selectForumThreads: true
++            ))
++            var selecting = false
++            controller.peerSelected = { [weak self, weak controller, weak navigationController] peer, threadId in
++                guard let self, let controller, let navigationController, !selecting,
++                      navigationController.viewControllers.contains(where: { $0 === controller }),
++                      !self.presentAccountFrozenInfoIfNeeded(delay: true) else { return }
++                selecting = true
++                let open: (ChatController?) -> Void = { [weak self, weak controller, weak navigationController] threadController in
++                    guard let self, let controller, let navigationController,
++                          let index = navigationController.viewControllers.firstIndex(where: { $0 === controller }),
++                          navigationController.viewControllers[index...].allSatisfy({ $0 is PeerSelectionController }) else {
++                        selecting = false
++                        return
++                    }
++                    let location: NavigateToChatControllerParams.Location
++                    if let threadId {
++                        guard let threadController, case let .replyThread(message) = threadController.chatLocation,
++                              message.peerId == peer.id, message.threadId == threadId else {
++                            selecting = false
++                            return
++                        }
++                        location = .replyThread(message)
++                    } else {
++                        location = .peer(peer)
++                    }
++                    let stack = Array(navigationController.viewControllers.prefix(index))
++                    // Новый обычный чат не переиспользует readonly preview.
++                    // Запись/оплата/тихая/отложенная отправка остаются у его composer.
++                    self.context.sharedContext.navigateToChatController(NavigateToChatControllerParams(
++                        navigationController: navigationController,
++                        chatController: threadController,
++                        context: self.context,
++                        chatLocation: location,
++                        updateTextInputState: inputState,
++                        activateInput: .text,
++                        keepStack: .always,
++                        useExisting: false,
++                        pushController: { chatController, animated, completion in
++                            navigationController.setViewControllers(stack + [chatController], animated: animated)
++                            completion()
++                        },
++                        forceOpenChat: true
++                    ))
++                }
++                if let threadId {
++                    self.controllerNavigationDisposable.set((self.context.sharedContext.chatControllerForForumThread(context: self.context, peerId: peer.id, threadId: threadId)
++                    |> take(1)
++                    |> deliverOnMainQueue).start(next: { chatController in
++                        open(chatController)
++                    }, completed: {
++                        selecting = false
++                    }))
++                } else {
++                    open(nil)
++                }
++            }
++            navigationController.pushViewController(controller)
++        })
++    }
++}
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXProtectedCopyPreparation.swift b/submodules/TelegramUI/Sources/Chat/NagramiXProtectedCopyPreparation.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..f9efc57a5f6d0a025f044e5eb90243f34265aaec
+--- /dev/null
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXProtectedCopyPreparation.swift
+@@ -0,0 +1,61 @@
++import Foundation
++import TelegramCore
++import SwiftSignalKit
++import Display
++import AccountContext
++import ChatInterfaceState
++import OverlayStatusController
++import PresentationDataUtils
++import NagramiXCore
++import SaveToCameraRoll
++import LegacyMediaPickerUI
++
++extension ChatControllerImpl {
++    func nagramiXPrepareRichTextCopy(messages: [EngineRawMessage], completion: @escaping ([EngineRawMessage]) -> Void) {
++        guard messages.allSatisfy(\.nagramiXAllowsContentCopy) else {
++            self.present(nagramiXArchivedCopyAlert(context: self.context), in: .window(.root))
++            return
++        }
++
++        let requests: [Signal<EngineRawMessage?, NoError>] = messages.map { message in
++            guard let richText = message.attributes.first(where: { $0 is RichTextMessageAttribute }) as? RichTextMessageAttribute,
++                  !(richText.fullInstantPage ?? richText.instantPage).isComplete else {
++                return .single(message)
++            }
++            return self.context.engine.messages.requestFullRichText(id: message.id)
++            |> map { richText -> EngineRawMessage? in
++                guard let richText else { return nil }
++                let page = richText.fullInstantPage ?? richText.instantPage
++                guard page.isComplete else { return nil }
++                var attributes = message.attributes.filter { !($0 is RichTextMessageAttribute) }
++                attributes.append(RichTextMessageAttribute(instantPage: page, fullInstantPage: nil))
++                return message.withUpdatedAttributes(attributes)
++            }
++        }
++        let finished = Atomic<Bool>(value: false)
++        let progress = OverlayStatusController(theme: self.presentationData.theme, type: .loading(cancelled: { [weak self] in
++            _ = finished.swap(true)
++            self?.nagramiXContentCopyDisposable.set(nil)
++        }))
++        Queue.mainQueue().after(0.15) { [weak self, weak progress] in
++            guard !finished.with({ $0 }), let self, let progress else { return }
++            self.present(progress, in: .window(.root))
++        }
++        self.nagramiXContentCopyDisposable.set((combineLatest(requests)
++        |> take(1)
++        |> deliverOnMainQueue
++        |> afterDisposed { [progress] in
++            _ = finished.swap(true)
++            Queue.mainQueue().async { progress.dismiss() }
++        }).startStrict(next: { [weak self, weak progress] resolved in
++            guard !finished.swap(true), let self else { return }
++            progress?.dismiss()
++            let completeMessages = resolved.compactMap { $0 }
++            guard completeMessages.count == messages.count else {
++                self.present(nagramiXArchivedCopyAlert(context: self.context), in: .window(.root))
++                return
++            }
++            completion(completeMessages)
++        }))
++    }
++}
+diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/TelegramUI/Sources/ChatController.swift
+index 8c2b4cd629d7eb1265927f837482b11072ababb7..dd8128fc322ecbab0b06e547598175965b6a12ee 100644
+--- a/submodules/TelegramUI/Sources/ChatController.swift
++++ b/submodules/TelegramUI/Sources/ChatController.swift
+@@ -369,6 +369,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+     let editMessageDisposable = MetaDisposable()
+     let editMessageErrorsDisposable = MetaDisposable()
+     let loadEditDocumentDisposable = MetaDisposable()
++    let nagramiXContentCopyDisposable = MetaDisposable()
+     let enqueueMediaMessageDisposable = MetaDisposable()
+     var resolvePeerByNameDisposable: MetaDisposable?
+     var shareStatusDisposable: MetaDisposable?
+@@ -7002,6 +7003,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+         self.editMessageDisposable.dispose()
+         self.editMessageErrorsDisposable.dispose()
+         self.loadEditDocumentDisposable.dispose()
++        self.nagramiXContentCopyDisposable.dispose()
+         self.nagramiXReactionView.dispose()
+         self.enqueueMediaMessageDisposable.dispose()
+         self.resolvePeerByNameDisposable?.dispose()
+diff --git a/submodules/TelegramUI/Sources/ChatControllerForwardMessages.swift b/submodules/TelegramUI/Sources/ChatControllerForwardMessages.swift
+index 6494d2ea93fbf9998116bed7b1888c71b657b1a3..83e42141c91ffa0d30542443f6b00a9a8c2a2bc2 100644
+--- a/submodules/TelegramUI/Sources/ChatControllerForwardMessages.swift
++++ b/submodules/TelegramUI/Sources/ChatControllerForwardMessages.swift
+@@ -1,4 +1,6 @@
+ import Foundation
++import NagramiXCore
++import NagramiXMediaSettings
+ import TelegramPresentationData
+ import AccountContext
+ import TelegramCore
+@@ -14,31 +16,153 @@ import ReactionSelectionNode
+ import TopMessageReactions
+ import ChatMessagePaymentAlertController
+ 
++enum NagramiXMessageTransferMode: Equatable {
++    case forwardWithSource
++    case copyAsNew
++    case forwardWithoutSource
++    case copyToSingleRecipient
++
++    var copiesAsNew: Bool {
++        return self == .copyAsNew || self == .copyToSingleRecipient
++    }
++
++    func selectionTitle(strings: PresentationStrings) -> String {
++        switch self {
++        case .forwardWithSource: return strings.nagramiXForwardWithAuthor
++        case .forwardWithoutSource, .copyToSingleRecipient: return strings.nagramiXForwardWithoutAuthor
++        case .copyAsNew: return strings.nagramiXBroadcastMessages
++        }
++    }
++
++    var singleRecipient: Bool {
++        return self == .forwardWithoutSource || self == .copyToSingleRecipient
++    }
++}
++
++/// Native forwarding must keep a live server identity. Copy preparation can
++/// still prefer its retained resource; the two choices are separate intents.
++func nagramiXNativeForwardSource(_ live: EngineRawMessage?) -> EngineRawMessage? {
++    guard let live, nagramiXCanProcessOrdinaryMessage(live),
++          !live.flags.isSending, !live.flags.contains(.Failed),
++          !live.containsSecretMedia, !live.nagramiXRequiresFreeContentCopy,
++          !live.media.contains(where: { $0 is TelegramMediaExpiredContent }),
++          !live.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute }) else { return nil }
++    return live
++}
++
++func nagramiXArchivedCopyAlert(context: AccountContext) -> ViewController {
++    let strings = context.sharedContext.currentPresentationData.with { $0 }.strings
++    return textAlertController(context: context, title: nil, text: strings.nagramiXArchivedCopyUnavailable, actions: [TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: {})])
++}
++
+ extension ChatControllerImpl {
+-    func forwardMessages(messageIds: [EngineMessage.Id], options: ChatInterfaceForwardOptionsState? = nil, resetCurrent: Bool = false) {
++    func forwardMessages(messageIds: [EngineMessage.Id], options: ChatInterfaceForwardOptionsState? = nil, resetCurrent: Bool = false, transferMode: NagramiXMessageTransferMode = .forwardWithSource, nagramiXTransferTitle: String? = nil) {
++        let selectionTitle = nagramiXTransferTitle ?? transferMode.selectionTitle(strings: self.presentationData.strings)
+         let _ = (self.context.engine.data.get(EngineDataMap(
+             messageIds.map(TelegramEngine.EngineData.Item.Messages.Message.init)
+         ))
+         |> deliverOnMainQueue).startStandalone(next: { [weak self] messages in
+-            let sortedMessages = messages.values.compactMap { $0?._asMessage() }.sorted { lhs, rhs in
+-                return lhs.id < rhs.id
++            guard let self else { return }
++            let sortedMessages = messageIds.compactMap { id -> EngineRawMessage? in
++                let live = (messages[id] ?? nil)?._asMessage()
++                if transferMode == .forwardWithSource, let native = nagramiXNativeForwardSource(live) {
++                    return native
++                }
++                return self.context.account.nagramiXMessageArchive.interactionMessage(id: id, liveMessage: live)
++            }.sorted { $0.id < $1.id }
++            guard sortedMessages.count == Set(messageIds).count, !sortedMessages.isEmpty else {
++                self.present(nagramiXArchivedCopyAlert(context: self.context), in: .window(.root))
++                return
+             }
+-            self?.forwardMessages(messages: sortedMessages, options: options, resetCurrent: resetCurrent)
++            let hasArchivedMessages = sortedMessages.contains(where: { $0.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute }) })
++            let ownRecordingDraft = resetCurrent && sortedMessages.contains(where: { $0.nagramiXAllowsOwnViewOnceCopy(accountPeerId: self.context.account.peerId) })
++            let transferMode = ownRecordingDraft && transferMode == .forwardWithSource ? NagramiXMessageTransferMode.forwardWithoutSource : transferMode
++            // Telegram cannot forward IDs that were already deleted remotely.
++            self.forwardMessages(messages: sortedMessages, options: options, resetCurrent: resetCurrent, transferMode: hasArchivedMessages ? (transferMode == .copyAsNew ? .copyAsNew : .copyToSingleRecipient) : transferMode, nagramiXTransferTitle: selectionTitle)
+         })
+     }
+ 
+-    func forwardMessages(messages: [EngineRawMessage], options: ChatInterfaceForwardOptionsState? = nil, resetCurrent: Bool) {
++    func forwardMessages(messages: [EngineRawMessage], options: ChatInterfaceForwardOptionsState? = nil, resetCurrent: Bool, transferMode: NagramiXMessageTransferMode = .forwardWithSource, nagramiXProtectedMediaPrepared: Bool = false, nagramiXCopyObjectsPrepared: Bool = false, nagramiXTransferTitle: String? = nil) {
++        let selectionTitle = nagramiXTransferTitle ?? transferMode.selectionTitle(strings: self.presentationData.strings)
++        if transferMode.copiesAsNew && !nagramiXCanCopyMessagesAsNew(messages, accountPeerId: self.context.account.peerId) {
++            self.present(nagramiXArchivedCopyAlert(context: self.context), in: .window(.root))
++            return
++        }
++        // Both custom actions share the no-author forward/copy transport plan.
++        let transferMode: NagramiXMessageTransferMode = transferMode == .forwardWithoutSource ? .copyToSingleRecipient : transferMode
++        if transferMode.copiesAsNew && !nagramiXCopyObjectsPrepared {
++            let hasSpecialObjects = nagramiXMessagesRequiringCopy(messages).contains { message in
++                message.media.contains { media in
++                    if media is TelegramMediaImage || media is TelegramMediaFile || media is TelegramMediaContact || media is TelegramMediaMap || media is TelegramMediaWebpage { return false }
++                    if let poll = media as? TelegramMediaPoll {
++                        if case .quiz = poll.kind { return poll.correctAnswers?.isEmpty != false && poll.results.voters?.contains(where: { $0.isCorrect }) != true }
++                        return false
++                    }
++                    return true
++                }
++            }
++            if hasSpecialObjects {
++                self.nagramiXResolveCopyObjects(messages: messages) { [weak self] resolved in
++                    guard let self else { return }
++                    guard let resolved else { self.present(nagramiXArchivedCopyAlert(context: self.context), in: .window(.root)); return }
++                    self.forwardMessages(messages: resolved, options: options, resetCurrent: resetCurrent, transferMode: transferMode, nagramiXProtectedMediaPrepared: nagramiXProtectedMediaPrepared, nagramiXCopyObjectsPrepared: true, nagramiXTransferTitle: selectionTitle)
++                }
++                return
++            }
++        }
++        let richCopySources = transferMode.copiesAsNew ? nagramiXMessagesRequiringCopy(messages) : messages
++        if transferMode != .forwardWithSource && richCopySources.contains(where: { message in
++            guard let richText = message.attributes.first(where: { $0 is RichTextMessageAttribute }) as? RichTextMessageAttribute else { return false }
++            return !(richText.fullInstantPage ?? richText.instantPage).isComplete
++        }) {
++            self.nagramiXPrepareRichTextCopy(messages: richCopySources) { [weak self] resolvedCopies in
++                var resolvedById: [EngineMessage.Id: EngineRawMessage] = [:]
++                for message in resolvedCopies { resolvedById[message.id] = message }
++                let resolvedMessages = messages.map { resolvedById[$0.id] ?? $0 }
++                self?.forwardMessages(messages: resolvedMessages, options: options, resetCurrent: resetCurrent, transferMode: transferMode, nagramiXProtectedMediaPrepared: nagramiXProtectedMediaPrepared, nagramiXCopyObjectsPrepared: true, nagramiXTransferTitle: selectionTitle)
++            }
++            return
++        }
++        let nagramiXOwnViewOnceCopy = messages.contains(where: { $0.nagramiXAllowsOwnViewOnceCopy(accountPeerId: self.context.account.peerId) })
++        // Repost remains a native forward; only the two copy actions gain this path.
++        if nagramiXOwnViewOnceCopy && transferMode == .forwardWithSource {
++            self.present(nagramiXArchivedCopyAlert(context: self.context), in: .window(.root))
++            return
++        }
++        let nagramiXProtectedCopy = transferMode.copiesAsNew
++        if nagramiXProtectedCopy {
++            guard nagramiXCanCopyMessagesAsNew(messages, accountPeerId: self.context.account.peerId) else {
++                self.present(nagramiXArchivedCopyAlert(context: self.context), in: .window(.root))
++                return
++            }
++            guard nagramiXCanCopyMessagesAsNew(messages, accountPeerId: self.context.account.peerId) else {
++                self.present(nagramiXArchivedCopyAlert(context: self.context), in: .window(.root))
++                return
++            }
++
++        }
++        // Both copy actions select recipients and send through the same prepared batch.
++        // Only native reposts hand source IDs to a destination draft.
+         let _ = self.presentVoiceMessageDiscardAlert(action: { [weak self] in
+             guard let self else {
+                 return
+             }
+ 
+             var filter: ChatListNodePeersFilter = [.onlyWriteable, .excludeDisabled, .doNotSearchMessages, .displaySearchPeerDetails, .displayChatListRows]
++            if transferMode.copiesAsNew && !nagramiXOwnViewOnceCopy {
++                filter.insert(.nagramiXCopyDestinations)
++            }
++            if nagramiXOwnViewOnceCopy {
++                filter.formUnion([.onlyPrivateChats, .excludeSavedMessages, .excludeSecretChats, .excludeBots])
++            }
+             var hasPublicPolls = false
+             var hasPublicQuiz = false
+             var hasTodo = false
+             for message in messages {
+                 for media in message.media {
++                    if media is TelegramMediaPoll {
++                        filter.insert(.excludeSecretChats)
++                    }
+                     if let poll = media as? TelegramMediaPoll, case .public = poll.publicity {
+                         hasPublicPolls = true
+                         if case .quiz = poll.kind {
+@@ -54,9 +178,13 @@ extension ChatControllerImpl {
+                 }
+             }
+             var attemptSelectionImpl: ((EnginePeer, ChatListDisabledPeerReason) -> Void)?
+-            let controller = self.context.sharedContext.makePeerSelectionController(PeerSelectionControllerParams(context: self.context, updatedPresentationData: self.updatedPresentationData, filter: filter, hasFilters: true, attemptSelection: { peer, _, reason in
++            var nagramiXCopyThreadIds: [EnginePeer.Id: Int64] = [:]
++            let controller = self.context.sharedContext.makePeerSelectionController(PeerSelectionControllerParams(context: self.context, updatedPresentationData: self.updatedPresentationData, filter: filter, hasFilters: true, title: selectionTitle, attemptSelection: { peer, _, reason in
+                 attemptSelectionImpl?(peer, reason)
+-            }, multipleSelection: true, forwardedMessageIds: messages.map { $0.id }, selectForumThreads: true))
++            }, multipleSelection: !transferMode.singleRecipient, multipleSelectionLimit: transferMode.singleRecipient ? 1 : nil, forwardedMessageIds: transferMode == .copyAsNew || nagramiXProtectedCopy ? [] : messages.map { $0.id }, selectForumThreads: true))
++            if transferMode.copiesAsNew {
++                controller.nagramiXConfigureCopySelection()
++            }
+             let context = self.context
+             attemptSelectionImpl = { [weak self, weak controller] peer, reason in
+                 guard let strongSelf = self, let controller = controller else {
+@@ -104,26 +232,83 @@ extension ChatControllerImpl {
+                     }), in: .current)
+                 }
+             }
++            var nagramiXCopyPreparationGeneration = 0
++            var nagramiXCopyPreparing = false
++            var nagramiXCopyLookingUp = false
++            var nagramiXCopyDidCommit = false
++            var nagramiXCopyLease: NagramiXCopyMediaLease?
+             controller.multiplePeersSelected = { [weak self, weak controller] peers, peerMap, messageText, mode, forwardOptions, _ in
++                guard !transferMode.copiesAsNew || (!nagramiXCopyPreparing && !nagramiXCopyLookingUp && !nagramiXCopyDidCommit) else { return }
++                var recipientIds = Set<EnginePeer.Id>()
++                let peers = peers.filter { recipientIds.insert($0.id).inserted }
++                // Enforce the recipient contract before payments, scheduling or enqueue.
++                guard !transferMode.singleRecipient || peers.count == 1 else {
++                    return
++                }
++                guard !peers.isEmpty else { return }
++                let destinationThreadIds = nagramiXCopyThreadIds.filter { recipientIds.contains($0.key) }
++                if transferMode.copiesAsNew && peers.contains(where: { peer in
++                    if case .community = peer { return true }
++                    if case let .channel(channel) = peer, channel.isForumOrMonoForum {
++                        return destinationThreadIds[peer.id] == nil
++                    }
++                    return false
++                }) {
++                    controller?.present(textAlertController(context: context, title: nil, text: context.sharedContext.currentPresentationData.with { $0 }.strings.Forward_ErrorDisabledForChat, actions: [TextAlertAction(type: .defaultAction, title: context.sharedContext.currentPresentationData.with { $0 }.strings.Common_OK, action: {})]), in: .window(.root))
++                    return
++                }
+                 let peerIds = peers.map { $0.id }
+-                
+-                let _ = (context.engine.data.get(
++                var recipientsToStore = peerMap
++                for peer in peers { recipientsToStore[peer.id] = peer }
++                let beginSend: () -> Void = { [weak self, weak controller] in
++                guard !transferMode.copiesAsNew || !nagramiXCopyDidCommit else { return }
++                nagramiXCopyLookingUp = true
++                let lookupReceived = Atomic<Bool>(value: false)
++                // Search selections may exist only in the picker. Commit their peer data
++                // before fees, input-peer resolution or enqueue can observe the destination.
++                let _ = (combineLatest(recipientsToStore.values.map { peer in
++                    context.engine.peers.ensurePeerIsLocallyAvailable(peer: peer)
++                })
++                |> take(1)
++                |> mapToSignal { _ in context.engine.data.get(
+                     EngineDataMap(
+                         peerIds.map(TelegramEngine.EngineData.Item.Peer.SendPaidMessageStars.init(id:))
+                     ),
+                     EngineDataList(
+                         peerIds.map(TelegramEngine.EngineData.Item.Peer.RenderedPeer.init(id:))
+                     )
+-                )
++                ) }
++                |> timeout(20.0, queue: Queue.mainQueue(), alternate: .complete())
+                 |> deliverOnMainQueue).start(next: { [weak self, weak controller] sendPaidMessageStars, renderedPeers in
++                    _ = lookupReceived.swap(true)
++                    nagramiXCopyLookingUp = false
+                     guard let strongSelf = self else {
+                         return
+                     }
++                    if nagramiXOwnViewOnceCopy {
++                        let allowsMode: Bool
++                        switch mode {
++                        case .generic, .silent: allowsMode = true
++                        case .schedule, .whenOnline: allowsMode = false
++                        }
++                        // Revalidate contacts/search selections and current fees as
++                        // well as the list filter before staging, payment or enqueue.
++                        let allowsPeers = peers.allSatisfy { peer in
++                            nagramiXAllowsOwnViewOnceDestination(peer, accountPeerId: context.account.peerId, requiresPayment: (sendPaidMessageStars[peer.id] ?? nil) != nil)
++                        }
++                        guard allowsMode && allowsPeers else {
++                            controller?.present(textAlertController(context: context, title: nil, text: strongSelf.presentationData.strings.Forward_ErrorDisabledForChat, actions: [TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Common_OK, action: {})]), in: .window(.root))
++                            return
++                        }
++                    }
+                     let renderedPeers = renderedPeers.compactMap({ $0 })
+                     
+-                    var count: Int32 = Int32(messages.count)
++                    // Expanding a paid bundle or a round-video caption can
++                    // create more than one new message. Confirm the real cost.
++                    let copyCount = transferMode.copiesAsNew ? nagramiXMessagesWithoutAuthor(messages, hideCaptions: forwardOptions?.hideCaptions == true, accountPeerId: context.account.peerId)?.count : nil
++                    var count = Int32(clamping: copyCount ?? messages.count)
+                     if messageText.string.count > 0 {
+-                        count += 1
++                        count += Int32(clamping: breakChatInputText(trimChatInputText(convertMarkdownToAttributes(messageText))).filter { $0.length != 0 }.count)
+                     }
+                     var totalAmount: StarsAmount = .zero
+                     var chargingPeers: [EngineRenderedPeer] = []
+@@ -135,12 +320,18 @@ extension ChatControllerImpl {
+                     }
+                                         
+                     let proceed = { [weak self, weak controller] in
+-                        guard let strongSelf = self, let strongController = controller else {
++                        guard let strongSelf = self, let strongController = controller,
++                              strongController.navigationController != nil else {
+                             return
+                         }
+-                        
+-                        strongController.dismiss()
+-                        
++
++                        // A settings change while choosing recipients/payment/date
++                        // must not silently switch the recording's lifetime policy.
++                        guard !transferMode.copiesAsNew || (nagramiXCanCopyMessagesAsNew(messages, accountPeerId: strongSelf.context.account.peerId) && messages.contains(where: { $0.nagramiXAllowsOwnViewOnceCopy(accountPeerId: strongSelf.context.account.peerId) }) == nagramiXOwnViewOnceCopy) else {
++                            strongSelf.present(nagramiXArchivedCopyAlert(context: strongSelf.context), in: .window(.root))
++                            return
++                        }
++                        var nagramiXRecipientCopies: NagramiXRecipientCopyBatch?
+                         var result: [EnqueueMessage] = []
+                         if messageText.string.count > 0 {
+                             let inputText = convertMarkdownToAttributes(messageText)
+@@ -151,22 +342,47 @@ extension ChatControllerImpl {
+                                     if !entities.isEmpty {
+                                         attributes.append(TextEntitiesMessageAttribute(entities: entities))
+                                     }
+-                                    result.append(.message(text: text.string, attributes: attributes, inlineStickers: [:], mediaReference: nil, threadId: strongSelf.chatLocation.threadId, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: []))
++                                    result.append(.message(text: text.string, attributes: attributes, inlineStickers: [:], mediaReference: nil, threadId: transferMode.copiesAsNew ? nil : strongSelf.chatLocation.threadId, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: []))
+                                 }
+                             }
+                         }
+                         
+-                        var attributes: [EngineMessage.Attribute] = []
+-                        attributes.append(ForwardOptionsMessageAttribute(hideNames: forwardOptions?.hideNames == true, hideCaptions: forwardOptions?.hideCaptions == true))
+-                        
+-                        result.append(contentsOf: messages.map { message -> EnqueueMessage in
+-                            return .forward(source: message.id, threadId: nil, grouping: .auto, attributes: attributes, correlationId: nil)
+-                        })
++                        switch transferMode {
++                        case .forwardWithSource, .forwardWithoutSource:
++                            var attributes: [EngineMessage.Attribute] = []
++                            attributes.append(ForwardOptionsMessageAttribute(hideNames: transferMode.singleRecipient || forwardOptions?.hideNames == true, hideCaptions: forwardOptions?.hideCaptions == true))
++                            result.append(contentsOf: messages.map { message -> EnqueueMessage in
++                                return .forward(source: message.id, threadId: nil, grouping: .auto, attributes: attributes, correlationId: nil)
++                            })
++                        case .copyAsNew, .copyToSingleRecipient:
++                            guard let batch = nagramiXPrepareRecipientCopies(messages, account: strongSelf.context.account, recipientCount: peers.count, hideCaptions: forwardOptions?.hideCaptions == true, forceLocalMedia: false, accountPeerId: strongSelf.context.account.peerId) else {
++                                nagramiXCopyLease?.dispose(); nagramiXCopyLease = nil
++                                strongSelf.present(nagramiXArchivedCopyAlert(context: strongSelf.context), in: .window(.root))
++                                return
++                            }
++                            nagramiXRecipientCopies = batch
++                            result.append(contentsOf: batch.recipientMessages[0])
++                        }
+                         
++                        // Selecting a date can still be cancelled. Keep the picker
++                        // and its stable selection until commit actually begins.
++                        if !transferMode.copiesAsNew { strongController.dismiss() }
++                        var nagramiXCopyCommitted = false
+                         let commit: ([EnqueueMessage]) -> Void = { result in
+                             guard let strongSelf = self else {
+                                 return
+                             }
++                            if transferMode.copiesAsNew {
++                                guard !nagramiXCopyCommitted && !nagramiXCopyDidCommit else { return }
++                                guard !transferMode.copiesAsNew || (nagramiXCanCopyMessagesAsNew(messages, accountPeerId: strongSelf.context.account.peerId) && messages.contains(where: { $0.nagramiXAllowsOwnViewOnceCopy(accountPeerId: strongSelf.context.account.peerId) }) == nagramiXOwnViewOnceCopy) else {
++                                    strongSelf.present(nagramiXArchivedCopyAlert(context: strongSelf.context), in: .window(.root))
++                                    return
++                                }
++                                nagramiXCopyCommitted = true
++                                nagramiXCopyDidCommit = true
++                                nagramiXCopyLease?.dispose(); nagramiXCopyLease = nil
++                                strongController.dismiss()
++                            }
+                             var result = result
+                             
+                             strongSelf.updateChatPresentationInterfaceState(animated: false, interactive: true, { $0.updatedInterfaceState({ $0.withoutSelectionState() }).updatedSearch(nil) })
+@@ -184,18 +400,57 @@ extension ChatControllerImpl {
+                                     return (peer, shouldDivert)
+                                 }
+                             }
+-                            let targetPeersShouldDivert: Signal<[(EnginePeer, Bool)], NoError> = combineLatest(targetPeersShouldDivertSignals)
++                            let targetPeersShouldDivert: Signal<[(EnginePeer, Bool)], NoError> = combineLatest(targetPeersShouldDivertSignals) |> take(1)
+                             let _ = (targetPeersShouldDivert
+                             |> deliverOnMainQueue).startStandalone(next: { targetPeersShouldDivert in
+                                 guard let strongSelf = self else {
+                                     return
+                                 }
+                                 
++                                // A native destination diversion must not silently
++                                // turn a one-shot recording into a scheduled message.
++                                if nagramiXOwnViewOnceCopy && targetPeersShouldDivert.contains(where: { $0.1 }) {
++                                    strongSelf.present(textAlertController(context: strongSelf.context, title: nil, text: strongSelf.presentationData.strings.Forward_ErrorDisabledForChat, actions: [TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Common_OK, action: {})]), in: .window(.root))
++                                    return
++                                }
+                                 var displayConvertingTooltip = false
+                                 
++                                guard !transferMode.copiesAsNew || (nagramiXCanCopyMessagesAsNew(messages, accountPeerId: strongSelf.context.account.peerId) && messages.contains(where: { $0.nagramiXAllowsOwnViewOnceCopy(accountPeerId: strongSelf.context.account.peerId) }) == nagramiXOwnViewOnceCopy) else {
++                                    strongSelf.present(nagramiXArchivedCopyAlert(context: strongSelf.context), in: .window(.root))
++                                    return
++                                }
+                                 var displayPeers: [EnginePeer] = []
+-                                for (peer, shouldDivert) in targetPeersShouldDivert {
++                                var copyEnqueueSignals: [Signal<[EngineMessage.Id?], NoError>] = []
++                                var copyExpectedCounts: [Int] = []
++                                var copyRecipientCorrelations: [[Int64]] = []
++                                for (destinationIndex, target) in targetPeersShouldDivert.enumerated() {
++                                    let (peer, shouldDivert) = target
+                                     var peerMessages = result
++                                    var peerCorrelations = correlationIds
++                                    if let batch = nagramiXRecipientCopies {
++                                        guard let recipientMessages = batch.messages(forRecipientAt: destinationIndex, template: result) else {
++                                            strongSelf.present(nagramiXArchivedCopyAlert(context: strongSelf.context), in: .window(.root))
++                                            return
++                                        }
++                                        var recipientCorrelationIds: [Int64] = []
++                                        peerMessages = recipientMessages.map { message in
++                                            let id = Int64.random(in: Int64.min ... Int64.max)
++                                            recipientCorrelationIds.append(id)
++                                            return message.withUpdatedCorrelationId(id)
++                                        }
++                                        peerCorrelations = recipientCorrelationIds
++                                        if peer.id == strongSelf.context.account.peerId { correlationIds = recipientCorrelationIds }
++                                    }
++                                    if transferMode.copiesAsNew, let threadId = destinationThreadIds[peer.id] {
++                                        peerMessages = peerMessages.map { $0.withUpdatedThreadId(threadId) }
++                                        if case let .channel(channel) = peer, channel.isForum {
++                                            // A local threadId alone does not create the RPC reply target.
++                                            // Copies are new messages: explicitly address the chosen topic,
++                                            // just as native forwarding does when converting to .message.
++                                            let replySubject = EngineMessageReplySubject(messageId: EngineMessage.Id(peerId: peer.id, namespace: Namespaces.Message.Cloud, id: Int32(clamping: threadId)), quote: nil, innerSubject: nil)
++                                            peerMessages = peerMessages.map { $0.withUpdatedReplyToMessageId(replySubject) }
++                                        }
++                                    }
+                                     if shouldDivert {
+                                         displayConvertingTooltip = true
+                                         peerMessages = peerMessages.map { message -> EnqueueMessage in
+@@ -218,30 +473,36 @@ extension ChatControllerImpl {
+                                         }
+                                     }
+                                     
+-                                    let _ = (enqueueMessages(account: strongSelf.context.account, peerId: peer.id, messages: peerMessages)
+-                                    |> deliverOnMainQueue).startStandalone(next: { messageIds in
+-                                        if let strongSelf = self {
+-                                            let signals: [Signal<Bool, NoError>] = messageIds.compactMap({ id -> Signal<Bool, NoError>? in
+-                                                guard let id = id else {
+-                                                    return nil
+-                                                }
+-                                                return strongSelf.context.account.pendingMessageManager.pendingMessageStatus(id)
+-                                                |> mapToSignal { status, _ -> Signal<Bool, NoError> in
+-                                                    if status != nil {
+-                                                        return .never()
+-                                                    } else {
+-                                                        return .single(true)
++                                    let enqueue = enqueueMessages(account: strongSelf.context.account, peerId: peer.id, messages: peerMessages) |> deliverOnMainQueue
++                                    if nagramiXRecipientCopies != nil {
++                                        copyEnqueueSignals.append(enqueue)
++                                        copyExpectedCounts.append(peerMessages.count)
++                                        copyRecipientCorrelations.append(peerCorrelations)
++                                    } else {
++                                        let _ = enqueue.startStandalone(next: { messageIds in
++                                            if let strongSelf = self {
++                                                let signals: [Signal<Bool, NoError>] = messageIds.compactMap({ id -> Signal<Bool, NoError>? in
++                                                    guard let id = id else {
++                                                        return nil
++                                                    }
++                                                    return strongSelf.context.account.pendingMessageManager.pendingMessageStatus(id)
++                                                    |> mapToSignal { status, _ -> Signal<Bool, NoError> in
++                                                        if status != nil {
++                                                            return .never()
++                                                        } else {
++                                                            return .single(true)
++                                                        }
+                                                     }
++                                                    |> take(1)
++                                                })
++                                                if strongSelf.shareStatusDisposable == nil {
++                                                    strongSelf.shareStatusDisposable = MetaDisposable()
+                                                 }
+-                                                |> take(1)
+-                                            })
+-                                            if strongSelf.shareStatusDisposable == nil {
+-                                                strongSelf.shareStatusDisposable = MetaDisposable()
++                                                strongSelf.shareStatusDisposable?.set((combineLatest(signals)
++                                                |> deliverOnMainQueue).startStrict())
+                                             }
+-                                            strongSelf.shareStatusDisposable?.set((combineLatest(signals)
+-                                            |> deliverOnMainQueue).startStrict())
+-                                        }
+-                                    })
++                                        })
++                                    }
+                                     
+                                     if case let .secretChat(secretPeer) = peer {
+                                         if let peer = peerMap[secretPeer.regularPeerId] {
+@@ -252,83 +513,115 @@ extension ChatControllerImpl {
+                                     }
+                                 }
+                                 
+-                                let presentationData = strongSelf.context.sharedContext.currentPresentationData.with { $0 }
+-                                let text: String
+-                                var savedMessages = false
+-                                if displayPeers.count == 1, let peerId = displayPeers.first?.id, peerId == strongSelf.context.account.peerId {
+-                                    text = messages.count == 1 ? presentationData.strings.Conversation_ForwardTooltip_SavedMessages_One : presentationData.strings.Conversation_ForwardTooltip_SavedMessages_Many
+-                                    savedMessages = true
+-                                } else {
+-                                    if displayPeers.count == 1, let peer = displayPeers.first {
+-                                        var peerName = peer.id == strongSelf.context.account.peerId ? presentationData.strings.DialogList_SavedMessages : peer.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
+-                                        peerName = peerName.replacingOccurrences(of: "**", with: "")
+-                                        text = messages.count == 1 ? presentationData.strings.Conversation_ForwardTooltip_Chat_One(peerName).string : presentationData.strings.Conversation_ForwardTooltip_Chat_Many(peerName).string
+-                                    } else if displayPeers.count == 2, let firstPeer = displayPeers.first, let secondPeer = displayPeers.last {
+-                                        var firstPeerName = firstPeer.id == strongSelf.context.account.peerId ? presentationData.strings.DialogList_SavedMessages : firstPeer.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
+-                                        firstPeerName = firstPeerName.replacingOccurrences(of: "**", with: "")
+-                                        var secondPeerName = secondPeer.id == strongSelf.context.account.peerId ? presentationData.strings.DialogList_SavedMessages : secondPeer.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
+-                                        secondPeerName = secondPeerName.replacingOccurrences(of: "**", with: "")
+-                                        text = messages.count == 1 ? presentationData.strings.Conversation_ForwardTooltip_TwoChats_One(firstPeerName, secondPeerName).string : presentationData.strings.Conversation_ForwardTooltip_TwoChats_Many(firstPeerName, secondPeerName).string
+-                                    } else if let peer = displayPeers.first {
+-                                        var peerName = peer.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
+-                                        peerName = peerName.replacingOccurrences(of: "**", with: "")
+-                                        text = messages.count == 1 ? presentationData.strings.Conversation_ForwardTooltip_ManyChats_One(peerName, "\(displayPeers.count - 1)").string : presentationData.strings.Conversation_ForwardTooltip_ManyChats_Many(peerName, "\(displayPeers.count - 1)").string
++                                let showForwardResult: () -> Void = { [weak self] in
++                                    guard let strongSelf = self else { return }
++                                    let presentationData = strongSelf.context.sharedContext.currentPresentationData.with { $0 }
++                                    let text: String
++                                    var savedMessages = false
++                                    if displayPeers.count == 1, let peerId = displayPeers.first?.id, peerId == strongSelf.context.account.peerId {
++                                        text = messages.count == 1 ? presentationData.strings.Conversation_ForwardTooltip_SavedMessages_One : presentationData.strings.Conversation_ForwardTooltip_SavedMessages_Many
++                                        savedMessages = true
+                                     } else {
+-                                        text = ""
++                                        if displayPeers.count == 1, let peer = displayPeers.first {
++                                            var peerName = peer.id == strongSelf.context.account.peerId ? presentationData.strings.DialogList_SavedMessages : peer.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
++                                            peerName = peerName.replacingOccurrences(of: "**", with: "")
++                                            text = messages.count == 1 ? presentationData.strings.Conversation_ForwardTooltip_Chat_One(peerName).string : presentationData.strings.Conversation_ForwardTooltip_Chat_Many(peerName).string
++                                        } else if displayPeers.count == 2, let firstPeer = displayPeers.first, let secondPeer = displayPeers.last {
++                                            var firstPeerName = firstPeer.id == strongSelf.context.account.peerId ? presentationData.strings.DialogList_SavedMessages : firstPeer.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
++                                            firstPeerName = firstPeerName.replacingOccurrences(of: "**", with: "")
++                                            var secondPeerName = secondPeer.id == strongSelf.context.account.peerId ? presentationData.strings.DialogList_SavedMessages : secondPeer.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
++                                            secondPeerName = secondPeerName.replacingOccurrences(of: "**", with: "")
++                                            text = messages.count == 1 ? presentationData.strings.Conversation_ForwardTooltip_TwoChats_One(firstPeerName, secondPeerName).string : presentationData.strings.Conversation_ForwardTooltip_TwoChats_Many(firstPeerName, secondPeerName).string
++                                        } else if let peer = displayPeers.first {
++                                            var peerName = peer.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
++                                            peerName = peerName.replacingOccurrences(of: "**", with: "")
++                                            text = messages.count == 1 ? presentationData.strings.Conversation_ForwardTooltip_ManyChats_One(peerName, "\(displayPeers.count - 1)").string : presentationData.strings.Conversation_ForwardTooltip_ManyChats_Many(peerName, "\(displayPeers.count - 1)").string
++                                        } else {
++                                            text = ""
++                                        }
+                                     }
+-                                }
+                                 
+-                                let reactionItems: Signal<[ReactionItem], NoError>
+-                                if savedMessages && messages.count > 0 {
+-                                    reactionItems = tagMessageReactions(context: strongSelf.context, subPeerId: nil)
+-                                } else {
+-                                    reactionItems = .single([])
+-                                }
+-                                
+-                                let _ = (reactionItems
+-                                |> deliverOnMainQueue).startStandalone(next: { [weak strongSelf] reactionItems in
+-                                    guard let strongSelf else {
+-                                        return
++                                    let reactionItems: Signal<[ReactionItem], NoError>
++                                    if savedMessages && messages.count > 0 {
++                                        reactionItems = tagMessageReactions(context: strongSelf.context, subPeerId: nil)
++                                    } else {
++                                        reactionItems = .single([])
+                                     }
+-                                    
+-                                    strongSelf.present(UndoOverlayController(presentationData: presentationData, content: .forward(savedMessages: savedMessages, text: text), elevatedLayout: false, position: savedMessages && messages.count > 0 ? .top : .bottom, animateInAsReplacement: true, action: { action in
+-                                        if savedMessages, let self, action == .info {
+-                                            let _ = (self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: self.context.account.peerId))
+-                                                     |> deliverOnMainQueue).start(next: { [weak self] peer in
+-                                                guard let self, let peer else {
+-                                                    return
+-                                                }
+-                                                guard let navigationController = self.navigationController as? NavigationController else {
+-                                                    return
+-                                                }
+-                                                self.context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: self.context, chatLocation: .peer(peer), forceOpenChat: true))
+-                                            })
++                                
++                                    let _ = (reactionItems
++                                    |> deliverOnMainQueue).startStandalone(next: { [weak strongSelf] reactionItems in
++                                        guard let strongSelf else {
++                                            return
+                                         }
+-                                        return false
+-                                    }, additionalView: (savedMessages && messages.count > 0) ? chatShareToSavedMessagesAdditionalView(strongSelf, reactionItems: reactionItems, correlationIds: correlationIds) : nil), in: .current)
+-                                })
++                                    
++                                        strongSelf.present(UndoOverlayController(presentationData: presentationData, content: .forward(savedMessages: savedMessages, text: text), elevatedLayout: false, position: savedMessages && messages.count > 0 ? .top : .bottom, animateInAsReplacement: true, action: { action in
++                                            if savedMessages, let self, action == .info {
++                                                let _ = (self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: self.context.account.peerId))
++                                                         |> deliverOnMainQueue).start(next: { [weak self] peer in
++                                                    guard let self, let peer else {
++                                                        return
++                                                    }
++                                                    guard let navigationController = self.navigationController as? NavigationController else {
++                                                        return
++                                                    }
++                                                    self.context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: self.context, chatLocation: .peer(peer), forceOpenChat: true))
++                                                })
++                                            }
++                                            return false
++                                        }, additionalView: (savedMessages && messages.count > 0) ? chatShareToSavedMessagesAdditionalView(strongSelf, reactionItems: reactionItems, correlationIds: correlationIds) : nil), in: .current)
++                                    })
+                                 
+-                                if displayConvertingTooltip {
++                                    if displayConvertingTooltip {
++                                    }
++                                }
++                                if let batch = nagramiXRecipientCopies {
++                                    // All recipients are prepared. Start native enqueue for
++                                    // every destination together, never await another upload.
++                                    batch.commit()
++                                    let copyEnqueueResults: Signal<[[EngineMessage.Id?]], NoError> = combineLatest(copyEnqueueSignals)
++                                    let _ = (copyEnqueueResults
++                                    |> take(1)
++                                    |> deliverOnMainQueue).startStandalone(next: { [weak self] (accepted: [[EngineMessage.Id?]]) in
++                                        self?.nagramiXHandleCopyEnqueued(accepted, peers: peers, copyExpectedCounts: copyExpectedCounts, copyRecipientCorrelations: copyRecipientCorrelations, showForwardResult: showForwardResult)
++                                    })
++                                } else {
++                                    showForwardResult()
+                                 }
+                             })
+                         }
+                         
++                        let transformForSend: (Bool, Int32?, Int32?) -> [EnqueueMessage] = { [weak self] silentPosting, scheduleTime, repeatPeriod in
++                            guard let strongSelf = self else {
++                                return []
++                            }
++                            let transformedMessages = strongSelf.transformEnqueueMessages(result, silentPosting: silentPosting, scheduleTime: scheduleTime, repeatPeriod: repeatPeriod)
++                            guard transferMode.copiesAsNew else {
++                                return transformedMessages
++                            }
++                            // The stock transform also applies the SOURCE chat's reply,
++                            // topic, send-as, suggested post and paid-message defaults.
++                            // Copies keep their content and only take the selected send mode;
++                            // destination topic/payment handling remains in commit below.
++                            return zip(result, transformedMessages).map { original, transformed in
++                                let sendAttributes = transformed.attributes.filter { $0 is NotificationInfoMessageAttribute || $0 is OutgoingScheduleInfoMessageAttribute }
++                                return original.withUpdatedAttributes { attributes in
++                                    return attributes.filter { !($0 is NotificationInfoMessageAttribute) && !($0 is OutgoingScheduleInfoMessageAttribute) } + sendAttributes
++                                }
++                            }
++                        }
+                         switch mode {
+                         case .generic:
+                             commit(result)
+                         case .silent:
+-                            let transformedMessages = strongSelf.transformEnqueueMessages(result, silentPosting: true)
+-                            commit(transformedMessages)
++                            commit(transformForSend(true, nil, nil))
+                         case .schedule:
+                             strongSelf.presentScheduleTimePicker(completion: { [weak self] timeResult in
+-                                if let strongSelf = self {
+-                                    let transformedMessages = strongSelf.transformEnqueueMessages(result, silentPosting: timeResult.silentPosting, scheduleTime: timeResult.time, repeatPeriod: timeResult.repeatPeriod)
+-                                    commit(transformedMessages)
++                                if self != nil {
++                                    commit(transformForSend(timeResult.silentPosting, timeResult.time, timeResult.repeatPeriod))
+                                 }
+                             })
+                         case .whenOnline:
+-                            let transformedMessages = strongSelf.transformEnqueueMessages(result, silentPosting: strongSelf.presentationInterfaceState.interfaceState.silentPosting, scheduleTime: scheduleWhenOnlineTimestamp)
+-                            commit(transformedMessages)
++                            commit(transformForSend(strongSelf.presentationInterfaceState.interfaceState.silentPosting, scheduleWhenOnlineTimestamp, nil))
+                         }
+                     }
+                     
+@@ -351,7 +644,42 @@ extension ChatControllerImpl {
+                     } else {
+                         proceed()
+                     }
++                }, completed: { [weak self, weak controller] in
++                    guard !lookupReceived.swap(true) else { return }
++                    nagramiXCopyLookingUp = false
++                    nagramiXCopyLease?.dispose(); nagramiXCopyLease = nil
++                    if transferMode.copiesAsNew, let self {
++                        controller?.present(nagramiXArchivedCopyAlert(context: self.context), in: .window(.root))
++                    }
+                 })
++                }
++                if transferMode.copiesAsNew && !nagramiXProtectedMediaPrepared {
++                    guard let self, let controller else { return }
++                    nagramiXCopyPreparing = true
++                    nagramiXCopyPreparationGeneration += 1
++                    let generation = nagramiXCopyPreparationGeneration
++                    self.nagramiXPrepareCopyUpload(messages: messages, present: { [weak controller] progress in
++                        controller?.present(progress, in: .window(.root))
++                    }) { [weak self, weak controller] lease, cancelled in
++                        guard generation == nagramiXCopyPreparationGeneration else { lease?.dispose(); return }
++                        nagramiXCopyPreparing = false
++                        guard let controller, controller.navigationController != nil else { lease?.dispose(); return }
++                        guard let lease else {
++                            if !cancelled, let self {
++                                let strings = self.presentationData.strings
++                                controller.present(textAlertController(context: context, title: nil, text: strings.nagramiXArchivedCopyUnavailable, actions: [
++                                    TextAlertAction(type: .genericAction, title: strings.Common_Cancel, action: {}),
++                                    TextAlertAction(type: .defaultAction, title: strings.nagramiXArchiveStorageRetry, action: { [weak controller] in controller?.multiplePeersSelected?(peers, peerMap, messageText, mode, forwardOptions, nil) })
++                                ]), in: .window(.root))
++                            }
++                            return
++                        }
++                        nagramiXCopyLease = lease
++                        beginSend()
++                    }
++                } else {
++                    beginSend()
++                }
+             }
+             controller.peerSelected = { [weak self, weak controller] peer, threadId in
+                 guard let strongSelf = self, let strongController = controller else {
+@@ -359,7 +687,15 @@ extension ChatControllerImpl {
+                 }
+                 let peerId = peer.id
+                 let accountPeerId = strongSelf.context.account.peerId
+-                
++
++                if transferMode.copiesAsNew {
++                    // Assign nil as well: a previous topic may not leak into a
++                    // new selection of this destination.
++                    nagramiXCopyThreadIds[peer.id] = threadId
++                    strongController.nagramiXSelectCopyRecipient(peer, threadId: threadId)
++                    return
++                }
++
+                 if resetCurrent {
+                     strongSelf.updateChatPresentationInterfaceState(animated: false, interactive: true, { $0.updatedInterfaceState({ $0.withUpdatedForwardMessageIds(nil).withUpdatedForwardOptionsState(nil) }) })
+                 }
+@@ -377,79 +713,11 @@ extension ChatControllerImpl {
+                     }
+                 }
+                 
+-                if case .peer(peerId) = strongSelf.chatLocation, strongSelf.parentController == nil, !isPinnedMessages {
+-                    strongSelf.updateChatPresentationInterfaceState(animated: false, interactive: true, { $0.updatedInterfaceState({ $0.withUpdatedForwardMessageIds(messages.map { $0.id }).withUpdatedForwardOptionsState(ChatInterfaceForwardOptionsState(hideNames: !hasNotOwnMessages, hideCaptions: false, unhideNamesOnCaptionChange: false)).withoutSelectionState() }).updatedSearch(nil) })
++                if case .peer(peerId) = strongSelf.chatLocation, strongSelf.parentController == nil, !isPinnedMessages, !strongSelf.nagramiXReadHistoryDisabled, (!transferMode.singleRecipient || strongSelf.chatLocation.threadId == threadId) {
++                    strongSelf.updateChatPresentationInterfaceState(animated: false, interactive: true, { $0.updatedInterfaceState({ $0.withUpdatedForwardMessageIds(messages.map { $0.id }).withUpdatedForwardOptionsState(ChatInterfaceForwardOptionsState(hideNames: transferMode.singleRecipient || !hasNotOwnMessages, hideCaptions: false, unhideNamesOnCaptionChange: false)).withoutSelectionState() }).updatedSearch(nil) })
+                     strongSelf.updateItemNodesSearchTextHighlightStates()
+                     strongSelf.searchResultsController = nil
+                     strongController.dismiss()
+-                } else if peerId == strongSelf.context.account.peerId {
+-                    Queue.mainQueue().after(0.88) {
+-                        strongSelf.chatDisplayNode.hapticFeedback.success()
+-                    }
+-                    
+-                    let reactionItems: Signal<[ReactionItem], NoError>
+-                    if messages.count > 0 {
+-                        reactionItems = tagMessageReactions(context: strongSelf.context, subPeerId: nil)
+-                    } else {
+-                        reactionItems = .single([])
+-                    }
+-                    
+-                    var correlationIds: [Int64] = []
+-                    let mappedMessages = messages.map { message -> EnqueueMessage in
+-                        let correlationId = Int64.random(in: Int64.min ... Int64.max)
+-                        correlationIds.append(correlationId)
+-                        return .forward(source: message.id, threadId: nil, grouping: .auto, attributes: [], correlationId: correlationId)
+-                    }
+-                    
+-                    let _ = (reactionItems
+-                    |> deliverOnMainQueue).startStandalone(next: { [weak strongSelf] reactionItems in
+-                        guard let strongSelf else {
+-                            return
+-                        }
+-                        
+-                        let presentationData = strongSelf.context.sharedContext.currentPresentationData.with { $0 }
+-                        strongSelf.present(UndoOverlayController(presentationData: presentationData, content: .forward(savedMessages: true, text: messages.count == 1 ? presentationData.strings.Conversation_ForwardTooltip_SavedMessages_One : presentationData.strings.Conversation_ForwardTooltip_SavedMessages_Many), elevatedLayout: false, position: .top, animateInAsReplacement: true, action: { [weak self] value in
+-                            if case .info = value, let strongSelf = self {
+-                                let _ = (strongSelf.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: strongSelf.context.account.peerId))
+-                                |> deliverOnMainQueue).startStandalone(next: { peer in
+-                                    guard let strongSelf = self, let peer = peer, let navigationController = strongSelf.effectiveNavigationController else {
+-                                        return
+-                                    }
+-                                    
+-                                    strongSelf.context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: strongSelf.context, chatLocation: .peer(peer), keepStack: .always, purposefulAction: {}, peekData: nil, forceOpenChat: true))
+-                                })
+-                                return true
+-                            }
+-                            return false
+-                        }, additionalView: messages.count > 0 ? chatShareToSavedMessagesAdditionalView(strongSelf, reactionItems: reactionItems, correlationIds: correlationIds) : nil), in: .current)
+-                    })
+-                    
+-                    let _ = (enqueueMessages(account: strongSelf.context.account, peerId: peerId, messages: mappedMessages)
+-                    |> deliverOnMainQueue).startStandalone(next: { messageIds in
+-                        if let strongSelf = self {
+-                            let signals: [Signal<Bool, NoError>] = messageIds.compactMap({ id -> Signal<Bool, NoError>? in
+-                                guard let id = id else {
+-                                    return nil
+-                                }
+-                                return strongSelf.context.account.pendingMessageManager.pendingMessageStatus(id)
+-                                |> mapToSignal { status, _ -> Signal<Bool, NoError> in
+-                                    if status != nil {
+-                                        return .never()
+-                                    } else {
+-                                        return .single(true)
+-                                    }
+-                                }
+-                                |> take(1)
+-                            })
+-                            if strongSelf.shareStatusDisposable == nil {
+-                                strongSelf.shareStatusDisposable = MetaDisposable()
+-                            }
+-                            strongSelf.shareStatusDisposable?.set((combineLatest(signals)
+-                            |> deliverOnMainQueue).startStrict())
+-                        }
+-                    })
+-                    strongSelf.updateChatPresentationInterfaceState(animated: false, interactive: true, { $0.updatedInterfaceState({ $0.withoutSelectionState() }) })
+-                    strongController.dismiss()
+                 } else {
+                     if let navigationController = strongSelf.navigationController as? NavigationController {
+                         for controller in navigationController.viewControllers {
+@@ -459,8 +727,14 @@ extension ChatControllerImpl {
+                                     if case .pinnedMessages = maybeChat.presentationInterfaceState.subject {
+                                         isChatPinnedMessages = true
+                                     }
+-                                    if !isChatPinnedMessages {
+-                                        maybeChat.updateChatPresentationInterfaceState(animated: false, interactive: true, { $0.updatedInterfaceState({ $0.withUpdatedForwardMessageIds(messages.map { $0.id }).withoutSelectionState() }) })
++                                    if !isChatPinnedMessages, !maybeChat.nagramiXReadHistoryDisabled, (!transferMode.singleRecipient || maybeChat.chatLocation.threadId == threadId) {
++                                        maybeChat.updateChatPresentationInterfaceState(animated: false, interactive: true, { $0.updatedInterfaceState({ state in
++                                            var state = state.withUpdatedForwardMessageIds(messages.map { $0.id }).withoutSelectionState()
++                                            if transferMode.singleRecipient {
++                                                state = state.withUpdatedForwardOptionsState(ChatInterfaceForwardOptionsState(hideNames: true, hideCaptions: false, unhideNamesOnCaptionChange: false))
++                                            }
++                                            return state
++                                        }) })
+                                         strongSelf.dismiss()
+                                         strongController.dismiss()
+                                         return
+@@ -471,7 +745,7 @@ extension ChatControllerImpl {
+                     }
+ 
+                     let _ = (ChatInterfaceState.update(engine: strongSelf.context.engine, peerId: peerId, threadId: threadId, { currentState in
+-                        return currentState.withUpdatedForwardMessageIds(messages.map { $0.id }).withUpdatedForwardOptionsState(ChatInterfaceForwardOptionsState(hideNames: !hasNotOwnMessages, hideCaptions: false, unhideNamesOnCaptionChange: false))
++                        return currentState.withUpdatedForwardMessageIds(messages.map { $0.id }).withUpdatedForwardOptionsState(ChatInterfaceForwardOptionsState(hideNames: transferMode.singleRecipient || !hasNotOwnMessages, hideCaptions: false, unhideNamesOnCaptionChange: false))
+                     })
+                     |> deliverOnMainQueue).startStandalone(completed: {
+                         if let strongSelf = self {
+diff --git a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+index 43adb0dd86aca259958daf4f835bc24383ff683d..44dbfd1b5a39b44a60ae48505b04aeccf25cc57c 100644
+--- a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
++++ b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+@@ -1,4 +1,5 @@
+ import Foundation
++import NagramiXCore
+ import UIKit
+ import TelegramCore
+ import AsyncDisplayKit
+@@ -1989,6 +1990,41 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+             })))
+         }
+ 
++        let nagramiXTransferMessages = messages
++        if nagramiXCanCopyMessagesAsNew(nagramiXTransferMessages, accountPeerId: context.account.peerId) {
++            if NagramiXTabSettings.current.showForwardWithoutAuthor, let forward = interfaceInteraction.forwardMessagesWithoutSource {
++                actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.nagramiXForwardWithoutAuthor,
++                    icon: { _ in nil }, iconAnimation: ContextMenuActionItem.IconAnimation(name: "message_preview_person_off"), action: { _, finish in
++                        forward(nagramiXTransferMessages)
++                        finish(.dismissWithoutContent)
++                    })))
++            }
++            if NagramiXTabSettings.current.showBroadcastMessages, let broadcast = interfaceInteraction.copyMessagesWithoutSource {
++                actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.nagramiXBroadcastMessages,
++                    icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Groups"), color: theme.actionSheet.primaryTextColor) },
++                    action: { _, finish in
++                        broadcast(nagramiXTransferMessages)
++                        finish(.dismissWithoutContent)
++                    })))
++            }
++        }
++        let canExportHistory = nagramiXCanProcessOrdinaryMessage(message) && !isCopyProtected
++        let editHistory = context.account.nagramiXMessageArchive.revisions(messageId: message.id)
++        if !editHistory.isEmpty {
++            actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.nagramiXEditHistory,
++                icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Edit"), color: theme.actionSheet.primaryTextColor) },
++                action: { menu, _ in
++                    menu?.dismiss(completion: {
++                        controllerInteraction.presentController(NagramiXEditHistoryController(context: context, message: message,
++                            revisions: editHistory, canExport: canExportHistory, forward: interfaceInteraction.forwardEditHistoryVersion,
++                            broadcast: interfaceInteraction.copyMessagesWithoutSource.map { broadcast in { broadcast([$0]) } }), nil)
++                    })
++                })))
++        }
++        if canExportHistory, message.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute }) {
++            actions.append(contentsOf: nagramiXArchivedSaveMediaActions(context: context, message: message, isCopyProtected: isCopyProtected,
++                notificationSoundList: notificationSoundList, controllerInteraction: controllerInteraction, strings: chatPresentationInterfaceState.strings))
++        }
+         if data.messageActions.options.contains(.forward) {
+             if !isCopyProtected {
+                 actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuForward, icon: { theme in

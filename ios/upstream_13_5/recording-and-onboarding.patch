@@ -1,0 +1,1422 @@
+diff --git a/submodules/RMIntro/Sources/platform/ios/RMIntroViewController.m b/submodules/RMIntro/Sources/platform/ios/RMIntroViewController.m
+index 375da773e7b63b2fa6df51dad71b73aa2b7dfdfd..385f8433fd22164252e704d343475ff6a9c116ec 100644
+--- a/submodules/RMIntro/Sources/platform/ios/RMIntroViewController.m
++++ b/submodules/RMIntro/Sources/platform/ios/RMIntroViewController.m
+@@ -324,6 +324,7 @@ typedef enum {
+ 
+ - (void)loadGL
+ {
++    if (_isOpenGLLoaded) { return; }
+ #if TARGET_OS_MACCATALYST
+     // Catalyst: OpenGL ES / GLKit do not exist on Mac Catalyst. Instead of the animated GL intro, show the static
+     // fallback: the sphere and paper-plane textures of the animation as plain image views, laid out exactly where the
+@@ -399,6 +400,18 @@ typedef enum {
+         _isOpenGLLoaded = true;
+     }
+ #endif
++
++    UIImage *nagramiXLogo = NagramiXOnboardingImage(0);
++    if (_glkView != nil && nagramiXLogo != nil)
++    {
++        UIImageView *artwork = [[UIImageView alloc] initWithImage:nagramiXLogo];
++        artwork.frame = _glkView.bounds;
++        artwork.contentMode = UIViewContentModeScaleAspectFit;
++        artwork.backgroundColor = _backgroundColor;
++        artwork.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
++        artwork.userInteractionEnabled = false;
++        [_glkView addSubview:artwork];
++    }
+ }
+ 
+ - (void)freeGL
+diff --git a/submodules/TelegramAudio/Sources/ManagedAudioSession.swift b/submodules/TelegramAudio/Sources/ManagedAudioSession.swift
+index 8ff99065426c83bf62a4edff462e78dbf7a458b7..c5f79393e3165976b840ca9fb931e7c1d8b576f3 100644
+--- a/submodules/TelegramAudio/Sources/ManagedAudioSession.swift
++++ b/submodules/TelegramAudio/Sources/ManagedAudioSession.swift
+@@ -279,6 +279,8 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
+     private let isPlaybackActiveSubscribers = Bag<(Bool) -> Void>()
+     
+     private var isActiveValue: Bool = false
++    private var nagramiXMixedReleaseGeneration: UInt64 = 0
++    private var nagramiXMixedReleasePending = false
+     private var callKitAudioSessionIsActive: Bool = false
+     
+     private var outputVolumeObservation: NSKeyValueObservation?
+@@ -385,7 +387,41 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
+         self.deactivateTimer?.invalidate()
+     }
+     
++    private var repairedReceiverForMedia = false
++
++    private func reconcilePlaybackReceiver() {
++        let session = AVAudioSession.sharedInstance()
++        guard self.isActiveValue, !self.callKitAudioSessionIsActive,
++              let (type, output) = self.currentTypeAndOutputMode,
++              output == .system || output == .speakerIfNoHeadphones,
++              !session.currentRoute.outputs.isEmpty,
++              session.currentRoute.outputs.allSatisfy({ $0.portType == .builtInReceiver }) else {
++            self.repairedReceiverForMedia = false
++            return
++        }
++        let mix: Bool
++        switch type {
++        case let .play(mixWithOthers): mix = mixWithOthers
++        case .playWithPossiblePortOverride where output == .speakerIfNoHeadphones: mix = false
++        default:
++            self.repairedReceiverForMedia = false
++            return
++        }
++        guard !self.repairedReceiverForMedia else { return }
++        self.repairedReceiverForMedia = true
++        do {
++            // A voice session can leave the shared route on the receiver. The playback
++            // category uses the media speakers and continues to follow external routes.
++            try session.setCategory(.playback, mode: .default, options: mix ? [.mixWithOthers] : [])
++            try session.setActive(true)
++            managedAudioSessionLog("ManagedAudioSession restored media playback from built-in receiver")
++        } catch {
++            managedAudioSessionLog("ManagedAudioSession media route recovery failed: \(error)")
++        }
++    }
++
+     private func updateCurrentAudioRouteInfo() {
++        self.reconcilePlaybackReceiver()
+         managedAudioSessionLog("ManagedAudioSession current route: \(audioInputStateDescription()) \(audioOutputStateDescription())")
+ 
+         let value = self.isHeadsetPluggedIn()
+@@ -767,24 +803,64 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
+         self.deactivateTimer = nil
+         
+         let wasPlaybackActive = self.currentTypeAndOutputMode?.0.isPlay ?? false
++        if self.currentTypeAndOutputMode == nil && self.nagramiXMixedReleasePending {
++            return
++        }
++        let wasMixedRecording: Bool
++        let preserveSystemRoute: Bool
++        if let (type, outputMode) = self.currentTypeAndOutputMode, case .record(_, false, true) = type {
++            wasMixedRecording = true
++            if case .system = outputMode, case .record(false, false, true) = type {
++                preserveSystemRoute = true
++            } else {
++                preserveSystemRoute = false
++            }
++        } else {
++            wasMixedRecording = false
++            preserveSystemRoute = false
++        }
++        self.nagramiXMixedReleaseGeneration &+= 1
++        let releaseGeneration = self.nagramiXMixedReleaseGeneration
+         self.currentTypeAndOutputMode = nil
++        self.repairedReceiverForMedia = false
++        func releaseSession() throws {
++            let session = AVAudioSession.sharedInstance()
++            // Mixed recording did not interrupt other apps; do not send a resume hint
++            // or clear a system route that this recording never explicitly overrode.
++            try session.setActive(false, options: wasMixedRecording ? [] : [.notifyOthersOnDeactivation])
++            if !preserveSystemRoute {
++                try session.overrideOutputAudioPort(.none)
++                try session.setPreferredInput(nil)
++            }
++        }
+         
+         managedAudioSessionLog("ManagedAudioSession setting active false")
+         do {
+-            try AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+-            try AVAudioSession.sharedInstance().overrideOutputAudioPort(.none)
+-            try AVAudioSession.sharedInstance().setPreferredInput(nil)
++            try releaseSession()
+         } catch let error {
+             managedAudioSessionLog("ManagedAudioSession applyNone error \(error), waiting")
+-
+-            Thread.sleep(forTimeInterval: 2.0)
+-
+-            do {
+-                try AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+-                try AVAudioSession.sharedInstance().overrideOutputAudioPort(.none)
+-                try AVAudioSession.sharedInstance().setPreferredInput(nil)
+-            } catch let error {
+-                managedAudioSessionLog("ManagedAudioSession applyNone repeated error \(error), giving up")
++            if wasMixedRecording {
++                // Camera/audio units may still be draining. Keep the native retry delay,
++                // but let the next holder acquire the queue immediately.
++                self.nagramiXMixedReleasePending = true
++                self.queue.after(2.0, { [weak self] in
++                    guard let self, self.nagramiXMixedReleaseGeneration == releaseGeneration else { return }
++                    self.nagramiXMixedReleasePending = false
++                    guard self.currentTypeAndOutputMode == nil, self.holders.isEmpty,
++                          !self.callKitAudioSessionIsActive else { return }
++                    do {
++                        try releaseSession()
++                    } catch let error {
++                        managedAudioSessionLog("ManagedAudioSession applyNone repeated error \(error), giving up")
++                    }
++                })
++            } else {
++                Thread.sleep(forTimeInterval: 2.0)
++                do {
++                    try releaseSession()
++                } catch let error {
++                    managedAudioSessionLog("ManagedAudioSession applyNone repeated error \(error), giving up")
++                }
+             }
+         }
+         
+@@ -800,12 +876,31 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
+     }
+     
+     private func setup(type: ManagedAudioSessionType, outputMode: AudioSessionOutputMode, activateNow: Bool) {
++        // A pending release retry must never deactivate a newly acquired session.
++        self.nagramiXMixedReleaseGeneration &+= 1
++        self.nagramiXMixedReleasePending = false
+         self.deactivateTimer?.invalidate()
+         self.deactivateTimer = nil
+-        
++
++        let nagramiXRestoringMixedPlayback: Bool
++        if let previousType = self.currentTypeAndOutputMode?.0, case .record(_, false, true) = previousType {
++            nagramiXRestoringMixedPlayback = type.isPlay
++        } else {
++            nagramiXRestoringMixedPlayback = false
++        }
+         let wasPlaybackActive = self.currentTypeAndOutputMode?.0.isPlay ?? false
+-        
+-        if self.currentTypeAndOutputMode == nil || self.currentTypeAndOutputMode! != (type, outputMode) {
++
++        // WebKit/CallKit can change the shared session independently of our logical holder.
++        // Reconcile media playback at acquisition, preserving the system-selected output.
++        let nagramiXPlaybackNeedsConfiguration: Bool
++        if case let .play(mixWithOthers) = type {
++            let session = AVAudioSession.sharedInstance()
++            let options: AVAudioSession.CategoryOptions = mixWithOthers ? [.mixWithOthers] : []
++            nagramiXPlaybackNeedsConfiguration = session.category != .playback || session.mode != .default || session.categoryOptions != options
++        } else {
++            nagramiXPlaybackNeedsConfiguration = false
++        }
++        if self.currentTypeAndOutputMode == nil || self.currentTypeAndOutputMode! != (type, outputMode) || nagramiXPlaybackNeedsConfiguration {
+             self.currentTypeAndOutputMode = (type, outputMode)
+             
+             do {
+@@ -859,14 +954,20 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
+     
+     private func setupOutputMode(_ outputMode: AudioSessionOutputMode, type: ManagedAudioSessionType) throws {
+         try applyAudioSessionOutputMode(outputMode, type: type, isHeadsetPluggedIn: self.isHeadsetPluggedInValue)
++        self.reconcilePlaybackReceiver()
+     }
+     
+     private func activate() {
++        self.repairedReceiverForMedia = false
+         if let (type, outputMode) = self.currentTypeAndOutputMode {
+             do {
+                 let startTime = CFAbsoluteTimeGetCurrent()
+                 
+-                try AVAudioSession.sharedInstance().setActive(true, options: [.notifyOthersOnDeactivation])
++                if case .record(_, false, true) = type {
++                    try AVAudioSession.sharedInstance().setActive(true)
++                } else {
++                    try AVAudioSession.sharedInstance().setActive(true, options: [.notifyOthersOnDeactivation])
++                }
+                 
+                 managedAudioSessionLog("\(CFAbsoluteTimeGetCurrent()) AudioSession activate: \((CFAbsoluteTimeGetCurrent() - startTime) * 1000.0) ms")
+                 
+diff --git a/submodules/TelegramUI/Components/VideoMessageCameraScreen/Sources/VideoMessageCameraScreen.swift b/submodules/TelegramUI/Components/VideoMessageCameraScreen/Sources/VideoMessageCameraScreen.swift
+index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..a6446168423d8824508b6804c79fa646745699f7 100644
+--- a/submodules/TelegramUI/Components/VideoMessageCameraScreen/Sources/VideoMessageCameraScreen.swift
++++ b/submodules/TelegramUI/Components/VideoMessageCameraScreen/Sources/VideoMessageCameraScreen.swift
+@@ -1,4 +1,6 @@
+ import Foundation
++import AVFoundation
++import AlertUI
+ import UIKit
+ import Display
+ import AsyncDisplayKit
+@@ -8,6 +10,7 @@ import ViewControllerComponent
+ import ComponentDisplayAdapters
+ import TelegramPresentationData
+ import AccountContext
++import NagramiXCore
+ import TelegramCore
+ import PresentationDataUtils
+ import Camera
+@@ -37,11 +40,12 @@ private func storeUneditedVideoMessage(
+     path: String,
+     hasAdjustments: Bool,
+     liveUploadId: Int64?,
++    maximumSize: Int64? = nil,
+     store: (Int64, Data) -> Bool
+ ) -> Int64? {
+     guard !hasAdjustments,
+           let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe),
+-          !data.isEmpty else {
++          !data.isEmpty, (maximumSize.map { Int64(data.count) <= $0 } ?? true) else {
+         return nil
+     }
+     let id = liveUploadId ?? Int64.random(in: Int64.min ... Int64.max)
+@@ -270,9 +274,6 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
+         private var resultDisposable = MetaDisposable()
+         
+         private var recordingSegmentDuration: Double = 0.0
+-        private var recordingSegmentId = 0
+-        private var recordingStartWatchdog: VideoMessageRecordingStartWatchdog?
+-        private var recordingStartWatchdogTimer: SwiftSignalKit.Timer?
+                 
+         var cameraState: CameraState?
+         
+@@ -307,9 +308,7 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
+                 if let self, let controller = getController() {
+                     self.startVideoRecording(pressing: !controller.scheduledLock)
+                     controller.scheduledLock = false
+-                    if controller.recordingStartTime == nil {
+-                        controller.recordingStartTime = CACurrentMediaTime()
+-                    }
++                    // Timestamp is set when the writer starts, after any countdown.
+                 }
+             })
+             self.stopRecording.connect({ [weak self] _ in
+@@ -322,8 +321,15 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
+         }
+         
+         deinit {
++            self.nagramiXPreparationTimer?.invalidate()
++            self.nagramiXReadyDisposable.dispose()
++            self.nagramiXStopDisposable.dispose()
++            self.nagramiXCountdownTimer?.invalidate()
++            self.nagramiXCountdownPositionDisposable?.dispose()
++            if let observer = self.nagramiXCountdownBackgroundObserver {
++                NotificationCenter.default.removeObserver(observer)
++            }
+             self.resultDisposable.dispose()
+-            self.recordingStartWatchdogTimer?.invalidate()
+         }
+         
+         func toggleViewOnce() {
+@@ -335,7 +341,8 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
+         
+         private var lastFlipTimestamp: Double?
+         func togglePosition() {
+-            guard let controller = self.getController(), let camera = controller.camera else {
++            guard !self.nagramiXStoppingRecording, !self.nagramiXSwitchingCamera, !self.nagramiXCancelled,
++                  let controller = self.getController(), let camera = controller.camera, !controller.isDismissed else {
+                 return
+             }
+             let currentTimestamp = CACurrentMediaTime()
+@@ -345,6 +352,10 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
+             self.lastFlipTimestamp = currentTimestamp
+             
+             let isFrontCamera = controller.cameraState.position == .back
++            if isFrontCamera && NagramiXTabSettings.current.selfieCountdown && self.nagramiXWriterRequested {
++                self.nagramiXSwitchToSelfie()
++                return
++            }
+             camera.togglePosition()
+                                     
+             self.hapticFeedback.impact(.veryLight)
+@@ -436,188 +447,350 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
+             }
+         }
+         
+-        func startVideoRecording(pressing: Bool) {
+-            guard let controller = self.getController(), let camera = controller.camera else {
+-                return
++        private var nagramiXStoppingRecording = false
++        private var nagramiXRecordingGeneration: UInt64 = 0
++        private var nagramiXCancelled = false
++        private var nagramiXWriterRequested = false
++        private var nagramiXSwitchingCamera = false
++        private var nagramiXStopAfterCameraSwitch = false
++        private var nagramiXPendingSwitchResult: VideoMessageCameraScreen.CaptureResult?
++        private let nagramiXStopDisposable = MetaDisposable()
++        private let nagramiXReadyDisposable = MetaDisposable()
++        private var nagramiXPreparationTimer: SwiftSignalKit.Timer?
++        private var nagramiXCountdownTimer: SwiftSignalKit.Timer?
++        private var nagramiXCountdownPositionDisposable: Disposable?
++        private var nagramiXCountdownBackgroundObserver: NSObjectProtocol?
++
++        private func nagramiXAbortRecording() {
++            guard !self.nagramiXCancelled, let controller = self.getController(), !controller.isDismissed else { return }
++            self.cancelVideoRecording()
++            controller.discardVideo()
++            controller.completion(nil, nil, nil, nil)
++        }
++
++        private func nagramiXWatchPreparation(generation: UInt64) {
++            self.nagramiXPreparationTimer?.invalidate()
++            let timer = SwiftSignalKit.Timer(timeout: 12.0, repeat: false, completion: { [weak self] in
++                guard let self, self.nagramiXRecordingGeneration == generation else { return }
++                self.nagramiXAbortRecording()
++            }, queue: .mainQueue())
++            self.nagramiXPreparationTimer = timer
++            timer.start()
++        }
++
++        private func nagramiXArmPreparation(controller: VideoMessageCameraScreen) {
++            controller.node.nagramiXCountdownPending = true
++            if self.nagramiXCountdownBackgroundObserver == nil {
++                self.nagramiXCountdownBackgroundObserver = NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
++                    guard let self, self.getController()?.node.nagramiXCountdownPending == true else { return }
++                    self.nagramiXAbortRecording()
++                }
+             }
+-            guard case .none = controller.cameraState.recording else {
+-                return
++        }
++
++        private func nagramiXClearCountdown() {
++            self.nagramiXCountdownTimer?.invalidate()
++            self.nagramiXCountdownTimer = nil
++            self.nagramiXCountdownPositionDisposable?.dispose()
++            self.nagramiXCountdownPositionDisposable = nil
++            if let observer = self.nagramiXCountdownBackgroundObserver {
++                NotificationCenter.default.removeObserver(observer)
++                self.nagramiXCountdownBackgroundObserver = nil
+             }
+-            
+-            let currentTimestamp = CACurrentMediaTime()
+-            if let lastActionTimestamp = controller.lastActionTimestamp, currentTimestamp - lastActionTimestamp < 0.5 {
+-                return
++            if let controller = self.getController() {
++                controller.node.nagramiXCountdownPending = false
++                controller.node.nagramiXCameraSwitchPending = false
++                controller.node.nagramiXUpdateCountdown(nil)
+             }
+-            controller.lastActionTimestamp = currentTimestamp
+-        
+-            let initialDuration = controller.node.previewState?.composition.duration.seconds ?? 0.0
+-            let isFirstRecording = initialDuration.isZero
+-            controller.node.resumeCameraCapture()
+-            
+-            controller.node.dismissAllTooltips()
+-            controller.updateCameraState({ $0.updatedRecording(pressing ? .holding : .handsFree).updatedDuration(initialDuration) }, transition: .spring(duration: 0.4))
+-        
+-            controller.updatePreviewState({ _ in return nil }, transition: .spring(duration: 0.4))
+-            
+-            controller.isAwaitingFirstRecordedFrame = true
+-            self.startRecordingStartWatchdog(isResumedSegment: !controller.node.results.isEmpty)
+-            self.recordingSegmentId += 1
+-            let recordingSegmentId = self.recordingSegmentId
+-            controller.node.withReadyCamera(isFirstTime: !controller.node.cameraIsActive) { [weak self] in
+-                Queue.mainQueue().after(0.15) {
+-                    // A segment that ended before its preview was ready must not start a recorder in a later one.
+-                    guard let self, self.recordingSegmentId == recordingSegmentId, let controller = self.getController() else {
++        }
++
++        private var nagramiXRetainedDuration: Double {
++            guard let controller = self.getController() else { return 0.0 }
++            return controller.node.results.reduce(0.0, { value, result in
++                if case let .video(video) = result { return value + video.duration }
++                return value
++            })
++        }
++
++        private func nagramiXAwaitCamera(generation: UInt64, ready: @escaping () -> Void) {
++            guard let controller = self.getController(), let camera = controller.camera else { return }
++            // The position signal can arrive before the hardware reconfiguration commits.
++            let request = MetaDisposable()
++            self.nagramiXReadyDisposable.set(request)
++            request.set((combineLatest(camera.position, camera.modeChange)
++            |> filter { _, mode in
++                if case .none = mode { return true }
++                return false
++            }
++            |> take(1)
++            |> deliverOnMainQueue).startStrict(next: { [weak self] _, _ in
++                guard let self, let controller = self.getController(), !controller.isDismissed,
++                      !self.nagramiXCancelled, !self.nagramiXStopAfterCameraSwitch,
++                      self.nagramiXRecordingGeneration == generation else { return }
++                controller.node.withReadyCamera { [weak self] in
++                    guard let self, let controller = self.getController(), !controller.isDismissed,
++                          !self.nagramiXCancelled, !self.nagramiXStopAfterCameraSwitch,
++                          self.nagramiXRecordingGeneration == generation else { return }
++                    guard UIApplication.shared.applicationState == .active else {
++                        self.nagramiXAbortRecording()
+                         return
+                     }
+-                    if case .none = controller.cameraState.recording {
+-                        return
++                    ready()
++                }
++            }))
++        }
++
++        private func nagramiXPrepareWriter(generation: UInt64) {
++            guard let controller = self.getController(), let camera = controller.camera,
++                  !controller.isDismissed, !self.nagramiXCancelled,
++                  self.nagramiXRecordingGeneration == generation else { return }
++            if controller.cameraState.position == .front && NagramiXTabSettings.current.selfieCountdown {
++                controller.node.nagramiXUpdateCountdown(3)
++                camera.focus(at: CGPoint(x: 0.5, y: 0.5), autoFocus: true)
++                let deadline = CACurrentMediaTime() + 3.0
++                let finish: () -> Void = { [weak self] in
++                    guard let self, self.nagramiXCountdownTimer != nil, self.nagramiXRecordingGeneration == generation,
++                          !self.nagramiXStopAfterCameraSwitch, !self.nagramiXCancelled else { return }
++                    self.nagramiXCountdownTimer?.invalidate()
++                    self.nagramiXCountdownTimer = nil
++                    self.nagramiXCountdownPositionDisposable?.dispose()
++                    self.nagramiXCountdownPositionDisposable = nil
++                    if CACurrentMediaTime() >= deadline, self.getController()?.cameraState.position == .front {
++                        self.nagramiXStartWriter(generation: generation, countdownComplete: true)
++                    } else {
++                        self.nagramiXAwaitCamera(generation: generation, ready: { [weak self] in
++                            self?.nagramiXStartWriter(generation: generation, countdownComplete: false)
++                        })
+                     }
+-                    self.recordingStartWatchdog?.recorderRequested(timestamp: CACurrentMediaTime())
+-                    self.resultDisposable.set((camera.startRecording()
+-                    |> deliverOnMainQueue).startStrict(next: { [weak self] recordingData in
+-                        let duration = initialDuration + recordingData.duration
+-                        self?.recordingSegmentDuration = recordingData.duration
+-                        if let self, let controller = self.getController() {
+-                            if recordingData.duration > 0.0 {
+-                                controller.isAwaitingFirstRecordedFrame = false
+-                            }
+-                            controller.updateCameraState({ $0.updatedDuration(duration) }, transition: .easeInOut(duration: 0.1))
+-                            if isFirstRecording {
+-                                controller.node.setupLiveUpload(filePath: recordingData.filePath)
+-                            }
+-                            if duration > 59.5 {
+-                                controller.onStop()
+-                            }
+-                        }
+-                    }, error: { [weak self] _ in
+-                        self?.stopRecordingStartWatchdog()
+-                        if let self, let controller = self.getController() {
+-                            controller.isAwaitingFirstRecordedFrame = false
+-                            controller.completion(nil, nil, nil, nil)
+-                        }
+-                    }))
+                 }
+-            }
+-            
+-            if initialDuration > 0.0 {
+-                controller.onResume()
+-            }
+-            
+-            if controller.cameraState.position == .front && controller.cameraState.flashMode == .on {
+-                self.updateScreenBrightness()
++                let timer = SwiftSignalKit.Timer(timeout: 0.05, repeat: true, completion: { [weak self] in
++                    guard let self, self.nagramiXRecordingGeneration == generation, !self.nagramiXStopAfterCameraSwitch else { return }
++                    let remaining = Int(ceil(max(0.0, deadline - CACurrentMediaTime())))
++                    if remaining == 0 { finish() }
++                    else { self.getController()?.node.nagramiXUpdateCountdown(min(3, remaining)) }
++                }, queue: .mainQueue())
++                self.nagramiXCountdownTimer = timer
++                timer.start()
++                self.nagramiXCountdownPositionDisposable = (camera.position
++                |> deliverOnMainQueue).startStrict(next: { position in
++                    if position != .front { finish() }
++                })
++            } else {
++                Queue.mainQueue().after(0.15) { [weak self] in
++                    self?.nagramiXStartWriter(generation: generation, countdownComplete: false)
++                }
+             }
+         }
+-        
+-        func stopVideoRecording() {
+-            guard let controller = self.getController(), let camera = controller.camera else {
++
++        private func nagramiXStartWriter(generation: UInt64, countdownComplete: Bool) {
++            guard let controller = self.getController(), let camera = controller.camera,
++                  !controller.isDismissed, !self.nagramiXCancelled, !self.nagramiXStopAfterCameraSwitch,
++                  !self.nagramiXWriterRequested, !self.nagramiXStoppingRecording,
++                  self.nagramiXRecordingGeneration == generation else { return }
++            guard UIApplication.shared.applicationState == .active else {
++                self.nagramiXAbortRecording()
+                 return
+             }
+-            let currentTimestamp = CACurrentMediaTime()
+-            if let lastActionTimestamp = controller.lastActionTimestamp, currentTimestamp - lastActionTimestamp < 0.5 {
++            // A flip can happen in the native delayed-start interval.
++            if controller.cameraState.position == .front && NagramiXTabSettings.current.selfieCountdown && !countdownComplete {
++                self.nagramiXAwaitCamera(generation: generation, ready: { [weak self] in
++                    self?.nagramiXPrepareWriter(generation: generation)
++                })
+                 return
+             }
++            if let result = self.nagramiXPendingSwitchResult {
++                self.nagramiXPendingSwitchResult = nil
++                controller.node.nagramiXAppendSwitchResult(result)
++            }
++            self.nagramiXClearCountdown()
++            self.nagramiXReadyDisposable.set(nil)
++            self.nagramiXSwitchingCamera = false
++            self.nagramiXWriterRequested = true
++            // Give every writer a fresh token, including fragments after a flip.
++            self.nagramiXRecordingGeneration &+= 1
++            let writerGeneration = self.nagramiXRecordingGeneration
++            let initialDuration = self.nagramiXRetainedDuration
++            controller.recordingStartTime = CACurrentMediaTime() - initialDuration
++            self.nagramiXWatchPreparation(generation: writerGeneration)
++            let request = MetaDisposable()
++            self.resultDisposable.set(request)
++            request.set((camera.startRecording()
++            |> deliverOnMainQueue).startStrict(next: { [weak self] data in
++                guard let self, let controller = self.getController(), !controller.isDismissed,
++                      !self.nagramiXCancelled, self.nagramiXRecordingGeneration == writerGeneration,
++                      self.nagramiXWriterRequested else { return }
++                if data.duration > 0.0 {
++                    self.nagramiXPreparationTimer?.invalidate()
++                    self.nagramiXPreparationTimer = nil
++                }
++                let duration = initialDuration + data.duration
++                controller.updateCameraState({ $0.updatedDuration(duration) }, transition: .easeInOut(duration: 0.1))
++                if initialDuration.isZero { controller.node.setupLiveUpload(filePath: data.filePath) }
++                if duration > 59.5 { controller.onStop() }
++            }, error: { [weak self] _ in
++                guard let self, self.nagramiXRecordingGeneration == writerGeneration else { return }
++                self.nagramiXAbortRecording()
++            }, completed: { [weak self] in
++                guard let self, self.nagramiXRecordingGeneration == writerGeneration, !self.nagramiXStoppingRecording else { return }
++                self.nagramiXAbortRecording()
++            }))
++        }
++
++        func startVideoRecording(pressing: Bool) {
++            guard !self.nagramiXStoppingRecording, !self.nagramiXSwitchingCamera, !self.nagramiXCancelled,
++                  let controller = self.getController(), controller.camera != nil, !controller.isDismissed,
++                  case .none = controller.cameraState.recording else { return }
++            let currentTimestamp = CACurrentMediaTime()
++            if let last = controller.lastActionTimestamp, currentTimestamp - last < 0.5 { return }
+             controller.lastActionTimestamp = currentTimestamp
+-            
+-            self.stopRecordingStartWatchdog()
+-            if controller.isAwaitingFirstRecordedFrame {
+-                // The segment recorded nothing, and its recorder would deliver no result to wait for (#256). (Up to the
+-                // first duration report it may have written a few frames: under half a second, too short to send.)
+-                Logger.shared.log("VideoMessageCamera", "stopping a segment that recorded nothing")
+-                controller.isAwaitingFirstRecordedFrame = false
++            self.nagramiXRecordingGeneration &+= 1
++            let generation = self.nagramiXRecordingGeneration
++            self.nagramiXStopAfterCameraSwitch = false
++            self.nagramiXArmPreparation(controller: controller)
++            self.nagramiXWatchPreparation(generation: generation)
++            let initialDuration = controller.node.previewState?.composition.duration.seconds ?? self.nagramiXRetainedDuration
++            controller.node.resumeCameraCapture()
++            controller.node.dismissAllTooltips()
++            controller.updateCameraState({ $0.updatedRecording(pressing ? .holding : .handsFree).updatedDuration(initialDuration) }, transition: .spring(duration: 0.4))
++            controller.updatePreviewState({ _ in nil }, transition: .spring(duration: 0.4))
++            self.nagramiXAwaitCamera(generation: generation, ready: { [weak self] in
++                self?.nagramiXPrepareWriter(generation: generation)
++            })
++            if initialDuration > 0.0 { controller.onResume() }
++            if controller.cameraState.position == .front && controller.cameraState.flashMode == .on { self.updateScreenBrightness() }
++        }
++
++        private func nagramiXSwitchToSelfie() {
++            guard !self.nagramiXStoppingRecording, !self.nagramiXSwitchingCamera,
++                  let controller = self.getController(), let camera = controller.camera else { return }
++            self.nagramiXSwitchingCamera = true
++            self.nagramiXStopAfterCameraSwitch = false
++            self.nagramiXArmPreparation(controller: controller)
++            controller.node.nagramiXCameraSwitchPending = true
++            self.nagramiXStopWriter(forCameraSwitch: true, camera: camera)
++        }
++
++        private func nagramiXFinishStop(_ result: VideoMessageCameraScreen.CaptureResult) {
++            guard let controller = self.getController(), !controller.isDismissed, !self.nagramiXCancelled else { return }
++            self.nagramiXPreparationTimer?.invalidate()
++            self.nagramiXPreparationTimer = nil
++            self.nagramiXClearCountdown()
++            self.nagramiXReadyDisposable.set(nil)
++            self.nagramiXRestoreBrightness()
++            self.nagramiXStoppingRecording = false
++            self.nagramiXSwitchingCamera = false
++            self.nagramiXStopAfterCameraSwitch = false
++            self.nagramiXPendingSwitchResult = nil
++            // Publish only after state is coherent: replay can synchronously
++            // enqueue/dismiss the controller from inside completion.invoke.
++            controller.updateCameraState({ $0.updatedRecording(.none) }, transition: .spring(duration: 0.4))
++            self.completion.invoke(result)
++        }
++
++        private func nagramiXStopWriter(forCameraSwitch: Bool, camera: CameraProtocol) {
++            self.nagramiXStoppingRecording = true
++            Logger.shared.log("NagramiX", "Round writer stop requested; cameraSwitch=\(forCameraSwitch)")
++            self.nagramiXPreparationTimer?.invalidate()
++            self.nagramiXPreparationTimer = nil
++            let generation = self.nagramiXRecordingGeneration
++            var received = false
++            let request = MetaDisposable()
++            self.nagramiXStopDisposable.set(request)
++            // Keep the start subscription alive until the writer has finished preparing/stopping.
++            request.set((camera.stopRecording()
++            |> timeout(12.0, queue: .mainQueue(), alternate: .single(.failed))
++            |> deliverOnMainQueue).startStrict(next: { [weak self] result in
++                received = true
++                guard let self, let controller = self.getController(), !controller.isDismissed,
++                      !self.nagramiXCancelled, self.nagramiXRecordingGeneration == generation else { return }
+                 self.resultDisposable.set(nil)
+-                camera.stopRecording().startStandalone().dispose()
+-                controller.updateCameraState({ $0.updatedRecording(.none) }, transition: .spring(duration: 0.4))
+-                controller.node.restoreRecordedSegments()
+-            } else {
+-                self.resultDisposable.set((camera.stopRecording()
+-                |> deliverOnMainQueue).startStrict(next: { [weak self] result in
+-                    if let self, let controller = self.getController(), case let .finished(mainResult, _, duration, _, _) = result {
+-                        self.completion.invoke(
+-                            .video(VideoMessageCameraScreen.CaptureResult.Video(
+-                                videoPath: mainResult.path,
+-                                dimensions: PixelDimensions(mainResult.dimensions),
+-                                duration: duration,
+-                                thumbnail: mainResult.thumbnail
+-                            ))
+-                        )
+-                        controller.updateCameraState({ $0.updatedRecording(.none) }, transition: .spring(duration: 0.4))
++                self.nagramiXWriterRequested = false
++                guard case let .finished(main, _, duration, _, _) = result, duration.isFinite, duration > 0.0 else {
++                    self.nagramiXAbortRecording()
++                    return
++                }
++                let capture = VideoMessageCameraScreen.CaptureResult.video(.init(videoPath: main.path, dimensions: PixelDimensions(main.dimensions), duration: duration, thumbnail: main.thumbnail))
++                if forCameraSwitch && !self.nagramiXStopAfterCameraSwitch {
++                    self.nagramiXStoppingRecording = false
++                    self.nagramiXPendingSwitchResult = capture
++                    let totalDuration = self.nagramiXRetainedDuration + duration
++                    controller.updateCameraState({ $0.updatedDuration(totalDuration) }, transition: .immediate)
++                    if totalDuration > 59.5 {
++                        controller.onStop()
++                        return
+                     }
+-                }))
++                    camera.setPosition(.front)
++                    camera.setTorchActive(false)
++                    self.hapticFeedback.impact(.veryLight)
++                    self.updateScreenBrightness(isFrontCamera: true)
++                    self.nagramiXWatchPreparation(generation: generation)
++                    self.nagramiXAwaitCamera(generation: generation, ready: { [weak self] in
++                        self?.nagramiXSwitchingCamera = false
++                        self?.nagramiXPrepareWriter(generation: generation)
++                    })
++                } else {
++                    self.nagramiXFinishStop(capture)
++                }
++            }, completed: { [weak self] in
++                guard !received, let self, self.nagramiXRecordingGeneration == generation else { return }
++                self.nagramiXAbortRecording()
++            }))
++        }
++
++        func stopVideoRecording() {
++            guard let controller = self.getController(), let camera = controller.camera, !self.nagramiXCancelled else { return }
++            if controller.node.nagramiXCameraSwitchPending {
++                guard !self.nagramiXStopAfterCameraSwitch else { return }
++                self.nagramiXStopAfterCameraSwitch = true
++                self.nagramiXReadyDisposable.set(nil)
++                self.nagramiXCountdownTimer?.invalidate()
++                controller.node.nagramiXUpdateCountdown(nil)
++                if let result = self.nagramiXPendingSwitchResult {
++                    // Let send/preview install its resultsPipe subscription before publishing.
++                    let generation = self.nagramiXRecordingGeneration
++                    Queue.mainQueue().async { [weak self] in
++                        guard let self, self.nagramiXRecordingGeneration == generation else { return }
++                        self.nagramiXFinishStop(result)
++                    }
++                }
++                return
+             }
+-            
+-            if let initialBrightness = self.initialBrightness {
+-                self.initialBrightness = nil
+-                self.brightnessArguments = (CACurrentMediaTime(), 0.2, mainWindowScreen.brightness, initialBrightness)
+-                self.animateBrightnessChange()
++            if controller.node.nagramiXCountdownPending {
++                self.nagramiXAbortRecording()
++                return
+             }
++            guard !self.nagramiXStoppingRecording, self.nagramiXWriterRequested else { return }
++            controller.lastActionTimestamp = CACurrentMediaTime()
++            self.nagramiXStopWriter(forCameraSwitch: false, camera: camera)
++            self.nagramiXRestoreBrightness()
+         }
+-        
++
+         func lockVideoRecording() {
+-            guard let controller = self.getController() else {
+-                return
+-            }
++            guard !self.nagramiXCancelled, let controller = self.getController(), !controller.isDismissed else { return }
+             controller.updateCameraState({ $0.updatedRecording(.handsFree) }, transition: .spring(duration: 0.4))
+         }
+-        
+-        func cancelVideoRecording() {
+-            self.stopRecordingStartWatchdog()
++
++        private func nagramiXRestoreBrightness() {
+             if let initialBrightness = self.initialBrightness {
+                 self.initialBrightness = nil
+                 self.brightnessArguments = (CACurrentMediaTime(), 0.2, mainWindowScreen.brightness, initialBrightness)
+                 self.animateBrightnessChange()
+             }
+         }
+-        
+-        /// The recorders write nothing until the microphone delivers, so a silent microphone left the camera
+-        /// previewing with the timer at 0:00 for good (#256). See `VideoMessageRecordingStartWatchdog`.
+-        private func startRecordingStartWatchdog(isResumedSegment: Bool) {
+-            self.recordingStartWatchdogTimer?.invalidate()
+-            self.recordingSegmentDuration = 0.0
+-            self.recordingStartWatchdog = VideoMessageRecordingStartWatchdog(startTimestamp: CACurrentMediaTime(), isResumedSegment: isResumedSegment)
+-            
+-            let timer = SwiftSignalKit.Timer(timeout: 0.25, repeat: true, completion: { [weak self] in
+-                self?.checkRecordingStart()
+-            }, queue: Queue.mainQueue())
+-            self.recordingStartWatchdogTimer = timer
+-            timer.start()
+-        }
+-        
+-        private func stopRecordingStartWatchdog() {
+-            self.recordingStartWatchdogTimer?.invalidate()
+-            self.recordingStartWatchdogTimer = nil
+-            self.recordingStartWatchdog = nil
+-        }
+-        
+-        private func checkRecordingStart() {
+-            guard var watchdog = self.recordingStartWatchdog, let controller = self.getController() else {
+-                self.stopRecordingStartWatchdog()
+-                return
+-            }
+-            let timestamp = CACurrentMediaTime()
+-            let action = watchdog.update(timestamp: timestamp, duration: self.recordingSegmentDuration)
+-            self.recordingStartWatchdog = watchdog
+-            if watchdog.isFinished {
+-                self.stopRecordingStartWatchdog()
+-            }
+-            
+-            let elapsed = String(format: "%.2f", timestamp - watchdog.startTimestamp)
+-            let stage = watchdog.recorderRequestTimestamp.flatMap { String(format: "recorder requested %.2fs ago", timestamp - $0) } ?? "recorder not requested (no camera preview)"
+-            switch action {
+-            case .none:
+-                break
+-            case .reacquireAudioSession:
+-                Logger.shared.log("VideoMessageCamera", "nothing recorded \(elapsed)s after the press, \(stage): no microphone samples? reacquiring the audio session")
+-                controller.reacquireAudioSession()
+-            case .giveUp:
+-                Logger.shared.log("VideoMessageCamera", "nothing recorded \(elapsed)s after the press, \(stage): giving the recording up")
+-                controller.completion(nil, nil, nil, nil)
+-            case .stopWatching:
+-                // The chat's pause, as at the length limit: the segment ends without a result, back to the earlier ones.
+-                Logger.shared.log("VideoMessageCamera", "nothing recorded \(elapsed)s after the press, \(stage): back to the segments recorded before the pause")
+-                controller.onStop()
+-            }
++
++        func cancelVideoRecording() {
++            self.nagramiXCancelled = true
++            self.nagramiXRecordingGeneration &+= 1
++            self.nagramiXClearCountdown()
++            self.nagramiXPreparationTimer?.invalidate()
++            self.nagramiXPreparationTimer = nil
++            self.nagramiXReadyDisposable.set(nil)
++            self.nagramiXStopDisposable.set(nil)
++            self.resultDisposable.set(nil)
++            self.nagramiXPendingSwitchResult = nil
++            self.nagramiXWriterRequested = false
++            self.nagramiXRestoreBrightness()
+         }
+-        
+         func updateZoom(fraction: CGFloat) {
+             guard let camera = self.getController()?.camera else {
+                 return
+@@ -1022,6 +1195,23 @@ public class VideoMessageCameraScreen: ViewController {
+         fileprivate var mainPreviewView: CameraSimplePreviewView
+         fileprivate var additionalPreviewView: CameraSimplePreviewView
+         private var progressView: RecordingProgressView
++        fileprivate var nagramiXCountdownPending = false
++        fileprivate var nagramiXCameraSwitchPending = false
++        fileprivate let nagramiXPreviewReadyDisposables = DisposableSet()
++        private let nagramiXCountdownLabel = UILabel()
++
++        fileprivate func nagramiXUpdateCountdown(_ value: Int?) {
++            let changed = self.nagramiXCountdownLabel.text != value.map(String.init)
++            self.nagramiXCountdownLabel.text = value.map(String.init)
++            self.nagramiXCountdownLabel.isHidden = value == nil
++            if changed, value != nil {
++                self.nagramiXCountdownLabel.layer.removeAllAnimations()
++                if !UIAccessibility.isReduceMotionEnabled {
++                    self.nagramiXCountdownLabel.layer.animateScale(from: 1.12, to: 1.0, duration: 0.2)
++                }
++                UIAccessibility.post(notification: .announcement, argument: value.map(String.init))
++            }
++        }
+         private let loadingView: LoadingEffectView
+         
+         private var resultPreviewView: ResultPreviewView?
+@@ -1073,15 +1263,48 @@ public class VideoMessageCameraScreen: ViewController {
+         var previewStatePromise = Promise<PreviewState?>()
+         
+         var transitioningToPreview = false
++        fileprivate let nagramiXQuality: NagramiXRoundVideoSettings?
++        private var nagramiXShowFPSFallback = false
++        private var nagramiXShowCinematicFallback = false
+         
+         init(controller: VideoMessageCameraScreen) {
+             self.controller = controller
+             self.context = controller.context
+             
++            let requested = NagramiXRoundVideoSettings.current
++            var quality: NagramiXRoundVideoSettings? = requested.enabled ? requested : nil
++            if requested.enabled && requested.frameRate == .smooth {
++                // Both positions are used by native camera switching. Validate the actual
++                // NV12 formats accepted by the custom recorder, not merely a nominal FPS.
++                let supported = [AVCaptureDevice.Position.front, .back].allSatisfy { position in
++                    guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position) else { return false }
++                    return device.formats.contains { format in
++                        let dimensions = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
++                        let subtype = CMFormatDescriptionGetMediaSubType(format.formatDescription)
++                        return min(dimensions.width, dimensions.height) >= Int32(requested.quality.rawValue)
++                            && max(dimensions.width, dimensions.height) <= 1920
++                            && (subtype == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange || subtype == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
++                            && format.videoSupportedFrameRateRanges.contains { $0.minFrameRate <= 60 && $0.maxFrameRate >= 60 }
++                    }
++                }
++                let actualSupport = requested.cinematic ? NagramiXCinematicCapture.supports(requested) : supported
++                if !actualSupport {
++                    quality = requested.resolved(supports60FPS: false)
++                    self.nagramiXShowFPSFallback = true
++                }
++            }
++            if var resolved = quality, resolved.cinematic, !NagramiXCinematicCapture.supports(resolved) {
++                let previous = resolved
++                resolved.cinematic = false
++                if NagramiXRoundVideoSettings.current == previous { NagramiXRoundVideoSettings.update(resolved) }
++                quality = resolved
++                self.nagramiXShowCinematicFallback = true
++            }
++            self.nagramiXQuality = quality
+             let experimentalSettings = self.context.sharedContext.immediateExperimentalUISettings
+             let useModernVideoMessagePipeline = experimentalSettings.useModernVideoMessagePipeline ?? (self.context.getAppConfigValue("ios_killswitch_disable_neo_round_camera_v2") == nil)
+             let mode: NeoCameraImpl.RoundVideoMode?
+-            switch useModernVideoMessagePipeline ? experimentalSettings.videoMessageCameraMode : .legacy {
++            switch quality != nil ? .hdBilinear : (useModernVideoMessagePipeline ? experimentalSettings.videoMessageCameraMode : .legacy) {
+             case .legacy:
+                 mode = nil
+             case .vga:
+@@ -1114,8 +1337,10 @@ public class VideoMessageCameraScreen: ViewController {
+             self.previewContainerContentView.clipsToBounds = true
+             self.previewContainerView.addSubview(self.previewContainerContentView)
+                         
+-            let isDualCameraEnabled = cameraImpl.isDualCameraSupported(forRoundVideo: true)
+-            let isFrontPosition = "".isEmpty
++            let isDualCameraEnabled = quality == nil && cameraImpl.isDualCameraSupported(forRoundVideo: true)
++            let prefersRearCamera = NagramiXTabSettings.current.useRearCameraForVideoMessages
++            let isFrontPosition = !prefersRearCamera
++            Logger.shared.log("NagramiX", "Round video initial camera preference: rear=\(prefersRearCamera), position=\(isFrontPosition ? "front" : "back")")
+             
+             self.mainPreviewView = cameraImpl.makeCameraSimplePreviewView(frame: .zero, main: true, roundVideo: true)
+             self.additionalPreviewView = cameraImpl.makeCameraSimplePreviewView(frame: .zero, main: false, roundVideo: true)
+@@ -1143,7 +1368,7 @@ public class VideoMessageCameraScreen: ViewController {
+                 recording: .none,
+                 duration: 0.0,
+                 isDualCameraEnabled: isDualCameraEnabled,
+-                isViewOnceEnabled: false
++                isViewOnceEnabled: NagramiXRecordingSettings.initialViewOnce(available: controller.viewOnceAvailable)
+             )
+             
+             self.previewState = nil
+@@ -1163,6 +1388,16 @@ public class VideoMessageCameraScreen: ViewController {
+             self.previewContainerContentView.addSubview(self.progressView)
+             self.previewContainerContentView.addSubview(self.previewBlurView)
+             self.previewContainerContentView.addSubview(self.loadingView)
++            self.nagramiXCountdownLabel.font = Font.semibold(88.0)
++            self.nagramiXCountdownLabel.textColor = .white
++            self.nagramiXCountdownLabel.textAlignment = .center
++            self.nagramiXCountdownLabel.isUserInteractionEnabled = false
++            self.nagramiXCountdownLabel.isHidden = true
++            self.nagramiXCountdownLabel.layer.shadowColor = UIColor.black.cgColor
++            self.nagramiXCountdownLabel.layer.shadowOpacity = 0.2
++            self.nagramiXCountdownLabel.layer.shadowRadius = 3.0
++            self.nagramiXCountdownLabel.layer.shadowOffset = CGSize(width: 0.0, height: 1.0)
++            self.previewContainerContentView.addSubview(self.nagramiXCountdownLabel)
+             
+             self.completion.connect { [weak self] result in
+                 if let self {
+@@ -1187,6 +1422,8 @@ public class VideoMessageCameraScreen: ViewController {
+         }
+         
+         deinit {
++            self.nagramiXCompositionDisposable.dispose()
++            self.nagramiXPreviewReadyDisposables.dispose()
+             self.cameraStateDisposable?.dispose()
+             self.idleTimerExtensionDisposable.dispose()
+             self.backgroundView.removeFromSuperview()
+@@ -1200,12 +1437,12 @@ public class VideoMessageCameraScreen: ViewController {
+                 previewReady = .single(true) |> delay(0.35, queue: Queue.mainQueue())
+             }
+             
+-            let _ = (previewReady
++            self.nagramiXPreviewReadyDisposables.add((previewReady
+             |> filter { $0 }
+             |> take(1)
+-            |> deliverOnMainQueue).startStandalone(next: { _ in
++            |> deliverOnMainQueue).start(next: { _ in
+                 f()
+-            })
++            }))
+         }
+         
+         func setupLiveUpload(filePath: String) {
+@@ -1242,7 +1479,8 @@ public class VideoMessageCameraScreen: ViewController {
+                     audio: true,
+                     photo: false,
+                     metadata: false,
+-                    isRoundVideo: true
++                    isRoundVideo: true,
++                    nagramiXQuality: self.nagramiXQuality
+                 ),
+                 previewView: self.mainPreviewView,
+                 secondaryPreviewView: self.additionalPreviewView
+@@ -1267,6 +1505,18 @@ public class VideoMessageCameraScreen: ViewController {
+             
+             camera.focus(at: CGPoint(x: 0.5, y: 0.5), autoFocus: true)
+             camera.startCapture()
++            if self.nagramiXShowFPSFallback || self.nagramiXShowCinematicFallback {
++                let cinematicMessage = self.nagramiXShowCinematicFallback ? self.presentationData.strings.nagramiXUILocalized("Киноэффект недоступен на этом устройстве с выбранными параметрами и выключен. ") : ""
++                let fpsMessage = self.nagramiXShowFPSFallback ? self.presentationData.strings.nagramiXUILocalized("Ваше устройство не поддерживает запись кружков с выбранным качеством при 60 FPS. Установлено 30 FPS. ") : ""
++                self.nagramiXShowCinematicFallback = false
++                self.nagramiXShowFPSFallback = false
++                Queue.mainQueue().async { [weak self] in
++                    guard let self, let controller = self.controller else { return }
++                    controller.present(textAlertController(context: self.context, title: nil,
++                        text: cinematicMessage + fpsMessage + self.presentationData.strings.nagramiXUILocalized("Остальные параметры качества сохранены."),
++                        actions: [TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {})]), in: .window(.root))
++                }
++            }
+             
+             self.camera = camera
+             
+@@ -1341,30 +1591,23 @@ public class VideoMessageCameraScreen: ViewController {
+         }
+         
+         private func animatePositionChange() {
+-            if let snapshotView = self.mainPreviewView.snapshotView(afterScreenUpdates: false) {
+-                self.previewContainerContentView.insertSubview(snapshotView, belowSubview: self.progressView)
+-                self.previewSnapshotView = snapshotView
+-                
+-                let action = { [weak self] in
+-                    guard let self else {
+-                        return
+-                    }
+-                    UIView.animate(withDuration: 0.2, animations: {
+-                        self.previewSnapshotView?.alpha = 0.0
+-                    }, completion: { [weak self] _ in
+-                        self?.previewSnapshotView?.removeFromSuperview()
+-                        self?.previewSnapshotView = nil
+-                    })
+-                }
+-                
+-                Queue.mainQueue().after(1.0) {
+-                    action()
+-                }
+-                
+-                self.requestUpdateLayout(transition: .immediate)
++            self.previewSnapshotView?.removeFromSuperview()
++            self.previewSnapshotView = nil
++            guard let snapshot = self.mainPreviewView.snapshotView(afterScreenUpdates: false) else { return }
++            self.previewContainerContentView.insertSubview(snapshot, belowSubview: self.progressView)
++            self.previewSnapshotView = snapshot
++            self.requestUpdateLayout(transition: .immediate)
++            Queue.mainQueue().after(0.35) { [weak self, weak snapshot] in
++                guard let self, let snapshot, self.previewSnapshotView === snapshot else { return }
++                UIView.animate(withDuration: 0.2, animations: {
++                    snapshot.alpha = 0.0
++                }, completion: { [weak self, weak snapshot] _ in
++                    snapshot?.removeFromSuperview()
++                    if self?.previewSnapshotView === snapshot { self?.previewSnapshotView = nil }
++                })
+             }
+         }
+-        
++
+         func pauseCameraCapture() {
+             self.mainPreviewView.isEnabled = false
+             self.additionalPreviewView.isEnabled = false
+@@ -1375,6 +1618,8 @@ public class VideoMessageCameraScreen: ViewController {
+         }
+         
+         func resumeCameraCapture() {
++            self.nagramiXCompositionDisposable.set(nil)
++            self.transitioningToPreview = false
+             if !self.mainPreviewView.isEnabled {
+                 if let snapshotView = self.resultPreviewView?.snapshotView(afterScreenUpdates: false) {
+                     self.previewContainerContentView.insertSubview(snapshotView, belowSubview: self.previewBlurView)
+@@ -1413,8 +1658,19 @@ public class VideoMessageCameraScreen: ViewController {
+         }
+         
+         fileprivate var results: [VideoMessageCameraScreen.CaptureResult] = []
+-        fileprivate var resultsPipe = ValuePipe<VideoMessageCameraScreen.CaptureResult>()
+-        
++        // Only final stops advance this revision. Retained camera-switch
++        // fragments are not a completed recording for a send/preview waiter.
++        fileprivate var nagramiXCompletedRevision = 0
++        fileprivate let nagramiXCompletedResults = Promise<(revision: Int, results: [VideoMessageCameraScreen.CaptureResult])>()
++        fileprivate let nagramiXCompositionDisposable = MetaDisposable()
++        
++        fileprivate func nagramiXAppendSwitchResult(_ result: VideoMessageCameraScreen.CaptureResult) {
++            // A sealed fragment in the same outgoing message, without pausing preview.
++            if self.results.isEmpty { _ = self.liveUploadInterface?.fileUpdated(true) }
++            self.currentLiveUploadData = nil
++            self.results.append(result)
++        }
++
+         func addCaptureResult(_ result: VideoMessageCameraScreen.CaptureResult) {
+             guard let controller = self.controller else {
+                 return
+@@ -1433,15 +1689,28 @@ public class VideoMessageCameraScreen: ViewController {
+             self.pauseCameraCapture()
+             
+             self.results.append(result)
+-            self.resultsPipe.putNext(result)
+-            
+-            self.transitioningToPreview = false
+-            
+-            if !controller.isSendingImmediately {
+-                let composition = composition(with: self.results)
+-                controller.updatePreviewState({ _ in
+-                    return PreviewState(composition: composition, trimRange: nil, isMuted: true)
+-                }, transition: .spring(duration: 0.4))
++            self.nagramiXCompletedRevision += 1
++            Logger.shared.log("NagramiX", "Round recording finalized; segments=\(self.results.count)")
++            self.nagramiXCompletedResults.set(.single((revision: self.nagramiXCompletedRevision, results: self.results)))
++            
++            if !controller.isSendingImmediately && !controller.didSend && !controller.isDismissed {
++                let revision = self.nagramiXCompletedRevision
++                let request = MetaDisposable()
++                self.nagramiXCompositionDisposable.set(request)
++                Logger.shared.log("NagramiX", "Round preview preparation started")
++                request.set(nagramiXRecordingComposition(with: self.results).start(next: { [weak self, weak controller] composition in
++                    guard let self, let controller, !controller.isDismissed,
++                          !controller.didSend, !controller.isSendingImmediately,
++                          self.nagramiXCompletedRevision == revision,
++                          case .none = controller.cameraState.recording else { return }
++                    self.transitioningToPreview = false
++                    Logger.shared.log("NagramiX", "Round preview preparation finished")
++                    controller.updatePreviewState({ _ in
++                        return PreviewState(composition: composition, trimRange: nil, isMuted: true)
++                    }, transition: .spring(duration: 0.4))
++                }))
++            } else {
++                self.transitioningToPreview = false
+             }
+         }
+         
+@@ -1783,6 +2052,7 @@ public class VideoMessageCameraScreen: ViewController {
+             
+             transition.setAlpha(view: self.additionalPreviewView, alpha: self.cameraState.position == .front ? 1.0 : 0.0)
+             
++            self.nagramiXCountdownLabel.frame = previewBounds
+             self.previewBlurView.frame = previewBounds
+             self.previewSnapshotView?.center = previewBounds.center
+             self.loadingView.update(size: previewBounds.size, transition: .immediate)
+@@ -1947,23 +2217,20 @@ public class VideoMessageCameraScreen: ViewController {
+     }
+     
+     private var currentResults: Signal<[VideoMessageCameraScreen.CaptureResult], NoError> {
+-        var results: Signal<[VideoMessageCameraScreen.CaptureResult], NoError> = .single(self.node.results)
+-        if self.waitingForNextResult {
+-            results = results
+-            |> mapToSignal { initial in
+-                return self.node.resultsPipe.signal()
+-                |> take(1)
+-                |> map { next in
+-                    var updatedResults = initial
+-                    updatedResults.append(next)
+-                    return updatedResults
+-                }
+-            }
++        guard self.waitingForNextResult else {
++            return .single(self.node.results)
+         }
++        // Capture the stop revision when stop was requested, not when this
++        // signal is constructed/subscribed. Promise replays a completed stop
++        // even if thumbnail work or a synchronous callback delayed the waiter.
++        let expectedRevision = self.nagramiXExpectedCompletedRevision
+         self.waitingForNextResult = false
+-        return results
++        return self.node.nagramiXCompletedResults.get()
++        |> filter { $0.revision >= expectedRevision }
++        |> take(1)
++        |> map { $0.results }
+     }
+-        
++
+     public func takenRecordedData() -> Signal<RecordedVideoData?, NoError> {
+         let previewState = self.node.previewStatePromise.get()
+         let count = 13
+@@ -2013,19 +2280,21 @@ public class VideoMessageCameraScreen: ViewController {
+                             totalDuration += video.duration
+                         }
+                     }
+-                    let composition = composition(with: results)
+-                    return combineLatest(
+-                        queue: Queue.mainQueue(),
+-                        videoFrames(asset: composition, count: count, initialTimestamp: immediateResult?.framesUpdateTimestamp),
+-                        previewState
+-                    )
+-                    |> map { framesAndUpdateTimestamp, previewState in
+-                        return RecordedVideoData(
+-                            duration: totalDuration,
+-                            frames: framesAndUpdateTimestamp.0,
+-                            framesUpdateTimestamp: framesAndUpdateTimestamp.1,
+-                            trimRange: previewState?.trimRange
++                    return nagramiXRecordingComposition(with: results)
++                    |> mapToSignal { composition in
++                        return combineLatest(
++                            queue: Queue.mainQueue(),
++                            videoFrames(asset: composition, count: count, initialTimestamp: immediateResult?.framesUpdateTimestamp),
++                            previewState
+                         )
++                        |> map { framesAndUpdateTimestamp, previewState in
++                            return RecordedVideoData(
++                                duration: totalDuration,
++                                frames: framesAndUpdateTimestamp.0,
++                                framesUpdateTimestamp: framesAndUpdateTimestamp.1,
++                                trimRange: previewState?.trimRange
++                            )
++                        }
+                     }
+                 }
+             )
+@@ -2085,21 +2354,23 @@ public class VideoMessageCameraScreen: ViewController {
+             return
+         }
+         
+-        var skipAction = false
+-        let currentTimestamp = CACurrentMediaTime()
+-        if let lastActionTimestamp = self.lastActionTimestamp, currentTimestamp - lastActionTimestamp < 0.5 {
+-            skipAction = true
+-        }
+-        
+-        if case .none = self.cameraState.recording, self.node.results.isEmpty {
++        if self.node.nagramiXCountdownPending && !self.node.nagramiXCameraSwitchPending {
++            self.node.cancelRecording.invoke(Void())
+             self.completion(nil, nil, nil, nil)
+             return
+         }
+-        
+-        if case .none = self.cameraState.recording {
++        if self.node.transitioningToPreview {
++            // Join the stop already in progress, including an immediate tap on Send.
++            self.isSendingImmediately = true
++            self.waitingForNextResult = true
++        } else if case .none = self.cameraState.recording {
++            guard !self.node.results.isEmpty else {
++                self.completion(nil, nil, nil, nil)
++                return
++            }
+         } else {
+             if self.cameraState.duration > 0.5 {
+-                if skipAction {
++                if let lastActionTimestamp = self.lastActionTimestamp, CACurrentMediaTime() - lastActionTimestamp < 0.5 {
+                     return
+                 }
+                 self.isSendingImmediately = true
+@@ -2111,12 +2382,10 @@ public class VideoMessageCameraScreen: ViewController {
+             }
+         }
+         
+-        guard !skipAction else {
+-            return
+-        }
+-        
+         self.didSend = true
+-        
++        self.node.nagramiXCompositionDisposable.set(nil)
++        Logger.shared.log("NagramiX", "Round send requested")
++
+         let _ = (self.currentResults
+         |> take(1)
+         |> deliverOnMainQueue).startStandalone(next: { [weak self] results in
+@@ -2156,23 +2425,25 @@ public class VideoMessageCameraScreen: ViewController {
+             
+             let thumbnailImage: Signal<UIImage, NoError>
+             if startTime > 0.0 {
+-                thumbnailImage = Signal { subscriber in
+-                    let composition = composition(with: results)
+-                    let imageGenerator = AVAssetImageGenerator(asset: composition)
+-                    imageGenerator.maximumSize = dimensions.cgSize
+-                    imageGenerator.appliesPreferredTrackTransform = true
+-                    
+-                    imageGenerator.generateCGImagesAsynchronously(forTimes: [NSValue(time: CMTime(seconds: startTime, preferredTimescale: composition.duration.timescale))], completionHandler: { _, image, _, _, _ in
+-                        if let image {
+-                            subscriber.putNext(UIImage(cgImage: image))
+-                        } else {
+-                            subscriber.putNext(video.thumbnail)
++                thumbnailImage = nagramiXRecordingComposition(with: results)
++                |> mapToSignal { composition in
++                    return Signal { subscriber in
++                        let imageGenerator = AVAssetImageGenerator(asset: composition)
++                        imageGenerator.maximumSize = dimensions.cgSize
++                        imageGenerator.appliesPreferredTrackTransform = true
++
++                        imageGenerator.generateCGImagesAsynchronously(forTimes: [NSValue(time: CMTime(seconds: startTime, preferredTimescale: composition.duration.timescale))], completionHandler: { _, image, _, _, _ in
++                            if let image {
++                                subscriber.putNext(UIImage(cgImage: image))
++                            } else {
++                                subscriber.putNext(video.thumbnail)
++                            }
++                            subscriber.putCompletion()
++                        })
++
++                        return ActionDisposable {
++                            imageGenerator.cancelAllCGImageGeneration()
+                         }
+-                        subscriber.putCompletion()
+-                    })
+-                    
+-                    return ActionDisposable {
+-                        imageGenerator.cancelAllCGImageGeneration()
+                     }
+                 }
+             } else {
+@@ -2225,7 +2496,8 @@ public class VideoMessageCameraScreen: ViewController {
+                     collageTrackSamples: nil,
+                     coverImageTimestamp: nil,
+                     coverDimensions: nil,
+-                    qualityPreset: .videoMessage
++                    qualityPreset: .videoMessage,
++                    nagramiXRoundTuning: self.node.nagramiXQuality.map { [$0.quality.rawValue, $0.frameRate.rawValue, $0.codec.rawValue, $0.bitRate] }
+                 )
+                 
+                 var resourceAdjustments: VideoMediaResourceAdjustments? = nil
+@@ -2243,10 +2515,18 @@ public class VideoMessageCameraScreen: ViewController {
+                     liveUploadData = self.node.liveUploadInterface?.fileUpdated(true) as? LegacyLiveUploadInterfaceResult
+                 }
+                 let outputDimensions: PixelDimensions
++                let maximumRoundSize: Int64?
++                if let quality = self.node.nagramiXQuality {
++                    let policy = NagramiXRoundVideoEncodingPolicy(encoding: self.context.getAppConfigValue("round_video_encoding") as? [String: Any])
++                    maximumRoundSize = policy.maximumEncodedSize(videoBitRate: quality.bitRate, duration: finalDuration) ?? 0
++                } else {
++                    maximumRoundSize = nil
++                }
+                 let storedFileId = storeUneditedVideoMessage(
+                     path: video.videoPath,
+                     hasAdjustments: hasAdjustments,
+                     liveUploadId: liveUploadData?.id,
++                    maximumSize: maximumRoundSize,
+                     store: { id, data in
+                         let resourceId = EngineMediaResource.Id(LocalFileMediaResource(fileId: id).id)
+                         self.context.engine.resources.storeResourceData(id: resourceId, data: data, synchronous: true)
+@@ -2287,16 +2567,18 @@ public class VideoMessageCameraScreen: ViewController {
+                     context.engine.resources.storeCachedRepresentation(resource: EngineMediaResource(resource), representation: CachedVideoFirstFrameRepresentation(), data: data)
+                 }
+ 
+-                let media = TelegramMediaFile(fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: Int64.random(in: Int64.min ... Int64.max)), partialReference: nil, resource: resource, previewRepresentations: previewRepresentations, videoThumbnails: [], immediateThumbnailData: nil, mimeType: "video/mp4", size: nil, attributes: [.FileName(fileName: "video.mp4"), .Video(duration: finalDuration, size: outputDimensions, flags: [.instantRoundVideo], preloadSize: nil, coverTime: nil, videoCodec: nil)], alternativeRepresentations: [])
++                let media = TelegramMediaFile(fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: Int64.random(in: Int64.min ... Int64.max)), partialReference: nil, resource: resource, previewRepresentations: previewRepresentations, videoThumbnails: [], immediateThumbnailData: nil, mimeType: "video/mp4", size: nil, attributes: [.FileName(fileName: "video.mp4"), .Video(duration: finalDuration, size: outputDimensions, flags: [.instantRoundVideo], preloadSize: nil, coverTime: nil, videoCodec: self.node.nagramiXQuality?.codec.telegramIdentifier)], alternativeRepresentations: [])
+                 
+                 var attributes: [EngineMessage.Attribute] = []
+-                if self.cameraState.isViewOnceEnabled {
++                if self.cameraState.isViewOnceEnabled && scheduleTime == nil && repeatPeriod == nil {
+                     attributes.append(AutoremoveTimeoutMessageAttribute(timeout: viewOnceTimeout, countdownBeginTime: nil))
+                 }
+                 if let messageEffect {
+                     attributes.append(EffectMessageAttribute(id: messageEffect.id))
+                 }
+         
++                let sourceBytes = (try? FileManager.default.attributesOfItem(atPath: video.videoPath)[.size] as? NSNumber)?.int64Value ?? -1
++                Logger.shared.log("NagramiX", "Round enqueue: round=true; seconds=\(finalDuration); sourceBytes=\(sourceBytes); codec=\(self.node.nagramiXQuality?.codec.telegramIdentifier ?? "stock"); segments=\(videoPaths.count)")
+                 self.completion(.message(
+                     text: "",
+                     attributes: attributes,
+@@ -2313,15 +2595,20 @@ public class VideoMessageCameraScreen: ViewController {
+         })
+     }
+     
+-    fileprivate var waitingForNextResult = false
+-    /// From a press until its segment's recorder has written something.
+-    fileprivate var isAwaitingFirstRecordedFrame = false
++    private var nagramiXExpectedCompletedRevision = 0
++    fileprivate var waitingForNextResult = false {
++        didSet {
++            if self.waitingForNextResult && !oldValue {
++                self.nagramiXExpectedCompletedRevision = self.node.nagramiXCompletedRevision + 1
++            }
++        }
++    }
+     public func stopVideoRecording() -> Bool {
+-        guard !self.didSend else {
++        guard !self.didSend, !self.node.transitioningToPreview else {
+             return false
+         }
+         
+-        if self.isAwaitingFirstRecordedFrame && self.node.results.isEmpty {
++        if self.cameraState.duration <= 0.0 && self.node.results.isEmpty {
+             // Nothing recorded, and its recorder would deliver no result (#256): it closes, as a send of under half a
+             // second does, and the chat waits for no recorded data.
+             Logger.shared.log("VideoMessageCamera", "stopped before anything was recorded, closing")
+@@ -2331,6 +2618,14 @@ public class VideoMessageCameraScreen: ViewController {
+         
+         self.node.dismissAllTooltips()
+         
++        if self.node.nagramiXCountdownPending && !self.node.nagramiXCameraSwitchPending {
++            self.discardVideo()
++            self.completion(nil, nil, nil, nil)
++            return false
++        }
++        if case .none = self.cameraState.recording {
++            return false
++        }
+         self.waitingForNextResult = true
+         self.node.transitioningToPreview = true
+         self.node.requestUpdateLayout(transition: .spring(duration: 0.4))
+@@ -2394,9 +2689,15 @@ public class VideoMessageCameraScreen: ViewController {
+         self.audioSessionDisposable = self.context.sharedContext.mediaManager.audioSession.push(audioSessionType: audioSessionType, activate: { [weak self] _ in
+             Logger.shared.log("VideoMessageCamera", "audio session activated")
+             if let self {
+-                Queue.mainQueue().after(0.05) {
++                let setupCamera = { [weak self] in
++                    guard let self, !self.isDismissed else { return }
+                     self.node.setupCamera()
+                 }
++                if case .record(_, _, true) = audioSessionType {
++                    Queue.mainQueue().async(setupCamera)
++                } else {
++                    Queue.mainQueue().after(0.05, setupCamera)
++                }
+             }
+         }, deactivate: { temporary in
+             // The microphone delivers nothing without the session, and the recorders start writing only once it has.
+@@ -2414,7 +2715,7 @@ public class VideoMessageCameraScreen: ViewController {
+         previousAudioSessionDisposable?.dispose()
+     }
+             
+-    private var isDismissed = false
++    fileprivate var isDismissed = false
+     fileprivate func requestDismiss(animated: Bool) {
+         guard !self.isDismissed else {
+             return
+@@ -2422,8 +2723,13 @@ public class VideoMessageCameraScreen: ViewController {
+         
+         self.node.dismissAllTooltips()
+         
+-        self.node.camera?.stopCapture(invalidate: true)
+         self.isDismissed = true
++        self.node.cancelRecording.invoke(Void())
++        self.node.nagramiXCompositionDisposable.dispose()
++        self.node.nagramiXPreviewReadyDisposables.dispose()
++        self.node.camera?.stopCapture(invalidate: true)
++        self.audioSessionDisposable?.dispose()
++        self.audioSessionDisposable = nil
+         if animated {
+             self.node.animateOut(completion: {
+                 self.dismiss(animated: false)
+@@ -2448,5 +2754,20 @@ public class VideoMessageCameraScreen: ViewController {
+     }
+ }
+ 
+-private func composition(with results: [VideoMessageCameraScreen.CaptureResult]) -> AVComposition {
++private let nagramiXRecordingCompositionQueue = Queue(name: "NagramiX.RoundVideoComposition")
++
++private func nagramiXRecordingComposition(with results: [VideoMessageCameraScreen.CaptureResult]) -> Signal<AVComposition, NoError> {
++    return Signal { subscriber in
++        // AVAsset.duration/track discovery and composition insertion can block
++        // on the first file after process launch. Never do that work on main.
++        let composition = nagramiXMakeRecordingComposition(with: results)
++        subscriber.putNext(composition)
++        subscriber.putCompletion()
++        return EmptyDisposable
++    }
++    |> runOn(nagramiXRecordingCompositionQueue)
++    |> deliverOnMainQueue
++}
++
++private func nagramiXMakeRecordingComposition(with results: [VideoMessageCameraScreen.CaptureResult]) -> AVComposition {
+     let composition = AVMutableComposition()
+     var currentTime = CMTime.zero

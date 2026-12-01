@@ -15,7 +15,10 @@ PATCHES = ('mtproto-socket-streams.patch', 'editor-attachments.patch', 'client-c
            'contacts-playback.patch', 'ordinary-archive.patch', 'chat-history-playback.patch',
            'ordinary-message-processing.patch', 'stories-and-launch.patch', 'chat-state-integration.patch',
            'gallery-integration.patch', 'voice-transcription-ui.patch',
-           'settings-screen-integration.patch', 'preview-reply-integration.patch')
+           'settings-screen-integration.patch', 'preview-reply-integration.patch',
+           'ordinary-transfer.patch', 'transfer-entry-points.patch',
+           'remaining-interface.patch', 'recording-and-onboarding.patch', 'crash-report-consent.patch',
+           'history-and-thread-reads.patch')
 RETIRED_SETTING_LABELS = {key.encode() for key in json.loads((PORT / 'retired-settings.json').read_text())}
 
 
@@ -78,6 +81,7 @@ def apply(source):
                 blob = git('hash-object', '-w', '--no-filters', str(icon)).decode().strip()
                 entries.extend(f'100644 {blob}\t{name}\0'.encode())
         git('update-index', '-z', '--index-info', data=entries, env=env)
+        git('apply', '--cached', '--whitespace=nowarn', str(PORT / 'ordinary-read-mode.patch'), env=env)
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to

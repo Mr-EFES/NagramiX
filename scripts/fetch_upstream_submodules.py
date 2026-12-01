@@ -75,7 +75,7 @@ def validate_source(source, plan):
 
 
 def fetch(source, provenance):
-    plan = load_plan()
+    plan = load_plan(git(source, 'rev-parse', 'HEAD', capture=True))
     validate_source(source, plan)  # Validate every native gitlink before network or writes.
     native = [item['path'] for item in plan['submodules'] if item['checkout_ref'] == item['expected_ref']]
     git(source, 'submodule', 'sync', '--recursive')

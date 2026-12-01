@@ -16,6 +16,9 @@ NATIVE_FILES = (
     'submodules/GalleryUI/Sources/SecretMediaPreviewController.swift',
     'submodules/TelegramCore/Sources/SecretChats/SetSecretChatMessageAutoremoveTimeoutInteractively.swift',
     'submodules/TelegramCore/Sources/State/ManagedSecretChatOutgoingOperations.swift',
+    'submodules/TelegramCore/Sources/State/ManagedAutoremoveMessageOperations.swift',
+    'submodules/TelegramCore/Sources/State/ManagedSynchronizeConsumeMessageContentsOperations.swift',
+    'submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift',
 )
 ENGINE = 'submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift'
 CHAT = 'submodules/TelegramUI/Sources/ChatController.swift'

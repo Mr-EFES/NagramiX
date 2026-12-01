@@ -1,0 +1,72 @@
+diff --git a/submodules/TelegramCore/Sources/NagramiXGhostReadActions.swift b/submodules/TelegramCore/Sources/NagramiXGhostReadActions.swift
+index e97c4e91dc930756173d79a36e1aeb893840fcdc..6b5ad51051bfa0790a6529eaa91c3b3d00a992d2 100644
+--- a/submodules/TelegramCore/Sources/NagramiXGhostReadActions.swift
++++ b/submodules/TelegramCore/Sources/NagramiXGhostReadActions.swift
+@@ -48,19 +48,12 @@ func nagramiXAcknowledgePrivateRead(transaction: Transaction, peerId: PeerId, ma
+ 
+ // Preferences belong to this Postbox account. The private watermark and local
+ // read commit together; no user-default/account-id or schema migration is needed.
+-func nagramiXRecordPrivateRead(transaction: Transaction, index: MessageIndex, threadId: Int64? = nil) -> Bool {
+-    guard NagramiXGhostSettings.current.hidesMessageReads else { return false }
+-    if index.id.peerId.namespace == Namespaces.Peer.SecretChat {
+-        if index.id.namespace == Namespaces.Message.SecretIncoming, index.timestamp > 0 {
+-            let key = nagramiXGhostReadKey(index.id.peerId, threadId: nil)
+-            let prior = transaction.getPreferencesEntry(key: key)?.get(NagramiXGhostReadMarker.self)
+-            if index.timestamp > (prior?.maxId ?? 0) {
+-                transaction.setPreferencesEntry(key: key, value: PreferencesEntry(NagramiXGhostReadMarker(maxId: index.timestamp, previousRead: 0, acknowledgedThrough: prior?.acknowledgedThrough, generation: prior?.generation)))
+-            }
+-        }
+-        return true
+-    }
+-    guard index.id.namespace == Namespaces.Message.Cloud else { return true }
++func nagramiXRecordPrivateRead(transaction: Transaction, index: MessageIndex, threadId: Int64? = nil, affectedIds: [MessageId] = []) -> Bool {
++    guard NagramiXGhostSettings.current.hidesMessageReads,
++          let boundary = transaction.getMessage(index.id), nagramiXCanProcessOrdinaryMessage(boundary),
++          affectedIds.allSatisfy({ id in
++              transaction.getMessage(id).map(nagramiXCanProcessOrdinaryMessage) == true
++          }) else { return false }
+     let key = nagramiXGhostReadKey(index.id.peerId, threadId: threadId)
+     let old = transaction.getPreferencesEntry(key: key)?.get(NagramiXGhostReadMarker.self)?.maxId ?? 0
+     if index.id.id > old {
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/ApplyMaxReadIndexInteractively.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/ApplyMaxReadIndexInteractively.swift
+index 9a03eaba5a64f286c3a8d756485ff153b16c22fd..0b420508b3030bf6a172085d33470dd2b0426e2b 100644
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/ApplyMaxReadIndexInteractively.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/ApplyMaxReadIndexInteractively.swift
+@@ -50,7 +50,12 @@ func _internal_applyMaxReadIndexInteractively(transaction: Transaction, stateMan
+     guard peerKeepsReadState(transaction.getPeer(index.id.peerId)) else {
+         return
+     }
++    let hadPendingRead = transaction.getIncomingReadStateSynchronizationOperation(index.id.peerId) != nil
+     let messageIds = transaction.applyInteractiveReadMaxIndex(index)
++    let privateRead = !hadPendingRead && nagramiXRecordPrivateRead(transaction: transaction, index: index, affectedIds: messageIds)
++    if privateRead {
++        transaction.confirmSynchronizedIncomingReadState(index.id.peerId)
++    }
+     
+     if let peer = transaction.getPeer(index.id.peerId), peer.isForumOrMonoForum {
+         if let combinedPeerReadState = transaction.getCombinedPeerReadState(peer.id), combinedPeerReadState.count == 0 {
+@@ -384,7 +389,11 @@ func _internal_readPeerHistoryToTopInteractively(transaction: Transaction, peer:
+             }
+         }
+     }
+-    let _ = transaction.applyInteractiveReadMaxIndex(readIndex)
++    let hadPendingRead = transaction.getIncomingReadStateSynchronizationOperation(peer.id) != nil
++    let messageIds = transaction.applyInteractiveReadMaxIndex(readIndex)
++    if !hadPendingRead, nagramiXRecordPrivateRead(transaction: transaction, index: readIndex, affectedIds: messageIds) {
++        transaction.confirmSynchronizedIncomingReadState(peer.id)
++    }
+ }
+ 
+ public func clearPeerUnseenPersonalMessagesInteractively(account: Account, peerId: PeerId, threadId: Int64?) -> Signal<Never, NoError> {
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift
+index f9b2114f2ee6194dcec3511ae83c4ac4026ee172..b2e228fe454d16731e276b366c2b153a0622307a 100644
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift
+@@ -246,6 +246,7 @@ public extension TelegramEngine {
+ 
+         public func applyMaxReadIndexInteractively(index: MessageIndex) -> Signal<Void, NoError> {
+             return _internal_applyMaxReadIndexInteractively(postbox: self.account.postbox, stateManager: self.account.stateManager, index: index)
++                |> then(nagramiXReadPreviouslyLocalMessage(account: self.account, index: index))
+         }
+ 
+         /// For callers holding only a message id, such as a notification action or a Siri

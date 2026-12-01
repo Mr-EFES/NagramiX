@@ -104,7 +104,7 @@ def check_native(source):
     require(os.environ.get('TELEGRAM_API_ID','').isdigit(),'TELEGRAM_API_ID отсутствует или имеет неверный формат')
     require(re.fullmatch('[0-9a-fA-F]{32}',os.environ.get('TELEGRAM_API_HASH','')),'TELEGRAM_API_HASH отсутствует или имеет неверный формат')
     from fetch_upstream_submodules import load_plan,validate_source,git
-    deps=load_plan();validate_source(source,deps)
+    deps=load_plan(git(source,'rev-parse','HEAD',capture=True));validate_source(source,deps)
     for item in deps['submodules']:
         target=source/item['path']
         require(git(target,'rev-parse','HEAD',capture=True)==item['checkout_ref'],'Не получена закреплённая зависимость: '+item['path'])

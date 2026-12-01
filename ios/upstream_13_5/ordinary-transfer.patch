@@ -1,0 +1,1330 @@
+diff --git a/submodules/TelegramCore/Sources/SyncCore/SyncCore_OutgoingContentInfoMessageAttribute.swift b/submodules/TelegramCore/Sources/SyncCore/SyncCore_OutgoingContentInfoMessageAttribute.swift
+index 8c0227ef24583f35b6b5a5ed766ba18208b6170b..385c2cb4427d9c26c6297a7fd0ca2aa723c2e9a8 100644
+--- a/submodules/TelegramCore/Sources/SyncCore/SyncCore_OutgoingContentInfoMessageAttribute.swift
++++ b/submodules/TelegramCore/Sources/SyncCore/SyncCore_OutgoingContentInfoMessageAttribute.swift
+@@ -12,25 +12,60 @@ public struct OutgoingContentInfoFlags: OptionSet {
+         self.rawValue = rawValue
+     }
+     
++    public static let nagramiXCopy = OutgoingContentInfoFlags(rawValue: 1 << 1)
+     public static let disableLinkPreviews = OutgoingContentInfoFlags(rawValue: 1 << 0)
+ }
+ 
+ public class OutgoingContentInfoMessageAttribute: MessageAttribute {
++    public let nagramiXCopyFallbackText: String?
+     public let flags: OutgoingContentInfoFlags
+     
+-    public init(flags: OutgoingContentInfoFlags) {
++    public init(flags: OutgoingContentInfoFlags, nagramiXCopyFallbackText: String? = nil) {
++        self.nagramiXCopyFallbackText = nagramiXCopyFallbackText
+         self.flags = flags
+     }
+     
+     required public init(decoder: PostboxDecoder) {
++        self.nagramiXCopyFallbackText = decoder.decodeOptionalStringForKey("ncf")
+         self.flags = OutgoingContentInfoFlags(rawValue: decoder.decodeInt32ForKey("f", orElse: 0))
+     }
+     
+     public func encode(_ encoder: PostboxEncoder) {
+         encoder.encodeInt32(self.flags.rawValue, forKey: "f")
++        if let value = self.nagramiXCopyFallbackText { encoder.encodeString(value, forKey: "ncf") } else { encoder.encodeNil(forKey: "ncf") }
+     }
+     
+     public func withUpdatedFlags(_ flags: OutgoingContentInfoFlags) -> OutgoingContentInfoMessageAttribute {
+-        return OutgoingContentInfoMessageAttribute(flags: flags)
++        return OutgoingContentInfoMessageAttribute(flags: flags, nagramiXCopyFallbackText: self.nagramiXCopyFallbackText)
+     }
+ }
++
++
++func nagramiXCopyShouldReupload(_ message: Message, error: String) -> Bool {
++    guard message.attributes.contains(where: { ($0 as? OutgoingContentInfoMessageAttribute)?.flags.contains(.nagramiXCopy) == true }),
++          !message.attributes.contains(where: { $0 is ForwardSourceInfoAttribute }),
++          message.media.contains(where: { $0 is TelegramMediaImage || $0 is TelegramMediaFile || $0 is TelegramMediaPoll }) else { return false }
++    return error == "CHAT_FORWARDS_RESTRICTED" || error == "MEDIA_EMPTY" || error == "MEDIA_INVALID"
++}
++
++func nagramiXCopyServerFallbackText(_ message: Message, error: String) -> String? {
++    guard message.media.contains(where: { $0 is TelegramMediaGame || $0 is TelegramMediaTodo }),
++          ["GAME_ID_INVALID", "GAME_SHORT_NAME_INVALID", "GAME_BOT_INVALID", "BOT_METHOD_INVALID", "BOT_INVALID", "PREMIUM_ACCOUNT_REQUIRED", "MEDIA_INVALID"].contains(error),
++          let info = message.attributes.first(where: { $0 is OutgoingContentInfoMessageAttribute }) as? OutgoingContentInfoMessageAttribute,
++          info.flags.contains(.nagramiXCopy) else { return nil }
++    return info.nagramiXCopyFallbackText
++}
++
++
++public enum NagramiXCopyDeliveryState {
++    case queued
++    case accepted
++    case failed
++}
++
++public func nagramiXCopiedMessageDeliveryState(_ message: Message?, acknowledged: Bool) -> NagramiXCopyDeliveryState {
++    if acknowledged { return .accepted }
++    guard let message else { return .queued }
++    if message.flags.contains(.Failed) { return .failed }
++    return !message.flags.contains(.Unsent) && !message.flags.isSending ? .accepted : .queued
++}
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Resources/NagramiXResourceAccess.swift b/submodules/TelegramCore/Sources/TelegramEngine/Resources/NagramiXResourceAccess.swift
+index 528b953cfe336ab1406f17237efc8ec4d6197c9c..9840f617c35dca06f9cff2f828903d820ca84b00 100644
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Resources/NagramiXResourceAccess.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Resources/NagramiXResourceAccess.swift
+@@ -15,3 +15,17 @@ public func nagramiXKeepMediaResource(account: Account, resource: TelegramMediaR
+ public func nagramiXMediaResourceData(account: Account, resource: TelegramMediaResource) -> Signal<EngineRawMediaResourceData, NoError> {
+     return account.postbox.mediaBox.resourceData(resource)
+ }
++
++public extension NagramiXArchivedMediaCopy {
++    convenience init(account: Account) {
++        self.init(mediaBox: account.postbox.mediaBox)
++    }
++}
++
++public func nagramiXFetchContentCopyMedia(account: Account, messages: [EngineRawMessage], accountPeerId: EnginePeer.Id? = nil) -> Signal<Bool, NoError> {
++    return nagramiXFetchContentCopyMedia(mediaBox: account.postbox.mediaBox, messages: messages, accountPeerId: accountPeerId)
++}
++
++public func nagramiXPrepareCopyMedia(account: Account, messages: [EngineRawMessage]) -> Signal<NagramiXCopyMediaPreparationEvent, NoError> {
++    return nagramiXPrepareCopyMedia(mediaBox: account.postbox.mediaBox, messages: messages)
++}
+diff --git a/submodules/TelegramCore/Sources/Utils/NagramiXArchivedMediaCopy.swift b/submodules/TelegramCore/Sources/Utils/NagramiXArchivedMediaCopy.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..ab7f6af4ec06fbfbbdfc0c19f1ef7a7b18ba0867
+--- /dev/null
++++ b/submodules/TelegramCore/Sources/Utils/NagramiXArchivedMediaCopy.swift
+@@ -0,0 +1,142 @@
++import Foundation
++import Postbox
++
++/// Prepares retained attachments for a new native upload, without cloud
++/// references to the deleted original. Uncommitted temporary files roll back.
++public final class NagramiXArchivedMediaCopy {
++    private let mediaBox: MediaBox
++    private var resources: [String: LocalFileReferenceMediaResource] = [:]
++    private var paths: [String] = []
++    private var committed = false
++
++    public init(mediaBox: MediaBox) {
++        self.mediaBox = mediaBox
++    }
++
++    deinit {
++        if !self.committed {
++            for path in self.paths {
++                try? FileManager.default.removeItem(atPath: path)
++            }
++        }
++    }
++
++    public func commit() {
++        self.committed = true
++    }
++
++    /// Native sent-media caching may reuse only a newly uploaded copy of this
++    /// immutable archive resource, never the deleted original's cloud reference.
++    public static func uploadedReferenceHash(resource: MediaResource) -> Data? {
++        guard let resource = resource as? LocalFileReferenceMediaResource,
++              resource.isUniquelyReferencedTemporaryFile else {
++            return nil
++        }
++        let name = URL(fileURLWithPath: resource.localFilePath).lastPathComponent
++        let prefix = "nagramix-archive-copy-"
++        guard name.hasPrefix(prefix), let separator = name.firstIndex(of: "."),
++              UUID(uuidString: String(name[name.index(name.startIndex, offsetBy: prefix.count) ..< separator])) != nil else {
++            return nil
++        }
++        let encoded = String(name[name.index(after: separator)...])
++            .replacingOccurrences(of: "-", with: "+")
++            .replacingOccurrences(of: "_", with: "/")
++        guard encoded.utf8.count <= 172, let key = Data(base64Encoded: encoded), key.count <= 128,
++              let identifier = String(data: key, encoding: .utf8),
++              identifier.hasPrefix("nagramix-retained-upload-v1:"),
++              identifier.utf8.count > "nagramix-retained-upload-v1:".utf8.count else {
++            return nil
++        }
++        return key
++    }
++
++    private func resource(_ original: TelegramMediaResource) -> TelegramMediaResource? {
++        if let resource = self.resources[original.id.stringRepresentation] {
++            return resource
++        }
++        let sourcePath: String?
++        var expectedSize: Int64?
++        if let original = original as? LocalFileReferenceMediaResource {
++            sourcePath = original.localFilePath
++            expectedSize = original.size
++        } else {
++            sourcePath = self.mediaBox.completedResourcePath(original)
++        }
++        guard let sourcePath,
++              let attributes = try? FileManager.default.attributesOfItem(atPath: sourcePath),
++              attributes[.type] as? FileAttributeType == .typeRegular,
++              let size = (attributes[.size] as? NSNumber)?.int64Value,
++              size > 0, expectedSize == nil || expectedSize == size else {
++            return nil
++        }
++        var cacheKeySuffix = ""
++        if let original = original as? LocalFileReferenceMediaResource,
++           URL(fileURLWithPath: original.localFilePath).deletingLastPathComponent().lastPathComponent == "nagramix-message-media" {
++            let key = Data(("nagramix-retained-upload-v1:" + original.id.stringRepresentation).utf8)
++            if key.count <= 128 {
++                cacheKeySuffix = "." + key.base64EncodedString()
++                    .replacingOccurrences(of: "+", with: "-")
++                    .replacingOccurrences(of: "/", with: "_")
++            }
++        }
++        let path = NSTemporaryDirectory() + "nagramix-archive-copy-" + UUID().uuidString + cacheKeySuffix
++        do {
++            do {
++                // A hard link pins the complete bytes even if the archive is
++                // cleared while a scheduled or multi-recipient send is pending.
++                try FileManager.default.linkItem(atPath: sourcePath, toPath: path)
++            } catch {
++                try FileManager.default.copyItem(atPath: sourcePath, toPath: path)
++            }
++            let resource = LocalFileReferenceMediaResource(localFilePath: path, randomId: Int64.random(in: 1 ... Int64.max), isUniquelyReferencedTemporaryFile: true, size: size)
++            self.paths.append(path)
++            self.resources[original.id.stringRepresentation] = resource
++            return resource
++        } catch {
++            try? FileManager.default.removeItem(atPath: path)
++            return nil
++        }
++    }
++
++    private func representation(_ original: TelegramMediaImageRepresentation) -> TelegramMediaImageRepresentation? {
++        guard let resource = self.resource(original.resource) else {
++            return nil
++        }
++        return TelegramMediaImageRepresentation(dimensions: original.dimensions, resource: resource, progressiveSizes: original.progressiveSizes, immediateThumbnailData: original.immediateThumbnailData, hasVideo: original.hasVideo, isPersonal: original.isPersonal, typeHint: original.typeHint)
++    }
++
++    private func image(_ original: TelegramMediaImage) -> TelegramMediaImage? {
++        guard let largest = original.representations.max(by: { lhs, rhs in
++            return Int64(lhs.dimensions.width) * Int64(lhs.dimensions.height) < Int64(rhs.dimensions.width) * Int64(rhs.dimensions.height)
++        }), self.resource(largest.resource) != nil else {
++            return nil
++        }
++        return TelegramMediaImage(imageId: MediaId(namespace: Namespaces.Media.LocalImage, id: Int64.random(in: 1 ... Int64.max)), representations: original.representations.compactMap(self.representation), videoRepresentations: [], immediateThumbnailData: original.immediateThumbnailData, emojiMarkup: original.emojiMarkup, reference: nil, partialReference: nil, flags: original.flags, video: original.video.flatMap(self.file))
++    }
++
++    private func file(_ original: TelegramMediaFile) -> TelegramMediaFile? {
++        guard let resource = self.resource(original.resource) else {
++            return nil
++        }
++        return TelegramMediaFile(fileId: MediaId(namespace: Namespaces.Media.LocalFile, id: Int64.random(in: 1 ... Int64.max)), partialReference: nil, resource: resource, previewRepresentations: original.previewRepresentations.compactMap(self.representation), videoThumbnails: original.videoThumbnails.compactMap { thumbnail in
++            guard let resource = self.resource(thumbnail.resource) else {
++                return nil
++            }
++            return TelegramMediaFile.VideoThumbnail(dimensions: thumbnail.dimensions, resource: resource)
++        }, videoCover: original.videoCover.flatMap(self.image), immediateThumbnailData: original.immediateThumbnailData, mimeType: original.mimeType, size: (resource as? LocalFileReferenceMediaResource)?.size, attributes: original.attributes, alternativeRepresentations: [])
++    }
++
++    public func prepare(_ media: Media) -> Media? {
++        if let image = media as? TelegramMediaImage {
++            return self.image(image)
++        } else if let file = media as? TelegramMediaFile {
++            return self.file(file)
++        } else if let poll = media as? TelegramMediaPoll {
++            return nagramiXMapPollMedia(poll, transform: { attachment in
++                guard attachment is TelegramMediaImage || attachment is TelegramMediaFile || pollCloudMediaToInputMedia(attachment) != nil else { return nil }
++                return self.prepare(attachment)
++            })
++        }
++        return media
++    }
++}
+diff --git a/submodules/TelegramCore/Sources/Utils/NagramiXArchivedSoundSave.swift b/submodules/TelegramCore/Sources/Utils/NagramiXArchivedSoundSave.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..2fda3f588cdab72b0e9b7506ee39a6c59f0f3a08
+--- /dev/null
++++ b/submodules/TelegramCore/Sources/Utils/NagramiXArchivedSoundSave.swift
+@@ -0,0 +1,45 @@
++import Foundation
++import Postbox
++import SwiftSignalKit
++
++public enum NagramiXArchivedSoundSaveError {
++    case unavailable
++    case upload
++}
++
++/// Saved notification sounds require a real upload, not the deleted message's
++/// cloud document/reference. Read only a bounded complete, independently pinned
++/// copy on a worker queue. The native upload updates the existing sounds cache.
++public func nagramiXUploadArchivedNotificationSound(account: Account, file: TelegramMediaFile, maxSize: Int64) -> Signal<NotificationSoundList.NotificationSound, NagramiXArchivedSoundSaveError> {
++    return Signal { subscriber in
++        let disposable = MetaDisposable()
++        let cancelled = Atomic<Bool>(value: false)
++        Queue.concurrentDefaultQueue().async {
++            guard !cancelled.with({ $0 }) else { return }
++            let builder = NagramiXArchivedMediaCopy(mediaBox: account.postbox.mediaBox)
++            let mimeType = file.mimeType.lowercased()
++            guard ["audio/mpeg", "audio/mp3", "audio/mpeg3", "audio/ogg"].contains(mimeType),
++                  let retained = builder.prepare(file) as? TelegramMediaFile,
++                  let resource = retained.resource as? LocalFileReferenceMediaResource,
++                  let size = resource.size, size > 0, size <= min(maxSize, 1 * 1024 * 1024),
++                  let data = try? Data(contentsOf: URL(fileURLWithPath: resource.localFilePath), options: .mappedIfSafe),
++                  Int64(data.count) == size else {
++                subscriber.putError(.unavailable)
++                return
++            }
++            guard !cancelled.with({ $0 }) else { return }
++            let title = file.fileName ?? (mimeType == "audio/ogg" ? "voice.ogg" : "sound.mp3")
++            disposable.set(_internal_uploadNotificationSound(account: account, title: title, data: data, mimeType: mimeType == "audio/ogg" ? "audio/ogg" : "audio/mpeg").start(next: { sound in
++                subscriber.putNext(sound)
++            }, error: { _ in
++                subscriber.putError(.upload)
++            }, completed: {
++                subscriber.putCompletion()
++            }))
++        }
++        return ActionDisposable {
++            _ = cancelled.swap(true)
++            disposable.dispose()
++        }
++    }
++}
+diff --git a/submodules/TelegramCore/Sources/Utils/NagramiXContentCopy.swift b/submodules/TelegramCore/Sources/Utils/NagramiXContentCopy.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..b14e529a93abbc0484f56d8bde9355dbc22f31fb
+--- /dev/null
++++ b/submodules/TelegramCore/Sources/Utils/NagramiXContentCopy.swift
+@@ -0,0 +1,254 @@
++import Foundation
++import Postbox
++import SwiftSignalKit
++
++/// Transform every media slot without changing the poll's identity, metadata,
++/// option order or votes. A failed required attachment rejects the whole poll.
++public extension Message {
++    func nagramiXAllowsOwnViewOnceCopy(accountPeerId: PeerId?) -> Bool {
++        guard let accountPeerId, !self.flags.contains(.CopyProtected),
++              self.peers[self.id.peerId]?.isCopyProtectionEnabled == false,
++              self.author?.id == accountPeerId,
++              !self.flags.contains(.Incoming), !self.flags.isSending, !self.flags.contains(.Failed),
++              self.forwardInfo == nil,
++              self.id.namespace == Namespaces.Message.Cloud,
++              self.id.peerId.namespace == Namespaces.Peer.CloudUser,
++              self.id.peerId != accountPeerId, !self.id.peerId.isVerificationCodes,
++              self.minAutoremoveOrClearTimeout == viewOnceTimeout,
++              self.media.count == 1, let file = self.media.first as? TelegramMediaFile else {
++            return false
++        }
++        return file.isVoice || file.isInstantVideo
++    }
++
++    func nagramiXHasLocalViewOnceRecording(mediaBox: MediaBox) -> Bool {
++        guard self.media.count == 1, let file = self.media.first as? TelegramMediaFile,
++              let path = (file.resource as? LocalFileReferenceMediaResource)?.localFilePath ?? mediaBox.completedResourcePath(file.resource),
++              let attributes = try? FileManager.default.attributesOfItem(atPath: path),
++              attributes[.type] as? FileAttributeType == .typeRegular,
++              let size = (attributes[.size] as? NSNumber)?.int64Value else { return false }
++        return size > 0 && (file.size == nil || file.size == size)
++    }
++
++    var nagramiXRequiresFreeContentCopy: Bool {
++        if self.id.peerId.namespace == Namespaces.Peer.SecretChat || self.isCopyProtected() { return true }
++        if self.attributes.contains(where: { ($0 as? EphemeralMessageAttribute)?.isForwardingDisabled == true }) { return true }
++        if let group = self.peers[self.id.peerId] as? TelegramGroup { return group.membership != .Member }
++        guard let channel = self.peers[self.id.peerId] as? TelegramChannel else {
++            return self.id.peerId.namespace == Namespaces.Peer.CloudChannel
++        }
++        switch channel.participationStatus {
++        case .member:
++            return false
++        case .kicked:
++            return true
++        case .left:
++            return (channel.username ?? "").isEmpty && !channel.usernames.contains { $0.flags.contains(.isActive) }
++        }
++    }
++
++    var nagramiXAllowsContentCopy: Bool {
++        return nagramiXCanProcessOrdinaryMessage(self) && !self.flags.isSending && !self.flags.contains(.Failed)
++    }
++
++    var nagramiXCopyNeedsLocalMedia: Bool {
++        return self.attributes.contains { $0 is NagramiXArchivedMessageAttribute }
++    }
++}
++
++private enum NagramiXContentCopyFetchError: Error { case unavailable }
++
++/// Fetch only primary attachments explicitly selected by the user. This does
++/// not consume media, mark history read, or create outgoing messages.
++public func nagramiXFetchContentCopyMedia(mediaBox: MediaBox, messages: [Message], accountPeerId: PeerId? = nil) -> Signal<Bool, NoError> {
++    var references: [String: (PeerId, MediaResourceReference)] = [:]
++    for message in messages {
++        if message.nagramiXAllowsOwnViewOnceCopy(accountPeerId: accountPeerId) {
++            // Do not open, consume or remotely fetch a view-once original.
++            // A new upload is possible only while its full local bytes exist.
++            guard message.nagramiXHasLocalViewOnceRecording(mediaBox: mediaBox) else { return .single(false) }
++            continue
++        }
++        guard message.nagramiXAllowsContentCopy else { return .single(false) }
++        var mediaToFetch = message.media
++        if let richText = message.attributes.first(where: { $0 is RichTextMessageAttribute }) as? RichTextMessageAttribute {
++            let page = richText.fullInstantPage ?? richText.instantPage
++            guard page.isComplete else { return .single(false) }
++            mediaToFetch.append(contentsOf: page.rawMedia.values)
++        }
++        for poll in message.media.compactMap({ $0 as? TelegramMediaPoll }) {
++            mediaToFetch.append(contentsOf: ([poll.attachedMedia, poll.results.solution?.media] + poll.options.map { $0.media }).compactMap { $0 })
++        }
++        for media in mediaToFetch {
++            let resource: TelegramMediaResource
++            if let image = media as? TelegramMediaImage {
++                guard let largest = image.representations.max(by: { lhs, rhs in
++                    Int64(lhs.dimensions.width) * Int64(lhs.dimensions.height) < Int64(rhs.dimensions.width) * Int64(rhs.dimensions.height)
++                }) else { return .single(false) }
++                resource = largest.resource
++            } else if let file = media as? TelegramMediaFile {
++                resource = file.resource
++            } else {
++                continue
++            }
++            let reference = AnyMediaReference.message(message: MessageReference(message), media: media).resourceReference(resource)
++            references[resource.id.stringRepresentation] = (message.id.peerId, reference)
++        }
++    }
++    guard !references.isEmpty else { return .single(true) }
++    let signals: [Signal<Bool, NagramiXContentCopyFetchError>] = references.values.map { peerId, reference in
++        Signal { subscriber in
++            let finished = Atomic<Bool>(value: false)
++            let disposables = DisposableSet()
++            disposables.add(mediaBox.keepResource(id: reference.resource.id).start())
++            disposables.add((mediaBox.resourceData(reference.resource)
++            |> filter { $0.complete }
++            |> take(1)).start(next: { data in
++                guard !finished.swap(true) else { return }
++                if data.offset == 0 && data.size > 0 {
++                    subscriber.putNext(true)
++                    subscriber.putCompletion()
++                } else {
++                    subscriber.putError(.unavailable)
++                }
++            }))
++            if !finished.with({ $0 }) {
++                disposables.add(fetchedMediaResource(mediaBox: mediaBox, userLocation: .peer(peerId), userContentType: .other, reference: reference, reportResultStatus: true).start(error: { _ in
++                    guard !finished.swap(true) else { return }
++                    subscriber.putError(.unavailable)
++                }))
++            }
++            return ActionDisposable {
++                _ = finished.swap(true)
++                disposables.dispose()
++            }
++        }
++    }
++    return combineLatest(signals)
++    |> take(1)
++    |> map { $0.allSatisfy { $0 } }
++    |> `catch` { _ -> Signal<Bool, NoError> in .single(false) }
++}
++
++
++/// Pins original cache resources until the recipient batch has acquired its
++/// independent upload files. Completing/cancelling the signal cannot release
++/// resources after the ready event has transferred ownership to the caller.
++public final class NagramiXCopyMediaLease {
++    private let resources = DisposableSet()
++    fileprivate func add(_ disposable: Disposable) { self.resources.add(disposable) }
++    public func dispose() { self.resources.dispose() }
++    deinit { self.resources.dispose() }
++}
++
++public enum NagramiXCopyMediaPreparationEvent {
++    case progress(Float)
++    case ready(NagramiXCopyMediaLease)
++    case failed
++}
++
++/// Fetches only attachments whose new-message transport needs local bytes.
++/// Cloud references for ordinary posts remain on Telegram's native send path.
++public func nagramiXPrepareCopyMedia(mediaBox: MediaBox, messages: [Message]) -> Signal<NagramiXCopyMediaPreparationEvent, NoError> {
++    guard messages.allSatisfy(\.nagramiXAllowsContentCopy) else { return .single(.failed) }
++    var references: [String: (PeerId, MediaResourceReference)] = [:]
++    for message in messages where message.nagramiXCopyNeedsLocalMedia {
++        var media = message.media
++        if let rich = message.attributes.first(where: { $0 is RichTextMessageAttribute }) as? RichTextMessageAttribute {
++            let page = rich.fullInstantPage ?? rich.instantPage
++            guard page.isComplete else { return .single(.failed) }
++            media.append(contentsOf: page.rawMedia.values)
++        }
++        func collect(_ item: Media, depth: Int = 0) -> Bool {
++            guard depth <= 8 else { return false }
++            let resource: TelegramMediaResource
++            if let poll = item as? TelegramMediaPoll {
++                return nagramiXPollMediaAttachments(poll).allSatisfy { collect($0, depth: depth + 1) }
++            } else if let image = item as? TelegramMediaImage {
++                guard let largest = image.representations.max(by: { Int64($0.dimensions.width) * Int64($0.dimensions.height) < Int64($1.dimensions.width) * Int64($1.dimensions.height) }) else { return false }
++                resource = largest.resource
++                if let video = image.video, !collect(video, depth: depth + 1) { return false }
++            } else if let file = item as? TelegramMediaFile {
++                resource = file.resource
++                if let cover = file.videoCover, !collect(cover, depth: depth + 1) { return false }
++            } else { return true }
++            references[resource.id.stringRepresentation] = (message.id.peerId, AnyMediaReference.message(message: MessageReference(message), media: item).resourceReference(resource))
++            return true
++        }
++        guard media.allSatisfy({ collect($0) }) else { return .single(.failed) }
++    }
++    return Signal { subscriber in
++        let lease = NagramiXCopyMediaLease()
++        let transferred = Atomic<Bool>(value: false)
++        if references.isEmpty {
++            _ = transferred.swap(true)
++            subscriber.putNext(.ready(lease))
++            subscriber.putCompletion()
++            return EmptyDisposable
++        }
++        let signals: [Signal<Float, NagramiXContentCopyFetchError>] = references.values.map { peerId, reference in
++            lease.add(mediaBox.keepResource(id: reference.resource.id).start())
++            return Signal { itemSubscriber in
++                let finished = Atomic<Bool>(value: false)
++                let generation = Atomic<Int>(value: 0)
++                let subscriptions = DisposableSet()
++                func progress(_ value: Float) {
++                    guard !finished.with({ $0 }) else { return }
++                    let current = generation.modify { $0 + 1 }
++                    itemSubscriber.putNext(min(0.99, max(0.0, value)))
++                    Queue.concurrentDefaultQueue().after(120.0) {
++                        guard generation.with({ $0 }) == current, !finished.swap(true) else { return }
++                        itemSubscriber.putError(.unavailable)
++                    }
++                }
++                progress(0.0)
++                subscriptions.add((mediaBox.resourceStatus(reference.resource)
++                |> distinctUntilChanged).start(next: { status in
++                    switch status {
++                    case let .Remote(value), let .Paused(value): progress(value)
++                    case let .Fetching(_, value): progress(value)
++                    case .Local: break
++                    }
++                }))
++                subscriptions.add((mediaBox.resourceData(reference.resource)
++                |> filter { $0.complete }
++                |> take(1)).start(next: { data in
++                    guard !finished.swap(true) else { return }
++                    if data.offset == 0 && data.size > 0 {
++                        itemSubscriber.putNext(1.0)
++                        itemSubscriber.putCompletion()
++                    } else {
++                        itemSubscriber.putError(.unavailable)
++                    }
++                }))
++                if !finished.with({ $0 }) {
++                    subscriptions.add(fetchedMediaResource(mediaBox: mediaBox, userLocation: .peer(peerId), userContentType: .other, reference: reference, reportResultStatus: true).start(error: { _ in
++                        guard !finished.swap(true) else { return }
++                        itemSubscriber.putError(.unavailable)
++                    }))
++                }
++                return ActionDisposable {
++                    _ = finished.swap(true)
++                    subscriptions.dispose()
++                }
++            }
++        }
++        let subscription = (combineLatest(signals)).start(next: { values in
++            if values.allSatisfy({ $0 >= 1.0 }) {
++                guard !transferred.swap(true) else { return }
++                subscriber.putNext(.ready(lease))
++                subscriber.putCompletion()
++            } else {
++                subscriber.putNext(.progress(values.reduce(0.0, +) / Float(values.count)))
++            }
++        }, error: { _ in
++            lease.dispose()
++            subscriber.putNext(.failed)
++            subscriber.putCompletion()
++        })
++        return ActionDisposable {
++            subscription.dispose()
++            if !transferred.with({ $0 }) { lease.dispose() }
++        }
++    }
++}
+diff --git a/submodules/TelegramCore/Sources/Utils/NagramiXOutgoingCopy.swift b/submodules/TelegramCore/Sources/Utils/NagramiXOutgoingCopy.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..1156609850bc0932daf1843475e7a4d5399e2aea
+--- /dev/null
++++ b/submodules/TelegramCore/Sources/Utils/NagramiXOutgoingCopy.swift
+@@ -0,0 +1,321 @@
++import Foundation
++import SwiftSignalKit
++import Postbox
++internal import TelegramApi
++
++/// GhostGram's fast path: forward the live cloud ID with drop_author. Kept
++/// separate from the strict copy API used by archived replies and other tools.
++public func nagramiXCanForwardWithoutAuthor(_ message: EngineRawMessage) -> Bool {
++    guard message.nagramiXAllowsContentCopy, message.id.id > 0,
++          message.id.peerId.namespace != Namespaces.Peer.SecretChat,
++          !message.id.peerId.isVerificationCodes,
++          !message.flags.isSending, !message.flags.contains(.Failed),
++          !message.nagramiXRequiresFreeContentCopy,
++          message.author != nil || message.peers[message.id.peerId] != nil,
++          !message.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute }),
++          !message.attributes.contains(where: { ($0 as? OutgoingContentInfoMessageAttribute)?.flags.contains(.nagramiXCopy) == true }),
++          !message.media.contains(where: { $0 is TelegramMediaAction || $0 is TelegramMediaExpiredContent || $0 is TelegramMediaWidget || $0 is TelegramMediaWebpage }) else { return false }
++    // Widgets force their author header even with hideNames in native Telegram.
++    return true
++}
++
++/// Keep a selected album on one transport, scoped to its original peer. A
++/// retained/protected member must not split the album into forwards and uploads.
++public func nagramiXMessagesRequiringCopy(_ messages: [EngineRawMessage], forceLocalMedia: Bool = false) -> [EngineRawMessage] {
++    if forceLocalMedia { return messages }
++    var copiedGroups: [PeerId: Set<Int64>] = [:]
++    for message in messages where !nagramiXCanForwardWithoutAuthor(message) {
++        if let key = message.groupingKey { copiedGroups[message.id.peerId, default: []].insert(key) }
++    }
++    return messages.filter { message in
++        !nagramiXCanForwardWithoutAuthor(message) || message.groupingKey.map { copiedGroups[message.id.peerId]?.contains($0) == true } == true
++    }
++}
++
++/// The same no-author plan serves one recipient and a broadcast. Eligible
++/// messages keep Telegram's full object; only unavailable forwards are rebuilt.
++public func nagramiXMessagesWithoutAuthor(_ messages: [EngineRawMessage], account: Account? = nil, hideCaptions: Bool = false, forceLocalMedia: Bool = false, accountPeerId: EnginePeer.Id? = nil, mediaCopy: NagramiXArchivedMediaCopy? = nil) -> [EnqueueMessage]? {
++    guard !messages.isEmpty, Set(messages.map { $0.id }).count == messages.count else { return nil }
++    let copySources = nagramiXMessagesRequiringCopy(messages, forceLocalMedia: forceLocalMedia)
++    var copies: [EngineMessage.Id: [EnqueueMessage]] = [:]
++    if !copySources.isEmpty {
++        guard let prepared = nagramiXCopyMessagesAsNewBySource(copySources, account: account, hideCaptions: hideCaptions, forceLocalMedia: forceLocalMedia, accountPeerId: accountPeerId, mediaCopy: mediaCopy) else { return nil }
++        copies = prepared
++    }
++    var result: [EnqueueMessage] = []
++    for message in messages {
++        if let copied = copies[message.id] {
++            result.append(contentsOf: copied)
++        } else {
++            result.append(.forward(source: message.id, threadId: nil, grouping: .auto, attributes: [ForwardOptionsMessageAttribute(hideNames: true, hideCaptions: hideCaptions)], correlationId: nil))
++        }
++    }
++    return result
++}
++
++public func nagramiXCanCopyMessagesAsNew(_ messages: [EngineRawMessage], accountPeerId: EnginePeer.Id? = nil) -> Bool {
++    return !messages.isEmpty && messages.allSatisfy { message in
++        return message.nagramiXAllowsContentCopy || message.nagramiXAllowsOwnViewOnceCopy(accountPeerId: accountPeerId)
++    }
++}
++
++public func nagramiXAllowsOwnViewOnceDestination(_ peer: EnginePeer, accountPeerId: EnginePeer.Id, requiresPayment: Bool) -> Bool {
++    guard case let .user(user) = peer else { return false }
++    return user.id != accountPeerId && user.botInfo == nil && !requiresPayment
++}
++
++private func nagramiXCopyPollAsNew(_ poll: TelegramMediaPoll) -> TelegramMediaPoll? {
++    // New polls have their own identity and votes. Never invent a quiz answer.
++    var correctAnswers = poll.correctAnswers
++    if case .quiz = poll.kind {
++        if correctAnswers?.isEmpty != false {
++            correctAnswers = poll.results.voters?.filter { $0.isCorrect }.map { $0.opaqueIdentifier }
++        }
++        guard let answers = correctAnswers, !answers.isEmpty,
++              Set(answers).isSubset(of: Set(poll.options.map { $0.opaqueIdentifier })) else { return nil }
++    }
++    // Check every slot; the native sender resolves cloud references first and
++    // uploads local/rejected attachments before assembling the complete poll.
++    let attachments = [poll.attachedMedia, poll.results.solution?.media] + poll.options.map { $0.media }
++    guard attachments.compactMap({ $0 }).allSatisfy({ $0 is TelegramMediaImage || $0 is TelegramMediaFile || pollCloudMediaToInputMedia($0) != nil }) else { return nil }
++    // Match a freshly composed poll: received opaque answer IDs and channel
++    // membership rules do not belong to a new authored copy.
++    let options = poll.options.enumerated().map { index, option in
++        TelegramMediaPollOption(text: option.text, entities: option.entities, opaqueIdentifier: Data(String(index).utf8), media: option.media, date: nil, addedBy: nil)
++    }
++    if case .quiz = poll.kind, let sourceAnswers = correctAnswers {
++        let selected = Set(sourceAnswers)
++        correctAnswers = poll.options.enumerated().compactMap { index, option in
++            selected.contains(option.opaqueIdentifier) ? options[index].opaqueIdentifier : nil
++        }
++    } else {
++        correctAnswers = nil
++    }
++    let results = TelegramMediaPollResults(voters: nil, totalVoters: nil, recentVoters: [], solution: poll.results.solution, hasUnseenVotes: nil, canViewStats: false)
++    return TelegramMediaPoll(pollId: MediaId(namespace: Namespaces.Media.LocalPoll, id: Int64.random(in: 1 ... Int64.max)), publicity: poll.publicity, kind: poll.kind, text: poll.text, textEntities: poll.textEntities, options: options, correctAnswers: correctAnswers, results: results, isClosed: false, deadlineTimeout: nil, deadlineDate: nil, pollHash: 0, openAnswers: poll.openAnswers, revotingDisabled: poll.revotingDisabled, shuffleAnswers: poll.shuffleAnswers, hideResultsUntilClose: poll.hideResultsUntilClose, isCreator: true, attachedMedia: poll.attachedMedia, restrictToSubscribers: false, countries: poll.countries)
++}
++
++public func nagramiXCopyMessagesAsNew(_ messages: [EngineRawMessage], account: Account? = nil, hideCaptions: Bool = false, forceLocalMedia: Bool = false, accountPeerId: EnginePeer.Id? = nil, mediaCopy: NagramiXArchivedMediaCopy? = nil) -> [EnqueueMessage]? {
++    return nagramiXBuildCopiedMessages(messages, account: account, hideCaptions: hideCaptions, forceLocalMedia: forceLocalMedia, accountPeerId: accountPeerId, mediaCopy: mediaCopy)?.messages
++}
++
++/// Each source owns its complete output range. Build the entire selection in
++/// one pass so album keys and local resource ownership are shared consistently.
++public func nagramiXCopyMessagesAsNewBySource(_ messages: [EngineRawMessage], account: Account? = nil, hideCaptions: Bool = false, forceLocalMedia: Bool = false, accountPeerId: EnginePeer.Id? = nil, mediaCopy: NagramiXArchivedMediaCopy? = nil) -> [EngineMessage.Id: [EnqueueMessage]]? {
++    guard Set(messages.map { $0.id }).count == messages.count,
++          let batch = nagramiXBuildCopiedMessages(messages, account: account, hideCaptions: hideCaptions, forceLocalMedia: forceLocalMedia, accountPeerId: accountPeerId, mediaCopy: mediaCopy),
++          batch.sourceRanges.count == messages.count else { return nil }
++    var result: [EngineMessage.Id: [EnqueueMessage]] = [:]
++    for (index, message) in messages.enumerated() {
++        let range = batch.sourceRanges[index]
++        guard !range.isEmpty, range.lowerBound >= 0, range.upperBound <= batch.messages.count else { return nil }
++        result[message.id] = Array(batch.messages[range])
++    }
++    return result
++}
++
++private func nagramiXBuildCopiedMessages(_ messages: [EngineRawMessage], account: Account? = nil, hideCaptions: Bool = false, forceLocalMedia: Bool = false, accountPeerId: EnginePeer.Id? = nil, mediaCopy: NagramiXArchivedMediaCopy? = nil) -> (messages: [EnqueueMessage], sourceRanges: [Range<Int>])? {
++    guard !messages.isEmpty else {
++        return nil
++    }
++    let mediaBox = account?.postbox.mediaBox
++    let archivedMediaCopy = mediaCopy ?? mediaBox.map { NagramiXArchivedMediaCopy(mediaBox: $0) }
++    var result: [EnqueueMessage] = []
++    var sourceRanges: [Range<Int>] = []
++    var copiedGroupingKeys: [Int64: Int64] = [:]
++    for message in messages {
++        let outputStart = result.count
++        // Separate round captions can expand one input.
++        defer { sourceRanges.append(outputStart ..< result.count) }
++        let ownViewOnce = message.nagramiXAllowsOwnViewOnceCopy(accountPeerId: accountPeerId)
++        guard message.nagramiXAllowsContentCopy || ownViewOnce else { return nil }
++        if ownViewOnce, let mediaBox, !message.nagramiXHasLocalViewOnceRecording(mediaBox: mediaBox) {
++            return nil
++        }
++
++
++        var attributes: [EngineMessage.Attribute] = []
++        let sourceInfo = message.attributes.first(where: { $0 is OutgoingContentInfoMessageAttribute }) as? OutgoingContentInfoMessageAttribute
++        let copyFlags: OutgoingContentInfoFlags = [.nagramiXCopy, .disableLinkPreviews]
++        attributes.append(OutgoingContentInfoMessageAttribute(flags: copyFlags, nagramiXCopyFallbackText: sourceInfo?.nagramiXCopyFallbackText))
++        // Preserve real attachment caption placement, never source preview metadata.
++        attributes.append(contentsOf: message.attributes.filter { $0 is InvertMediaMessageAttribute })
++        if ownViewOnce {
++            // New one-shot lifetime; never reuse the original's countdown.
++            attributes.append(AutoremoveTimeoutMessageAttribute(timeout: viewOnceTimeout, countdownBeginTime: nil))
++        }
++        var inlineStickers: [EngineMedia.Id: EngineRawMedia] = [:]
++        if let entities = message.attributes.first(where: { $0 is TextEntitiesMessageAttribute }) as? TextEntitiesMessageAttribute {
++            attributes.append(TextEntitiesMessageAttribute(entities: entities.entities))
++            for mediaId in entities.associatedMediaIds {
++                if let media = message.associatedMedia[mediaId] {
++                    inlineStickers[mediaId] = media
++                }
++            }
++        }
++        if message.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute }) {
++            attributes.append(MediaSpoilerMessageAttribute())
++        }
++
++        var copiedRichText: RichTextMessageAttribute?
++        if let richText = message.attributes.first(where: { $0 is RichTextMessageAttribute }) as? RichTextMessageAttribute {
++            let page = richText.fullInstantPage ?? richText.instantPage
++            // A menu capability check may see a partial preview. Resolve its
++            // full page before sending; never silently send the preview only.
++            guard !page.blocks.isEmpty, account == nil || page.isComplete else { return nil }
++            var copiedMedia: [MediaId: Media] = [:]
++            for (id, media) in page.rawMedia {
++                guard media is TelegramMediaImage || media is TelegramMediaFile else { return nil }
++                if let archivedMediaCopy, forceLocalMedia || message.nagramiXCopyNeedsLocalMedia {
++                    guard let localMedia = archivedMediaCopy.prepare(media) else { return nil }
++                    // Blocks reference dictionary keys. Preserve those keys
++                    // while replacing values with independent local resources.
++                    copiedMedia[id] = localMedia
++                } else {
++                    copiedMedia[id] = media
++                }
++            }
++            let copiedPage = InstantPage(blocks: page.blocks, rawMedia: copiedMedia, isComplete: page.isComplete, rtl: page.rtl, url: page.url, views: nil)
++            let copiedAttribute = RichTextMessageAttribute(instantPage: copiedPage, fullInstantPage: nil)
++            copiedRichText = copiedAttribute
++            attributes.append(copiedAttribute)
++        }
++
++        var mediaReference: AnyMediaReference?
++        for media in message.media {
++            if media is TelegramMediaWebpage {
++                continue
++            } else if let poll = media as? TelegramMediaPoll, mediaReference == nil {
++                var sourcePoll = poll
++                if forceLocalMedia || message.nagramiXCopyNeedsLocalMedia, let archivedMediaCopy {
++                    guard let localPoll = archivedMediaCopy.prepare(poll) as? TelegramMediaPoll else { return nil }
++                    sourcePoll = localPoll
++                }
++                guard let copy = nagramiXCopyPollAsNew(sourcePoll) else { return nil }
++                if forceLocalMedia || message.nagramiXCopyNeedsLocalMedia {
++                    mediaReference = .standalone(media: copy)
++                } else {
++                    // Native partial provenance refreshes nested cloud files.
++                    // The payload is still a new poll with no forward header.
++                    mediaReference = .message(message: MessageReference(message), media: copy)
++                }
++            } else if mediaReference == nil && (media is TelegramMediaImage || media is TelegramMediaFile || media is TelegramMediaContact || media is TelegramMediaMap || media is TelegramMediaTodo || media is TelegramMediaGame) {
++                if ownViewOnce || forceLocalMedia || message.nagramiXCopyNeedsLocalMedia {
++                    if let archivedMediaCopy {
++                        guard let copiedMedia = archivedMediaCopy.prepare(media) else {
++                            return nil
++                        }
++                        mediaReference = .standalone(media: copiedMedia)
++                    } else {
++                        // Capability checks do not stage files or mutate the archive.
++                        mediaReference = .standalone(media: media)
++                    }
++                } else {
++                    mediaReference = .message(message: MessageReference(message), media: media)
++                }
++            } else {
++                return nil
++            }
++        }
++        if message.text.isEmpty && mediaReference == nil && copiedRichText == nil {
++            return nil
++        }
++
++        var localGroupingKey: Int64?
++        if let groupingKey = message.groupingKey {
++            if let existing = copiedGroupingKeys[groupingKey] {
++                localGroupingKey = existing
++            } else {
++                let generated = Int64.random(in: Int64.min ... Int64.max)
++                copiedGroupingKeys[groupingKey] = generated
++                localGroupingKey = generated
++            }
++        }
++        let hidesCaption = hideCaptions && mediaReference != nil && !(mediaReference?.media is TelegramMediaWebpage)
++        if hidesCaption {
++            attributes.removeAll(where: { $0 is TextEntitiesMessageAttribute || $0 is InvertMediaMessageAttribute })
++            inlineStickers = [:]
++        }
++        let separateRoundCaption = (message.media.first as? TelegramMediaFile)?.isInstantVideo == true
++            && !hidesCaption && !message.text.isEmpty
++        // Round-video bubbles do not render captions. Keep an authored repost's
++        // signature as a neighbouring text message rather than invisible text.
++        if separateRoundCaption {
++            result.append(.message(text: message.text, attributes: attributes.filter { $0 is TextEntitiesMessageAttribute || $0 is OutgoingContentInfoMessageAttribute }, inlineStickers: inlineStickers, mediaReference: nil, threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: []))
++            attributes.removeAll(where: { $0 is TextEntitiesMessageAttribute })
++            inlineStickers = [:]
++        }
++        result.append(.message(text: hidesCaption || separateRoundCaption ? "" : message.text, attributes: attributes, inlineStickers: inlineStickers, mediaReference: mediaReference, threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: localGroupingKey, correlationId: nil, bubbleUpEmojiOrStickersets: []))
++    }
++    if mediaCopy == nil { archivedMediaCopy?.commit() }
++    return (result, sourceRanges)
++}
++
++/// All recipient payloads are prepared before the first enqueue. Each owns its
++/// group IDs, local media identities and movable temporary files independently.
++public final class NagramiXRecipientCopyBatch {
++    public let recipientMessages: [[EnqueueMessage]]
++    private let mediaCopies: [NagramiXArchivedMediaCopy]
++    private var committed = false
++
++    fileprivate init(messages: [[EnqueueMessage]], mediaCopies: [NagramiXArchivedMediaCopy]) {
++        self.recipientMessages = messages
++        self.mediaCopies = mediaCopies
++    }
++
++    /// Keep this batch uncommitted while payment/schedule/diversion can cancel.
++    /// Releasing it before enqueue rolls back every recipient's staging files.
++    public func commit() {
++        guard !self.committed else { return }
++        self.committed = true
++        for copy in self.mediaCopies { copy.commit() }
++    }
++
++    public func messages(forRecipientAt index: Int, template: [EnqueueMessage]) -> [EnqueueMessage]? {
++        guard self.recipientMessages.indices.contains(index),
++              let count = self.recipientMessages.first?.count,
++              template.count >= count else { return nil }
++        var result = Array(template.prefix(template.count - count))
++        for (copy, configured) in zip(self.recipientMessages[index], template.suffix(count)) {
++            let sendAttributes = configured.attributes.filter { $0 is NotificationInfoMessageAttribute || $0 is OutgoingScheduleInfoMessageAttribute }
++            result.append(copy.withUpdatedAttributes { attributes in
++                attributes.filter { !($0 is NotificationInfoMessageAttribute) && !($0 is OutgoingScheduleInfoMessageAttribute) } + sendAttributes
++            })
++        }
++        return result
++    }
++}
++
++public func nagramiXPrepareRecipientCopies(_ messages: [EngineRawMessage], account: Account, recipientCount: Int, hideCaptions: Bool = false, forceLocalMedia: Bool = false, accountPeerId: EnginePeer.Id? = nil) -> NagramiXRecipientCopyBatch? {
++    guard recipientCount > 0, !messages.isEmpty else { return nil }
++    var batches: [[EnqueueMessage]] = []
++    var mediaCopies: [NagramiXArchivedMediaCopy] = []
++    for _ in 0 ..< recipientCount {
++        let copy = NagramiXArchivedMediaCopy(mediaBox: account.postbox.mediaBox)
++        guard let batch = nagramiXMessagesWithoutAuthor(messages, account: account, hideCaptions: hideCaptions, forceLocalMedia: forceLocalMedia, accountPeerId: accountPeerId, mediaCopy: copy) else { return nil }
++        batches.append(batch)
++        mediaCopies.append(copy)
++    }
++    return NagramiXRecipientCopyBatch(messages: batches, mediaCopies: mediaCopies)
++}
++
++
++private func nagramiXCanRetryWithoutAuthor(_ message: Message) -> Bool {
++    let isCopy = message.attributes.contains(where: { ($0 as? OutgoingContentInfoMessageAttribute)?.flags.contains(.nagramiXCopy) == true })
++    let isHiddenForward = message.attributes.contains(where: { $0 is ForwardSourceInfoAttribute })
++        && message.attributes.contains(where: { ($0 as? ForwardOptionsMessageAttribute)?.hideNames == true })
++    return message.flags.contains(.Failed) && !message.flags.contains(.Incoming) && (isCopy || isHiddenForward)
++}
++
++/// Retrying a rejected copy or hidden forward keeps its pending identity/random_id.
++/// A lost acknowledgement therefore cannot turn retry into a second send.
++public func nagramiXRetryCopiedMessages(account: Account, messageIds: [EngineMessage.Id]) -> Signal<Void, NoError> {
++    return account.postbox.transaction { transaction -> Void in
++        for id in Set(messageIds) {
++            transaction.updateMessage(id, update: { message in
++                guard nagramiXCanRetryWithoutAuthor(message) else { return .skip }
++                return .update(StoreMessage(id: message.id, customStableId: nil, globallyUniqueId: message.globallyUniqueId, groupingKey: message.groupingKey, threadId: message.threadId, timestamp: message.timestamp, flags: [.Unsent], tags: message.tags, globalTags: message.globalTags, localTags: message.localTags, forwardInfo: nil, authorId: message.author?.id, text: message.text, attributes: message.attributes, media: message.media))
++            })
++        }
++    }
++}
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXCopyDelivery.swift b/submodules/TelegramUI/Sources/Chat/NagramiXCopyDelivery.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..9b1215dec803481bf468668d598c09c2265154ae
+--- /dev/null
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXCopyDelivery.swift
+@@ -0,0 +1,449 @@
++import Foundation
++import UIKit
++import AsyncDisplayKit
++import Display
++import SwiftSignalKit
++import TelegramCore
++import TextFormat
++import AccountContext
++import PresentationDataUtils
++import TelegramPresentationData
++import TelegramStringFormatting
++import ManagedDiceAnimationNode
++import SlotMachineAnimationNode
++
++// A small native progress controller. It does not own the send operation;
++// cancellation is explicit and leaves the recipient selection intact.
++private final class NagramiXCopyProgressController: ViewController {
++    private let panel = ASDisplayNode()
++    private let indicator = UIProgressView(progressViewStyle: .default)
++    private let percentage = UILabel()
++    private let cancel = UIButton(type: .system)
++    private let formatter = NumberFormatter()
++    private let cancelled: () -> Void
++    private let background: UIColor
++    private let foreground: UIColor
++    private let accent: UIColor
++    private let cancelTitle: String
++    private var dismissedOnce = false
++
++    init(background: UIColor, foreground: UIColor, accent: UIColor, title: String, language: String, cancelled: @escaping () -> Void) {
++        self.background = background
++        self.foreground = foreground
++        self.accent = accent
++        self.cancelTitle = title
++        self.cancelled = cancelled
++        self.formatter.locale = Locale(identifier: language)
++        self.formatter.numberStyle = .percent
++        self.formatter.maximumFractionDigits = 0
++        super.init(navigationBarPresentationData: nil)
++        self.statusBar.statusBarStyle = .Ignore
++    }
++    required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
++    override func loadDisplayNode() {
++        self.displayNode = ASDisplayNode()
++        self.displayNode.backgroundColor = self.background.withAlphaComponent(0.4)
++        self.panel.backgroundColor = self.background
++        self.panel.cornerRadius = 14.0
++        self.displayNode.addSubnode(self.panel)
++        self.percentage.font = Font.regular(17.0)
++        self.percentage.textColor = self.foreground
++        self.percentage.textAlignment = .center
++        self.indicator.progressTintColor = self.accent
++        self.indicator.trackTintColor = self.accent.withAlphaComponent(0.2)
++        self.cancel.setTitle(self.cancelTitle, for: .normal)
++        self.cancel.titleLabel?.font = Font.regular(17.0)
++        self.cancel.tintColor = self.accent
++        self.cancel.addTarget(self, action: #selector(self.cancelPressed), for: .touchUpInside)
++        self.panel.view.addSubview(self.percentage)
++        self.panel.view.addSubview(self.indicator)
++        self.panel.view.addSubview(self.cancel)
++        self.displayNodeDidLoad()
++    }
++    override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
++        super.containerLayoutUpdated(layout, transition: transition)
++        let width = min(260.0, layout.size.width - 40.0)
++        self.panel.frame = CGRect(x: (layout.size.width - width) / 2.0, y: (layout.size.height - 136.0) / 2.0, width: width, height: 136.0)
++        self.percentage.frame = CGRect(x: 12.0, y: 12.0, width: width - 24.0, height: 28.0)
++        self.indicator.frame = CGRect(x: 20.0, y: 58.0, width: width - 40.0, height: 4.0)
++        self.cancel.frame = CGRect(x: 12.0, y: 84.0, width: width - 24.0, height: 44.0)
++    }
++    func updateProgress(_ value: Float) {
++        let value = min(1.0, max(0.0, value))
++        self.indicator.setProgress(value, animated: true)
++        self.percentage.text = self.formatter.string(from: NSNumber(value: value))
++        self.percentage.accessibilityLabel = self.percentage.text
++    }
++    @objc private func cancelPressed() { self.cancelled(); self.dismiss() }
++    override func dismiss(completion: (() -> Void)? = nil) {
++        guard !self.dismissedOnce else { completion?(); return }
++        self.dismissedOnce = true
++        self.presentingViewController?.dismiss(animated: false, completion: completion)
++    }
++}
++
++private func nagramiXCopyImageMessage(context: AccountContext, source: EngineRawMessage, image: UIImage) -> EngineRawMessage? {
++    guard let data = image.pngData() else { return nil }
++    let resource = LocalFileMediaResource(fileId: Int64.random(in: Int64.min ... Int64.max))
++    context.engine.resources.storeResourceData(id: EngineMediaResource.Id(resource.id), data: data, synchronous: true)
++    let dimensions = PixelDimensions(width: Int32(image.size.width * image.scale), height: Int32(image.size.height * image.scale))
++    let media = TelegramMediaImage(imageId: EngineMedia.Id(namespace: Namespaces.Media.LocalImage, id: Int64.random(in: 1 ... Int64.max)), representations: [TelegramMediaImageRepresentation(dimensions: dimensions, resource: resource, progressiveSizes: [], immediateThumbnailData: nil, hasVideo: false, isPersonal: false)], immediateThumbnailData: nil, reference: nil, partialReference: nil, flags: [])
++    return source.withUpdatedMedia([media])
++}
++
++// The original outcome is rendered; no inputMediaDice or monetary stake RPC
++// is ever constructed by the copy path, including the fallback renderer.
++private func nagramiXDiceResultImage(_ dice: TelegramMediaDice) -> UIImage? {
++    guard let value = dice.value, value > 0 else { return nil }
++    let size = CGSize(width: 384.0, height: 224.0)
++    return UIGraphicsImageRenderer(size: size).image { renderer in
++        let rect = CGRect(origin: .zero, size: size)
++        UIColor.white.setFill(); renderer.fill(rect)
++        let text: String
++        if dice.emoji == "🎰", value <= 64 {
++            let raw = value - 1
++            let symbols = ["BAR", "🍇", "🍋", "7"]
++            text = [symbols[Int(raw & 3)], symbols[Int((raw >> 2) & 3)], symbols[Int((raw >> 4) & 3)]].joined(separator: "  ")
++        } else {
++            text = dice.emoji + "  " + String(value)
++        }
++        let style = NSMutableParagraphStyle(); style.alignment = .center
++        (text as NSString).draw(in: CGRect(x: 8.0, y: 68.0, width: size.width - 16.0, height: 100.0), withAttributes: [.font: Font.regular(52.0), .foregroundColor: UIColor.black, .paragraphStyle: style])
++    }
++}
++
++private func nagramiXCopyDiceImage(context: AccountContext, source: EngineRawMessage, dice: TelegramMediaDice) -> Signal<EngineRawMessage?, NoError> {
++    guard let value = dice.value, value > 0 else { return .single(nil) }
++    return Signal { subscriber in
++        let finished = Atomic<Bool>(value: false)
++        let retainedNode: ASDisplayNode
++        func finish(_ image: UIImage?) {
++            guard !finished.swap(true) else { return }
++            subscriber.putNext(image.flatMap { nagramiXCopyImageMessage(context: context, source: source, image: $0) })
++            subscriber.putCompletion()
++        }
++        if dice.emoji == "🎰" {
++            let node = SlotMachineAnimationNode(account: context.account)
++            retainedNode = node
++            node.nagramiXStillImageUpdated = { image in finish(image) }
++            node.frame = CGRect(x: 0, y: 0, width: 184, height: 184)
++            _ = node.view
++            node.setState(.value(value, true))
++            node.setNeedsLayout(); node.layoutIfNeeded()
++        } else {
++            let node = ManagedDiceAnimationNode(context: context, emoji: dice.emoji.strippedEmoji)
++            retainedNode = node
++            node.imageUpdated = { image in finish(image) }
++            node.setState(.value(value, true))
++        }
++        Queue.mainQueue().after(15.0) {
++            if !finished.with({ $0 }) { finish(nagramiXDiceResultImage(dice)) }
++        }
++        return ActionDisposable {
++            _ = retainedNode
++            _ = finished.swap(true)
++        }
++    }
++}
++
++private func nagramiXCopyOriginalLink(context: AccountContext, message: EngineRawMessage) -> Signal<String?, NoError> {
++    if let story = message.media.first as? TelegramMediaStory {
++        return context.engine.messages.exportStoryLink(peerId: story.storyId.peerId, id: story.storyId.id)
++        |> timeout(15.0, queue: Queue.mainQueue(), alternate: .single(nil))
++    }
++    return context.engine.messages.exportMessageLink(peerId: message.id.peerId, messageId: message.id)
++    |> timeout(15.0, queue: Queue.mainQueue(), alternate: .single(nil))
++}
++
++private func nagramiXCopyCard(context: AccountContext, message: EngineRawMessage, presentationData: PresentationData) -> Signal<EngineRawMessage?, NoError> {
++    return nagramiXCopyOriginalLink(context: context, message: message)
++    |> map { link -> EngineRawMessage? in
++        var parts: [String] = []
++        if !message.text.isEmpty { parts.append(message.text) }
++        if let invoice = message.media.first as? TelegramMediaInvoice {
++            parts.append(invoice.title)
++            if !invoice.description.isEmpty { parts.append(invoice.description) }
++            let formatter = NumberFormatter(); formatter.numberStyle = .currency
++            formatter.locale = Locale(identifier: presentationData.strings.baseLanguageCode)
++            formatter.currencyCode = invoice.currency
++            let digits = invoice.currency == "XTR" ? 0 : formatter.maximumFractionDigits
++            let amount = NSDecimalNumber(value: invoice.totalAmount).dividing(by: NSDecimalNumber(mantissa: 1, exponent: Int16(digits), isNegative: false))
++            parts.append(formatter.string(from: amount) ?? (invoice.currency + " " + amount.stringValue))
++        } else if let game = message.media.first as? TelegramMediaGame {
++            parts.append(game.title)
++            if !game.description.isEmpty { parts.append(game.description) }
++        } else if let poll = message.media.first as? TelegramMediaPoll {
++            parts.append(poll.text)
++            parts.append(contentsOf: poll.options.map { "• " + $0.text })
++            if let solution = poll.results.solution, !solution.text.isEmpty { parts.append(solution.text) }
++        } else if let todo = message.media.first as? TelegramMediaTodo {
++            parts.append(todo.text)
++            let completed = Set(todo.completions.map { $0.id })
++            parts.append(contentsOf: todo.items.map { (completed.contains($0.id) ? "☑︎ " : "☐ ") + $0.text })
++        } else {
++            let description = descriptionStringForMessage(contentSettings: context.currentContentSettings.with { $0 }, message: EngineMessage(message), strings: presentationData.strings, nameDisplayOrder: presentationData.nameDisplayOrder, dateTimeFormat: presentationData.dateTimeFormat, accountPeerId: context.account.peerId).0.string
++            if !description.isEmpty && !parts.contains(description) { parts.append(description) }
++        }
++        if let link, !link.isEmpty { parts.append(link) }
++        let text = parts.filter { !$0.isEmpty }.joined(separator: "\n\n")
++        guard !text.isEmpty else { return nil }
++        let entities = generateTextEntities(text, enabledTypes: .all)
++        return message.withUpdatedText(text).withUpdatedMedia([]).withUpdatedAttributes(message.attributes.filter { !($0 is TextEntitiesMessageAttribute) && !($0 is RichTextMessageAttribute) } + [TextEntitiesMessageAttribute(entities: entities)])
++    }
++}
++
++// A resolved card/image/story must stay a copy. Its original cloud ID names
++// a different object and must never be picked up by the fast forward path.
++func nagramiXResolvedTransferMessage(_ message: EngineRawMessage?) -> EngineRawMessage? {
++    guard let message else { return nil }
++    let info = message.attributes.compactMap { $0 as? OutgoingContentInfoMessageAttribute }.first
++    let attributes = message.attributes.filter { !($0 is OutgoingContentInfoMessageAttribute) }
++        + [OutgoingContentInfoMessageAttribute(flags: (info?.flags ?? []).union(.nagramiXCopy), nagramiXCopyFallbackText: info?.nagramiXCopyFallbackText)]
++    return message.withUpdatedAttributes(attributes)
++}
++
++extension ChatControllerImpl {
++    func nagramiXResolveCopyObjects(messages: [EngineRawMessage], completion: @escaping ([EngineRawMessage]?) -> Void) {
++        guard messages.allSatisfy({ $0.nagramiXAllowsContentCopy
++            || $0.nagramiXAllowsOwnViewOnceCopy(accountPeerId: self.context.account.peerId) }) else {
++            completion(nil)
++            return
++        }
++        let data = self.presentationData
++        let context = self.context
++        let copyIds = Set(nagramiXMessagesRequiringCopy(messages).map { $0.id })
++        let signals: [Signal<EngineRawMessage?, NoError>] = messages.map { message in
++            if !copyIds.contains(message.id) { return .single(message) }
++            guard let media = message.media.first else { return .single(message) }
++            if let dice = media as? TelegramMediaDice {
++                if dice.value == nil || dice.value == 0 { return nagramiXCopyCard(context: context, message: message, presentationData: data) }
++                return nagramiXCopyDiceImage(context: context, source: message, dice: dice)
++            }
++            if let story = media as? TelegramMediaStory {
++                return context.engine.messages.getStory(peerId: story.storyId.peerId, id: story.storyId.id)
++                |> timeout(20.0, queue: Queue.mainQueue(), alternate: .single(nil))
++                |> mapToSignal { item -> Signal<EngineRawMessage?, NoError> in
++                    guard let story = item, story.music == nil, story.mediaAreas.isEmpty else {
++                        return nagramiXCopyCard(context: context, message: message, presentationData: data)
++                    }
++                    guard !story.isForwardingDisabled else { return .single(nil) }
++                    let media = story.media._asMedia()
++                    let prefix = message.text.isEmpty ? "" : message.text + "\n\n"
++                    let offset = prefix.utf16.count
++                    let oldEntities = message.attributes.compactMap { $0 as? TextEntitiesMessageAttribute }.first?.entities ?? []
++                    let entities = oldEntities + story.entities.map { MessageTextEntity(range: ($0.range.lowerBound + offset) ..< ($0.range.upperBound + offset), type: $0.type) }
++                    let result = message.withUpdatedMedia([media]).withUpdatedText(prefix + story.text).withUpdatedAttributes(message.attributes.filter { !($0 is TextEntitiesMessageAttribute) } + [TextEntitiesMessageAttribute(entities: entities)])
++                    return .single(result)
++                }
++            }
++            if let paid = media as? TelegramMediaPaidContent {
++                guard !paid.extendedMedia.isEmpty, paid.extendedMedia.allSatisfy({ if case .full = $0 { return true }; return false }) else {
++                    return nagramiXCopyCard(context: context, message: message, presentationData: data)
++                }
++                return .single(message)
++            }
++            if let todo = media as? TelegramMediaTodo {
++                guard todo.completions.isEmpty else { return nagramiXCopyCard(context: context, message: message, presentationData: data) }
++                return context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
++                |> mapToSignal { peer -> Signal<EngineRawMessage?, NoError> in
++                    guard peer?.isPremium == true else { return nagramiXCopyCard(context: context, message: message, presentationData: data) }
++                    return nagramiXCopyCard(context: context, message: message, presentationData: data)
++                    |> map { card in
++                        guard let card else { return nil }
++                        return message.withUpdatedAttributes(message.attributes + [OutgoingContentInfoMessageAttribute(flags: [.nagramiXCopy], nagramiXCopyFallbackText: card.text)])
++                    }
++                }
++            }
++            if media is TelegramMediaGame {
++                return nagramiXCopyCard(context: context, message: message, presentationData: data)
++                |> map { card in
++                    guard let card else { return nil }
++                    return message.withUpdatedAttributes(message.attributes + [OutgoingContentInfoMessageAttribute(flags: [.nagramiXCopy], nagramiXCopyFallbackText: card.text)])
++                }
++            }
++            if let poll = media as? TelegramMediaPoll, case .quiz = poll.kind,
++               poll.correctAnswers?.isEmpty != false && poll.results.voters?.contains(where: { $0.isCorrect }) != true {
++                return nagramiXCopyCard(context: context, message: message, presentationData: data)
++            }
++            if media is TelegramMediaImage || media is TelegramMediaFile || media is TelegramMediaContact || media is TelegramMediaMap || media is TelegramMediaWebpage || media is TelegramMediaPoll {
++                return .single(message)
++            }
++            return nagramiXCopyCard(context: context, message: message, presentationData: data)
++        }
++        let completed = Atomic<Bool>(value: false)
++        self.nagramiXContentCopyDisposable.set((combineLatest(signals)
++        |> take(1)
++        |> deliverOnMainQueue).startStrict(next: { result in
++            guard !completed.swap(true) else { return }
++            let resolvedMessages = zip(messages, result).compactMap { source, resolved -> EngineRawMessage? in
++                copyIds.contains(source.id) ? nagramiXResolvedTransferMessage(resolved) : resolved
++            }
++            completion(resolvedMessages.count == result.count ? resolvedMessages : nil)
++        }, completed: {
++            if !completed.swap(true) { completion(nil) }
++        }))
++    }
++
++    func nagramiXPrepareCopyUpload(messages: [EngineRawMessage], present: @escaping (ViewController) -> Void, completion: @escaping (NagramiXCopyMediaLease?, Bool) -> Void) {
++        let finished = Atomic<Bool>(value: false)
++        let data = self.presentationData
++        let progress = NagramiXCopyProgressController(background: data.theme.actionSheet.opaqueItemBackgroundColor, foreground: data.theme.actionSheet.primaryTextColor, accent: data.theme.actionSheet.controlAccentColor, title: data.strings.Common_Cancel, language: data.strings.baseLanguageCode, cancelled: { [weak self] in
++            if !finished.swap(true) { self?.nagramiXContentCopyDisposable.set(nil); completion(nil, true) }
++        })
++        Queue.mainQueue().after(0.15) {
++            guard !finished.with({ $0 }) else { return }
++            present(progress)
++        }
++        self.nagramiXContentCopyDisposable.set((nagramiXPrepareCopyMedia(account: self.context.account, messages: nagramiXMessagesRequiringCopy(messages))
++        |> deliverOnMainQueue
++        |> afterDisposed {
++            let wasFinished = finished.swap(true)
++            Queue.mainQueue().async { progress.dismiss(); if !wasFinished { completion(nil, true) } }
++        }).startStrict(next: { event in
++            switch event {
++            case let .progress(value): progress.updateProgress(value)
++            case let .ready(lease):
++                guard !finished.swap(true) else { lease.dispose(); return }
++                progress.dismiss(); completion(lease, false)
++            case .failed:
++                guard !finished.swap(true) else { return }
++                progress.dismiss(); completion(nil, false)
++            }
++        }, completed: {
++            if !finished.swap(true) { progress.dismiss(); completion(nil, false) }
++        }))
++    }
++}
++
++struct NagramiXCopyDeliveryRecipient {
++    let peer: EnginePeer
++    let messageIds: [EngineMessage.Id]
++    let correlationIds: [Int64]
++}
++
++private final class NagramiXCopyDeliveryObservation {
++    private weak var controller: ChatControllerImpl?
++    private let context: AccountContext
++    private let recipients: [NagramiXCopyDeliveryRecipient]
++    private let success: () -> Void
++    private let disposable = MetaDisposable()
++    private var reportedFailures = Set<EngineMessage.Id>()
++    private var completed = false
++
++    init(controller: ChatControllerImpl, recipients: [NagramiXCopyDeliveryRecipient], success: @escaping () -> Void) {
++        self.controller = controller; self.context = controller.context
++        self.recipients = recipients; self.success = success
++    }
++    func dispose() { self.disposable.dispose() }
++    private func errorText(_ reason: PendingMessageFailureReason?, strings: PresentationStrings) -> String {
++        switch reason {
++        case .flood?: return strings.Conversation_SendMessageErrorFlood
++        case .publicBan?: return strings.Conversation_SendMessageErrorGroupRestricted
++        case .tooMuchScheduled?: return strings.Conversation_SendMessageErrorTooMuchScheduled
++        case .slowmodeActive?, .sendingTooFast?: return strings.Conversation_SendMessageErrorTooFast
++        default: return strings.Forward_ErrorDisabledForChat
++        }
++    }
++    func start() {
++        let ids = self.recipients.flatMap { $0.messageIds }
++        guard !ids.isEmpty else { return }
++        let statuses = combineLatest(ids.map { self.context.account.pendingMessageManager.pendingMessageStatus($0) })
++        self.disposable.set((combineLatest(self.context.engine.data.subscribe(EngineDataMap(ids.map(TelegramEngine.EngineData.Item.Messages.Message.init))), statuses)
++        |> deliverOnMainQueue).start(next: { [weak self] messages, statuses in
++            guard let self, !self.completed else { return }
++            var sentCount = 0
++            var failures: [EngineMessage.Id] = []
++            var failureLines: [String] = []
++            var offset = 0
++            let data = self.context.sharedContext.currentPresentationData.with { $0 }
++            for recipient in self.recipients {
++                var recipientFailed: PendingMessageFailureReason?
++                var hasFailure = false
++                for i in recipient.messageIds.indices {
++                    let id = recipient.messageIds[i]
++                    let message = (messages[id] ?? nil)?._asMessage()
++                    let reason = statuses.indices.contains(offset + i) ? statuses[offset + i].1 : nil
++                    let acknowledged = recipient.correlationIds.indices.contains(i) && self.context.engine.messages.synchronouslyLookupCorrelationId(correlationId: recipient.correlationIds[i]) != nil
++                    switch nagramiXCopiedMessageDeliveryState(message, acknowledged: acknowledged) {
++                    case .failed: failures.append(id); recipientFailed = reason; hasFailure = true
++                    case .accepted: sentCount += 1
++                    case .queued: break
++                    }
++                }
++                offset += recipient.messageIds.count
++                if hasFailure {
++                    let name = recipient.peer.displayTitle(strings: data.strings, displayOrder: data.nameDisplayOrder)
++                    failureLines.append(name + ":\n" + self.errorText(recipientFailed, strings: data.strings))
++                }
++            }
++            if sentCount == ids.count {
++                self.completed = true; self.success(); self.disposable.set(nil)
++                return
++            }
++            let newFailures = Set(failures).subtracting(self.reportedFailures)
++            if !newFailures.isEmpty, let controller = self.controller {
++                self.reportedFailures.formUnion(failures)
++                controller.present(textAlertController(context: self.context, title: nil, text: failureLines.joined(separator: "\n\n"), actions: [
++                    TextAlertAction(type: .genericAction, title: data.strings.Common_Cancel, action: {}),
++                    TextAlertAction(type: .defaultAction, title: data.strings.nagramiXArchiveStorageRetry, action: { [weak self] in
++                        guard let self else { return }
++                        self.reportedFailures.subtract(failures)
++                        let _ = nagramiXRetryCopiedMessages(account: self.context.account, messageIds: failures).startStandalone()
++                    })
++                ]), in: .window(.root))
++            }
++        }))
++    }
++}
++
++extension ChatControllerImpl {
++    func nagramiXObserveCopyDelivery(_ recipients: [NagramiXCopyDeliveryRecipient], success: @escaping () -> Void) {
++        let observation = NagramiXCopyDeliveryObservation(controller: self, recipients: recipients, success: success)
++        if self.shareStatusDisposable == nil { self.shareStatusDisposable = MetaDisposable() }
++        self.shareStatusDisposable?.set(ActionDisposable { observation.dispose() })
++        observation.start()
++    }
++}
++
++// Keep acknowledgement validation outside the recipient signal's layout closure.
++func nagramiXCopyEnqueueAcknowledgement(_ ids: [EngineMessage.Id?], correlations: [Int64], expectedCount: Int) -> (pairs: [(EngineMessage.Id, Int64)], complete: Bool) {
++    var pairs: [(EngineMessage.Id, Int64)] = []
++    for (id, correlation) in zip(ids, correlations) {
++        if let id {
++            pairs.append((id, correlation))
++        }
++    }
++    let hasExpectedCount: Bool = ids.count == expectedCount
++    let hasAllCorrelations: Bool = pairs.count == ids.count
++    return (pairs, hasExpectedCount && hasAllCorrelations)
++}
++
++extension ChatControllerImpl {
++    func nagramiXHandleCopyEnqueued(_ accepted: [[EngineMessage.Id?]], peers: [EnginePeer], copyExpectedCounts: [Int], copyRecipientCorrelations: [[Int64]], showForwardResult: @escaping () -> Void) {
++        var recipients: [NagramiXCopyDeliveryRecipient] = []
++        var rejectedNames: [String] = []
++        for index in 0 ..< peers.count {
++            var ids: [EngineMessage.Id?] = []
++            if index < accepted.count {
++                ids = accepted[index]
++            }
++            let correlations: [Int64] = copyRecipientCorrelations[index]
++            let acknowledgement = nagramiXCopyEnqueueAcknowledgement(ids, correlations: correlations, expectedCount: copyExpectedCounts[index])
++            let pairs = acknowledgement.pairs
++            if !acknowledgement.complete {
++                rejectedNames.append(peers[index].displayTitle(strings: self.presentationData.strings, displayOrder: self.presentationData.nameDisplayOrder))
++            }
++            if !pairs.isEmpty {
++                recipients.append(NagramiXCopyDeliveryRecipient(peer: peers[index], messageIds: pairs.map { $0.0 }, correlationIds: pairs.map { $0.1 }))
++            }
++        }
++        let allAccepted = rejectedNames.isEmpty
++        if !allAccepted {
++            let strings = self.presentationData.strings
++            self.present(textAlertController(context: self.context, title: nil, text: rejectedNames.joined(separator: ", ") + "\n\n" + strings.nagramiXArchivedCopyUnavailable, actions: [TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: {})]), in: .window(.root))
++        }
++        if !recipients.isEmpty {
++            self.nagramiXObserveCopyDelivery(recipients, success: { if allAccepted { showForwardResult() } })
++        }
++    }
++}

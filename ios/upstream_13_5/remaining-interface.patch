@@ -1,0 +1,587 @@
+diff --git a/submodules/ContactListUI/Sources/ContactsControllerNode.swift b/submodules/ContactListUI/Sources/ContactsControllerNode.swift
+index 71d0485a6376bac177a9034067f5227605fcac23..ae1d98a8efda7f30c7299a2c1bcd06278a99b3b9 100644
+--- a/submodules/ContactListUI/Sources/ContactsControllerNode.swift
++++ b/submodules/ContactListUI/Sources/ContactsControllerNode.swift
+@@ -312,6 +312,7 @@ final class ContactsControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
+     }
+     
+     func updateNavigationBar(layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) -> (navigationHeight: CGFloat, storiesInset: CGFloat) {
++        let isTab = self.controller?.isTab == true
+         let tabsNode: ASDisplayNode? = nil
+         let tabsNodeIsSearch = false
+         
+diff --git a/submodules/TelegramCore/Sources/State/Fetch.swift b/submodules/TelegramCore/Sources/State/Fetch.swift
+index bdc2ef909bde496db3551838b011b4972b8e80ea..134593e11f1fd703aa78f71ec10a4b8bb4ec70b7 100644
+--- a/submodules/TelegramCore/Sources/State/Fetch.swift
++++ b/submodules/TelegramCore/Sources/State/Fetch.swift
+@@ -14,6 +14,37 @@ private final class MediaResourceDataCopyFile : MediaResourceDataFetchCopyLocalI
+     }
+     func copyTo(url: URL) -> Bool {
+         do {
++        if URL(fileURLWithPath: self.path).deletingLastPathComponent().lastPathComponent == "nagramix-message-media" {
++            do {
++                // Retained files are immutable. Keep the archive's source alive
++                // and attach its bytes to MediaBox without a large disk copy.
++                try FileManager.default.linkItem(at: URL(fileURLWithPath: self.path), to: url)
++                return true
++            } catch {
++                let manager = FileManager.default
++                if let sourceInfo = try? manager.attributesOfItem(atPath: self.path),
++                   let targetInfo = try? manager.attributesOfItem(atPath: url.path),
++                   let sourceInode = sourceInfo[.systemFileNumber] as? NSNumber,
++                   let targetInode = targetInfo[.systemFileNumber] as? NSNumber,
++                   let sourceDevice = sourceInfo[.systemNumber] as? NSNumber,
++                   let targetDevice = targetInfo[.systemNumber] as? NSNumber,
++                   sourceInode == targetInode, sourceDevice == targetDevice {
++                    // A render-time prime may have won the same atomic link race.
++                    return true
++                }
++                // A cross-filesystem fallback publishes only a complete file,
++                // never a partially copied "complete" path visible to players.
++                let temporary = url.deletingLastPathComponent().appendingPathComponent(".nagramix-cache-" + UUID().uuidString)
++                defer { try? manager.removeItem(at: temporary) }
++                do {
++                    try manager.copyItem(at: URL(fileURLWithPath: self.path), to: temporary)
++                    try manager.moveItem(at: temporary, to: url)
++                    return true
++                } catch {
++                    return false
++                }
++            }
++        }
+             try FileManager.default.copyItem(at: URL(fileURLWithPath: self.path), to: url)
+             return true
+         } catch {
+diff --git a/submodules/TelegramCore/Sources/State/ManagedSynchronizeViewStoriesOperations.swift b/submodules/TelegramCore/Sources/State/ManagedSynchronizeViewStoriesOperations.swift
+index 342fef3208e36bd313a5abe59d7d1bc86a912ed0..c2ce44dea7bff7622ae3cdec1b131b9b95b42922 100644
+--- a/submodules/TelegramCore/Sources/State/ManagedSynchronizeViewStoriesOperations.swift
++++ b/submodules/TelegramCore/Sources/State/ManagedSynchronizeViewStoriesOperations.swift
+@@ -1,4 +1,5 @@
+ import Foundation
++import NagramiXMediaSettings
+ import Postbox
+ import SwiftSignalKit
+ internal import TelegramApi
+@@ -133,6 +134,7 @@ func managedSynchronizeViewStoriesOperations(postbox: Postbox, network: Network,
+ }
+ 
+ private func pushStoriesAreSeen(postbox: Postbox, network: Network, stateManager: AccountStateManager, peer: Peer, operation: SynchronizeViewStoriesOperation, once: SyncCoreOutboxAttempt? = nil) -> Signal<Void, NoError> {
++    guard !NagramiXStorySettings.effectiveAnonymousViewingEnabled else { return .complete() }
+     guard let inputPeer = apiInputPeer(peer) else {
+         return .complete()
+     }
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Peers/RemovePeerChat.swift b/submodules/TelegramCore/Sources/TelegramEngine/Peers/RemovePeerChat.swift
+index 4c4d653bbeeada83243b479d02d87513ae364a59..9347f14bacbca3fbfbc6be13a1b193210ed7aea3 100644
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Peers/RemovePeerChat.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Peers/RemovePeerChat.swift
+@@ -59,17 +59,17 @@ func _internal_removePeerChat(account: Account, transaction: Transaction, mediaB
+                 }
+             }
+         }
+-        _internal_clearHistory(transaction: transaction, mediaBox: mediaBox, peerId: peerId, threadId: nil, namespaces: .all)
++        _internal_clearHistory(transaction: transaction, mediaBox: mediaBox, peerId: peerId, threadId: nil, namespaces: .all, requestedByUser: true)
+         transaction.updatePeerChatListInclusion(peerId, inclusion: .notIncluded)
+         transaction.removeOrderedItemListItem(collectionId: Namespaces.OrderedItemList.RecentlySearchedPeerIds, itemId: RecentPeerItemId(peerId).rawValue)
+     } else {
+         cloudChatAddRemoveChatOperation(transaction: transaction, peerId: peerId, reportChatSpam: reportChatSpam, deleteGloballyIfPossible: deleteGloballyIfPossible)
+         if peerId.namespace == Namespaces.Peer.CloudUser  {
+             transaction.updatePeerChatListInclusion(peerId, inclusion: .notIncluded)
+-            _internal_clearHistory(transaction: transaction, mediaBox: mediaBox, peerId: peerId, threadId: nil, namespaces: .all)
++            _internal_clearHistory(transaction: transaction, mediaBox: mediaBox, peerId: peerId, threadId: nil, namespaces: .all, requestedByUser: true)
+         } else if peerId.namespace == Namespaces.Peer.CloudGroup {
+             transaction.updatePeerChatListInclusion(peerId, inclusion: .notIncluded)
+-            _internal_clearHistory(transaction: transaction, mediaBox: mediaBox, peerId: peerId, threadId: nil, namespaces: .all)
++            _internal_clearHistory(transaction: transaction, mediaBox: mediaBox, peerId: peerId, threadId: nil, namespaces: .all, requestedByUser: true)
+         } else {
+             transaction.updatePeerChatListInclusion(peerId, inclusion: .notIncluded)
+         }
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageReplyInfoNode/Sources/ChatMessageReplyInfoNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageReplyInfoNode/Sources/ChatMessageReplyInfoNode.swift
+index 490443fc48020618cc67bd9c1b0cd8580e1a6710..5799990a9b44a28c5fa9724ca1e009a5c1783fad 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageReplyInfoNode/Sources/ChatMessageReplyInfoNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageReplyInfoNode/Sources/ChatMessageReplyInfoNode.swift
+@@ -56,6 +56,13 @@ private let groupIcon: UIImage = {
+     return generateGroupIcon()
+ }()
+ 
++// Read-only display resolution. The reply's native ID and quote are unchanged.
++private func nagramiXReplyInfoMessage(context: AccountContext, parentMessage: EngineRawMessage, message: EngineRawMessage?) -> EngineRawMessage? {
++    let messageId = message?.id ?? parentMessage.attributes.compactMap { $0 as? ReplyMessageAttribute }.first?.messageId
++    guard let messageId else { return message }
++    return context.account.nagramiXMessageArchive.temporaryInteractionMessage(id: messageId, liveMessage: message)
++}
++
+ public class ChatMessageReplyInfoNode: ASDisplayNode {
+     public final class TransitionReplyPanel {
+         public let titleView: UIView
+@@ -119,7 +126,7 @@ public class ChatMessageReplyInfoNode: ASDisplayNode {
+             self.strings = strings
+             self.context = context
+             self.type = type
+-            self.message = message
++            self.message = nagramiXReplyInfoMessage(context: context, parentMessage: parentMessage, message: message)
+             self.replyForward = replyForward
+             self.quote = quote
+             self.innerSubject = innerSubject
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageSelectionInputPanelNode/Sources/ChatMessageSelectionInputPanelNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageSelectionInputPanelNode/Sources/ChatMessageSelectionInputPanelNode.swift
+index a0baaec7ab7e769842ff37344b710c832ab65164..710e1537adcfc9af64feb0c3c76c1b3d38ec80d4 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageSelectionInputPanelNode/Sources/ChatMessageSelectionInputPanelNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageSelectionInputPanelNode/Sources/ChatMessageSelectionInputPanelNode.swift
+@@ -5,6 +5,7 @@ import Display
+ import TelegramCore
+ import SwiftSignalKit
+ import TelegramPresentationData
++import NagramiXCore
+ import AccountContext
+ import AppBundle
+ import ChatPresentationInterfaceState
+@@ -128,6 +129,18 @@ private final class GlassButtonView: UIView {
+         return self.backgroundView
+     }
+     
++    var systemIcon: String? {
++        didSet {
++            if self.systemIcon == oldValue { return }
++            self.iconView.image = self.systemIcon.flatMap {
++                UIImage(systemName: $0, withConfiguration: UIImage.SymbolConfiguration(pointSize: 24.0, weight: .regular))
++            }?.withRenderingMode(.alwaysTemplate)
++            if let params = self.params {
++                self.updateImpl(params: params, transition: .immediate)
++            }
++        }
++    }
++
+     override init(frame: CGRect) {
+         self.backgroundView = GlassBackgroundView()
+         self.backgroundView.morphsIntoContextMenu = true
+@@ -188,6 +201,12 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
+     private let reportButton: GlassButtonView
+     private let forwardButton: GlassButtonView
+     private let shareButton: GlassButtonView
++    private let forwardWithoutSourceButton: GlassButtonView
++    private let broadcastButton: GlassButtonView
++    private let buttonScrollView = UIScrollView()
++    private let nagramiXTransferDisposable = MetaDisposable()
++    private var nagramiXCanCopySelection = false
++    private var nagramiXSelectionGeneration: UInt64 = 0
+     private let tagButton: GlassButtonView
+     private let tagEditButton: GlassButtonView
+     
+@@ -196,6 +215,8 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
+     private var validLayout: (width: CGFloat, leftInset: CGFloat, rightInset: CGFloat, bottomInset: CGFloat, additionalSideInsets: UIEdgeInsets, maxHeight: CGFloat, maxOverlayHeight: CGFloat, metrics: LayoutMetrics, isSecondary: Bool, isMediaInputExpanded: Bool, deviceMetrics: DeviceMetrics)?
+     private var presentationInterfaceState: ChatPresentationInterfaceState?
+     private var actions: ChatAvailableMessageActions?
++    // Keep only the resolved visibility, never the previous selection's rights.
++    private var nagramiXHasActionLayout = false
+     
+     private var theme: PresentationTheme
+     private let peerMedia: Bool
+@@ -229,7 +250,19 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
+         self.forwardButton = GlassButtonView()
+         self.forwardButton.icon = "Chat/Input/Accessory Panels/MessageSelectionForward"
+         self.forwardButton.isAccessibilityElement = true
+-        self.forwardButton.accessibilityLabel = strings.VoiceOver_MessageContextForward
++        self.forwardButton.accessibilityLabel = strings.nagramiXForwardWithAuthor
++
++        self.forwardWithoutSourceButton = GlassButtonView()
++        self.forwardWithoutSourceButton.icon = "Chat/Context Menu/User"
++        self.forwardWithoutSourceButton.isImplicitlyDisabled = true
++        self.forwardWithoutSourceButton.isAccessibilityElement = true
++        self.forwardWithoutSourceButton.accessibilityLabel = strings.nagramiXForwardWithoutAuthor
++
++        self.broadcastButton = GlassButtonView()
++        self.broadcastButton.icon = "Chat/Context Menu/Groups"
++        self.broadcastButton.isImplicitlyDisabled = true
++        self.broadcastButton.isAccessibilityElement = true
++        self.broadcastButton.accessibilityLabel = strings.nagramiXBroadcastMessages
+         
+         self.shareButton = GlassButtonView()
+         self.shareButton.icon = "Chat/Input/Accessory Panels/MessageSelectionAction"
+@@ -250,12 +283,15 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
+         
+         super.init()
+         
+-        self.view.addSubview(self.deleteButton)
+-        self.view.addSubview(self.reportButton)
+-        self.view.addSubview(self.forwardButton)
+-        self.view.addSubview(self.shareButton)
+-        self.view.addSubview(self.tagButton)
+-        self.view.addSubview(self.tagEditButton)
++        self.buttonScrollView.contentInsetAdjustmentBehavior = .never
++        self.buttonScrollView.showsHorizontalScrollIndicator = false
++        self.buttonScrollView.showsVerticalScrollIndicator = false
++        self.buttonScrollView.delaysContentTouches = false
++        self.buttonScrollView.bounces = false
++        self.view.addSubview(self.buttonScrollView)
++        for button in [self.deleteButton, self.reportButton, self.forwardButton, self.shareButton, self.tagButton, self.tagEditButton, self.forwardWithoutSourceButton, self.broadcastButton] {
++            self.buttonScrollView.addSubview(button)
++        }
+         
+         self.viewForOverlayContent = self.reactionOverlayContainer
+         
+@@ -266,36 +302,79 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
+         self.reportButton.button.addTarget(self, action: #selector(self.reportButtonPressed), for: .touchUpInside)
+         self.forwardButton.button.addTarget(self, action: #selector(self.forwardButtonPressed), for: .touchUpInside)
+         self.shareButton.button.addTarget(self, action: #selector(self.shareButtonPressed), for: .touchUpInside)
++        self.forwardWithoutSourceButton.button.addTarget(self, action: #selector(self.forwardWithoutSourceButtonPressed), for: .touchUpInside)
++        self.broadcastButton.button.addTarget(self, action: #selector(self.broadcastButtonPressed), for: .touchUpInside)
+         self.tagButton.button.addTarget(self, action: #selector(self.tagButtonPressed), for: .touchUpInside)
+         self.tagEditButton.button.addTarget(self, action: #selector(self.tagButtonPressed), for: .touchUpInside)
+     }
+     
+     deinit {
+         self.canDeleteMessagesDisposable.dispose()
++        self.nagramiXTransferDisposable.dispose()
+     }
+     
+     private func updateActions() {
+-        self.forwardButton.isEnabled = self.selectedMessages.count != 0
+-        
++        self.nagramiXSelectionGeneration &+= 1
++        let generation = self.nagramiXSelectionGeneration
++        self.actions = nil
+         if self.selectedMessages.isEmpty {
+-            self.actions = nil
++            self.nagramiXHasActionLayout = false
++        }
++        self.deleteButton.isEnabled = false
++        self.reportButton.isEnabled = false
++        self.tagButton.isEnabled = false
++        self.tagEditButton.isEnabled = false
++        self.forwardButton.isEnabled = !self.selectedMessages.isEmpty
++        self.forwardButton.isImplicitlyDisabled = true
++        self.shareButton.isImplicitlyDisabled = true
++        self.nagramiXCanCopySelection = false
++        self.forwardWithoutSourceButton.isImplicitlyDisabled = true
++        self.broadcastButton.isImplicitlyDisabled = true
++        self.nagramiXTransferDisposable.set(nil)
++        self.canDeleteMessagesDisposable.set(nil)
++        guard let context = self.context, !self.selectedMessages.isEmpty else {
+             if let (width, leftInset, rightInset, bottomInset, additionalSideInsets, maxHeight, maxOverlayHeight, metrics, isSecondary, isMediaInputExpanded, deviceMetrics) = self.validLayout, let interfaceState = self.presentationInterfaceState {
+                 let _ = self.updateLayout(width: width, leftInset: leftInset, rightInset: rightInset, bottomInset: bottomInset, additionalSideInsets: additionalSideInsets, maxHeight: maxHeight, maxOverlayHeight: maxOverlayHeight, isSecondary: isSecondary, transition: .immediate, interfaceState: interfaceState, metrics: metrics, deviceMetrics: deviceMetrics, isMediaInputExpanded: isMediaInputExpanded)
+             }
+-            self.canDeleteMessagesDisposable.set(nil)
+-        } else if let context = self.context {
+-            self.canDeleteMessagesDisposable.set((context.sharedContext.chatAvailableMessageActions(engine: context.engine, accountPeerId: context.account.peerId, messageIds: self.selectedMessages, keepUpdated: true)
+-            |> deliverOnMainQueue).startStrict(next: { [weak self] actions in
+-                if let strongSelf = self {
+-                    strongSelf.actions = actions
+-                    if let (width, leftInset, rightInset, bottomInset, additionalSideInsets, maxHeight, maxOverlayHeight: maxOverlayHeight, metrics, isSecondary, isMediaInputExpanded, deviceMetrics) = strongSelf.validLayout, let interfaceState = strongSelf.presentationInterfaceState {
+-                        let _ = strongSelf.updateLayout(width: width, leftInset: leftInset, rightInset: rightInset, bottomInset: bottomInset, additionalSideInsets: additionalSideInsets, maxHeight: maxHeight, maxOverlayHeight: maxOverlayHeight, isSecondary: isSecondary, transition: .immediate, interfaceState: interfaceState, metrics: metrics, deviceMetrics: deviceMetrics, isMediaInputExpanded: isMediaInputExpanded)
+-                    }
+-                }
+-            }))
++            return
+         }
++        let selectedIds = self.selectedMessages
++        self.canDeleteMessagesDisposable.set((combineLatest(
++            context.sharedContext.chatAvailableMessageActions(engine: context.engine, accountPeerId: context.account.peerId, messageIds: selectedIds, keepUpdated: true),
++            self.nagramiXSelectedMessagesSignal(context: context, ids: selectedIds, keepUpdated: true)
++        )
++        |> deliverOnMainQueue
++        |> mapToSignal { [weak self] nativeActions, messages -> Signal<(ChatAvailableMessageActions, Bool), NoError> in
++            guard let self, messages.count == selectedIds.count else { return .single((nativeActions, false)) }
++            let canCopy = self.interfaceInteraction?.canCopyMessagesWithoutSource?(messages) == true
++            var messageMap: [EngineMessage.Id: EngineMessage] = [:]
++            var peerMap: [EnginePeer.Id: EnginePeer] = [:]
++            for message in messages {
++                messageMap[message.id] = EngineMessage(message)
++                for (id, peer) in message.peers { peerMap[id] = EnginePeer(peer) }
++            }
++            return context.sharedContext.chatAvailableMessageActions(engine: context.engine, accountPeerId: context.account.peerId, messageIds: selectedIds, messages: messageMap, peers: peerMap)
++            |> map { resolvedActions in
++                // Только возможности переноса берём от отображаемых snapshots.
++                // Права удаления/жалоб/меток остаются от настоящего Postbox.
++                var options = nativeActions.options
++                options.subtract([.forward, .externalShare])
++                options.formUnion(resolvedActions.options.intersection([.forward, .externalShare]))
++                let actions = ChatAvailableMessageActions(options: options, banAuthor: nativeActions.banAuthor, banAuthors: nativeActions.banAuthors, disableDelete: nativeActions.disableDelete, isCopyProtected: nativeActions.isCopyProtected || resolvedActions.isCopyProtected, setTag: nativeActions.setTag, editTags: nativeActions.editTags)
++                return (actions, canCopy)
++            }
++        }
++        |> deliverOnMainQueue).startStrict(next: { [weak self] result in
++            guard let self, self.nagramiXSelectionGeneration == generation, self.selectedMessages == selectedIds else { return }
++            let (actions, canCopy) = result
++            self.actions = actions
++            self.nagramiXCanCopySelection = canCopy
++            if let (width, leftInset, rightInset, bottomInset, additionalSideInsets, maxHeight, maxOverlayHeight, metrics, isSecondary, isMediaInputExpanded, deviceMetrics) = self.validLayout, let interfaceState = self.presentationInterfaceState {
++                let _ = self.updateLayout(width: width, leftInset: leftInset, rightInset: rightInset, bottomInset: bottomInset, additionalSideInsets: additionalSideInsets, maxHeight: maxHeight, maxOverlayHeight: maxOverlayHeight, isSecondary: isSecondary, transition: .immediate, interfaceState: interfaceState, metrics: metrics, deviceMetrics: deviceMetrics, isMediaInputExpanded: isMediaInputExpanded)
++            }
++        }))
+     }
+-    
++
+     public func updateTheme(theme: PresentationTheme) {
+         if self.theme !== theme {
+             self.theme = theme
+@@ -446,6 +525,64 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
+         })
+     }
+     
++    private func nagramiXSelectedMessagesSignal(context: AccountContext, ids: Set<EngineMessage.Id>, keepUpdated: Bool = false) -> Signal<[EngineRawMessage], NoError> {
++        let messageIds = ids.sorted()
++        return combineLatest(
++            context.engine.data.subscribe(EngineDataMap(messageIds.map(TelegramEngine.EngineData.Item.Messages.Message.init))),
++            context.account.nagramiXMessageArchive.updates
++        )
++        |> take(keepUpdated ? Int.max : 1)
++        |> deliverOnMainQueue
++        |> map { messages, _ in
++            return messageIds.compactMap { id -> EngineRawMessage? in
++                return context.account.nagramiXMessageArchive.interactionMessage(id: id, liveMessage: (messages[id] ?? nil)?._asMessage())
++            }
++        }
++    }
++
++    @objc private func forwardWithoutSourceButtonPressed() {
++        guard NagramiXTabSettings.current.showForwardWithoutAuthor else {
++            return
++        }
++        self.nagramiXPerformSelectionTransfer(button: self.forwardWithoutSourceButton, action: self.interfaceInteraction?.forwardMessagesWithoutSource)
++    }
++
++    @objc private func broadcastButtonPressed() {
++        guard NagramiXTabSettings.current.showBroadcastMessages else {
++            return
++        }
++        self.nagramiXPerformSelectionTransfer(button: self.broadcastButton, action: self.interfaceInteraction?.copyMessagesWithoutSource)
++    }
++
++    private func nagramiXPerformSelectionTransfer(button: GlassButtonView, action: (([EngineRawMessage]) -> Void)?) {
++        guard let context = self.context, let action, !self.selectedMessages.isEmpty else {
++            return
++        }
++        // Custom copy actions use their payload eligibility, independently
++        // of the native Repost/external-share protection flag.
++        guard !button.isImplicitlyDisabled else {
++            return
++        }
++
++        // Resolve fresh messages at the tap; never send a cached/deleted subset.
++        let selectedIds = self.selectedMessages
++        let generation = self.nagramiXSelectionGeneration
++        self.nagramiXTransferDisposable.set((self.nagramiXSelectedMessagesSignal(context: context, ids: selectedIds)
++        |> deliverOnMainQueue).startStrict(next: { [weak self, weak button] messages in
++            guard let self, let button, self.nagramiXSelectionGeneration == generation, self.selectedMessages == selectedIds,
++                messages.count == selectedIds.count,
++                self.interfaceInteraction?.canCopyMessagesWithoutSource?(messages) == true else {
++                return
++            }
++            if button === self.forwardWithoutSourceButton {
++                guard NagramiXTabSettings.current.showForwardWithoutAuthor else { return }
++            } else {
++                guard NagramiXTabSettings.current.showBroadcastMessages else { return }
++            }
++            action(messages)
++        }))
++    }
++
+     private func update(transition: ContainedViewLayoutTransition) {
+         if let (width, leftInset, rightInset, bottomInset, additionalSideInsets, maxHeight, maxOverlayHeight, metrics, isSecondary, isMediaInputExpanded, deviceMetrics) = self.validLayout, let interfaceState = self.presentationInterfaceState {
+             let _ = self.updateLayout(width: width, leftInset: leftInset, rightInset: rightInset, bottomInset: bottomInset, additionalSideInsets: additionalSideInsets, maxHeight: maxHeight, maxOverlayHeight: maxOverlayHeight, isSecondary: isSecondary, transition: transition, interfaceState: interfaceState, metrics: metrics, deviceMetrics: deviceMetrics, isMediaInputExpanded: isMediaInputExpanded)
+@@ -467,16 +604,25 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
+         if self.presentationInterfaceState != interfaceState {
+             self.presentationInterfaceState = interfaceState
+         }
++        let archiveOnlySelection = !self.selectedMessages.isEmpty && self.context.map { context in
++            self.selectedMessages.allSatisfy { context.account.nagramiXMessageArchive.deletedMessage(id: $0) != nil }
++        } == true
+         if let actions = self.actions {
++            self.nagramiXHasActionLayout = true
++            self.tagButton.isEnabled = actions.setTag
++            self.tagEditButton.isEnabled = actions.setTag
+             self.deleteButton.isEnabled = false
+             self.reportButton.isEnabled = false
+-            self.forwardButton.isImplicitlyDisabled = !actions.options.contains(.forward)
++            self.forwardButton.isImplicitlyDisabled = !archiveOnlySelection && !actions.options.contains(.forward)
+             
+             if self.peerMedia {
+                 self.deleteButton.isEnabled = !actions.options.intersection([.deleteLocally, .deleteGlobally]).isEmpty
+             } else {
+                 self.deleteButton.isEnabled = !actions.disableDelete
+             }
++            if archiveOnlySelection {
++                self.deleteButton.isEnabled = true
++            }
+             self.shareButton.isImplicitlyDisabled = actions.options.intersection(.forward).isEmpty || actions.options.intersection(.externalShare).isEmpty
+             self.reportButton.isEnabled = !actions.options.intersection([.report]).isEmpty
+             
+@@ -501,17 +647,31 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
+             }
+         } else {
+             self.deleteButton.isEnabled = false
+-            self.deleteButton.isHidden = self.peerMedia
+             self.reportButton.isEnabled = false
+-            self.reportButton.isHidden = true
+             self.forwardButton.isImplicitlyDisabled = true
+             self.shareButton.isImplicitlyDisabled = true
+-            self.tagButton.isHidden = true
+-            self.tagEditButton.isHidden = true
+-            self.tagButton.isHidden = true
+-            self.tagEditButton.isHidden = true
++            self.tagButton.isEnabled = false
++            self.tagEditButton.isEnabled = false
++            // A new selection temporarily has no actions while its current
++            // permissions load. Do not remove/reinsert the visible slots.
++            if !self.nagramiXHasActionLayout || self.selectedMessages.isEmpty {
++                self.deleteButton.isHidden = self.peerMedia
++                self.reportButton.isHidden = true
++                self.tagButton.isHidden = true
++                self.tagEditButton.isHidden = true
++            }
+         }
+         
++        let transferSettings = NagramiXTabSettings.current
++        let copyBlocked = !self.nagramiXCanCopySelection
++        self.forwardWithoutSourceButton.isHidden = !transferSettings.showForwardWithoutAuthor || self.interfaceInteraction?.forwardMessagesWithoutSource == nil || copyBlocked
++        self.broadcastButton.isHidden = !transferSettings.showBroadcastMessages || self.interfaceInteraction?.copyMessagesWithoutSource == nil || copyBlocked
++        let canCopySelection = self.nagramiXCanCopySelection
++        self.forwardWithoutSourceButton.isEnabled = !self.selectedMessages.isEmpty
++        self.broadcastButton.isEnabled = !self.selectedMessages.isEmpty
++        self.forwardWithoutSourceButton.isImplicitlyDisabled = !canCopySelection
++        self.broadcastButton.isImplicitlyDisabled = !canCopySelection
++
+         if self.reportButton.isHidden || (self.peerMedia && self.deleteButton.isHidden && self.reportButton.isHidden) {
+             if let peer = interfaceState.renderedPeer?.peer as? TelegramChannel, case .broadcast = peer.info {
+                 self.reportButton.isHidden = false
+@@ -532,7 +692,7 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
+             tagButton = self.tagEditButton
+         }
+         
+-        let buttons: [GlassButtonView]
++        var buttons: [GlassButtonView]
+         if self.reportButton.isHidden {
+             if let tagButton {
+                 buttons = [
+@@ -584,21 +744,46 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
+             }
+         }
+         
++        if !self.forwardWithoutSourceButton.isHidden {
++            buttons.append(self.forwardWithoutSourceButton)
++        }
++        if !self.broadcastButton.isHidden {
++            buttons.append(self.broadcastButton)
++        }
++
+         let buttonSize = CGSize(width: 40.0, height: 40.0)
+         
+-        let availableWidth = width - leftInset - rightInset
+-        let spacing: CGFloat = floor((availableWidth - buttonSize.width * CGFloat(buttons.count)) / CGFloat(buttons.count - 1))
+-        var offset: CGFloat = leftInset
++        let availableWidth = max(0.0, width - leftInset - rightInset)
++        let minimumContentWidth = buttonSize.width * CGFloat(buttons.count) + 8.0 * CGFloat(buttons.count - 1)
++        let contentWidth = max(availableWidth, minimumContentWidth)
++        let viewportFrame = CGRect(x: leftInset, y: 0.0, width: availableWidth, height: panelHeight)
++        if self.buttonScrollView.frame != viewportFrame {
++            self.buttonScrollView.layer.removeAnimation(forKey: "position")
++            self.buttonScrollView.layer.removeAnimation(forKey: "bounds")
++        }
++        ContainedViewLayoutTransition.immediate.updateFrame(view: self.buttonScrollView, frame: viewportFrame)
++        self.buttonScrollView.contentSize = CGSize(width: contentWidth, height: panelHeight)
++        self.buttonScrollView.isScrollEnabled = contentWidth > availableWidth
++        let maximumOffset = max(0.0, contentWidth - availableWidth)
++        if self.buttonScrollView.contentOffset.x > maximumOffset {
++            self.buttonScrollView.setContentOffset(CGPoint(x: maximumOffset, y: 0.0), animated: false)
++        }
++        let spacing: CGFloat = max(8.0, floor((contentWidth - buttonSize.width * CGFloat(buttons.count)) / CGFloat(buttons.count - 1)))
++        var offset: CGFloat = 0.0
+         for i in 0 ..< buttons.count {
+             let button = buttons[i]
+             let buttonFrame: CGRect
+             if i == buttons.count - 1 {
+-                buttonFrame = CGRect(origin: CGPoint(x: width - rightInset - buttonSize.width, y: 0.0), size: buttonSize)
++                buttonFrame = CGRect(origin: CGPoint(x: contentWidth - buttonSize.width, y: 0.0), size: buttonSize)
+             } else {
+                 buttonFrame = CGRect(origin: CGPoint(x: offset, y: 0.0), size: buttonSize)
+             }
+-            transition.updateFrame(view: button, frame: buttonFrame)
+-            button.update(theme: interfaceState.theme, preferClearGlass: interfaceState.preferredGlassType == .clear, size: buttonFrame.size, transition: ComponentTransition(transition))
++            // The panel itself keeps its native entrance/exit transition.
++            // Its icons must not travel through neighbouring action slots.
++            button.layer.removeAnimation(forKey: "position")
++            button.layer.removeAnimation(forKey: "bounds")
++            ContainedViewLayoutTransition.immediate.updateFrame(view: button, frame: buttonFrame)
++            button.update(theme: interfaceState.theme, preferClearGlass: interfaceState.preferredGlassType == .clear, size: buttonFrame.size, transition: .immediate)
+             
+             offset += buttonSize.width + spacing
+         }
+@@ -607,7 +792,7 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
+             let isFirstTime = reactionContextNode.bounds.isEmpty
+             
+             let size = CGSize(width: width, height: maxHeight)
+-            let reactionsAnchorRect = tagButton.frame.offsetBy(dx: -54.0, dy: -(panelHeight - size.height) + 14.0)
++            let reactionsAnchorRect = self.buttonScrollView.convert(tagButton.frame, to: self.view).offsetBy(dx: -54.0, dy: -(panelHeight - size.height) + 14.0)
+             transition.updateFrame(node: reactionContextNode, frame: CGRect(origin: CGPoint(x: 0.0, y: panelHeight - size.height), size: size))
+             reactionContextNode.updateLayout(size: size, insets: UIEdgeInsets(), anchorRect: reactionsAnchorRect, centerAligned: true, isCoveredByInput: false, isAnimatingOut: false, transition: transition)
+             reactionContextNode.updateIsIntersectingContent(isIntersectingContent: true, transition: .immediate)
+diff --git a/submodules/TelegramUI/Components/Chat/ReplyAccessoryPanelNode/Sources/ReplyAccessoryPanelNode.swift b/submodules/TelegramUI/Components/Chat/ReplyAccessoryPanelNode/Sources/ReplyAccessoryPanelNode.swift
+index b7910f7b64907b1b4836eb89b8376549088b57ea..4cd53fbe57d9f01907ce18cb9c94ebb13b52144e 100644
+--- a/submodules/TelegramUI/Components/Chat/ReplyAccessoryPanelNode/Sources/ReplyAccessoryPanelNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ReplyAccessoryPanelNode/Sources/ReplyAccessoryPanelNode.swift
+@@ -22,6 +22,7 @@ import CompositeTextNode
+ 
+ public final class ReplyAccessoryPanelNode: AccessoryPanelNode {
+     private let messageDisposable = MetaDisposable()
++    private var nagramiXReplyMessageGeneration: UInt64 = 0
+     public let chatPeerId: EnginePeer.Id
+     public let messageId: EngineMessage.Id
+     public let quote: EngineMessageReplyQuote?
+@@ -113,18 +114,25 @@ public final class ReplyAccessoryPanelNode: AccessoryPanelNode {
+         self.addSubnode(self.imageNode)
+         self.addSubnode(self.actionArea)
+         
+-        self.messageDisposable.set((context.account.postbox.messageView(messageId)
+-        |> deliverOnMainQueue).startStrict(next: { [weak self] messageView in
++        self.messageDisposable.set((combineLatest(
++            context.account.postbox.messageView(messageId),
++            context.account.nagramiXMessageArchive.updates
++        )
++        |> deliverOnMainQueue).startStrict(next: { [weak self] messageView, _ in
+             if let strongSelf = self {
+-                if messageView.message == nil {
+-                    Queue.mainQueue().justDispatch {
+-                        strongSelf.interfaceInteraction?.setupReplyMessage(nil, nil, { _, _ in })
++                strongSelf.nagramiXReplyMessageGeneration &+= 1
++                let generation = strongSelf.nagramiXReplyMessageGeneration
++                let message = context.account.nagramiXMessageArchive.temporaryInteractionMessage(id: messageId, liveMessage: messageView.message)
++                if message == nil {
++                    Queue.mainQueue().justDispatch { [weak self] in
++                        guard let self, self.nagramiXReplyMessageGeneration == generation,
++                              context.account.nagramiXMessageArchive.temporaryInteractionMessage(id: messageId, liveMessage: messageView.message) == nil else { return }
++                        // The native dismiss closure validates this is still the current panel.
++                        self.dismiss?()
+                     }
+                     return
+                 }
+ 
+-                let message = messageView.message
+-
+                 var authorName = ""
+                 var text = ""
+                 var previewText = NSAttributedString()
+diff --git a/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryChatContent.swift b/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryChatContent.swift
+index 417b37afab1702a1a20590084151454f8b1c34aa..6eda1625ec5ef500daf38af20bddbaedca261d04 100644
+--- a/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryChatContent.swift
++++ b/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryChatContent.swift
+@@ -1,5 +1,7 @@
+ import Foundation
+ import UIKit
++import NagramiXMediaSettings
++import NagramiXCore
+ import Display
+ import ComponentFlow
+ import SwiftSignalKit
+diff --git a/submodules/TelegramUI/Components/TelegramAccountAuxiliaryMethods/Sources/TelegramAccountAuxiliaryMethods.swift b/submodules/TelegramUI/Components/TelegramAccountAuxiliaryMethods/Sources/TelegramAccountAuxiliaryMethods.swift
+index e337475422f0a265e7cbac94689ae29d261a738c..9812643c4eef09e7341f2f2ea4e6e4282c904694 100644
+--- a/submodules/TelegramUI/Components/TelegramAccountAuxiliaryMethods/Sources/TelegramAccountAuxiliaryMethods.swift
++++ b/submodules/TelegramUI/Components/TelegramAccountAuxiliaryMethods/Sources/TelegramAccountAuxiliaryMethods.swift
+@@ -150,6 +150,9 @@ public func makeTelegramAccountAuxiliaryMethods(uploadInBackground: ((Postbox, M
+         }
+         return nil
+     }, fetchResourceMediaReferenceHash: { resource in
++        if let hash = NagramiXArchivedMediaCopy.uploadedReferenceHash(resource: resource) {
++            return .single(hash)
++        }
+         if let resource = resource as? VideoLibraryMediaResource {
+             return fetchVideoLibraryMediaResourceHash(resource: resource)
+         }

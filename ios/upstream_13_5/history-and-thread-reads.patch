@@ -1,0 +1,146 @@
+diff --git a/submodules/TelegramCore/Sources/State/AccountViewTracker.swift b/submodules/TelegramCore/Sources/State/AccountViewTracker.swift
+index 22a5128f21667ea9a35c5c69c454bab15b593e41..9baf04111f7f6bf8e2225d5ecc688b02c1bb2a12 100644
+--- a/submodules/TelegramCore/Sources/State/AccountViewTracker.swift
++++ b/submodules/TelegramCore/Sources/State/AccountViewTracker.swift
+@@ -1,4 +1,5 @@
+ import Foundation
++import NagramiXMediaSettings
+ import Postbox
+ import SwiftSignalKit
+ internal import TelegramApi
+@@ -852,7 +853,7 @@ public final class AccountViewTracker {
+                             guard let peer = transaction.getPeer(peerId), let inputPeer = apiInputPeer(peer) else {
+                                 return .complete()
+                             }
+-                            return account.network.request(Api.functions.messages.getMessagesViews(peer: inputPeer, id: messageIds.map { $0.id }, increment: .boolTrue))
++                            return account.network.request(Api.functions.messages.getMessagesViews(peer: inputPeer, id: messageIds.map { $0.id }, increment: NagramiXPrivacySettings.current.hidesMessageReads ? .boolFalse : .boolTrue))
+                             |> map(Optional.init)
+                             |> `catch` { _ -> Signal<Api.messages.MessageViews?, NoError> in
+                                 return .single(nil)
+diff --git a/submodules/TelegramCore/Sources/State/PendingThreadReads.swift b/submodules/TelegramCore/Sources/State/PendingThreadReads.swift
+index 645c51d3f5e5c577884bd3a32d8c19fc87c98253..2d8ee5413da49792f1f3884d4c69f4ce77e81862 100644
+--- a/submodules/TelegramCore/Sources/State/PendingThreadReads.swift
++++ b/submodules/TelegramCore/Sources/State/PendingThreadReads.swift
+@@ -1,4 +1,5 @@
+ import Foundation
++import NagramiXMediaSettings
+ import Postbox
+ import SwiftSignalKit
+ internal import TelegramApi
+@@ -31,6 +32,22 @@ private func pendingThreadReadItems(_ entry: PreferencesEntry?) -> [PendingThrea
+     return entry?.get(PendingThreadReads.self)?.items ?? []
+ }
+ 
++func nagramiXRecordPrivateThreadRead(transaction: Transaction, peerId: PeerId, threadId: Int64,
++                                     index: MessageIndex, fromIdExclusive: Int32?, readCount: Int?) -> Bool {
++    guard let readCount, NagramiXGhostSettings.current.hidesMessageReads,
++          index.id.peerId == peerId, index.id.namespace == Namespaces.Message.Cloud,
++          !pendingThreadReadItems(transaction.getPreferencesEntry(key: PreferencesKeys.pendingThreadReads)).contains(where: {
++              $0.peerId == peerId.toInt64() && $0.threadId == threadId
++          }) else { return false }
++    let fromId = MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: fromIdExclusive ?? 0)
++    let lowerBound = transaction.getMessage(fromId)?.index ?? MessageIndex.lowerBound(peerId: peerId, namespace: Namespaces.Message.Cloud)
++    let affected = transaction.getMessagesWithThreadId(peerId: peerId, namespace: Namespaces.Message.Cloud,
++        threadId: threadId, from: index, includeFrom: true, to: lowerBound, limit: max(1, readCount + 1))
++        .filter { $0.id.id > (fromIdExclusive ?? 0) }
++    guard affected.count == readCount else { return false }
++    return nagramiXRecordPrivateRead(transaction: transaction, index: index, threadId: threadId, affectedIds: affected.map(\.id))
++}
++
+ /// Queues a read of `peerId`'s thread `threadId` up to `maxId`, keeping the highest mark queued for the thread. Pushed
+ /// by `managedThreadReadPushes`: `messages.readSavedHistory` for a monoforum (the thread is the sub-peer),
+ /// `messages.readDiscussion` otherwise.
+diff --git a/submodules/TelegramCore/Sources/State/Sync/StateReplay+ReadStates.swift b/submodules/TelegramCore/Sources/State/Sync/StateReplay+ReadStates.swift
+index f0fb1d560c3d4d35a09061b9909f1619bd030b9c..f25d07bc8635f16d40afd4a774a45441d9fd4da3 100644
+--- a/submodules/TelegramCore/Sources/State/Sync/StateReplay+ReadStates.swift
++++ b/submodules/TelegramCore/Sources/State/Sync/StateReplay+ReadStates.swift
+@@ -82,7 +82,10 @@ extension ReplayContext {
+                 if updatedStates[i].0 == namespace {
+                     switch updatedStates[i].1 {
+                         case let .idBased(currentMaxIncomingReadId, maxOutgoingReadId, maxKnownId, currentCount, markedUnread):
+-                            if localReadMarkIsAheadOfServer(localMaxIncomingReadId: currentMaxIncomingReadId, serverMaxIncomingReadId: maxIncomingReadId, serverCount: count, serverMarkedUnread: markedUnread) {
++                            let keepsPrivateMark = namespace == Namespaces.Message.Cloud
++                                && nagramiXPreservePrivateRead(transaction: transaction, peerId: peerId,
++                                    localMaxId: currentMaxIncomingReadId, serverMaxId: maxIncomingReadId)
++                            if keepsPrivateMark || localReadMarkIsAheadOfServer(localMaxIncomingReadId: currentMaxIncomingReadId, serverMaxIncomingReadId: maxIncomingReadId, serverCount: count, serverMarkedUnread: markedUnread) {
+                                 // The local mark, its count and its push are kept (R-2).
+                                 updatedStates[i].1 = .idBased(maxIncomingReadId: currentMaxIncomingReadId, maxOutgoingReadId: maxOutgoingReadId, maxKnownId: max(maxKnownId, maxIncomingReadId), count: currentCount, markedUnread: markedUnread)
+                                 keepsLocalMark = true
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/DeleteMessagesInteractively.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/DeleteMessagesInteractively.swift
+index e32a434f3e6bcbd30fe0d80479c30eb57ae5636a..97cd2678a180c9da1aca045911c6f4a78f490fe5 100644
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/DeleteMessagesInteractively.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/DeleteMessagesInteractively.swift
+@@ -117,6 +117,16 @@ func deleteMessagesInteractively(transaction: Transaction, stateManager: Account
+         }
+     }
+ 
++    // Partition after native album expansion, before creating cloud/secret operations.
++    // An archived ID is a local snapshot, not an available server message to revoke.
++    if let archive = NagramiXMessageArchive.forPostbox(postbox) {
++        let localIds = Set(messageIds.filter { archive.isLocallyDeletedMessage(id: $0.messageId) && transaction.getMessage($0.messageId) == nil }.map { $0.messageId })
++        if !localIds.isEmpty {
++            archive.removeLocal(messageIds: Array(localIds))
++            _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: Array(localIds))
++            messageIds.removeAll { localIds.contains($0.messageId) }
++        }
++    }
+     var uniqueIds: [Int64: PeerId] = [:]
+ 
+     for (peerAndThreadId, peerMessageIds) in messagesIdsGroupedByPeerId(messageIds) {
+@@ -171,7 +181,8 @@ func deleteMessagesInteractively(transaction: Transaction, stateManager: Account
+             }
+         }
+     }
+-    _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: messageIds.map(\.messageId))
++    NagramiXMessageArchive.forPostbox(postbox)?.removeLocal(messageIds: messageIds.map(\.messageId))
++    _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: messageIds.map(\.messageId), requestedByUser: true)
+     
+     stateManager?.notifyDeletedMessages(messageIds: messageIds.map(\.messageId))
+     
+@@ -186,7 +197,7 @@ func _internal_clearHistoryInRangeInteractively(postbox: Postbox, peerId: PeerId
+             cloudChatAddClearHistoryOperation(transaction: transaction, peerId: peerId, threadId: threadId, explicitTopMessageId: nil, minTimestamp: minTimestamp, maxTimestamp: maxTimestamp, type: CloudChatClearHistoryType(type))
+             if type == .scheduledMessages {
+             } else {
+-                _internal_clearHistoryInRange(transaction: transaction, mediaBox: postbox.mediaBox, peerId: peerId, threadId: threadId, minTimestamp: minTimestamp, maxTimestamp: maxTimestamp, namespaces: .not(Namespaces.Message.allNonRegular))
++                _internal_clearHistoryInRange(transaction: transaction, mediaBox: postbox.mediaBox, peerId: peerId, threadId: threadId, minTimestamp: minTimestamp, maxTimestamp: maxTimestamp, namespaces: .not(Namespaces.Message.allNonRegular), requestedByUser: true)
+             }
+         } else if peerId.namespace == Namespaces.Peer.SecretChat {
+             /*_internal_clearHistory(transaction: transaction, mediaBox: postbox.mediaBox, peerId: peerId, namespaces: .all)
+@@ -225,7 +236,7 @@ func _internal_clearHistoryInteractively(postbox: Postbox, peerId: PeerId, threa
+                     topIndex = topMessage.index
+                 }
+             
+-                _internal_clearHistory(transaction: transaction, mediaBox: postbox.mediaBox, peerId: peerId, threadId: threadId, namespaces: .not(Namespaces.Message.allNonRegular))
++                _internal_clearHistory(transaction: transaction, mediaBox: postbox.mediaBox, peerId: peerId, threadId: threadId, namespaces: .not(Namespaces.Message.allNonRegular), requestedByUser: true)
+                 if threadId == nil, let topIndex = topIndex, topIndex.id.id >= 1 {
+                     // The whole cleared range is recorded as recently deleted, as `removeMessagesInRange` records one
+                     // (the owner's ruling on M6b's P2): the clear removes only what is stored, and a fill in flight
+@@ -261,7 +272,7 @@ func _internal_clearHistoryInteractively(postbox: Postbox, peerId: PeerId, threa
+                 }
+             }
+         } else if peerId.namespace == Namespaces.Peer.SecretChat {
+-            _internal_clearHistory(transaction: transaction, mediaBox: postbox.mediaBox, peerId: peerId, threadId: nil, namespaces: .all)
++            _internal_clearHistory(transaction: transaction, mediaBox: postbox.mediaBox, peerId: peerId, threadId: nil, namespaces: .all, requestedByUser: true)
+             
+             if let state = transaction.getPeerChatState(peerId) as? SecretChatState {
+                 var layer: SecretChatLayer?
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/ReplyThreadHistory.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/ReplyThreadHistory.swift
+index c4251b94faf872d37f111c0c0e12d908a55dbd6b..c05ad6be1246850733ec0b4568ce475c09245b2f 100644
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/ReplyThreadHistory.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/ReplyThreadHistory.swift
+@@ -295,12 +295,13 @@ private class ReplyThreadHistoryContextImpl {
+                 }
+             }
+ 
++            let readCount = transaction.getThreadMessageCount(peerId: peerId, threadId: threadId, namespace: Namespaces.Message.Cloud, fromIdExclusive: fromIdExclusive, toIndex: toIndex)
+             let inputPeer = transaction.getPeer(messageIndex.id.peerId).flatMap(apiInputPeer)
+-            if inputPeer != nil {
++            if inputPeer != nil, !nagramiXRecordPrivateThreadRead(transaction: transaction, peerId: peerId,
++                threadId: threadId, index: messageIndex, fromIdExclusive: fromIdExclusive, readCount: readCount) {
+                 // Kept until the server has it (R-6): `managedThreadReadPushes` sends it, where this sent it once.
+                 addPendingThreadRead(transaction: transaction, peerId: peerId, threadId: threadId, maxId: messageIndex.id.id)
+             }
+-            let readCount = transaction.getThreadMessageCount(peerId: peerId, threadId: threadId, namespace: Namespaces.Message.Cloud, fromIdExclusive: fromIdExclusive, toIndex: toIndex)
+             let topMessageId = transaction.getMessagesWithThreadId(peerId: peerId, namespace: Namespaces.Message.Cloud, threadId: threadId, from: MessageIndex.upperBound(peerId: peerId, namespace: Namespaces.Message.Cloud), includeFrom: false, to: MessageIndex.lowerBound(peerId: peerId, namespace: Namespaces.Message.Cloud), limit: 1).first?.id
+             
+             return (inputPeer, subPeerId, topMessageId, readCount)

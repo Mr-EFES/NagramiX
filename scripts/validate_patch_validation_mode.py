@@ -18,8 +18,19 @@ def check_workers(text):
     build = text.split('\n  build:\n', 1)[1].split('\n  release:\n', 1)[0]
     assert '    needs: [preflight, source_checks]\n' in build
     assert 'continue-on-error:' not in checks + build
-    assert '        run: *base_overlay' in build
-    assert build.index('apply_source_prefix.py --source Telegram-iOS --all') < build.index('validate_late_source_stages.py --source') < build.index('--configuration=release_arm64')
+    apply = build.index('python3 ios/apply_telegram_13_5.py --source Telegram-iOS')
+    compile_device = build.index('--configuration=release_arm64')
+    expected_checks = (
+        'validate_custom_member_references.py', 'validate_native_string_references.py',
+        'validate_localization_standard.py', 'validate_telegram_13_5_editors.py',
+        'validate_telegram_13_5_interface.py', 'validate_telegram_13_5_archive.py',
+        'validate_telegram_13_5_media.py', 'PostboxImportCheck.py',
+    )
+    for name in expected_checks:
+        assert apply < build.index(name) < compile_device, name
+    assert '--final-upstream-13-5' in build[apply:compile_device]
+    assert 'echo "ref=$TELEGRAM_IOS_REF"' in build
+    assert 'ios/apply_overlay.py' not in build and 'apply_source_prefix.py' not in build
     assert 'run: &base_overlay |' in checks and 'ios/apply_overlay.py' in checks
     assert 'FIRST_STAGE: ${{ matrix.checkpoint }}' in checks
     assert 'apply_source_prefix.py --source Telegram-iOS --before "$FIRST_STAGE"' in checks
@@ -33,7 +44,7 @@ def check_workers(text):
         stages = re.findall(r'from (\w+) import apply_\1;', body)
         assert stages and (name == 'foundation' or name == stages[0])
         sequence.extend(stages)
-    assert tuple(sequence) == STAGES, 'The parallel checks and SDK must apply the same ordered stages'
+    assert tuple(sequence) == STAGES, 'The historical checks must apply every stage in order'
     return matrix
 
 

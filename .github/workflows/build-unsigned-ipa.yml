@@ -87,13 +87,14 @@ jobs:
         run: python3 scripts/check_upstreams.py --platform ios --require-current
 
       - &upstream
-        name: Загрузить закреплённую ссылку upstream
+        name: Загрузить закреплённую базу исторических проверок
         id: upstream
         shell: bash
         run: |
           cat ios/upstream.env >> "$GITHUB_ENV"
           source ios/upstream.env
-          echo "ref=$TELEGRAM_IOS_REF" >> "$GITHUB_OUTPUT"
+          echo "ref=$TELEGRAM_IOS_VALIDATION_REF" >> "$GITHUB_OUTPUT"
+          echo "version=$TELEGRAM_IOS_VALIDATION_VERSION" >> "$GITHUB_OUTPUT"
           echo "legacy_ref=$TELEGRAM_IOS_LEGACY_REF" >> "$GITHUB_OUTPUT"
 
       - &credentials
@@ -114,16 +115,18 @@ jobs:
           fetch-depth: 1
 
       - &dependencies
-        name: Получить закреплённые зависимости Telegram13.2
+        name: Получить закреплённые зависимости Telegram-iOS
         run: python3 scripts/fetch_upstream_submodules.py --source Telegram-iOS --provenance "$RUNNER_TEMP/nagramix-dependencies.txt"
 
       - &upstream_version
         name: Проверить ожидаемую версию upstream
+        env:
+          EXPECTED_TELEGRAM_VERSION: ${{ steps.upstream.outputs.version }}
         shell: bash
         run: |
           actual="$(python3 -c 'import json; print(json.load(open("Telegram-iOS/versions.json"))["app"])')"
-          test "$actual" = "$TELEGRAM_IOS_VERSION" || {
-            echo "Pinned ref reports Telegram $actual, expected $TELEGRAM_IOS_VERSION"
+          test "$actual" = "$EXPECTED_TELEGRAM_VERSION" || {
+            echo "Pinned ref reports Telegram $actual, expected $EXPECTED_TELEGRAM_VERSION"
             exit 1
           }
 
@@ -842,6 +845,11 @@ jobs:
           python3 scripts/validate_attachment_edit_identity.py --source Telegram-iOS --swiftc "$(xcrun --find swiftc)"
           PYTHONPATH=ios python3 -c 'from pathlib import Path; from edit_callback_capture import apply_edit_callback_capture; apply_edit_callback_capture(Path("Telegram-iOS").resolve(), Path("ios").resolve())'
           python3 scripts/validate_edit_callback_capture.py --source Telegram-iOS --swiftc "$(xcrun --find swiftc)"
+          python3 scripts/validate_late_source_stages.py --source Telegram-iOS --report "$RUNNER_TEMP/late-source-stages.json"
+          python3 scripts/validate_custom_member_references.py --source Telegram-iOS
+          python3 scripts/validate_upstream_13_2_release.py --source Telegram-iOS --swiftc "$(xcrun --find swiftc)"
+          python3 scripts/validate_localization_standard.py --source Telegram-iOS --swiftc "$(xcrun --find swiftc)" --final-upstream-13-2
+          python3 Telegram-iOS/build-system/Make/PostboxImportCheck.py Telegram-iOS
 
   build:
     needs: [preflight, source_checks]
@@ -862,31 +870,44 @@ jobs:
           rm -rf -- "$BAZEL_CACHE"
           mkdir -p "$BAZEL_CACHE"
 
-      - *upstream
+      - name: Загрузить закреплённую базу выпуска
+        id: upstream
+        shell: bash
+        run: |
+          cat ios/upstream.env >> "$GITHUB_ENV"
+          source ios/upstream.env
+          echo "ref=$TELEGRAM_IOS_REF" >> "$GITHUB_OUTPUT"
+          echo "version=$TELEGRAM_IOS_VERSION" >> "$GITHUB_OUTPUT"
+
       - *credentials
       - *telegram
       - *dependencies
       - *upstream_version
-      - *legacy
       - *xcode
       - *node
       - *native_inputs
       - *metal
 
-      - name: Подготовить overlay для компиляции
+      - name: Применить NagramiX к Telegram iOS 13.5
         shell: bash
-        run: *base_overlay
+        run: |
+          python3 ios/apply_telegram_13_5.py --source Telegram-iOS \
+            --configuration "$RUNNER_TEMP/nagramix-configuration.json"
 
       - name: Проверить итоговые исходники SDK
         shell: bash
         run: |
           export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
           export MACOSX_DEPLOYMENT_TARGET=13.0
-          python3 scripts/apply_source_prefix.py --source Telegram-iOS --all
-          python3 scripts/validate_late_source_stages.py --source Telegram-iOS --report "$RUNNER_TEMP/late-source-stages.json"
+          swiftc="$(xcrun --find swiftc)"
           python3 scripts/validate_custom_member_references.py --source Telegram-iOS
-          python3 scripts/validate_upstream_13_2_release.py --source Telegram-iOS --swiftc "$(xcrun --find swiftc)"
-          python3 scripts/validate_localization_standard.py --source Telegram-iOS --swiftc "$(xcrun --find swiftc)" --final-upstream-13-2
+          python3 scripts/validate_native_string_references.py --source Telegram-iOS --swiftc "$swiftc"
+          python3 scripts/validate_localization_standard.py --source Telegram-iOS --swiftc "$swiftc" --final-upstream-13-5
+          python3 scripts/validate_telegram_13_5_editors.py --source Telegram-iOS --swiftc "$swiftc"
+          python3 scripts/validate_telegram_13_5_interface.py --source Telegram-iOS --swiftc "$swiftc"
+          python3 scripts/validate_telegram_13_5_archive.py --source Telegram-iOS --swiftc "$swiftc"
+          python3 scripts/validate_telegram_13_5_media.py --source Telegram-iOS --swiftc "$swiftc"
+          python3 scripts/validate_profile_expansion_labels.py --native-13-5 Telegram-iOS --swiftc "$swiftc"
           python3 Telegram-iOS/build-system/Make/PostboxImportCheck.py Telegram-iOS
 
       - name: Восстановить кеш Bazel
