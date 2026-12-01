@@ -3,6 +3,7 @@
 import argparse
 import json
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 
@@ -17,6 +18,21 @@ NATIVE_FILES = (
     'submodules/TelegramCore/Sources/State/ManagedSecretChatOutgoingOperations.swift',
 )
 ENGINE = 'submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift'
+NATIVE_PLAYERS = (
+    'submodules/MediaPlayer/Sources/MediaPlayerNode.swift',
+    'submodules/TelegramUniversalVideoContent/Sources/NativeVideoContent.swift',
+    'submodules/TelegramUniversalVideoContent/Sources/HLSVideoNativeContentNode.swift',
+    'submodules/TelegramUI/Components/Chat/ChatMessageInteractiveMediaNode/Sources/ChatMessageInteractiveMediaNode.swift',
+    'submodules/TelegramUI/Sources/ChatPinnedMessageTitlePanelNode.swift',
+    'submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift',
+)
+
+
+def capture_checks(source):
+    statements = re.findall(r'(?m)^\s*(.*(?:setLayerDisableScreenshots\(|\.preventsCapture\s*=|\.captureProtected\s*=).*)$', source)
+    arguments = re.findall(r'\bcaptureProtected:\s*([\w.]+)(?=[,)])', source)
+    conditions = re.findall(r'(?m)^\s*(if .*\bcaptureProtected\b.*)\s*\{', source)
+    return statements, arguments, conditions
 
 
 def validate(source, swiftc):
@@ -30,6 +46,11 @@ def validate(source, swiftc):
         else:
             assert candidate == native, path
 
+    for path in NATIVE_PLAYERS:
+        native = subprocess.check_output(['git', '-C', source, 'show', f'{pin}:{path}'], text=True)
+        candidate = (source / path).read_text()
+        assert capture_checks(candidate) == capture_checks(native), path
+
     settings = source / 'submodules/NagramiXMediaSettings/Sources'
     suite = ROOT / 'scripts/tests/NagramiXNativeCaptureSettings.swift'
     tab_settings = (source / 'submodules/NagramiXCore/Sources/NagramiXTabSettings.swift').read_text()
@@ -40,7 +61,7 @@ def validate(source, swiftc):
     with tempfile.TemporaryDirectory(prefix='nagramix-native-capture-') as tmp:
         for result in execute(swiftc, Path(tmp), 'NativeCaptureSettings', test_source):
             print(result['mode'], result['output'])
-    print('Verified the native view-once viewer and screenshot producer, queue and engine paths')
+    print('Verified the native view-once viewer, screenshot reporting and playback capture protection')
 
 
 if __name__ == '__main__':

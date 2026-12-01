@@ -13,12 +13,14 @@ import subprocess
 import zipfile
 from pathlib import Path
 
+from fetch_upstream_submodules import PIN_135, load_plan, provenance_lines
 from release_version import is_release_version, parse_release_version
 
 ROOT = Path(__file__).resolve().parents[1]
 PUBLISHED_100_SOURCE = '4b839e78591eecd5349bfbc347aa8c61f351267a'
 PUBLISHED_102_SOURCE = 'b36792851f531b834380384d66d2ef27e7415ee9'
 PROXY_TIMEOUT_TITLE = 'NagramiX.Network.Proxy.Timeout.Title'
+RETIRED_135_SETTINGS = set(json.loads((ROOT / 'ios/upstream_13_5/retired-settings.json').read_text()))
 
 
 def require(condition: bool, message: str) -> None:
@@ -26,7 +28,7 @@ def require(condition: bool, message: str) -> None:
         raise SystemExit(message)
 
 
-def expected_nagramix_catalogs(version: str | None = None, *, source_commit: str | None = None, include_revision_actions: bool = True, include_bulk_reads: bool | None = None) -> dict[str, dict[str, str]]:
+def expected_nagramix_catalogs(version: str | None = None, *, source_commit: str | None = None, include_revision_actions: bool = True, include_bulk_reads: bool | None = None, upstream_pin: str | None = None) -> dict[str, dict[str, str]]:
     """Получить точные каталоги нужного выпуска, сохраняя контракты старых IPA."""
     plan = json.loads((ROOT / 'ios/vosk_model_naming_patches.json').read_text())
     labels = json.loads((ROOT / 'ios/vosk_model_naming/labels.json').read_text())
@@ -406,13 +408,18 @@ def expected_nagramix_catalogs(version: str | None = None, *, source_commit: str
             require(current.keys() - previous.keys() == keys and previous.items() <= current.items()
                     and all(current[key].strip() for key in keys), 'Неверные строки массового прочтения: ' + code)
             catalogs[code] = current
+    if upstream_pin == PIN_135:
+        for code, values in catalogs.items():
+            require(RETIRED_135_SETTINGS <= values.keys(), 'Неверный исходный каталог Telegram 13.5: ' + code)
+            for key in RETIRED_135_SETTINGS:
+                del values[key]
     return catalogs
 
 
 def validate_settings_localizations(archive: zipfile.ZipFile, prefix: str, version: str | None = None,
-                                    *, source_commit: str | None = None) -> int:
+                                    *, source_commit: str | None = None, upstream_pin: str | None = None) -> int:
     """Проверить точные переводы текущего выпуска и прежний контракт пакетов."""
-    catalogs = expected_nagramix_catalogs(version, source_commit=source_commit)
+    catalogs = expected_nagramix_catalogs(version, source_commit=source_commit, upstream_pin=upstream_pin)
     resource_root = prefix + 'Frameworks/TelegramUIFramework.framework/NagramiXLocalization.bundle/'
     names = archive.namelist()
     if version is not None and parse_release_version(version) >= (0, 9, 0):
@@ -543,6 +550,12 @@ def validate_onboarding_resources(archive: zipfile.ZipFile, prefix: str, russian
     return len(manifest)
 
 
+def source_file(commit: str, path: str) -> bytes:
+    result = subprocess.run(['git', 'show', f'{commit}:{path}'], cwd=ROOT, capture_output=True)
+    require(result.returncode == 0, f'Отсутствует {path} в коммите {commit}')
+    return result.stdout
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ipa", required=True, type=Path)
@@ -563,26 +576,25 @@ def main() -> None:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
     require(digest == matches[0], "Контрольная сумма IPA не совпадает")
 
-    pin = next(line.split("=", 1)[1] for line in (ROOT / "ios/upstream.env").read_text().splitlines() if line.startswith("TELEGRAM_IOS_REF="))
-    provenance = set(args.provenance.read_text().splitlines())
+    require(re.fullmatch(r"[0-9a-f]{40}", args.source_commit) is not None, "Неверный SHA исходного коммита")
+    upstream = source_file(args.source_commit, 'ios/upstream.env').decode()
+    pins = re.findall(r'^TELEGRAM_IOS_REF=([0-9a-f]{40})$', upstream, re.M)
+    require(len(pins) == 1, 'Неверный TELEGRAM_IOS_REF в исходниках сборки')
+    pin = pins[0]
+    provenance = args.provenance.read_text().splitlines()
     for expected in (
         f"NagramiX version: {args.version}",
         f"NagramiX commit: {args.source_commit}",
         f"Telegram-iOS commit: {pin}",
     ):
-        require(expected in provenance, f"Не совпадает происхождение сборки: {expected}")
+        prefix = expected.split(':', 1)[0] + ':'
+        require([line for line in provenance if line.startswith(prefix)] == [expected],
+                f"Не совпадает происхождение сборки: {expected}")
     if version_parts >= (0, 8, 9):
-        from fetch_upstream_submodules import load_plan, provenance_lines
-        for expected in provenance_lines(load_plan()):
-            require(expected in provenance, 'Не указана точная замена зависимости Telegram13.2')
+        overrides = [line for line in provenance if line.startswith('Dependency override:')]
+        require(overrides == provenance_lines(load_plan(pin)), 'Не совпадает набор замен зависимостей Telegram-iOS')
 
-    require(re.fullmatch(r"[0-9a-f]{40}", args.source_commit) is not None, "Неверный SHA исходного коммита")
-    config = subprocess.run(
-        ["git", "show", f"{args.source_commit}:ios/configuration.template.json"],
-        cwd=ROOT, capture_output=True, check=False,
-    )
-    require(config.returncode == 0, "Не найдена конфигурация приложения для коммита " + args.source_commit)
-    expected_bundle_id = json.loads(config.stdout)["bundle_id"]
+    expected_bundle_id = json.loads(source_file(args.source_commit, 'ios/configuration.template.json'))['bundle_id']
 
     prefix = "Payload/NagramiX.app/"
     with zipfile.ZipFile(args.ipa) as archive:
@@ -624,6 +636,8 @@ def main() -> None:
 
         custom = plistlib.loads(archive.read(prefix + "Frameworks/TelegramUIFramework.framework/NagramiXLocalization.bundle/ru.lproj/Localizable.strings"))
         custom_keys = {json.loads('"' + key + '"') for key in re.findall(r'^"((?:[^"\\]|\\.)*)"\s*=', (ROOT / "ios/Sources/NagramiXCore/Resources/ru.lproj/Localizable.strings").read_text(), re.MULTILINE)}
+        if pin == PIN_135:
+            custom_keys -= RETIRED_135_SETTINGS
         require(custom_keys.issubset(custom), "В RU ресурсе NagramiX отсутствуют ключи")
         require(custom.get("NagramiX.Profiles.MutualContact") == "Взаимный контакт", "Нет русской метки взаимного контакта")
         if version_parts >= (0, 6, 7):
@@ -661,7 +675,7 @@ def main() -> None:
                 require(bool(packed.get("NagramiX.Icon.ChangeFailed")), f"Нет сообщения об отказе смены иконки: {language}")
 
         if version_parts >= (0, 8, 6):
-            language_count = validate_settings_localizations(archive, prefix, args.version, source_commit=args.source_commit)
+            language_count = validate_settings_localizations(archive, prefix, args.version, source_commit=args.source_commit, upstream_pin=pin)
             key_count = len(custom)
             print(f"Переводы IPA проверены: {language_count} языков, по {key_count} ключей настроек/debug")
 

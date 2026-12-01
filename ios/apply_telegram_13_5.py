@@ -6,18 +6,14 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
-from apply_overlay import generate_app_icons
+from apply_overlay import build_configuration, generate_app_icons
 
 OVERLAY = Path(__file__).resolve().parent
 PORT = OVERLAY / 'upstream_13_5'
 PATCHES = ('mtproto-socket-streams.patch', 'editor-attachments.patch', 'client-components.patch',
            'branding-network.patch', 'chat-editor-integration.patch', 'interface-integration.patch',
-           'contacts-playback.patch', 'ordinary-archive.patch')
-RETIRED_SETTING_LABELS = {
-    b'NagramiX.Settings.Messages.Temporary', b'NagramiX.Settings.Messages.TemporaryInfo',
-    b'NagramiX.Settings.Messages.ReplayViewOnce', b'NagramiX.Privacy.screenshotBypass',
-    b'NagramiX.Privacy.screenshotBypass.Search',
-}
+           'contacts-playback.patch', 'ordinary-archive.patch', 'chat-history-playback.patch')
+RETIRED_SETTING_LABELS = {key.encode() for key in json.loads((PORT / 'retired-settings.json').read_text())}
 
 
 def settings_catalog(data):
@@ -92,4 +88,18 @@ def apply(source):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', required=True, type=Path)
-    apply(parser.parse_args().source)
+    parser.add_argument('--configuration', type=Path)
+    args = parser.parse_args()
+    configuration = build_configuration() if args.configuration else None
+    apply(args.source)
+    if args.configuration:
+        args.configuration.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=args.configuration.parent,
+                                         delete=False) as output:
+            temporary = Path(output.name)
+            try:
+                output.write(json.dumps(configuration, indent=2) + '\n')
+                output.close()
+                temporary.replace(args.configuration)
+            finally:
+                temporary.unlink(missing_ok=True)

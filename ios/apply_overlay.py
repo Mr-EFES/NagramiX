@@ -154,6 +154,19 @@ def generate_app_icons(source: Path) -> None:
             resize_icon(source_icon, destination / f"{icon_name}{suffix}", size)
 
 
+def build_configuration() -> dict:
+    api_id = os.environ.get("TELEGRAM_API_ID", "")
+    api_hash = os.environ.get("TELEGRAM_API_HASH", "")
+    if not api_id.isdigit() or not api_hash:
+        raise SystemExit("TELEGRAM_API_ID and TELEGRAM_API_HASH must be configured")
+
+    template = Path(__file__).with_name("configuration.template.json")
+    configuration = json.loads(template.read_text(encoding="utf-8"))
+    configuration["api_id"] = api_id
+    configuration["api_hash"] = api_hash
+    return configuration
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", type=Path, required=True)
@@ -524,15 +537,7 @@ def main() -> None:
     apply_pip_playback_commands(source, Path(__file__).resolve().parent)
     # Системный PiP: экспериментальный hybrid_pip больше не включается в приложение.
 
-    api_id = os.environ.get("TELEGRAM_API_ID", "")
-    api_hash = os.environ.get("TELEGRAM_API_HASH", "")
-    if not api_id.isdigit() or not api_hash:
-        raise SystemExit("TELEGRAM_API_ID and TELEGRAM_API_HASH must be configured")
-
-    template = Path(__file__).with_name("configuration.template.json")
-    configuration = json.loads(template.read_text(encoding="utf-8"))
-    configuration["api_id"] = api_id
-    configuration["api_hash"] = api_hash
+    configuration = build_configuration()
     args.configuration.parent.mkdir(parents=True, exist_ok=True)
     args.configuration.write_text(json.dumps(configuration, indent=2) + "\n", encoding="utf-8")
 

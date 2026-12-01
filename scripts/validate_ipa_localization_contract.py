@@ -11,7 +11,8 @@ import zipfile
 
 from validate_app_language_localization import strings
 from validate_unsigned_ipa import (
-    PROXY_TIMEOUT_TITLE, PUBLISHED_100_SOURCE, expected_nagramix_catalogs, validate_settings_localizations,
+    PIN_135, PROXY_TIMEOUT_TITLE, PUBLISHED_100_SOURCE, RETIRED_135_SETTINGS,
+    expected_nagramix_catalogs, validate_settings_localizations,
 )
 from late_source_stages import LATE_SOURCE_STAGES
 from release_version import parse_release_version
@@ -427,6 +428,14 @@ class CatalogTests(unittest.TestCase):
         version = json.loads((ROOT / 'product/features/registry.json').read_text())['release']
         self.assertEqual(expected_nagramix_catalogs(version), self.bulk_catalogs)
         self.assertEqual(expected_nagramix_catalogs('1.0.5', source_commit='d00aee310a1a4043fdc774374eb2ca80e459ae65'), self.history_catalogs)
+
+    def test_135_requires_all_catalogs_with_only_the_retired_settings_removed(self):
+        expected = {code: {key: value for key, value in values.items() if key not in RETIRED_135_SETTINGS}
+                    for code, values in self.bulk_catalogs.items()}
+        with self.archive(expected) as archive:
+            self.assertEqual(validate_settings_localizations(archive, PREFIX, '1.0.8', upstream_pin=PIN_135), 71)
+        with self.archive(self.bulk_catalogs) as archive, self.assertRaises(SystemExit):
+            validate_settings_localizations(archive, PREFIX, '1.0.8', upstream_pin=PIN_135)
 
     def test_short_and_patch_versions_keep_complete_catalog_contract(self):
         for version in ['1.0','1.0.1','1.1','1.1.9','1.2']:
