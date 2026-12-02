@@ -404,6 +404,8 @@ def telegram_13_5_catalog_contract(source):
     from validate_unsigned_ipa import expected_nagramix_catalogs
 
     version = json.loads((ROOT / 'product/features/registry.json').read_text())['release']
+    from validate_debug_localization import validate_native
+    validate_native(source)
     expected = expected_nagramix_catalogs(version, upstream_pin=PIN_135)
     languages, keys = catalog_contract(source, set(expected))
     if languages != len(expected):

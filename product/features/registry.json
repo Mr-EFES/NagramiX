@@ -758,11 +758,11 @@
     },
     {
       "id": "app_language_localization",
-      "title": "Единый язык настроек NagramiX и debug-меню для всех71 языков",
+      "title": "Настройки и меню отладки Telegram 13.5 на выбранном языке приложения (71 язык)",
       "specification": "specified",
       "ios": {
         "implementation": "implemented",
-        "compile": "compile_passed",
+        "compile": "compile_pending",
         "device": "device_pending"
       }
     },

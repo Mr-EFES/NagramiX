@@ -114,6 +114,58 @@ def strings(path):
     return dict(decoded)
 
 
+def validate_native(source):
+    """Check the rendered debug module, including strings in interpolated expressions."""
+    from localization_literals import canonical, literals
+    root = Path(__file__).resolve().parents[1]
+    labels = json.loads((root / "ios/upstream_13_5/debug-localization.json").read_text())
+    catalogs = {p.parent.stem: strings(p) for p in
+                (source / "submodules/NagramiXCore/Resources").glob("*.lproj/Localizable.strings")}
+    codes = {row["code"] for row in json.loads((root / "ios/app_language_localization/languages.json").read_text())["languages"]}
+    if catalogs.keys() != codes:
+        raise ValueError("Incomplete set of debug languages")
+    # Only protocol IDs, filenames, technical model names and diagnostic data.
+    technical = {
+        "DebugController.swift": {"QuickJS", "JSC", "bot", "debug-widget-wallet", "debug-widget-wallet:0",
+            "EQCD39VS5jcptHL8vMjEXrzGaRcCVYto7HUn4bpAOg8xqB2N", "Dictation-Audio-%1$@.zip",
+            "Dictation-Audio-iOS.zip", "sync-recording.json"},
+        "SimPlanStatusCheck.swift": {"CTRadioAccessTechnology", "SimPlanCheck", "title", "text", "input"},
+        "SpeechModelsDebugController.swift": {"%1$@ v%2$@"},
+        "WidgetDebugPosts.swift": {"/%1$@.bundle", "WidgetConformance", "channel.json", "auto", ".html",
+            '"surface":"profile"', "WidgetStress", "WidgetGames"},
+    }
+    used = set()
+    def check(text, name):
+        for start, end, parts in literals(text):
+            key = canonical(parts)
+            if text[:start].endswith((".nagramiXDebugLocalized(", "localize(")):
+                if all(kind == "text" for kind, _ in parts):
+                    used.add(key)
+            elif any(kind == "text" and re.search("[A-Za-zА-Яа-яЁё]", value) for kind, value in parts):
+                if text[start+1:end-1] not in REVIEWED_RAW.get(name, ()) and key not in technical.get(name, ()):
+                    raise ValueError(f"Untranslated debug text in {name}: {key}")
+            for kind, value in parts:
+                if kind == "arg":
+                    check(value, name)
+    folder = source / "submodules/DebugSettingsUI/Sources"
+    for path in sorted(folder.glob("*.swift")):
+        check(path.read_text(), path.name)
+    controller = (folder / "DebugController.swift").read_text()
+    for var in ("option.title", "value.debugTitle", "mode.debugTitle"):
+        if f"nagramiXDebugLocalized({var})" not in controller:
+            raise ValueError(f"Missing translated debug option: {var}")
+    if "title: mode.debugTitle" in controller or labels.keys() - used:
+        raise ValueError("Some debug translations are disconnected from their display sites")
+    fmt = re.compile(r"%(?:[1-9][0-9]*\$)?(?:\.\d+)?[@dfisu]|%%|%")
+    for label in used:
+        key = "NagramiX.Debug." + label
+        for code, catalog in catalogs.items():
+            value = catalog.get(key)
+            if not value or sorted(fmt.findall(label)) != sorted(fmt.findall(value)):
+                raise ValueError(f"Missing or invalid debug translation: {code} {label}")
+    print(f"Checked debug UI for Telegram 13.5: {len(used)} labels in {len(codes)} languages")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", type=Path, required=True)
