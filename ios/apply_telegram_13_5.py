@@ -20,7 +20,7 @@ PATCHES = ('mtproto-socket-streams.patch', 'editor-attachments.patch', 'client-c
            'remaining-interface.patch', 'recording-and-onboarding.patch', 'crash-report-consent.patch',
            'history-and-thread-reads.patch', 'archive-selection.patch', 'legacy-photo-resolution.patch',
            'sdk-compile-compatibility.patch', 'sdk-module-compatibility.patch',
-           'sdk-story-transcription.patch')
+           'sdk-story-transcription.patch', 'settings-tab-account.patch')
 RETIRED_SETTING_LABELS = {key.encode() for key in json.loads((PORT / 'retired-settings.json').read_text())}
 
 

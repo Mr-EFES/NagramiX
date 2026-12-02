@@ -9,6 +9,24 @@ from validate_local_copy_delivery import execute
 from validate_quick_format import block
 
 
+def settings_account_test(source):
+    interfaces = (source / 'submodules/AccountContext/Sources/ChatController.swift').read_text()
+    assert 'openAddAccount' not in block(interfaces, 'public protocol PeerInfoScreen:')
+    settings_tab = block(interfaces, 'public protocol SettingsTabScreen:')
+    requirement = next(line for line in settings_tab.splitlines() if 'func openAddAccount(' in line)
+    screens = source / 'submodules/TelegramUI/Components/PeerInfo'
+    legacy = (screens / 'PeerInfoScreen/Sources/PeerInfoScreen.swift').read_text()
+    modern = (screens / 'ProfileScreen/Sources/Settings/SettingsScreen.swift').read_text()
+    search = (source / 'submodules/SettingsUI/Sources/Search/SettingsSearchableItems.swift').read_text()
+    entry = block(search, 'if canAddAccount {')
+    routing = block(entry, 'if let settingsScreen = rootController.getSettingsController()')
+    test = (Path(__file__).with_name('tests') / 'NagramiXSettingsAccountRoute.swift').read_text()
+    return (test.replace('// SETTINGS_REQUIREMENT', requirement)
+            .replace('// LEGACY_HANDLER', block(legacy, 'public func openAddAccount()'))
+            .replace('// MODERN_HANDLER', block(modern, 'public func openAddAccount()'))
+            .replace('// SEARCH_ROUTE', routing))
+
+
 def validate(source, swiftc):
     audio = (source / 'submodules/TelegramAudio/Sources/ManagedAudioSession.swift').read_text()
     setup = block(audio, 'private func setup(type: ManagedAudioSessionType,')
@@ -55,6 +73,8 @@ def validate(source, swiftc):
         for result in execute(swiftc, Path(name), 'CrashExport', report_test):
             print(result['mode'], result['output'])
         for result in execute(swiftc, Path(name), 'StoryFileCompatibility', test):
+            print(result['mode'], result['output'])
+        for result in execute(swiftc, Path(name), 'SettingsAccountRoute', settings_account_test(source)):
             print(result['mode'], result['output'])
 
 
