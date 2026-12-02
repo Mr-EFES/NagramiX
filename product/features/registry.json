@@ -22,7 +22,7 @@
       "specification": "specified",
       "ios": {
         "implementation": "implemented",
-        "compile": "compile_pending",
+        "compile": "compile_passed",
         "device": "device_pending"
       }
     },
@@ -78,17 +78,17 @@
     },
     {
       "id": "deleted_messages",
-      "title": "Локальный архив входящих и исходящих удалённых сообщений и файлов",
+      "title": "Локальный архив удалённых обычных сообщений и файлов",
       "specification": "specified",
       "ios": {
         "implementation": "implemented",
-        "compile": "compile_pending",
+        "compile": "compile_passed",
         "device": "device_pending"
       }
     },
     {
       "id": "temporary_messages",
-      "title": "Локальный архив входящих и исходящих временных и одноразовых вложений",
+      "title": "Штатный таймер и однократный просмотр входящих временных вложений",
       "specification": "specified",
       "ios": {
         "implementation": "implemented",
@@ -102,7 +102,7 @@
       "specification": "specified",
       "ios": {
         "implementation": "implemented",
-        "compile": "compile_pending",
+        "compile": "compile_passed",
         "device": "device_pending"
       }
     },
@@ -122,7 +122,7 @@
       "specification": "specified",
       "ios": {
         "implementation": "implemented",
-        "compile": "compile_pending",
+        "compile": "compile_passed",
         "device": "device_pending"
       }
     },
@@ -182,7 +182,7 @@
       "specification": "specified",
       "ios": {
         "implementation": "implemented",
-        "compile": "compile_pending",
+        "compile": "compile_passed",
         "device": "device_pending"
       }
     },
@@ -202,7 +202,7 @@
       "specification": "specified",
       "ios": {
         "implementation": "implemented",
-        "compile": "compile_pending",
+        "compile": "compile_passed",
         "device": "device_pending"
       }
     },
@@ -262,7 +262,7 @@
       "specification": "specified",
       "ios": {
         "implementation": "implemented",
-        "compile": "compile_pending",
+        "compile": "compile_passed",
         "device": "device_pending"
       }
     },
@@ -272,7 +272,7 @@
       "specification": "specified",
       "ios": {
         "implementation": "implemented",
-        "compile": "compile_pending",
+        "compile": "compile_passed",
         "device": "device_pending"
       }
     },
@@ -382,7 +382,7 @@
       "specification": "specified",
       "ios": {
         "implementation": "implemented",
-        "compile": "compile_pending",
+        "compile": "compile_passed",
         "device": "device_pending"
       }
     },
@@ -432,7 +432,7 @@
       "specification": "specified",
       "ios": {
         "implementation": "implemented",
-        "compile": "compile_pending",
+        "compile": "compile_passed",
         "device": "device_pending"
       }
     },
@@ -468,7 +468,7 @@
     },
     {
       "id": "archived_media_save",
-      "title": "Сохранение удалённых голосовых и кружков",
+      "title": "Сохранение голосовых и кружков из архива обычных сообщений",
       "specification": "specified",
       "ios": {
         "implementation": "implemented",
@@ -552,7 +552,7 @@
       "specification": "specified",
       "ios": {
         "implementation": "implemented",
-        "compile": "compile_pending",
+        "compile": "compile_passed",
         "device": "device_pending"
       }
     },
@@ -562,7 +562,7 @@
       "specification": "specified",
       "ios": {
         "implementation": "implemented",
-        "compile": "compile_pending",
+        "compile": "compile_passed",
         "device": "device_pending"
       }
     },
@@ -582,7 +582,7 @@
       "specification": "specified",
       "ios": {
         "implementation": "implemented",
-        "compile": "compile_pending",
+        "compile": "compile_passed",
         "device": "device_pending"
       }
     },
@@ -592,13 +592,13 @@
       "specification": "specified",
       "ios": {
         "implementation": "implemented",
-        "compile": "compile_pending",
+        "compile": "compile_passed",
         "device": "device_pending"
       }
     },
     {
       "id": "screenshot_bypass",
-      "title": "Свободный контент: доступные боты, каналы и сообщения без заглушки устройства, скриншоты и запись разрешённых медиа",
+      "title": "Штатная защита экрана и уведомления о захвате для входящих одноразовых медиа",
       "specification": "specified",
       "ios": {
         "implementation": "implemented",
@@ -608,7 +608,7 @@
     },
     {
       "id": "protected_content_copy",
-      "title": "Пересылка, рассылка и сохранение доступных защищённых сообщений копиями",
+      "title": "Пересылка и рассылка копий обычных сообщений с учётом защиты Telegram",
       "specification": "specified",
       "ios": {
         "implementation": "implemented",
@@ -642,7 +642,7 @@
       "specification": "specified",
       "ios": {
         "implementation": "implemented",
-        "compile": "compile_pending",
+        "compile": "compile_passed",
         "device": "device_pending"
       }
     },
@@ -732,7 +732,7 @@
       "specification": "specified",
       "ios": {
         "implementation": "implemented",
-        "compile": "compile_pending",
+        "compile": "compile_passed",
         "device": "device_pending"
       }
     },
@@ -752,7 +752,7 @@
       "specification": "specified",
       "ios": {
         "implementation": "implemented",
-        "compile": "compile_pending",
+        "compile": "compile_passed",
         "device": "device_pending"
       }
     },
