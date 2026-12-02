@@ -37,10 +37,24 @@ def validate(source, swiftc):
     reports_ui = (source / 'submodules/DebugSettingsUI/Sources/CrashReportsController.swift').read_text()
     report_fixture = (Path(__file__).with_name('tests') / 'NagramiXCrashExport.swift').read_text()
     report_test = report + '\n' + report_fixture.replace('// CRASH_ARCHIVE', block(reports_ui, 'private func crashReportArchive('))
+    components = source / 'submodules/TelegramUI/Components'
+    story = (components / 'Stories/StoryContainerScreen/Sources/StoryContent.swift').read_text()
+    file_node = (components / 'Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift').read_text()
+    transcribe_file = block(file_node, 'private func transcribe()')
+    guard = block(transcribe_file, 'guard let arguments = self.arguments,')
+    assert 'arguments.controllerInteraction.displayUndo(' in transcribe_file
+    assert 'if error != .cancelled { self.arguments?.controllerInteraction.displayUndo(' in transcribe_file
+    story_requirement = next(line for line in block(story, 'public protocol StoryContentContext:').splitlines() if 'nagramiXAnonymousViewing' in line)
+    test = (Path(__file__).with_name('tests') / 'NagramiXStoryFileCompatibility.swift').read_text()
+    test = test.replace('// STORY_REQUIREMENT', story_requirement)
+    test = test.replace('// STORY_DEFAULT', block(story, 'public extension StoryContentContext {'))
+    test = test.replace('// TRANSCRIBE_GUARD', guard)
     with tempfile.TemporaryDirectory(prefix='nagramix-sdk-compatibility-') as name:
         for result in execute(swiftc, Path(name), 'SDKCompatibility', program):
             print(result['mode'], result['output'])
         for result in execute(swiftc, Path(name), 'CrashExport', report_test):
+            print(result['mode'], result['output'])
+        for result in execute(swiftc, Path(name), 'StoryFileCompatibility', test):
             print(result['mode'], result['output'])
 
 

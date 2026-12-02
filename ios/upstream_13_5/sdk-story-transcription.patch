@@ -1,0 +1,44 @@
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift
+index b8fd69c670fcb0f0e541106a49d2985f5b72772e..3bee3b7e2875394e1eacd3fba5bcc0ad31b8918d 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift
+@@ -517,7 +517,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode, ASGestureRecog
+     }
+ 
+     private func transcribe() {
+-        guard self.arguments != nil, let context = self.context, let message = self.message else {
++        guard let arguments = self.arguments, let context = self.context, let message = self.message else {
+             return
+         }
+         
+@@ -565,7 +565,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode, ASGestureRecog
+                     case .success: self.audioTranscriptionState = .expanded
+                     case let .failure(error):
+                         self.audioTranscriptionState = .collapsed
+-                        if error != .cancelled { arguments.controllerInteraction.displayUndo(.info(title: context.sharedContext.currentPresentationData.with({ $0 }).strings.nagramiXUILocalized("Расшифровка"), text: context.sharedContext.currentPresentationData.with({ $0 }).strings.nagramiXUILocalized(error.text), timeout: nil, customUndoText: nil)) }
++                        if error != .cancelled { self.arguments?.controllerInteraction.displayUndo(.info(title: context.sharedContext.currentPresentationData.with({ $0 }).strings.nagramiXUILocalized("Расшифровка"), text: context.sharedContext.currentPresentationData.with({ $0 }).strings.nagramiXUILocalized(error.text), timeout: nil, customUndoText: nil)) }
+                     }
+                     self.requestUpdateLayout(true); self.updateTranscriptionExpanded?(self.audioTranscriptionState)
+                 }))
+diff --git a/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryContent.swift b/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryContent.swift
+index 56da66f1f5994be687eb02273bd6ca648f7f1403..6ef5862f7718684df30e282a8b9957f403b2a802 100644
+--- a/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryContent.swift
++++ b/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryContent.swift
+@@ -5,6 +5,7 @@ import ComponentFlow
+ import SwiftSignalKit
+ import TelegramCore
+ import TelegramPresentationData
++import NagramiXMediaSettings
+ 
+ public final class StoryContentItem: Equatable {
+     public final class ExternalState {
+@@ -332,3 +333,9 @@ public protocol StoryContentContext: AnyObject {
+     func navigate(navigation: StoryContentContextNavigation)
+     func markAsSeen(id: EngineStoryId)
+ }
++
++public extension StoryContentContext {
++    var nagramiXAnonymousViewing: Bool {
++        return NagramiXStorySettings.effectiveAnonymousViewingEnabled
++    }
++}
