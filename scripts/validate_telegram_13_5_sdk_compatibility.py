@@ -28,6 +28,38 @@ def settings_account_test(source):
             .replace('// SEARCH_ROUTE', routing))
 
 
+def call_settings_and_history_test(source):
+    ui = source / 'submodules/TelegramUI/Sources'
+    launch = (ui / 'AppDelegate.swift').read_text()
+    migration = block(launch, 'callListSettings.set(accountManager.transaction')
+    assert 'transaction.updateSharedData(callListSettingsKey' in migration
+    after_transaction = launch[launch.index(migration) + len(migration):].lstrip()
+    assert after_transaction.startswith('|> mapToSignal { _ in')
+    observation = block(after_transaction, '|> mapToSignal { _ in')
+    screen = (ui / 'Chat/NagramiXEditHistoryController.swift').read_text()
+    cell = block(screen, 'func tableView(_ tableView: UITableView, cellForRowAt')
+    share = block(cell, 'share: { [weak self]').removeprefix('share: ')
+    assert 'self.broadcastRevision?([nagramiXEditHistorySnapshot(message: self.message, revision: revision)])' in cell
+    assert 'broadcast: (([EngineRawMessage]) -> Void)?' in screen
+    menu = (ui / 'ChatInterfaceStateContextMenus.swift').read_text()
+    assert 'broadcast: interfaceInteraction.copyMessagesWithoutSource), nil)' in menu
+    assert 'let canExportHistory = nagramiXCanProcessOrdinaryMessage(message) && !isCopyProtected' in menu
+    def signature(path, marker):
+        return next(line.strip() for line in (source / path).read_text().splitlines() if marker in line)
+    kit = 'submodules/SSignalKit/SwiftSignalKit/Source/'
+    fixture = (Path(__file__).with_name('tests') / 'NagramiXCallSettingsAndHistory.swift').read_text()
+    for placeholder, text in {
+        'MAP_SIGNATURE': signature(kit + 'Signal_Mapping.swift', 'public func map<T,').replace('public ', 'private ', 1),
+        'FLATTEN_SIGNATURE': signature(kit + 'Signal_Meta.swift', 'public func mapToSignal<T,').replace('public ', 'private ', 1),
+        'SHARE_SIGNATURE': signature('submodules/AccountContext/Sources/AccountContext.swift', 'func presentExternalShare(') + ' {',
+        'BROADCAST_PROPERTY': signature('submodules/ChatPresentationInterfaceState/Sources/ChatPanelInterfaceInteraction.swift',
+                                        'public let copyMessagesWithoutSource:').removeprefix('public '),
+        'SHARE_ACTION': share, 'OBSERVE_SETTINGS': observation,
+    }.items():
+        fixture = fixture.replace('// ' + placeholder, text)
+    return fixture
+
+
 def validate(source, swiftc):
     check_transitions(source, swiftc, shared_menu=True)
     contacts = (source / 'submodules/ContactListUI/Sources/ContactsControllerNode.swift').read_text()
@@ -79,6 +111,8 @@ def validate(source, swiftc):
         for result in execute(swiftc, Path(name), 'CrashExport', report_test):
             print(result['mode'], result['output'])
         for result in execute(swiftc, Path(name), 'StoryFileCompatibility', test):
+            print(result['mode'], result['output'])
+        for result in execute(swiftc, Path(name), 'CallSettingsAndHistory', call_settings_and_history_test(source)):
             print(result['mode'], result['output'])
         for result in execute(swiftc, Path(name), 'SettingsAccountRoute', settings_account_test(source)):
             print(result['mode'], result['output'])

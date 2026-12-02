@@ -1,0 +1,57 @@
+diff --git a/submodules/TelegramUI/Sources/AppDelegate.swift b/submodules/TelegramUI/Sources/AppDelegate.swift
+index 9ba34fd7f3a2538dbb67cfc244813b03542dd786..27e49b8039f612e62568643395c8b5b50e7ce715 100644
+--- a/submodules/TelegramUI/Sources/AppDelegate.swift
++++ b/submodules/TelegramUI/Sources/AppDelegate.swift
+@@ -1485,13 +1485,14 @@ private struct NagramiXLaunchStorage {
+                 if migrated != current {
+                     transaction.updateSharedData(callListSettingsKey, { _ in SharedPreferencesEntry(migrated) })
+                 }
+             }
+-            |> ignoreValues
+-            |> then(accountManager.sharedData(keys: [callListSettingsKey])
+-            |> map { sharedData -> CallListSettings in
+-                return sharedData.entries[callListSettingsKey]?.get(CallListSettings.self) ?? .defaultSettings
+-            }))
++            |> mapToSignal { _ in
++                accountManager.sharedData(keys: [callListSettingsKey])
++                |> map { sharedData -> CallListSettings in
++                    return sharedData.entries[callListSettingsKey]?.get(CallListSettings.self) ?? .defaultSettings
++                }
++            })
+ 
+             // On a cold start with several accounts the primary one arrives before the others are open
+             // (`launchPrimaryAccountContext`); `activeAccountContexts` later carries the same context object.
+             let launchPrimary = sharedApplicationContext.sharedContext.launchPrimaryAccountContext
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXEditHistoryController.swift b/submodules/TelegramUI/Sources/Chat/NagramiXEditHistoryController.swift
+index f9b8f2ba771d76f1bc61cfc47fda4413713652b3..5a0ba7c51ea1fd865e92753b7bbd3e1f339bfb12 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXEditHistoryController.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXEditHistoryController.swift
+@@ -493,12 +493,9 @@ final class NagramiXEditHistoryController: ViewController, UITableViewDataSource
+             guard let self, self.canExport else { return }
+             self.broadcastRevision?([nagramiXEditHistorySnapshot(message: self.message, revision: revision)])
+         }, share: { [weak self] in
+             guard let self, self.canExport else { return }
+-            let controller = self.context.sharedContext.makeShareScreen(context: self.context, params: ShareControllerParams(
+-                subject: .text(revision.text), externalShare: true, immediateExternalShare: true
+-            ))
+-            self.present(controller, in: .window(.root))
++            self.context.sharedContext.presentExternalShare(context: self.context, subject: .text(revision.text), shareAsLink: false)
+         })
+         return cell
+     }
+ }
+diff --git a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+index 334d526ddfa008af8a8ee534882f2cc1792319c4..fb9c09b64ddc0532d7d6871f7bcae924134a34af 100644
+--- a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
++++ b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+@@ -2045,9 +2045,9 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+                 action: { menu, _ in
+                     menu?.dismiss(completion: {
+                         controllerInteraction.presentController(NagramiXEditHistoryController(context: context, message: message,
+                             revisions: editHistory, canExport: canExportHistory, forward: interfaceInteraction.forwardEditHistoryVersion,
+-                            broadcast: interfaceInteraction.copyMessagesWithoutSource.map { broadcast in { broadcast([$0]) } }), nil)
++                            broadcast: interfaceInteraction.copyMessagesWithoutSource), nil)
+                     })
+                 })))
+         }
+         if canExportHistory, message.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute }) {
