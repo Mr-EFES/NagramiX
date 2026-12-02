@@ -75,11 +75,9 @@ public extension PresentationStrings {
     var nagramiXTabsHeader: String { self.nagramiXLocalized("NagramiX.Settings.Tabs.Header") }
     var nagramiXWideTabBar: String { self.nagramiXLocalized("NagramiX.Settings.Tabs.WideBar") }
     var nagramiXHideContactsAction: String { self.nagramiXLocalized("NagramiX.Tabs.HideContactsAction") }
-    var nagramiXHideSearchAction: String { self.nagramiXLocalized("NagramiX.Tabs.HideSearchAction") }
     var nagramiXHideContactsTab: String { self.nagramiXLocalized("NagramiX.Settings.Tabs.HideContacts") }
     var nagramiXHideCallsTab: String { self.nagramiXLocalized("NagramiX.Settings.Tabs.HideCalls") }
     var nagramiXHideTabTitles: String { self.nagramiXLocalized("NagramiX.Settings.Tabs.HideTitles") }
-    var nagramiXShowSearchButton: String { self.nagramiXLocalized("NagramiX.Settings.Tabs.ShowSearch") }
     var nagramiXForwardWithoutAuthorSetting: String { self.nagramiXLocalized("NagramiX.Settings.ContextMenu.ForwardWithoutAuthor") }
     var nagramiXBroadcastMessagesSetting: String { self.nagramiXLocalized("NagramiX.Settings.ContextMenu.BroadcastMessages") }
     var nagramiXSelectFromAuthorSetting: String { self.nagramiXLocalized("NagramiX.Settings.ContextMenu.SelectByAuthor") }

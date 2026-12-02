@@ -1,0 +1,256 @@
+diff --git a/submodules/TabBarUI/Sources/TabBarContollerNode.swift b/submodules/TabBarUI/Sources/TabBarContollerNode.swift
+index 594681d3377e8629c1d2f361cb1b9531976db601..521ad2ffb0e5a7fc39bfc4d85879c7852f1ca3ac 100644
+--- a/submodules/TabBarUI/Sources/TabBarContollerNode.swift
++++ b/submodules/TabBarUI/Sources/TabBarContollerNode.swift
+@@ -10,8 +10,8 @@ import TabBarLayout
+ import GlassControls
+ import NagramiXCore
+ 
+-// Preserve the two-tab layout without changing Contacts, Calls, Search or side placement.
+-private func nagramiXTabBarFillsAvailableWidth(itemCount: Int, showSearchButton: Bool, hasSidePlacement: Bool, isCompact: Bool, isWide: Bool, wideTabBar: Bool) -> Bool {
++// Expand only the horizontal bar when wide tabs are enabled.
++private func nagramiXTabBarFillsAvailableWidth(itemCount: Int, hasSidePlacement: Bool, isCompact: Bool, isWide: Bool, wideTabBar: Bool) -> Bool {
+     return wideTabBar && itemCount >= 2 && !hasSidePlacement && !isCompact && !isWide
+ }
+ 
+@@ -23,30 +23,21 @@ final class TabBarControllerNode: ASDisplayNode {
+         let currentControllerSearchState: ViewController.TabBarSearchState?
+         /// The side placement depends on it, and with it the bottom inset the tab gets.
+         let itemCount: Int
+-        let nagramiXShowSearchButton: Bool
+         let nagramiXWideTabBar: Bool
+-        let nagramiXHasGlobalSearch: Bool
+-        let nagramiXIsGlobalSearchController: Bool
+         
+         init(
+             layout: ContainerViewLayout,
+             toolbar: Toolbar?,
+             isTabBarHidden: Bool,
+             currentControllerSearchState: ViewController.TabBarSearchState?,
+-            nagramiXShowSearchButton: Bool,
+             nagramiXWideTabBar: Bool,
+-            nagramiXHasGlobalSearch: Bool,
+-            nagramiXIsGlobalSearchController: Bool,
+             itemCount: Int
+         ) {
+             self.layout = layout
+             self.toolbar = toolbar
+             self.isTabBarHidden = isTabBarHidden
+             self.currentControllerSearchState = currentControllerSearchState
+-            self.nagramiXShowSearchButton = nagramiXShowSearchButton
+             self.nagramiXWideTabBar = nagramiXWideTabBar
+-            self.nagramiXHasGlobalSearch = nagramiXHasGlobalSearch
+-            self.nagramiXIsGlobalSearchController = nagramiXIsGlobalSearchController
+             self.itemCount = itemCount
+         }
+     }
+@@ -77,7 +68,6 @@ final class TabBarControllerNode: ASDisplayNode {
+     private let itemHasDoubleTapAction: (Int) -> Bool
+     private let itemDoubleTapped: (Int) -> Void
+     private let contextAction: (Int, ContextExtractedContentContainingView, ContextGesture) -> Void
+-    private let nagramiXSearchContextAction: () -> ((UIView) -> Void)?
+     
+     private let tabBarView = ComponentView<Empty>()
+     
+@@ -85,9 +75,6 @@ final class TabBarControllerNode: ASDisplayNode {
+     private var toolbar: ComponentView<Empty>?
+     private let toolbarActionSelected: (ToolbarActionOption) -> Void
+     private let disabledPressed: () -> Void
+-    private let activateSearch: () -> Void
+-    private let deactivateSearch: () -> Void
+-    private let nagramiXGlobalSearchController: () -> ViewController?
+     
+     private(set) var tabBarItems: [TabBarNodeItem] = []
+     private(set) var selectedIndex: Int = 0
+@@ -152,22 +139,18 @@ final class TabBarControllerNode: ASDisplayNode {
+         return nil
+     }
+     
+-    init(theme: PresentationTheme, strings: PresentationStrings, itemSelected: @escaping (Int, Bool, [ASDisplayNode]) -> Void, itemHasDoubleTapAction: @escaping (Int) -> Bool, itemDoubleTapped: @escaping (Int) -> Void, contextAction: @escaping (Int, ContextExtractedContentContainingView, ContextGesture) -> Void, swipeAction: @escaping (Int, TabBarItemSwipeDirection) -> Void, toolbarActionSelected: @escaping (ToolbarActionOption) -> Void, disabledPressed: @escaping () -> Void, activateSearch: @escaping () -> Void, deactivateSearch: @escaping () -> Void, nagramiXGlobalSearchController: @escaping () -> ViewController? = { nil }, nagramiXSearchContextAction: @escaping () -> ((UIView) -> Void)? = { nil }) {
++    init(theme: PresentationTheme, strings: PresentationStrings, itemSelected: @escaping (Int, Bool, [ASDisplayNode]) -> Void, itemHasDoubleTapAction: @escaping (Int) -> Bool, itemDoubleTapped: @escaping (Int) -> Void, contextAction: @escaping (Int, ContextExtractedContentContainingView, ContextGesture) -> Void, swipeAction: @escaping (Int, TabBarItemSwipeDirection) -> Void, toolbarActionSelected: @escaping (ToolbarActionOption) -> Void, disabledPressed: @escaping () -> Void) {
+         self.theme = theme
+         self.strings = strings
+         self.itemSelected = itemSelected
+         self.itemHasDoubleTapAction = itemHasDoubleTapAction
+         self.itemDoubleTapped = itemDoubleTapped
+         self.contextAction = contextAction
+-        self.nagramiXSearchContextAction = nagramiXSearchContextAction
+         self.disabledOverlayNode = ASDisplayNode()
+         self.disabledOverlayNode.backgroundColor = theme.rootController.tabBar.backgroundColor.withAlphaComponent(0.5)
+         self.disabledOverlayNode.alpha = 0.0
+         self.toolbarActionSelected = toolbarActionSelected
+         self.disabledPressed = disabledPressed
+-        self.activateSearch = activateSearch
+-        self.deactivateSearch = deactivateSearch
+-        self.nagramiXGlobalSearchController = nagramiXGlobalSearchController
+ 
+         super.init()
+         
+@@ -232,8 +215,7 @@ final class TabBarControllerNode: ASDisplayNode {
+     
+     /// The bottom inset the current tab gets, or nil to leave the tab's own.
+     func containerLayoutUpdated(_ layout: ContainerViewLayout, toolbar: Toolbar?, transition: ContainedViewLayoutTransition) -> CGFloat? {
+-        let globalSearchController = self.nagramiXGlobalSearchController()
+-        let params = Params(layout: layout, toolbar: toolbar, isTabBarHidden: self.tabBarHidden, currentControllerSearchState: self.currentController?.tabBarSearchState, nagramiXShowSearchButton: NagramiXTabSettings.current.showSearchButton, nagramiXWideTabBar: NagramiXTabSettings.current.wideTabBar, nagramiXHasGlobalSearch: globalSearchController != nil, nagramiXIsGlobalSearchController: globalSearchController != nil && self.currentController === globalSearchController, itemCount: self.tabBarItems.count)
++        let params = Params(layout: layout, toolbar: toolbar, isTabBarHidden: self.tabBarHidden, currentControllerSearchState: self.currentController?.tabBarSearchState, nagramiXWideTabBar: NagramiXTabSettings.current.wideTabBar, itemCount: self.tabBarItems.count)
+         let needsUpdate = self.isUpdateRequested
+         self.isUpdateRequested = false
+         if !needsUpdate, let layoutResult = self.layoutResult, layoutResult.params == params {
+@@ -363,35 +345,13 @@ final class TabBarControllerNode: ASDisplayNode {
+                         }
+                     )
+                 },
+-                search: { () -> TabBarComponent.Search? in
+-                    guard sidePlacement == nil, params.nagramiXShowSearchButton,
+-                          params.nagramiXHasGlobalSearch || params.currentControllerSearchState != nil else {
+-                        return nil
+-                    }
+-                    return TabBarComponent.Search(
+-                        isActive: (params.currentControllerSearchState?.isActive ?? false) && (!params.nagramiXHasGlobalSearch || params.nagramiXIsGlobalSearchController),
+-                        activate: { [weak self] in
+-                            guard let self else {
+-                                return
+-                            }
+-                            self.activateSearch()
+-                        },
+-                        deactivate: { [weak self] in
+-                            guard let self else {
+-                                return
+-                            }
+-                            self.deactivateSearch()
+-                        },
+-                        contextActionTitle: self.strings.nagramiXHideSearchAction,
+-                        contextAction: self.nagramiXSearchContextAction()
+-                    )
+-                }(),
++                search: nil,
+                 selectedId: selectedId,
+                 outerInsets: UIEdgeInsets(top: 0.0, left: tabBarSideInset, bottom: tabBarBottomInset, right: tabBarSideInset),
+                 axis: sidePlacement == nil ? .horizontal : .vertical,
+                 isCompact: isCompact,
+                 usesSystemLayout: !isWide,
+-                fillsAvailableWidth: nagramiXTabBarFillsAvailableWidth(itemCount: params.itemCount, showSearchButton: params.nagramiXShowSearchButton, hasSidePlacement: sidePlacement != nil, isCompact: isCompact, isWide: isWide, wideTabBar: params.nagramiXWideTabBar)
++                fillsAvailableWidth: nagramiXTabBarFillsAvailableWidth(itemCount: params.itemCount, hasSidePlacement: sidePlacement != nil, isCompact: isCompact, isWide: isWide, wideTabBar: params.nagramiXWideTabBar)
+             )),
+             environment: {},
+             containerSize: sidePlacement?.frame.size ?? CGSize(width: params.layout.size.width - tabBarSideInset * 2.0, height: 100.0)
+diff --git a/submodules/TabBarUI/Sources/TabBarController.swift b/submodules/TabBarUI/Sources/TabBarController.swift
+index 287247b14aba2a47ad682524c350d3e363e3ec91..a64bbec6aebf62f2d734869fed9f1f6ec294ee43 100644
+--- a/submodules/TabBarUI/Sources/TabBarController.swift
++++ b/submodules/TabBarUI/Sources/TabBarController.swift
+@@ -175,10 +175,7 @@ open class TabBarControllerImpl: ViewController, TabBarController {
+     }
+     
+     public var currentController: ViewController?
+-    public weak var nagramiXGlobalSearchController: ViewController?
+-    public var nagramiXActivateGlobalSearch: (() -> Void)?
+     public var nagramiXTabContextAction: ((ViewController, ContextExtractedContentContainingView, ContextGesture) -> Bool)?
+-    public var nagramiXSearchContextAction: ((UIView) -> Void)?
+     
+     override public var transitionNavigationBar: NavigationBar? {
+         return self.currentController?.navigationBar
+@@ -371,24 +368,6 @@ open class TabBarControllerImpl: ViewController, TabBarController {
+             self?.currentController?.toolbarActionSelected(action: action)
+         }, disabledPressed: { [weak self] in
+             self?.currentController?.tabBarDisabledAction()
+-        }, activateSearch: { [weak self] in
+-            guard let self else {
+-                return
+-            }
+-            if self.nagramiXGlobalSearchController != nil, let activateGlobalSearch = self.nagramiXActivateGlobalSearch {
+-                activateGlobalSearch()
+-            } else {
+-                self.currentController?.tabBarActivateSearch()
+-            }
+-        }, deactivateSearch: { [weak self] in
+-            guard let self else {
+-                return
+-            }
+-            self.currentController?.tabBarDeactivateSearch()
+-        }, nagramiXGlobalSearchController: { [weak self] in
+-            return self?.nagramiXGlobalSearchController
+-        }, nagramiXSearchContextAction: { [weak self] in
+-            return self?.nagramiXSearchContextAction
+         })
+         
+         let tabSwipeRecognizer = InteractiveTransitionGestureRecognizer(target: self, action: #selector(self.tabSwipeGesture(_:)), allowedDirections: { [weak self] point in
+diff --git a/submodules/TelegramUI/Sources/TelegramRootController.swift b/submodules/TelegramUI/Sources/TelegramRootController.swift
+index 9996405c3666a3459db61e99c70afa1931691ff8..eec7162f19160f90472f42897431b4996ae8a421 100644
+--- a/submodules/TelegramUI/Sources/TelegramRootController.swift
++++ b/submodules/TelegramUI/Sources/TelegramRootController.swift
+@@ -230,19 +230,10 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
+ 
+     private func nagramiXConfiguredControllers() -> [ViewController] {
+         if let tabController = self.rootTabController as? TabBarControllerImpl {
+-            tabController.nagramiXGlobalSearchController = self.chatListController
+-            tabController.nagramiXActivateGlobalSearch = { [weak self] in
+-                self?.openChatsController(activateSearch: true)
+-            }
+             tabController.nagramiXTabContextAction = { [weak self, weak tabController] controller, sourceView, gesture in
+                 guard let self, let tabController, self.rootTabController === tabController else { return false }
+                 return self.nagramiXPresentTabMenu(controller: controller, sourceView: sourceView.contentView, gesture: gesture)
+             }
+-            tabController.nagramiXSearchContextAction = { [weak self, weak tabController] sourceView in
+-                guard let self, let tabController, self.rootTabController === tabController,
+-                      NagramiXTabSettings.current.showSearchButton else { return }
+-                self.nagramiXPresentTabMenu(controller: nil, sourceView: sourceView, gesture: nil)
+-            }
+         }
+         let settings = NagramiXTabSettings.current
+         var controllers: [ViewController] = []
+@@ -264,38 +255,30 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
+         return controllers
+     }
+ 
+-    @discardableResult
+-    private func nagramiXPresentTabMenu(controller: ViewController?, sourceView: UIView, gesture: ContextGesture?) -> Bool {
++    private func nagramiXPresentTabMenu(controller: ViewController, sourceView: UIView, gesture: ContextGesture) -> Bool {
+         guard let rootTabController = self.rootTabController as? TabBarControllerImpl,
+-              controller == nil || rootTabController.controllers.contains(where: { $0 === controller }) else { return false }
+-        let isContacts = controller != nil && controller === self.contactsController
+-        let isSearch = controller == nil
+-        // Calls has its own native menu, including New Call and Hide Calls Tab.
+-        guard isContacts || isSearch else { return false }
++              let contactsController = self.contactsController,
++              controller === contactsController,
++              rootTabController.controllers.contains(where: { $0 === controller }) else { return false }
+         var items: [ContextMenuItem] = []
+-        if isContacts, let contactsController = self.contactsController {
+-            items.append(.action(ContextMenuActionItem(text: self.presentationData.strings.Contacts_VoiceOver_AddContact, icon: { theme in
+-                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/AddUser"), color: theme.contextMenu.primaryColor)
+-            }, action: { [weak self, weak rootTabController, weak contactsController] c, _ in
+-                c?.dismiss(completion: { [weak self, weak rootTabController, weak contactsController] in
+-                    guard let self, let rootTabController, let contactsController,
+-                          self.rootTabController === rootTabController,
+-                          self.contactsController === contactsController,
+-                          rootTabController.controllers.contains(where: { $0 === contactsController }) else { return }
+-                    contactsController.addPressed()
+-                })
+-            })))
+-        }
+-        let title = isContacts ? self.presentationData.strings.nagramiXHideContactsAction
+-            : self.presentationData.strings.nagramiXHideSearchAction
+-        items.append(.action(ContextMenuActionItem(text: title, icon: { theme in
++        items.append(.action(ContextMenuActionItem(text: self.presentationData.strings.Contacts_VoiceOver_AddContact, icon: { theme in
++            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/AddUser"), color: theme.contextMenu.primaryColor)
++        }, action: { [weak self, weak rootTabController, weak contactsController] c, _ in
++            c?.dismiss(completion: { [weak self, weak rootTabController, weak contactsController] in
++                guard let self, let rootTabController, let contactsController,
++                      self.rootTabController === rootTabController,
++                      self.contactsController === contactsController,
++                      rootTabController.controllers.contains(where: { $0 === contactsController }) else { return }
++                contactsController.addPressed()
++            })
++        })))
++        items.append(.action(ContextMenuActionItem(text: self.presentationData.strings.nagramiXHideContactsAction, icon: { theme in
+             return generateTintedImage(image: UIImage(bundleImageName: "Peer Info/HideIcon"), color: theme.contextMenu.primaryColor)
+         }, action: { [weak self, weak rootTabController] c, _ in
+             c?.dismiss(completion: { [weak self, weak rootTabController] in
+                 guard let self, let rootTabController, self.rootTabController === rootTabController else { return }
+                 NagramiXTabSettings.update { settings in
+-                    if isContacts { settings.hideContacts = true }
+-                    if isSearch { settings.showSearchButton = false }
++                    settings.hideContacts = true
+                 }
+             })
+         })))

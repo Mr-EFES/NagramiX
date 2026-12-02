@@ -15,6 +15,10 @@ def validate(source, swiftc):
     code = fixtures.read_text().replace('// FILTER', block(filter_source.read_text(), 'public struct ChatListNodePeersFilter:'))
     code = code.replace('// CLIPBOARD', block(pasteboard.read_text(), 'public func messageTextPasteboardItem('))
     ui = source / 'submodules/TelegramUI/Sources'
+    tab_bar = (source / 'submodules/TabBarUI/Sources/TabBarContollerNode.swift').read_text()
+    settings_screen = (source / 'submodules/SettingsUI/Sources/NagramiXSettingsController.swift').read_text()
+    assert 'search: nil,' in tab_bar and 'TabBarComponent.Search(' not in tab_bar
+    assert 'showSearchButton' not in settings_screen and 'nagramiXShowSearchButton' not in settings_screen
     chat = (ui / 'ChatController.swift').read_text()
     layout = (ui / 'ChatControllerNode.swift').read_text()
     menu = (ui / 'ChatInterfaceStateContextMenus.swift').read_text()

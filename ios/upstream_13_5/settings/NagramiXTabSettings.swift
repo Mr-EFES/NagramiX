@@ -103,7 +103,6 @@ public struct NagramiXTabSettings: Equatable {
         static let wideTabBar = "nagramix.tabs.wideBar"
         static let hideContacts = "nagramix.tabs.hideContacts"
         static let hideCalls = "nagramix.tabs.hideCalls"
-        static let showSearchButton = "nagramix.tabs.showSearchButton"
         static let wideChannelPosts = "nagramix.interface.wideChannelPosts"
         static let videoPiPSwipe = "nagramix.video.pipSwipe"
         static let backgroundVideoPlayback = "nagramix.video.backgroundPlayback"
@@ -152,7 +151,6 @@ public struct NagramiXTabSettings: Equatable {
     public var wideTabBar: Bool
     public var hideContacts: Bool
     public var hideCalls: Bool
-    public var showSearchButton: Bool
     public var wideChannelPosts: Bool
     public var videoPiPSwipe: Bool
     public var backgroundVideoPlayback: Bool
@@ -205,7 +203,6 @@ public struct NagramiXTabSettings: Equatable {
     public init(
         hideContacts: Bool,
         hideCalls: Bool,
-        showSearchButton: Bool,
         wideChannelPosts: Bool,
         useRearCameraForVideoMessages: Bool,
         hideStories: Bool,
@@ -255,7 +252,6 @@ public struct NagramiXTabSettings: Equatable {
         self.wideTabBar = wideTabBar
         self.hideContacts = hideContacts
         self.hideCalls = hideCalls
-        self.showSearchButton = showSearchButton
         self.wideChannelPosts = wideChannelPosts
         self.videoPiPSwipe = videoPiPSwipe
         self.backgroundVideoPlayback = backgroundVideoPlayback
@@ -379,7 +375,6 @@ public struct NagramiXTabSettings: Equatable {
         return NagramiXTabSettings(
             hideContacts: defaults.object(forKey: Key.hideContacts) as? Bool ?? true,
             hideCalls: self.storedHideCalls ?? true,
-            showSearchButton: defaults.object(forKey: Key.showSearchButton) as? Bool ?? false,
             wideChannelPosts: defaults.object(forKey: Key.wideChannelPosts) as? Bool ?? true,
             useRearCameraForVideoMessages: defaults.object(forKey: Key.useRearCameraForVideoMessages) as? Bool ?? true,
             hideStories: defaults.object(forKey: Key.hideStories) as? Bool ?? true,
@@ -455,7 +450,6 @@ public struct NagramiXTabSettings: Equatable {
         if previousHideCalls != value.hideCalls {
             defaults.set(value.hideCalls, forKey: Key.hideCalls)
         }
-        defaults.set(value.showSearchButton, forKey: Key.showSearchButton)
         defaults.set(value.wideChannelPosts, forKey: Key.wideChannelPosts)
         defaults.set(value.videoPiPSwipe, forKey: Key.videoPiPSwipe)
         defaults.set(value.backgroundVideoPlayback, forKey: Key.backgroundVideoPlayback)

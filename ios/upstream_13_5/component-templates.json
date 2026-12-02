@@ -675,7 +675,7 @@
     "template": "ios/Sources/NagramiXCore/Sources/NagramiXPeerMetadata.swift"
   },
   "submodules/NagramiXCore/Sources/NagramiXPresentationStrings.swift": {
-    "blob": "6592bc9c06afad42d857cb8dff1524ab078b82dc",
+    "blob": "29d2107cb97b90dbcb4f213adea323d4e57cef04",
     "template": "ios/upstream_13_5/settings/NagramiXPresentationStrings.swift"
   },
   "submodules/NagramiXCore/Sources/NagramiXRecordingSettings.swift": {
@@ -703,7 +703,7 @@
     "template": "ios/Sources/NagramiXCore/Sources/NagramiXStoryDownloadSettings.swift"
   },
   "submodules/NagramiXCore/Sources/NagramiXTabSettings.swift": {
-    "blob": "861a1abb151a59c2ba1ec2d94e706f2cf9c2d1cf",
+    "blob": "9cc0d13c77f6ba548d6569da02963cffa444b863",
     "template": "ios/upstream_13_5/settings/NagramiXTabSettings.swift"
   },
   "submodules/NagramiXCore/Sources/NagramiXTypingAnimation.swift": {
@@ -919,7 +919,7 @@
     "template": "ios/round_quality_horizontal_page/After0.inc"
   },
   "submodules/SettingsUI/Sources/NagramiXSettingsController.swift": {
-    "blob": "9bb67410dcaa07a197c7b5c5eded00a1561101d5",
+    "blob": "9961ac17cd0c2d35f4381344ee3a599e25baaeb1",
     "template": "ios/upstream_13_5/settings/NagramiXSettingsController.swift"
   },
   "submodules/SettingsUI/Sources/NagramiXSettingsSearchHeader.swift": {
