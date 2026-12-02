@@ -19,8 +19,22 @@ def validate(source, swiftc):
     layout = (ui / 'ChatControllerNode.swift').read_text()
     menu = (ui / 'ChatInterfaceStateContextMenus.swift').read_text()
     handlers = (ui / 'Chat/ChatControllerLoadDisplayNode.swift').read_text()
+    # The fixture supplies a settings stub. Verify that both actual compilation
+    # units import the module that declares the production type.
+    settings = source / 'submodules/NagramiXCore/Sources/NagramiXTabSettings.swift'
+    assert 'public struct NagramiXTabSettings:' in settings.read_text()
+    for name, contents in [('ChatController', chat), ('ChatControllerNode', layout)]:
+        assert 'import NagramiXCore' in contents.splitlines(), f'{name} cannot resolve NagramiXTabSettings'
     parity = (Path(__file__).with_name('tests') / 'NagramiXChatActionParity.swift').read_text()
     parity = parity.replace('// DOUBLE_TAP', block(chat, 'controllerInteraction.nagramiXEditMessageOnDoubleTap ='))
+    panel_binding, = (line.strip() for line in layout.splitlines()
+                      if line.lstrip().startswith('let inputPanelNodes =') and 'inputPanelForChatPresentationIntefaceState(' in line)
+    guard_expression = panel_binding.split('inputPanelForChatPresentationIntefaceState(', 1)[0]
+    signature, = (line for line in (ui / 'ChatInterfaceStateInputPanels.swift').read_text().splitlines()
+                  if line.startswith('func inputPanelForChatPresentationIntefaceState('))
+    panels_type = signature.split(' -> ', 1)[1].removesuffix(' {')
+    parity = parity.replace('// INPUT_PANELS', guard_expression + 'nativePanels()')
+    parity = parity.replace('NativeInputPanelResult', panels_type)
     parity = parity.replace('// TRANSLATION_PANEL', block(layout, 'private func nagramiXTranslationPanelAllowed('))
     parity = parity.replace('// WHOLE_POST', block(menu, 'private func nagramiXWholePostMessages('))
     assert 'if !hideTopPanels, showsTranslationPanel,' in layout

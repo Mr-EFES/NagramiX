@@ -63,6 +63,23 @@ class Controller {
 // TRANSLATION_PANEL
 // WHOLE_POST
 
+struct InputPanelLayout {
+    typealias ChatInputPanelNode = Int
+    let controller: Controller?
+
+    func check(expectedPrimary: Int?, expectedSecondary: Int?, expectedCalls: Int) {
+        var calls = 0
+        func nativePanels() -> NativeInputPanelResult {
+            calls += 1
+            return (1, 2)
+        }
+        // INPUT_PANELS
+        precondition(inputPanelNodes.primary == expectedPrimary)
+        precondition(inputPanelNodes.secondary == expectedSecondary)
+        precondition(calls == expectedCalls)
+    }
+}
+
 @main enum Tests {
     static func main() {
         for enabled in [false, true] {
@@ -71,6 +88,12 @@ class Controller {
             }
         }
         let controller = Controller(), interaction = ControllerInteraction()
+        let panels = InputPanelLayout(controller: controller)
+        panels.check(expectedPrimary: 1, expectedSecondary: 2, expectedCalls: 1)
+        controller.nagramiXReadHistoryDisabled = true
+        panels.check(expectedPrimary: nil, expectedSecondary: nil, expectedCalls: 0)
+        controller.nagramiXReadHistoryDisabled = false
+        InputPanelLayout(controller: nil).check(expectedPrimary: 1, expectedSecondary: 2, expectedCalls: 1)
         controller.connect(interaction)
         let message = Message(id: .init(peerId: .init(namespace: 1), namespace: 0, id: 1))
         precondition(interaction.nagramiXEditMessageOnDoubleTap(message))
@@ -102,6 +125,6 @@ class Controller {
         precondition(nagramiXWholePostMessages(message, messages: album).map(\.id) == [message.id, sibling.id])
         NagramiXTabSettings.current.showDeletedMessages = false
         precondition(nagramiXWholePostMessages(message, messages: album).map(\.id) == [message.id])
-        print("Verified translation panel settings, double-tap dispatch and scoped album selection")
+        print("Verified input panels, translation settings, double-tap dispatch and scoped album selection")
     }
 }

@@ -224,7 +224,7 @@ diff --git a/submodules/TelegramUI/Sources/ChatControllerNode.swift b/submodules
          var dismissedOverlayContextPanelNode: ChatInputContextPanelNode?
          
 -        let inputPanelNodes = inputPanelForChatPresentationIntefaceState(self.chatPresentationInterfaceState, context: self.context, currentPanel: self.inputPanelNode, currentSecondaryPanel: self.secondaryInputPanelNode, textInputPanelNode: self.textInputPanelNode, chatControllerInteraction: self.controllerInteraction, interfaceInteraction: self.interfaceInteraction)
-+        let inputPanelNodes = self.controller?.nagramiXReadHistoryDisabled == true ? (nil, nil) : inputPanelForChatPresentationIntefaceState(self.chatPresentationInterfaceState, context: self.context, currentPanel: self.inputPanelNode, currentSecondaryPanel: self.secondaryInputPanelNode, textInputPanelNode: self.textInputPanelNode, chatControllerInteraction: self.controllerInteraction, interfaceInteraction: self.interfaceInteraction)
++        let inputPanelNodes = self.controller?.nagramiXReadHistoryDisabled == true ? (primary: nil, secondary: nil) : inputPanelForChatPresentationIntefaceState(self.chatPresentationInterfaceState, context: self.context, currentPanel: self.inputPanelNode, currentSecondaryPanel: self.secondaryInputPanelNode, textInputPanelNode: self.textInputPanelNode, chatControllerInteraction: self.controllerInteraction, interfaceInteraction: self.interfaceInteraction)
          
          let inputPanelBottomInset = max(insets.bottom, inputPanelBottomInsetTerm)
          
@@ -408,7 +408,13 @@ diff --git a/submodules/TelegramUI/Sources/ChatControllerNode.swift b/submodules
 diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/TelegramUI/Sources/ChatController.swift
 --- a/submodules/TelegramUI/Sources/ChatController.swift
 +++ b/submodules/TelegramUI/Sources/ChatController.swift
-@@ -6064,6 +6064,33 @@
+@@ -1,4 +1,5 @@
+ import Foundation
++import NagramiXCore
+ import UIKit
+ import Postbox
+ import SwiftSignalKit
+@@ -6064,6 +6065,33 @@
          controllerInteraction.enableFullTranslucency = context.sharedContext.energyUsageSettings.fullTranslucency
          
          self.controllerInteraction = controllerInteraction
