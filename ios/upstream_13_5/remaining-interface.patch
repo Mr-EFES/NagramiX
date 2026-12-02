@@ -1,15 +1,3 @@
-diff --git a/submodules/ContactListUI/Sources/ContactsControllerNode.swift b/submodules/ContactListUI/Sources/ContactsControllerNode.swift
-index 71d0485a6376bac177a9034067f5227605fcac23..ae1d98a8efda7f30c7299a2c1bcd06278a99b3b9 100644
---- a/submodules/ContactListUI/Sources/ContactsControllerNode.swift
-+++ b/submodules/ContactListUI/Sources/ContactsControllerNode.swift
-@@ -312,6 +312,7 @@ final class ContactsControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
-     }
-     
-     func updateNavigationBar(layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) -> (navigationHeight: CGFloat, storiesInset: CGFloat) {
-+        let isTab = self.controller?.isTab == true
-         let tabsNode: ASDisplayNode? = nil
-         let tabsNodeIsSearch = false
-         
 diff --git a/submodules/TelegramCore/Sources/State/Fetch.swift b/submodules/TelegramCore/Sources/State/Fetch.swift
 index bdc2ef909bde496db3551838b011b4972b8e80ea..134593e11f1fd703aa78f71ec10a4b8bb4ec70b7 100644
 --- a/submodules/TelegramCore/Sources/State/Fetch.swift

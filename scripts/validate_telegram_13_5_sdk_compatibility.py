@@ -28,6 +28,10 @@ def settings_account_test(source):
 
 
 def validate(source, swiftc):
+    contacts = (source / 'submodules/ContactListUI/Sources/ContactsControllerNode.swift').read_text()
+    navigation = block(contacts, 'func updateNavigationBar(layout:')
+    assert 'self.controller?.isTab' not in navigation
+    assert 'contactsNavigationButtons(mode: self.controller?.mode ?? .tab,' in navigation
     audio = (source / 'submodules/TelegramAudio/Sources/ManagedAudioSession.swift').read_text()
     setup = block(audio, 'private func setup(type: ManagedAudioSessionType,')
     assert 'nagramiXRestoringMixedPlayback' not in setup
