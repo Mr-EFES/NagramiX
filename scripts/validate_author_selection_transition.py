@@ -7,7 +7,7 @@ import tempfile
 from late_source_stages import LATE_SOURCE_STAGES, verified_prefix
 from validate_local_copy_delivery import run
 from validate_quick_format import block
-from validate_upstream_13_2_release import ROOT, checked_plan
+from validate_upstream_13_2_release import checked_plan
 
 STAGE = 'author_selection_transition'
 UI = 'submodules/TelegramUI/Sources/'
@@ -18,7 +18,7 @@ INTERFACE = 'submodules/ChatPresentationInterfaceState/Sources/ChatPanelInterfac
 DISPOSABLES = 'submodules/SSignalKit/SwiftSignalKit/Source/Disposable.swift'
 
 
-def fixture(source: Path) -> str:
+def fixture(source: Path, *, shared_menu: bool = False) -> str:
     load = (source / LOAD).read_text()
     menus = (source / MENUS).read_text()
     routing = (source / INTERFACE).read_text()
@@ -41,22 +41,26 @@ def fixture(source: Path) -> str:
     end = load.index('    func reloadChatLocation(', start)
     wiring = block(load, 'selectMessagesByAuthor: { [weak self]').removeprefix('selectMessagesByAuthor: ')
     occurrences = menus.split('text: chatPresentationInterfaceState.strings.nagramiXSelectFromAuthor')
-    assert len(occurrences) == 3
+    assert len(occurrences) == (2 if shared_menu else 3)
+    if shared_menu:
+        entry = block(menus, 'if !isPinnedMessages, !isReplyThreadHead, data.canSelect {')
+        assert 'NagramiXTabSettings.current.showSelectByAuthor, nagramiXCanProcessOrdinaryMessage(message)' in entry
+        assert 'chat.context.engine.messages.nagramiXLocalMessages(localIds)' in load
     actions = [block(text, 'action: { action in').removeprefix('action: ') for text in (
         part.split('})))', 1)[0] + '}' for part in occurrences[1:]
     )]
-    # The boundary uses the real interface type and both actual action closures.
+    # Telegram 13.5 uses the same eligible menu for live and archived messages.
     presentation = load[start:end] + f'''
     func checkAuthorFlow(_ authorId: EnginePeer.Id, _ action: ContextMenuActionItem.Action, archived: Bool = false) {{
         let callback: {callback_type} = {wiring}
         guard let selectMessagesByAuthor = callback else {{ return }}
         let route: (ContextMenuActionItem.Action) -> Void
-        if archived {{ route = {actions[1]} }} else {{ route = {actions[0]} }}
+        if archived {{ route = {actions[-1]} }} else {{ route = {actions[0]} }}
         route(action)
     }}
 }}
 '''
-    test = (ROOT / 'scripts/tests/NagramiXAuthorSelectionTransition.swift').read_text()
+    test = (Path(__file__).with_name('tests') / 'NagramiXAuthorSelectionTransition.swift').read_text()
     return test.replace('// ACTUAL_AUTHOR_PRESENTATION', disposables + '\n' + presentation, 1)
 
 
@@ -71,13 +75,18 @@ def main() -> None:
     for name in plan['inputs']:
         run([args.swiftc, '-frontend', '-parse', args.source / name], timeout=60)
 
+    check_transitions(args.source, args.swiftc)
+
+
+def check_transitions(tree: Path, swiftc: Path, *, shared_menu: bool = False) -> None:
     with tempfile.TemporaryDirectory(prefix='author-selection-transition-') as folder:
         work = Path(folder)
         source = work / 'AuthorSelection.swift'
-        source.write_text(fixture(args.source))
+        source.write_text(fixture(tree, shared_menu=shared_menu))
+        platform_flags = ['-D', 'NAGRAMIX_135'] if shared_menu else []
         for mode, flags in [('debug', []), ('optimized', ['-O'])]:
             binary = work / f'author-selection-{mode}'
-            run([args.swiftc, '-swift-version', '5', '-warnings-as-errors', '-parse-as-library',
+            run([swiftc, *platform_flags, '-swift-version', '5', '-warnings-as-errors', '-parse-as-library',
                  '-module-cache-path', work / 'cache', *flags, source, '-o', binary], timeout=90)
             result = run([binary], timeout=30)
             print(f'{mode}: {result.stdout.strip()}', flush=True)

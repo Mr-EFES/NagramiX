@@ -7,6 +7,7 @@ import tempfile
 
 from validate_local_copy_delivery import execute
 from validate_quick_format import block
+from validate_author_selection_transition import check_transitions
 
 
 def settings_account_test(source):
@@ -28,6 +29,7 @@ def settings_account_test(source):
 
 
 def validate(source, swiftc):
+    check_transitions(source, swiftc, shared_menu=True)
     contacts = (source / 'submodules/ContactListUI/Sources/ContactsControllerNode.swift').read_text()
     navigation = block(contacts, 'func updateNavigationBar(layout:')
     assert 'self.controller?.isTab' not in navigation

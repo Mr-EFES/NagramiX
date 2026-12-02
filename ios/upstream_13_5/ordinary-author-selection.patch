@@ -1,0 +1,432 @@
+diff --git a/submodules/ChatPresentationInterfaceState/Sources/ChatPanelInterfaceInteraction.swift b/submodules/ChatPresentationInterfaceState/Sources/ChatPanelInterfaceInteraction.swift
+index 6d17ebedbd9c904b8f97bc9ac0b8e6d8c71b1c7d..bc40a98c07395569b21443a8c882a5e35ab52ff6 100644
+--- a/submodules/ChatPresentationInterfaceState/Sources/ChatPanelInterfaceInteraction.swift
++++ b/submodules/ChatPresentationInterfaceState/Sources/ChatPanelInterfaceInteraction.swift
+@@ -94,8 +94,9 @@ public final class ChatPanelInterfaceInteraction {
+     public let forwardEditHistoryVersion: ((EngineRawMessage) -> Void)?
+     public let forwardMessagesWithoutSource: (([EngineRawMessage]) -> Void)?
+     public let copyMessagesWithoutSource: (([EngineRawMessage]) -> Void)?
+     public let canCopyMessagesWithoutSource: (([EngineRawMessage]) -> Bool)?
++    public let selectMessagesByAuthor: ((EnginePeer.Id, ContextMenuActionItem.Action) -> Void)?
+     public let updateForwardOptionsState: ((ChatInterfaceForwardOptionsState) -> ChatInterfaceForwardOptionsState) -> Void
+     public let presentForwardOptions: (UIView) -> Void
+     public let presentReplyOptions: (UIView) -> Void
+     public let presentLinkOptions: (UIView) -> Void
+@@ -234,8 +235,9 @@ public final class ChatPanelInterfaceInteraction {
+         forwardEditHistoryVersion: ((EngineRawMessage) -> Void)? = nil,
+         forwardMessagesWithoutSource: (([EngineRawMessage]) -> Void)? = nil,
+         copyMessagesWithoutSource: (([EngineRawMessage]) -> Void)? = nil,
+         canCopyMessagesWithoutSource: (([EngineRawMessage]) -> Bool)? = nil,
++        selectMessagesByAuthor: ((EnginePeer.Id, ContextMenuActionItem.Action) -> Void)? = nil,
+         updateForwardOptionsState: @escaping ((ChatInterfaceForwardOptionsState) -> ChatInterfaceForwardOptionsState) -> Void,
+         presentForwardOptions: @escaping (UIView) -> Void,
+         presentReplyOptions: @escaping (UIView) -> Void,
+         presentLinkOptions: @escaping (UIView) -> Void,
+@@ -372,8 +374,9 @@ public final class ChatPanelInterfaceInteraction {
+         self.forwardEditHistoryVersion = forwardEditHistoryVersion
+         self.forwardMessagesWithoutSource = forwardMessagesWithoutSource
+         self.copyMessagesWithoutSource = copyMessagesWithoutSource
+         self.canCopyMessagesWithoutSource = canCopyMessagesWithoutSource
++        self.selectMessagesByAuthor = selectMessagesByAuthor
+         self.updateForwardOptionsState = updateForwardOptionsState
+         self.presentForwardOptions = presentForwardOptions
+         self.presentReplyOptions = presentReplyOptions
+         self.presentLinkOptions = presentLinkOptions
+diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
+index 8764dc9c842a69d8078a2a67242986e44c7f4ae7..0c8717fc5ec52016cd0aba3cf710b73cfdec6eeb 100644
+--- a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
++++ b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
+@@ -1,4 +1,5 @@
++import NagramiXCore
+ import Foundation
+ import UIKit
+ import SwiftSignalKit
+ import Display
+@@ -181,10 +182,218 @@ private func nagramiXEditableCaptionMedia(_ content: ChatInputContent, maxCaptio
+     if let file = attachment as? TelegramMediaFile, file.isInstantVideo || file.isVoice { return nil }
+     return attachment
+ }
+ 
++private final class NagramiXAuthorSelectionPresentation {
++    private var dismissMenu: ((ContextMenuActionResult) -> Void)?
++    private var isClosingMenu = false
++    private var pendingResult: (() -> Void)?
++    var progress: ViewController?
++
++    init(dismissMenu: @escaping (ContextMenuActionResult) -> Void) {
++        self.dismissMenu = dismissMenu
++    }
++
++    var hasMenu: Bool {
++        return self.dismissMenu != nil
++    }
++
++    func takeMenuDismissal() -> ((ContextMenuActionResult) -> Void)? {
++        defer { self.dismissMenu = nil }
++        return self.dismissMenu
++    }
++
++    func closeMenuForProgress(_ menu: ContextController, whenClosed: @escaping () -> Void) {
++        guard self.takeMenuDismissal() != nil else { return }
++        self.isClosingMenu = true
++        menu.dismiss(completion: { [weak self] in
++            guard let self, self.isClosingMenu else { return }
++            self.isClosingMenu = false
++            let pendingResult = self.pendingResult
++            self.pendingResult = nil
++            (pendingResult ?? whenClosed)()
++        })
++    }
++
++    func afterMenuClosesIfNeeded(_ action: @escaping () -> Void) {
++        if self.isClosingMenu {
++            self.pendingResult = action
++        } else {
++            action()
++        }
++    }
++
++    func cancel() {
++        self.isClosingMenu = false
++        self.pendingResult = nil
++        self.takeMenuDismissal()?(.default)
++        self.dismissProgress()
++    }
++
++    func dismissProgress() {
++        let progress = self.progress
++        self.progress = nil
++        progress?.dismiss()
++    }
++}
++
+ extension ChatControllerImpl {
++    func nagramiXCancelAuthorSelection() {
++        self.nagramiXSelectAuthorGeneration &+= 1
++        self.nagramiXIsSelectingAuthorMessages = false
++        self.nagramiXSelectAuthorDisposable.set(nil)
++    }
++
++    private func nagramiXCommitMessageSelection(_ messageIds: [EngineMessage.Id], completion: @escaping (ContainedViewLayoutTransition) -> Void) {
++        self.updateChatPresentationInterfaceState(animated: true, interactive: true, {
++            $0.updatedInterfaceState { $0.withUpdatedSelectedMessages(messageIds) }.updatedShowCommands(false)
++        }, completion: completion)
++        if let selectionState = self.presentationInterfaceState.interfaceState.selectionState {
++            let count = selectionState.selectedIds.count
++            let text = self.presentationData.strings.VoiceOver_Chat_MessagesSelected(Int32(count))
++            UIAccessibility.post(notification: .announcement, argument: text)
++        }
++    }
++
++    private func nagramiXSelectMessagesByAuthor(_ authorId: EnginePeer.Id, action: ContextMenuActionItem.Action) {
++        guard self.isNodeLoaded, let peerId = self.chatLocation.peerId,
++              let menu = action.controller as? ContextController, self.currentContextController === menu else {
++            action.dismissWithResult(.default)
++            return
++        }
++        guard !self.nagramiXIsSelectingAuthorMessages else {
++            return
++        }
++
++        self.nagramiXIsSelectingAuthorMessages = true
++        self.nagramiXSelectAuthorGeneration &+= 1
++        let generation = self.nagramiXSelectAuthorGeneration
++        let threadId = self.chatLocation.threadId
++        let subject = self.presentationInterfaceState.subject
++        let previousSelection = self.presentationInterfaceState.interfaceState.selectionState?.selectedIds
++        let presentation = NagramiXAuthorSelectionPresentation(dismissMenu: action.dismissWithResult)
++        let lookup = MetaDisposable()
++        let recheck = MetaDisposable()
++        let operation = DisposableSet()
++        operation.add(lookup)
++        operation.add(recheck)
++        operation.add(ActionDisposable {
++            Queue.mainQueue().async {
++                presentation.cancel()
++            }
++        })
++        self.nagramiXSelectAuthorDisposable.set(operation)
++
++        let currentChat: () -> ChatControllerImpl? = { [weak self, weak menu, weak presentation] in
++            guard let self, let presentation, self.nagramiXSelectAuthorGeneration == generation else {
++                return nil
++            }
++            guard self.isNodeLoaded, self.chatLocation.peerId == peerId, self.chatLocation.threadId == threadId,
++                  self.presentationInterfaceState.subject == subject,
++                  self.presentationInterfaceState.interfaceState.selectionState?.selectedIds == previousSelection,
++                  !presentation.hasMenu || (menu != nil && self.currentContextController === menu) else {
++                self.nagramiXCancelAuthorSelection()
++                return nil
++            }
++            return self
++        }
++        let menuClosed = { [weak self, weak presentation] in
++            guard let self, let presentation, self.nagramiXSelectAuthorGeneration == generation,
++                  presentation.takeMenuDismissal() != nil else {
++                return
++            }
++            self.nagramiXCancelAuthorSelection()
++        }
++        let previousDismissed = menu.dismissed
++        menu.dismissed = {
++            previousDismissed?()
++            menuClosed()
++        }
++        let previousDismissedForCancel = menu.dismissedForCancel
++        menu.dismissedForCancel = {
++            previousDismissedForCancel?()
++            menuClosed()
++        }
++
++        // Keeping the menu's source alive lets the same layout transition return
++        // the extracted message and animate the full set of selection controls.
++        Queue.mainQueue().after(0.35) { [weak menu, weak presentation] in
++            guard let menu, let presentation, presentation.hasMenu, currentChat() != nil else { return }
++            presentation.closeMenuForProgress(menu, whenClosed: { [weak presentation] in
++                guard let presentation, let chat = currentChat() else { return }
++                let theme = chat.context.sharedContext.currentPresentationData.with { $0.theme }
++                let progress = OverlayStatusController(theme: theme, type: .loading(cancelled: {
++                    currentChat()?.nagramiXCancelAuthorSelection()
++                }))
++                presentation.progress = progress
++                chat.present(progress, in: .window(.root))
++            })
++        }
++
++        let archivedIds: (ChatControllerImpl) -> Set<EngineMessage.Id> = { chat in
++            guard chat.presentationInterfaceState.subject == nil, NagramiXTabSettings.current.showDeletedMessages else {
++                return []
++            }
++            let messages = chat.context.account.nagramiXMessageArchive.deletedMessages(peerId: peerId, threadId: threadId, minIndex: nil, maxIndex: nil, limit: Int.max)
++            return Set(messages.filter { $0.author?.id == authorId && nagramiXCanProcessOrdinaryMessage($0) }.map { $0.id })
++        }
++        let report: (String) -> Void = { text in
++            guard let chat = currentChat() else { return }
++            let dismiss = presentation.takeMenuDismissal()
++            presentation.dismissProgress()
++            chat.nagramiXCancelAuthorSelection()
++            dismiss?(.default)
++            chat.present(textAlertController(context: chat.context, updatedPresentationData: chat.updatedPresentationData, title: nil, text: text, actions: [TextAlertAction(type: .defaultAction, title: chat.presentationData.strings.Common_OK, action: {})]), in: .window(.root))
++        }
++
++        lookup.set((nagramiXMessagesByAuthor(account: self.context.account, peerId: peerId, authorId: authorId, threadId: threadId)
++        |> deliverOnMainQueue).start(next: { localIds in
++            presentation.afterMenuClosesIfNeeded {
++                guard let chat = currentChat() else { return }
++                let originalArchive = archivedIds(chat)
++                guard !localIds.isEmpty || !originalArchive.isEmpty else {
++                    report(chat.presentationData.strings.nagramiXAuthorSelectionEmpty)
++                    return
++                }
++                let _ = chat.presentVoiceMessageDiscardAlert(action: {
++                    guard let chat = currentChat() else { return }
++                    // A recording confirmation may outlive deletion or a visibility change.
++                    recheck.set((chat.context.engine.messages.nagramiXLocalMessages(localIds)
++                    |> deliverOnMainQueue).start(next: { messages in
++                        guard let chat = currentChat() else { return }
++                        let existingLocalIds = messages.filter { $0.author?.id == authorId }.map { $0.id }
++                        let selection = Set(existingLocalIds).union(originalArchive.intersection(archivedIds(chat)))
++                        guard !selection.isEmpty else {
++                            report(chat.presentationData.strings.nagramiXAuthorSelectionEmpty)
++                            return
++                        }
++                        let dismiss = presentation.takeMenuDismissal()
++                        presentation.dismissProgress()
++                        chat.nagramiXCancelAuthorSelection()
++                        chat.nagramiXSelectedAuthorMessageIds = selection
++                        chat.nagramiXCommitMessageSelection(selection.sorted(), completion: { transition in
++                            dismiss?(.custom(transition))
++                        })
++                    }))
++                }, alertAction: {
++                    guard let chat = currentChat() else { return }
++                    presentation.takeMenuDismissal()?(.custom(.immediate))
++                    presentation.dismissProgress()
++                    // Cancel on the native alert leaves this request idle. A new
++                    // selection or a chat change invalidates a delayed confirmation.
++                    chat.nagramiXIsSelectingAuthorMessages = false
++                }, delay: true)
++            }
++        }, error: { _ in
++            presentation.afterMenuClosesIfNeeded {
++                guard let chat = currentChat() else { return }
++                report(chat.presentationData.strings.nagramiXAuthorSelectionFailed)
++            }
++        }))
++    }
++
+     func reloadChatLocation(chatLocation: ChatLocation, chatLocationContextHolder: Atomic<ChatLocationContextHolder?>, historyNode: ChatHistoryListNodeImpl, apply: @escaping ((ContainedViewLayoutTransition?) -> Void) -> Void) {
++        self.nagramiXCancelAuthorSelection()
+         self.contentDataReady.set(false)
+         
+         self.contentDataDisposable?.dispose()
+         
+@@ -2128,17 +2337,12 @@ extension ChatControllerImpl {
+                 })
+             }
+         }, setupEditMessage: setupEditMessage, beginMessageSelection: { [weak self] messageIds, completion in
+             if let strongSelf = self, strongSelf.isNodeLoaded {
++                strongSelf.nagramiXSelectedAuthorMessageIds = nil
+                 let messageIds = strongSelf.nagramiXPostSelectionIds(messageIds)
+                 let _ = strongSelf.presentVoiceMessageDiscardAlert(action: {
+-                    strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: true, { $0.updatedInterfaceState { $0.withUpdatedSelectedMessages(messageIds) }.updatedShowCommands(false) }, completion: completion)
+-                    
+-                    if let selectionState = strongSelf.presentationInterfaceState.interfaceState.selectionState {
+-                        let count = selectionState.selectedIds.count
+-                        let text = strongSelf.presentationData.strings.VoiceOver_Chat_MessagesSelected(Int32(count))
+-                        UIAccessibility.post(notification: UIAccessibility.Notification.announcement, argument: text)
+-                    }
++                    strongSelf.nagramiXCommitMessageSelection(messageIds, completion: completion)
+                 }, alertAction: {
+                     completion(.immediate)
+                 }, delay: true)
+             } else {
+@@ -2161,9 +2365,15 @@ extension ChatControllerImpl {
+                             } else if !actions.banAuthors.isEmpty {
+                                 strongSelf.presentMultiBanMessageOptions(accountPeerId: strongSelf.context.account.peerId, authors: actions.banAuthors, messageIds: messageIds, options: actions.options)
+                             } else {
+                                 if actions.options.intersection([.deleteLocally, .deleteGlobally]).isEmpty {
+-                                    strongSelf.presentClearCacheSuggestion()
++                                    if strongSelf.nagramiXSelectedAuthorMessageIds == messageIds {
++                                        strongSelf.present(textAlertController(context: strongSelf.context, updatedPresentationData: strongSelf.updatedPresentationData, title: nil, text: strongSelf.presentationData.strings.nagramiXAuthorDeleteUnavailable, actions: [
++                                            TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Common_OK, action: {})
++                                        ], actionLayout: .vertical), in: .window(.root))
++                                    } else {
++                                        strongSelf.presentClearCacheSuggestion()
++                                    }
+                                 } else {
+                                     strongSelf.presentDeleteMessageOptions(messageIds: messageIds, options: actions.options, contextController: nil, sourceView: sourceView, completion: { _ in })
+                                 }
+                             }
+@@ -2380,8 +2590,14 @@ extension ChatControllerImpl {
+             self?.forwardMessages(messages: messages, resetCurrent: false, transferMode: .copyAsNew)
+         }, canCopyMessagesWithoutSource: { [weak self] messages in
+             guard let self else { return false }
+             return nagramiXCanCopyMessagesAsNew(messages, accountPeerId: self.context.account.peerId)
++        }, selectMessagesByAuthor: { [weak self] authorId, action in
++            guard let self else {
++                action.dismissWithResult(.default)
++                return
++            }
++            self.nagramiXSelectMessagesByAuthor(authorId, action: action)
+         }, updateForwardOptionsState: { [weak self] f in
+             if let strongSelf = self {
+                 strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: true, { $0.updatedInterfaceState({ $0.withUpdatedForwardOptionsState(f($0.forwardOptionsState ?? ChatInterfaceForwardOptionsState(hideNames: false, hideCaptions: false, unhideNamesOnCaptionChange: false))) }) })
+             }
+diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/TelegramUI/Sources/ChatController.swift
+index a61ca3da5683a8753c00645ca1b77984291623c5..fc09051863d771ea6b0974206ac8a5f4287ab5f3 100644
+--- a/submodules/TelegramUI/Sources/ChatController.swift
++++ b/submodules/TelegramUI/Sources/ChatController.swift
+@@ -368,8 +368,12 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+     let messageActionUrlAuthDisposable = MetaDisposable()
+     let editMessageDisposable = MetaDisposable()
+     let editMessageErrorsDisposable = MetaDisposable()
+     let loadEditDocumentDisposable = MetaDisposable()
++    let nagramiXSelectAuthorDisposable = MetaDisposable()
++    var nagramiXSelectedAuthorMessageIds: Set<MessageId>?
++    var nagramiXSelectAuthorGeneration: UInt64 = 0
++    var nagramiXIsSelectingAuthorMessages = false
+     let nagramiXContentCopyDisposable = MetaDisposable()
+     let enqueueMediaMessageDisposable = MetaDisposable()
+     var resolvePeerByNameDisposable: MetaDisposable?
+     var shareStatusDisposable: MetaDisposable?
+@@ -7003,8 +7007,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+         self.messageActionUrlAuthDisposable.dispose()
+         self.editMessageDisposable.dispose()
+         self.editMessageErrorsDisposable.dispose()
+         self.loadEditDocumentDisposable.dispose()
++        self.nagramiXSelectAuthorDisposable.dispose()
+         self.nagramiXContentCopyDisposable.dispose()
+         self.nagramiXReactionView.dispose()
+         self.enqueueMediaMessageDisposable.dispose()
+         self.resolvePeerByNameDisposable?.dispose()
+@@ -8359,8 +8364,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+         }
+     }
+     
+     override public func viewDidDisappear(_ animated: Bool) {
++        self.nagramiXCancelAuthorSelection()
+         super.viewDidDisappear(animated)
+         self.forwardSideListAppearance(.didDisappear, animated: animated)
+         self.chatDisplayNode.companionIsVisible = false
+         // Covered by another screen or popped: its unread counters are not on screen.
+diff --git a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+index 44dbfd1b5a39b44a60ae48505b04aeccf25cc57c..334d526ddfa008af8a8ee534882f2cc1792319c4 100644
+--- a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
++++ b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+@@ -42,8 +42,37 @@ import AdsInfoScreen
+ import AdsReportScreen
+ import WalletContext
+ import WalletSendScreen
+  
++private func nagramiXSelectByAuthorIcon(_ color: UIColor) -> UIImage? {
++    // Variant 5: open person outline and a separate circular check badge.
++    // Draw in UIKit coordinates to preserve orientation and native display scale.
++    let format = UIGraphicsImageRendererFormat()
++    format.opaque = false
++    return UIGraphicsImageRenderer(size: CGSize(width: 24, height: 24), format: format).image { renderer in
++        let context = renderer.cgContext
++        context.setStrokeColor(color.cgColor)
++        context.setLineWidth(1.6)
++        context.setLineCap(.round)
++        context.setLineJoin(.round)
++        context.strokeEllipse(in: CGRect(x: 5.7, y: 1.8, width: 7.0, height: 7.0))
++        context.move(to: CGPoint(x: 12.8, y: 12.2))
++        context.addCurve(to: CGPoint(x: 2.5, y: 16.5), control1: CGPoint(x: 9.2, y: 9.7), control2: CGPoint(x: 4.2, y: 11.3))
++        context.addCurve(to: CGPoint(x: 3.9, y: 21.0), control1: CGPoint(x: 1.2, y: 19.6), control2: CGPoint(x: 1.7, y: 21.0))
++        context.addLine(to: CGPoint(x: 9.4, y: 21.0))
++        context.strokePath()
++        context.saveGState()
++        context.setBlendMode(.clear)
++        context.fillEllipse(in: CGRect(x: 11.2, y: 11.2, width: 12.4, height: 12.4))
++        context.restoreGState()
++        context.strokeEllipse(in: CGRect(x: 12.5, y: 12.5, width: 9.8, height: 9.8))
++        context.move(to: CGPoint(x: 14.9, y: 17.4))
++        context.addLine(to: CGPoint(x: 16.7, y: 19.2))
++        context.addLine(to: CGPoint(x: 19.9, y: 15.8))
++        context.strokePath()
++    }
++}
++
+ private struct MessageContextMenuData {
+     let starStatus: Bool?
+     let canReply: Bool
+     let canPin: Bool
+@@ -2203,20 +2232,29 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+         }
+ 
+         if !isPinnedMessages, !isReplyThreadHead, data.canSelect {
+             var didAddSeparator = false
+-            if !selectAll || messages.count == 1 {
++            if !actions.isEmpty && !didAddSeparator {
++                didAddSeparator = true
++                actions.append(.separator)
++            }
++
++            actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuSelect, icon: { theme in
++                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Select"), color: theme.actionSheet.primaryTextColor)
++            }, action: { _, f in
++                interfaceInteraction.beginMessageSelection([message.id], { transition in
++                    f(.custom(transition))
++                })
++            })))
++            if NagramiXTabSettings.current.showSelectByAuthor, nagramiXCanProcessOrdinaryMessage(message), let authorId = message.author?.id, let selectMessagesByAuthor = interfaceInteraction.selectMessagesByAuthor {
+                 if !actions.isEmpty && !didAddSeparator {
+                     didAddSeparator = true
+                     actions.append(.separator)
+                 }
+-
+-                actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuSelect, icon: { theme in
+-                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Select"), color: theme.actionSheet.primaryTextColor)
+-                }, action: { _, f in
+-                    interfaceInteraction.beginMessageSelection(selectAll ? messages.map { $0.id } : [message.id], { transition in
+-                        f(.custom(transition))
+-                    })
++                actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.nagramiXSelectFromAuthor, icon: { theme in
++                    return nagramiXSelectByAuthorIcon(theme.actionSheet.primaryTextColor)
++                }, action: { action in
++                    selectMessagesByAuthor(authorId, action)
+                 })))
+             }
+ 
+             if messages.count > 1 {

@@ -34,6 +34,7 @@ enum EngineMessage { typealias Id = Int }
 struct Message {
     let id: Int
     let author: Author?
+    var ordinary: Bool = true
 }
 struct Author { let id: Int }
 final class Lookup {
@@ -182,6 +183,26 @@ struct Context {
     let sharedContext = SharedContext()
     struct SharedContext { let currentPresentationData = DataSource() }
 }
+
+#if NAGRAMIX_135
+func nagramiXCanProcessOrdinaryMessage(_ message: Message) -> Bool { message.ordinary }
+
+extension Context {
+    struct Engine {
+        let messages: Messages
+        struct Messages {
+            let postbox: Postbox
+            func nagramiXLocalMessages(_ ids: [Int]) -> Signal<[Message]> {
+                postbox.transaction { box in
+                    ids.compactMap(box.getMessage).filter(nagramiXCanProcessOrdinaryMessage)
+                }
+            }
+        }
+    }
+
+    var engine: Engine { Engine(messages: .init(postbox: account.postbox)) }
+}
+#endif
 struct InterfaceState {
     var selectionState: Selection?
     struct Selection { let selectedIds: Set<Int> }
@@ -269,6 +290,16 @@ private func check(_ condition: @autoclosure () -> Bool, _ message: String) {
     }
 
     static func main() {
+        #if NAGRAMIX_135
+        do {
+            let (chat, _) = start()
+            chat.context.account.postbox.messages[2]?.ordinary = false
+            chat.context.account.nagramiXMessageArchive.messages = [Message(id: 3, author: author, ordinary: false)]
+            chat.context.account.lookup.result?([1, 2])
+            Queue.mainQueue().advance(0.5)
+            check(chat.nagramiXSelectedAuthorMessageIds == Set([1]), "only eligible live and archived rows enter author selection")
+        }
+        #endif
         do {
             let (chat, menu) = start()
             chat.waitForLayout = true
