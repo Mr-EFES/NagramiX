@@ -14,8 +14,28 @@ def validate(source, swiftc):
     fixtures = Path(__file__).with_name('tests') / 'NagramiXInterfaceUpgrade.swift'
     code = fixtures.read_text().replace('// FILTER', block(filter_source.read_text(), 'public struct ChatListNodePeersFilter:'))
     code = code.replace('// CLIPBOARD', block(pasteboard.read_text(), 'public func messageTextPasteboardItem('))
+    ui = source / 'submodules/TelegramUI/Sources'
+    chat = (ui / 'ChatController.swift').read_text()
+    layout = (ui / 'ChatControllerNode.swift').read_text()
+    menu = (ui / 'ChatInterfaceStateContextMenus.swift').read_text()
+    handlers = (ui / 'Chat/ChatControllerLoadDisplayNode.swift').read_text()
+    parity = (Path(__file__).with_name('tests') / 'NagramiXChatActionParity.swift').read_text()
+    parity = parity.replace('// DOUBLE_TAP', block(chat, 'controllerInteraction.nagramiXEditMessageOnDoubleTap ='))
+    parity = parity.replace('// TRANSLATION_PANEL', block(layout, 'private func nagramiXTranslationPanelAllowed('))
+    parity = parity.replace('// WHOLE_POST', block(menu, 'private func nagramiXWholePostMessages('))
+    assert 'if !hideTopPanels, showsTranslationPanel,' in layout
+    assert 'richTranslationPage == nil, !isCopyProtected, nagramiXCanProcessOrdinaryMessage(message)' in menu
+    assert 'NagramiXInlineTranslationRuntime.translate(context:' in menu
+    assert 'NagramiXInlineTranslationRuntime.showOriginal(context:' in menu
+    assert 'if showTranscribe, nagramiXCanProcessOrdinaryMessage(message),' in menu
+    assert 'NagramiXTranscriptionRuntime.startContext(context:' in menu
+    assert 'NagramiXTranslationSettings.updateChat(key)' in block(handlers, 'toggleTranslation: {')
+    assert 'nagramiXConfigureFormattingHost(inputView:' in layout
+    assert 'nagramiXSnowView.bind(to:' in layout
     with tempfile.TemporaryDirectory(prefix='nagramix-13-5-interface-') as name:
-        for result in execute(swiftc, Path(name), 'InterfaceUpgrade', code):
+        checks = execute(swiftc, Path(name), 'InterfaceUpgrade', code)
+        checks += execute(swiftc, Path(name), 'ChatActionParity', parity)
+        for result in checks:
             print(result['mode'], result['output'])
 
 

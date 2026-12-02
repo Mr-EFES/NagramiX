@@ -358,7 +358,16 @@ protocol MessageAttribute {}
 struct OutgoingContentInfoFlags: OptionSet { let rawValue: Int; static let nagramiXCopy = Self(rawValue: 2) }
 struct OutgoingContentInfoMessageAttribute: MessageAttribute { let flags: OutgoingContentInfoFlags }
 struct ForwardSourceInfoAttribute: MessageAttribute {}
-struct Message { let attributes: [MessageAttribute] }
+struct EphemeralMessageAttribute: MessageAttribute {}
+struct EphemeralOutgoingMessageAttribute: MessageAttribute {}
+enum TestMessageFlag: Hashable { case Incoming, CopyProtected }
+struct Message {
+    let attributes: [MessageAttribute]
+    var flags: Set<TestMessageFlag> = []
+    var containsSecretMedia = false
+    var isSelfExpiring = false
+    var minAutoremoveOrClearTimeout: Int32?
+}
 struct PendingMessageUploadedContentProgress {
     enum Phase { case processing, uploading }
     let progress: Float
@@ -493,7 +502,7 @@ final class PolicyInput<T, E> {
 '''
 
 
-def policy_fixture(source: Path) -> str:
+def policy_fixture(source: Path, *, ordinary_only: bool = False) -> str:
     manager = (source / MANAGER).read_text()
     pieces = [signal_runtime(source), POLICY_BOUNDARY]
     mapping = (source / (SK + 'Signal_Mapping.swift')).read_text()
@@ -524,7 +533,20 @@ def policy_fixture(source: Path) -> str:
 {body}
 }}
 ''')
-    pieces.append(POLICY_TESTS)
+    tests = POLICY_TESTS
+    if ordinary_only:
+        anchor = '        check(!nagramiXIsLocalCopyMessage(forward),'
+        assert tests.count(anchor) == 1
+        tests = tests.replace(anchor, """        var protected = copy
+        protected.flags = [.CopyProtected]
+        check(!nagramiXIsLocalCopyMessage(protected), "restricted delivery uses stock policy")
+        protected.flags = [.Incoming]
+        check(!nagramiXIsLocalCopyMessage(protected), "incoming copy marker does not opt in")
+        protected.flags = []
+        protected.isSelfExpiring = true
+        check(!nagramiXIsLocalCopyMessage(protected), "view-once delivery uses stock policy")
+""" + anchor)
+    pieces.append(tests)
     return '\n'.join(pieces)
 
 

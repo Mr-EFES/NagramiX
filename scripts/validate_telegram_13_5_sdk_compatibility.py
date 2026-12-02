@@ -6,6 +6,7 @@ from pathlib import Path
 import tempfile
 
 from validate_local_copy_delivery import execute
+from local_copy_delivery_runtime import fixture as copy_delivery_fixture, policy_fixture
 from validate_quick_format import block
 from validate_author_selection_transition import check_transitions
 
@@ -106,6 +107,13 @@ def validate(source, swiftc):
     test = test.replace('// STORY_DEFAULT', block(story, 'public extension StoryContentContext {'))
     test = test.replace('// TRANSCRIBE_GUARD', guard)
     with tempfile.TemporaryDirectory(prefix='nagramix-sdk-compatibility-') as name:
+        ordinary_copy_checks = [
+            ('OrdinaryCopyDelivery', copy_delivery_fixture(source)),
+            ('OrdinaryCopyPolicy', policy_fixture(source, ordinary_only=True)),
+        ]
+        for fixture_name, code in ordinary_copy_checks:
+            for result in execute(swiftc, Path(name), fixture_name, code):
+                print(result['mode'], result['output'])
         for result in execute(swiftc, Path(name), 'SDKCompatibility', program):
             print(result['mode'], result['output'])
         for result in execute(swiftc, Path(name), 'CrashExport', report_test):

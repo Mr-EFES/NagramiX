@@ -1,0 +1,267 @@
+diff --git a/submodules/TelegramCore/Sources/State/PendingMessageManager.swift b/submodules/TelegramCore/Sources/State/PendingMessageManager.swift
+--- a/submodules/TelegramCore/Sources/State/PendingMessageManager.swift
++++ b/submodules/TelegramCore/Sources/State/PendingMessageManager.swift
+@@ -71,6 +71,8 @@
+     var error: PendingMessageFailureReason?
+     var statusSubscribers = Bag<(PendingMessageStatus?, PendingMessageFailureReason?) -> Void>()
+     var forcedReuploadOnce: Bool = false
++    var nagramiXIsCopiedMessage = false
++    var nagramiXRefreshCopyReferences = false
+     let postponeDisposable = MetaDisposable()
+     var postponeSending = false
+ }
+@@ -189,9 +191,74 @@
+     return false
+ }
+ 
+-private func failMessages(postbox: Postbox, ids: [MessageId], errorCode: String = "internal") -> Signal<Void, NoError> {
++// A native repost of a previously copied message is still a native forward.
++// Keep copy-only lifecycle/error policy away from that existing path.
++private func nagramiXIsLocalCopyMessage(_ message: Message) -> Bool {
++    guard !message.flags.contains(.Incoming), !message.flags.contains(.CopyProtected),
++          !message.containsSecretMedia, !message.isSelfExpiring, message.minAutoremoveOrClearTimeout == nil,
++          !message.attributes.contains(where: { $0 is EphemeralMessageAttribute || $0 is EphemeralOutgoingMessageAttribute }) else {
++        return false
++    }
++    return message.attributes.contains(where: { ($0 as? OutgoingContentInfoMessageAttribute)?.flags.contains(.nagramiXCopy) == true })
++        && !message.attributes.contains(where: { $0 is ForwardSourceInfoAttribute })
++}
++
++private func nagramiXCopyNetworkIsOnline(_ network: Network) -> Signal<Bool, NoError> {
++    return network.connectionStatus |> map { status -> Bool in
++        if case .online = status { return true }
++        return false
++    } |> distinctUntilChanged
++}
++
++private func nagramiXCopyUploadProgress(_ result: PendingMessageUploadedContentResult) -> Double? {
++    guard case let .progress(value) = result else { return nil }
++    let phase: Double
++    switch value.phase {
++    case .processing: phase = 0.0
++    case .uploading: phase = 2.0
++    }
++    return phase + Double(value.progress)
++}
++
++private func nagramiXCopyRequestProgress(_ result: NetworkRequestResult<Api.Updates>) -> Double? {
++    switch result {
++    case let .progress(value, packetSize): return Double(value) + Double(packetSize) / 1_000_000_000.0
++    case .acknowledged: return nil
++    case .result: return nil
++    }
++}
++
++private func nagramiXCopySendFailureReason(_ error: String, isCopy: Bool) -> PendingMessageFailureReason? {
++    if isCopy && (error.hasPrefix("FLOOD_WAIT_") || error.hasPrefix("FLOOD_PREMIUM_WAIT_")) {
++        return .flood
++    }
++    return sendMessageReasonForError(error)
++}
++
++private func nagramiXCopyUploadFailureIds(_ messages: [Message], failedId: MessageId, groupId: Int64, threadId: Int64?) -> [MessageId] {
++    var ids: Set<MessageId> = [failedId]
++    for message in messages {
++        if message.id.peerId == failedId.peerId && message.id.namespace == failedId.namespace,
++           message.groupingKey == groupId && message.threadId == threadId,
++           message.flags.contains(.Unsent), nagramiXIsLocalCopyMessage(message) {
++            ids.insert(message.id)
++        }
++    }
++    return ids.sorted()
++}
++
++private func failMessages(postbox: Postbox, ids: [MessageId], errorCode: String = "internal", failedCopyGroup: (messageId: MessageId, groupId: Int64, threadId: Int64?)? = nil) -> Signal<Void, NoError> {
+     let modify = postbox.transaction { transaction -> Void in
+-        for id in ids {
++        let failedIds: [MessageId]
++        if let group = failedCopyGroup {
++            var messages = transaction.getMessageGroup(group.messageId) ?? []
++            let knownIds = Set(messages.map(\.id))
++            messages.append(contentsOf: ids.filter { !knownIds.contains($0) }.compactMap { transaction.getMessage($0) })
++            failedIds = nagramiXCopyUploadFailureIds(messages, failedId: group.messageId, groupId: group.groupId, threadId: group.threadId)
++        } else {
++            failedIds = ids
++        }
++        for id in failedIds {
+             transaction.updateMessage(id, update: { currentMessage in
+                 var storeForwardInfo: StoreMessageForwardInfo?
+                 if let forwardInfo = currentMessage.forwardInfo {
+@@ -788,7 +855,7 @@
+                 }) {
+                     if case let .collectingInfo(message) = messageContext.state {
+                         let passFetchProgress = shouldPassFetchProgressForMessage(message)
+-                        let contentToUpload = messageContentToUpload(accountPeerId: strongSelf.accountPeerId, network: strongSelf.network, postbox: strongSelf.postbox, auxiliaryMethods: strongSelf.auxiliaryMethods, transformOutgoingMessageMedia: strongSelf.transformOutgoingMessageMedia, messageMediaPreuploadManager: strongSelf.messageMediaPreuploadManager, revalidationContext: strongSelf.revalidationContext, forceReupload: messageContext.forcedReuploadOnce, isGrouped: message.groupingKey != nil, passFetchProgress: passFetchProgress, message: message)
++                        let contentToUpload = messageContentToUpload(accountPeerId: strongSelf.accountPeerId, network: strongSelf.network, postbox: strongSelf.postbox, auxiliaryMethods: strongSelf.auxiliaryMethods, transformOutgoingMessageMedia: strongSelf.transformOutgoingMessageMedia, messageMediaPreuploadManager: strongSelf.messageMediaPreuploadManager, revalidationContext: strongSelf.revalidationContext, forceReupload: messageContext.forcedReuploadOnce, isGrouped: message.groupingKey != nil, passFetchProgress: passFetchProgress, message: message, nagramiXRefreshCopyReferences: messageContext.nagramiXRefreshCopyReferences)
+                         messageContext.contentType = contentToUpload.type
+                         switch contentToUpload {
+                         case let .immediate(result, type):
+@@ -823,7 +890,17 @@
+                 
+                 Logger.shared.log("PendingMessageManager", "beginSendingMessages messagesToUpload.count: \(messagesToUpload.count)")
+                 
+-                for (messageContext, message, type, contentUploadSignal) in messagesToUpload {
++                for (messageContext, message, type, originalUploadSignal) in messagesToUpload {
++                    messageContext.nagramiXIsCopiedMessage = nagramiXIsLocalCopyMessage(message)
++                    let contentUploadSignal: Signal<PendingMessageUploadedContentResult, PendingMessageUploadError>
++                    if messageContext.nagramiXIsCopiedMessage {
++                        contentUploadSignal = nagramiXCopyDeliverySignal(originalUploadSignal, queue: strongSelf.queue,
++                            isOnline: nagramiXCopyNetworkIsOnline(strongSelf.network), idleTimeout: 60.0,
++                            progress: nagramiXCopyUploadProgress,
++                            isContent: { if case .content = $0 { return true }; return false }, failure: .generic)
++                    } else {
++                        contentUploadSignal = originalUploadSignal
++                    }
+                     if let paidStarsAttribute = message.paidStarsAttribute, paidStarsAttribute.postponeSending {
+                         strongSelf.beginWaitingForPostponedMessageCommit(messageContext: messageContext, id: message.id)
+                     }
+@@ -1076,7 +1153,8 @@
+     }
+     
+     private func notifyMessageFailure(ids: [MessageId], code: String) {
+-        if let reason = sendMessageReasonForError(code) {
++        let isCopy = !ids.isEmpty && ids.allSatisfy { self.messageContexts[$0]?.nagramiXIsCopiedMessage == true }
++        if let reason = nagramiXCopySendFailureReason(code, isCopy: isCopy) {
+             for id in ids {
+                 if let context = self.messageContexts[id] {
+                     context.error = reason
+@@ -1112,6 +1190,7 @@
+         
+         let queue = self.queue
+         
++        let isCopiedUpload = messageContext.nagramiXIsCopiedMessage
+         messageContext.uploadDisposable.set((uploadSignal
+         |> deliverOn(queue)
+         |> `catch` { [weak self] _ -> Signal<PendingMessageUploadedContentResult, NoError> in
+@@ -1119,7 +1198,20 @@
+                 return .complete()
+             }
+             self.notifyMessageFailure(ids: [id], code: "internal")
+-            return failMessages(postbox: self.postbox, ids: [id])
++            let failedGroup: (messageId: MessageId, groupId: Int64, threadId: Int64?)?
++            let ids: [MessageId]
++            if isCopiedUpload, let groupId {
++                failedGroup = (id, groupId, threadId)
++                ids = self.messageContexts.compactMap { key, context in
++                    guard key.peerId == id.peerId, key.namespace == id.namespace,
++                          context.nagramiXIsCopiedMessage, context.threadId == threadId else { return nil }
++                    return key
++                }
++            } else {
++                failedGroup = nil
++                ids = [id]
++            }
++            return failMessages(postbox: self.postbox, ids: ids, failedCopyGroup: failedGroup)
+             |> mapToSignal { _ in
+                 return .complete()
+             }
+@@ -1165,6 +1257,12 @@
+             let context = self.messageContexts[contextId]!
+             if case let .waitingForUploadToStart(groupId, uploadSignal) = context.state {
+                 if self.canBeginUploadingMessage(id: contextId, type: context.contentType ?? .media), !context.postponeSending {
++                    if context.nagramiXIsCopiedMessage {
++                        // Reuse the first-upload error handler too. The old queued
++                        // subscriber had no error/completion path at all.
++                        self.beginUploadingMessage(messageContext: context, id: contextId, threadId: context.threadId, groupId: groupId, uploadSignal: uploadSignal)
++                        break loop
++                    }
+                     context.state = .uploading(groupId: groupId)
+                     let status = PendingMessageStatus(isRunning: true, progress: PendingMessageStatus.Progress(progress: 0.0))
+                     context.status = status
+@@ -1540,7 +1638,16 @@
+                     sendMessageRequest = network.request(Api.functions.messages.sendMultiMedia(flags: flags, peer: inputPeer, replyTo: replyTo, multiMedia: singleMedias, scheduleDate: scheduleTime, sendAs: sendAsInputPeer, quickReplyShortcut: quickReplyShortcut, effect: messageEffectId, allowPaidStars: allowPaidStars))
+                 }
+                 
+-                return sendMessageRequest
++                let copyDeliveryRequest: Signal<Api.Updates, MTRpcError>
++                if messages.allSatisfy({ nagramiXIsLocalCopyMessage($0.0) }) {
++                    copyDeliveryRequest = nagramiXCopyDeliverySignal(sendMessageRequest, queue: queue,
++                        isOnline: nagramiXCopyNetworkIsOnline(network), idleTimeout: 120.0,
++                        progress: { _ in nil }, isContent: { _ in true },
++                        failure: MTRpcError(errorCode: 408, errorDescription: "NAGRAMIX_COPY_SEND_INCOMPLETE"))
++                } else {
++                    copyDeliveryRequest = sendMessageRequest
++                }
++                return copyDeliveryRequest
+                 |> deliverOn(queue)
+                 |> mapToSignal { result -> Signal<Void, MTRpcError> in
+                     if let strongSelf = self {
+@@ -1558,12 +1665,15 @@
+                             
+                             if errorText.hasPrefix("FILEREF_INVALID") || errorText.hasPrefix("FILE_REFERENCE_") {
+                                 var selectiveIndices: [Int]?
+-                                if errorText.hasPrefix("FILE_REFERENCE_") && errorText.hasSuffix("_EXPIRED") {
+-                                    if let value = Int(errorText[errorText.index(errorText.startIndex, offsetBy: "FILE_REFERENCE_".count)..<errorText.index(errorText.endIndex, offsetBy: -"_EXPIRED".count)]) {
++                                if errorText.hasPrefix("FILE_REFERENCE_") && errorText.hasSuffix("_EXPIRED") && errorText.count > "FILE_REFERENCE_".count + "_EXPIRED".count {
++                                    if let value = Int(errorText[errorText.index(errorText.startIndex, offsetBy: "FILE_REFERENCE_".count)..<errorText.index(errorText.endIndex, offsetBy: -"_EXPIRED".count)]), value >= 0, value < messages.count {
+                                         selectiveIndices = [value]
+                                     }
+                                 }
+                                 
++                                if strongSelf.nagramiXRefreshCopiedMediaReferencesIfNeeded(messages: messages.map { $0.0 }, error: errorText, indices: selectiveIndices) {
++                                    return .complete()
++                                }
+                                 if let selectiveIndices {
+                                     var allFoundAndValid = true
+                                     for i in 0 ..< messages.count {
+@@ -2137,7 +2247,17 @@
+                         sendMessageRequest = .fail(MTRpcError(errorCode: 400, errorDescription: "internal"))
+                 }
+                 
+-                return sendMessageRequest
++                let copyDeliveryRequest: Signal<NetworkRequestResult<Api.Updates>, MTRpcError>
++                if nagramiXIsLocalCopyMessage(message) {
++                    copyDeliveryRequest = nagramiXCopyDeliverySignal(sendMessageRequest, queue: queue,
++                        isOnline: nagramiXCopyNetworkIsOnline(network), idleTimeout: 120.0,
++                        progress: nagramiXCopyRequestProgress,
++                        isContent: { if case .result = $0 { return true }; return false },
++                        failure: MTRpcError(errorCode: 408, errorDescription: "NAGRAMIX_COPY_SEND_INCOMPLETE"))
++                } else {
++                    copyDeliveryRequest = sendMessageRequest
++                }
++                return copyDeliveryRequest
+                 |> deliverOn(queue)
+                 |> mapToSignal { result -> Signal<Void, MTRpcError> in
+                     guard let strongSelf = self else {
+@@ -2162,6 +2282,9 @@
+                             return
+                         }
+                         if error.errorDescription.hasPrefix("FILEREF_INVALID") || error.errorDescription.hasPrefix("FILE_REFERENCE_") {
++                            if strongSelf.nagramiXRefreshCopiedMediaReferencesIfNeeded(messages: [message], error: error.errorDescription) {
++                                return
++                            }
+                             if !context.forcedReuploadOnce {
+                                 context.forcedReuploadOnce = true
+                                 strongSelf.beginSendingMessages([messageId])
+@@ -2180,6 +2303,31 @@
+         } |> switchToLatest
+     }
+     
++    // Reuse the same pending records/random IDs, with one bounded refresh phase
++    // before the existing forced upload phase. Validate a whole group first.
++    private func nagramiXRefreshCopiedMediaReferencesIfNeeded(messages: [Message], error: String, indices: [Int]? = nil) -> Bool {
++        guard error.hasPrefix("FILEREF_INVALID") || error.hasPrefix("FILE_REFERENCE_") else { return false }
++        let selected = indices ?? Array(messages.indices)
++        guard !selected.isEmpty, Set(selected).count == selected.count else { return false }
++        var contexts: [PendingMessageContext] = []
++        for index in selected {
++            guard index >= 0, index < messages.count else { return false }
++            let message = messages[index]
++            guard let context = self.messageContexts[message.id],
++                  !context.forcedReuploadOnce, !context.nagramiXRefreshCopyReferences,
++                  nagramiXIsLocalCopyMessage(message),
++                  message.media.contains(where: { $0 is TelegramMediaImage || $0 is TelegramMediaFile || $0 is TelegramMediaPoll }),
++                  let info = message.attributes.first(where: { $0 is OutgoingMessageInfoAttribute }) as? OutgoingMessageInfoAttribute,
++                  let reference = info.partialReference, case .message = reference else { return false }
++            contexts.append(context)
++        }
++        for context in contexts { context.nagramiXRefreshCopyReferences = true }
++        // The native album waits for every member to re-enter its send gate.
++        // Refresh only rejected slots, but restart the complete existing group.
++        self.beginSendingMessages(messages.map { $0.id })
++        return true
++    }
++
+     private func applyAcknowledgedMessage(postbox: Postbox, message: Message) -> Signal<Void, NoError> {
+         return postbox.transaction { transaction -> Void in
+             transaction.updateMessage(message.id, update: { currentMessage in

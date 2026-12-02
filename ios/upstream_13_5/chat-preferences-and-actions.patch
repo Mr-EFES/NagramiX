@@ -1,0 +1,630 @@
+diff --git a/submodules/TelegramUI/Sources/ChatControllerNode.swift b/submodules/TelegramUI/Sources/ChatControllerNode.swift
+--- a/submodules/TelegramUI/Sources/ChatControllerNode.swift
++++ b/submodules/TelegramUI/Sources/ChatControllerNode.swift
+@@ -1,5 +1,8 @@
+ import Foundation
+ import CoreList
++import NagramiXCore
++import NagramiXMediaSettings
++import TranslateUI
+ import UIKit
+ import AsyncDisplayKit
+ import Postbox
+@@ -326,6 +329,15 @@
+     private var overlayContextPanelNode: ChatInputContextPanelNode?
+     
+     private(set) var inputNode: ChatInputNode?
++    // Remember the actual system keyboard only while editing text. The emoji
++    // panel uses the same height, including the current predictive-text bar.
++    private var nagramiXSystemKeyboardSize: CGSize?
++    private var nagramiXSystemKeyboardHeight: CGFloat?
++    private var nagramiXKeyboardHandoffId = 0
++    private var nagramiXKeyboardHandoffPending = false
++    private var nagramiXKeyboardHandoffHeight: CGFloat?
++    private var nagramiXKeyboardHandoffSize: CGSize?
++    private var nagramiXKeyboardHandoffRawLayout: (ContainerViewLayout, CGFloat)?
+     private var disappearingNode: ChatInputNode?
+     
+     private(set) var textInputPanelNode: ChatTextInputPanelNode?
+@@ -704,6 +716,8 @@
+     private var openStickersDisposable: Disposable?
+     private var displayVideoUnmuteTipDisposable: Disposable?
+     
++    private var nagramiXSettingsObservers: [NSObjectProtocol] = []
++
+     private var onLayoutCompletions: [(ContainedViewLayoutTransition) -> Void] = []
+ 
+     init(context: AccountContext, chatLocation: ChatLocation, chatLocationContextHolder: Atomic<ChatLocationContextHolder?>, subject: ChatControllerSubject?, controllerInteraction: ChatControllerInteraction, chatPresentationInterfaceState: ChatPresentationInterfaceState, automaticMediaDownloadSettings: MediaAutoDownloadSettings, navigationBar: NavigationBar?, statusBar: StatusBar?, backgroundNode: WallpaperBackgroundNode, ownsBackgroundNode: Bool = true, controller: ChatControllerImpl?) {
+@@ -1237,6 +1251,12 @@
+         self.textInputPanelNode?.textInputAccessoryPanel = textInputAccessoryPanel
+         self.textInputPanelNode?.textInputContextPanel = textInputContextPanel
+         self.textInputPanelNode?.storedInputLanguage = chatPresentationInterfaceState.interfaceState.inputLanguage
++        self.textInputPanelNode?.nagramiXConfigureFormattingHost(inputView: self.emptyInputView, requestLayout: { [weak self] in
++            guard let self else { return }
++            let transition: ContainedViewLayoutTransition = UIAccessibility.isReduceMotionEnabled || self.controller?.enableAnimations == false
++                ? .immediate : .animated(duration: 0.4, curve: .spring)
++            self.scheduleLayoutTransitionRequest(transition)
++        })
+         self.textInputPanelNode?.updateHeight = { [weak self] animated in
+             if let strongSelf = self, let _ = strongSelf.inputPanelNode as? ChatTextInputPanelNode, !strongSelf.ignoreUpdateHeight {
+                 if strongSelf.scheduledLayoutTransitionRequest == nil {
+@@ -1335,6 +1355,14 @@
+     }
+     
+     deinit {
++        let snow = self.nagramiXSnowView
++        Queue.mainQueue().async {
++            snow.setVisible(false)
++            snow.removeFromSuperview()
++        }
++        for observer in self.nagramiXSettingsObservers {
++            NotificationCenter.default.removeObserver(observer)
++        }
+         self.companionSettingsDisposable?.dispose()
+         self.interactiveEmojisDisposable?.dispose()
+         self.openStickersDisposable?.dispose()
+@@ -1346,6 +1374,37 @@
+     
+     override func didLoad() {
+         super.didLoad()
++
++        for name in [NagramiXTabSettings.channelBottomPanelChangedNotification, NagramiXTranslationSettings.changed] {
++            self.nagramiXSettingsObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
++                self?.requestLayout(.immediate)
++            })
++        }
++        for name in [NagramiXTabSettings.wideChannelPostsChangedNotification, NagramiXMediaSettings.displayChangedNotification, NagramiXTabSettings.deletedMessageLabelChangedNotification, NagramiXTabSettings.hideReactionsChangedNotification] {
++            self.nagramiXSettingsObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
++                guard let self else { return }
++                var ids = Set<MessageId>()
++                self.historyNode.forEachItemNode { node in
++                    guard let item = (node as? ChatMessageItemView)?.item else { return }
++                    for (message, _) in item.content {
++                        ids.insert(message.id)
++                    }
++                }
++                for id in ids {
++                    self.historyNode.requestMessageUpdate(id)
++                }
++            })
++        }
++        self.nagramiXSettingsObservers.append(NotificationCenter.default.addObserver(forName: NagramiXTranslationRuntime.failed, object: nil, queue: .main) { [weak self] notification in
++            guard let self, self.view.window != nil, UIApplication.shared.applicationState == .active,
++                  let peerId = self.chatLocation.peerId,
++                  (notification.userInfo?["account"] as? Int64).map({ $0 == self.context.account.peerId.toInt64() }) ?? true,
++                  notification.userInfo?["chat"] as? String == nagramiXTranslationChatKey(context: self.context, peerId: peerId, threadId: self.chatLocation.threadId),
++                  let error = notification.userInfo?["error"] as? NagramiXTranslationFailure else { return }
++            let alert = UIAlertController(title: self.context.sharedContext.currentPresentationData.with({ $0 }).strings.nagramiXUILocalized("Перевод"), message: self.context.sharedContext.currentPresentationData.with({ $0 }).strings.nagramiXUILocalized(error.text), preferredStyle: .alert)
++            alert.addAction(UIAlertAction(title: self.context.sharedContext.currentPresentationData.with({ $0 }).strings.Common_OK, style: .default))
++            self.controller?.present(alert, animated: true)
++        })
+         
+         let recognizer = WindowPanRecognizer(target: nil, action: nil)
+         recognizer.cancelsTouchesInView = false
+@@ -1445,9 +1504,11 @@
+         }
+     }
+     
++    private let nagramiXSnowView = NagramiXSnowView(scope: .messages)
+     private var isInFocus: Bool = false
+     func inFocusUpdated(isInFocus: Bool) {
+         self.isInFocus = isInFocus
++        self.nagramiXSnowView.setVisible(isInFocus)
+         self.historyNode.isCoveredByAnotherScreen = !isInFocus
+         
+         if let inputNode = self.inputNode as? ChatEntityKeyboardInputNode {
+@@ -1534,6 +1595,30 @@
+     }
+     
+     func containerLayoutUpdated(_ layout: ContainerViewLayout, navigationBarHeight: CGFloat, transition protoTransition: ContainedViewLayoutTransition, listViewTransaction: (ListViewUpdateSizeAndInsets, CGFloat, Bool, @escaping () -> Void) -> Void, updateExtraNavigationBarBackgroundHeight: (CGFloat, CGFloat, ContainedViewLayoutTransition) -> Void) {
++        // UIKit can report a temporary empty keyboard while replacing the
++        // emoji input view. Keep the composer anchored until the real system
++        // keyboard arrives; a bounded timeout restores the unmodified layout.
++        let actualLayout = layout
++        var layout = layout
++        if self.nagramiXKeyboardHandoffPending {
++            if case .text = self.chatPresentationInterfaceState.inputMode,
++               !layout.inputHeightIsInteractivellyChanging,
++               self.nagramiXKeyboardHandoffSize == layout.size,
++               let height = self.nagramiXKeyboardHandoffHeight {
++                // Keep the previous panel's height through transient empty or
++                // partial keyboard frames, including the first-ever switch.
++                if (layout.inputHeight ?? 0.0) < max(120.0, height * 0.75) {
++                    self.nagramiXKeyboardHandoffRawLayout = (layout, navigationBarHeight)
++                    layout = layout.withUpdatedInputHeight(height)
++                } else {
++                    self.nagramiXKeyboardHandoffPending = false
++                    self.nagramiXKeyboardHandoffRawLayout = nil
++                }
++            } else {
++                self.nagramiXKeyboardHandoffPending = false
++                self.nagramiXKeyboardHandoffRawLayout = nil
++            }
++        }
+         let transition: ContainedViewLayoutTransition
+         if let _ = self.scheduledAnimateInAsOverlayFromNode {
+             transition = .immediate
+@@ -1779,7 +1864,7 @@
+             }
+         }
+         
+-        self.validLayout = (layout, navigationBarHeight)
++        self.validLayout = (actualLayout, navigationBarHeight)
+         
+         let cleanInsets = layout.intrinsicInsets
+         
+@@ -1913,8 +1998,9 @@
+             )
+         }
+         
++        let showsTranslationPanel = nagramiXTranslationPanelAllowed(NagramiXTranslationSettings.current)
+         var hasTranslationPanel = false
+-        if !hideTopPanels, let _ = self.chatPresentationInterfaceState.translationState, self.emptyType == nil {
++        if !hideTopPanels, showsTranslationPanel, let _ = self.chatPresentationInterfaceState.translationState, self.emptyType == nil {
+             if case .overlay = self.chatPresentationInterfaceState.mode {
+             } else if self.chatPresentationInterfaceState.renderedPeer?.peer?.restrictionText(platform: "ios", contentSettings: self.context.currentContentSettings.with { $0 }) != nil {
+             } else if self.chatPresentationInterfaceState.search != nil {
+@@ -2171,7 +2257,7 @@
+             previewing = false
+         }
+         
+-        let inputNodeForState = inputNodeForChatPresentationIntefaceState(self.chatPresentationInterfaceState, context: self.context, currentNode: self.inputNode, interfaceInteraction: self.interfaceInteraction, controllerInteraction: self.controllerInteraction, inputPanelNode: self.inputPanelNode, makeMediaInputNode: {
++        let inputNodeForState = self.controller?.nagramiXReadHistoryDisabled == true ? nil : inputNodeForChatPresentationIntefaceState(self.chatPresentationInterfaceState, context: self.context, currentNode: self.inputNode, interfaceInteraction: self.interfaceInteraction, controllerInteraction: self.controllerInteraction, inputPanelNode: self.inputPanelNode, makeMediaInputNode: {
+             return self.makeMediaInputNode()
+         })
+         
+@@ -2184,6 +2270,36 @@
+         if case .tablet = layout.deviceMetrics.type, case .regular = layout.metrics.widthClass, layout.isBesideBottomTabBar, case .standard(.default) = self.chatPresentationInterfaceState.mode {
+             restingBottomInset += tabBarAlignedRowBottomInsetOffset(bottomInset: restingBottomInset, rowSpacing: inputPanelsInset, rowHeight: 40.0)
+         }
++        // DeviceMetrics is an estimate and may differ from the active iOS
++        // keyboard (for example with predictive text disabled). Reuse the last
++        // measured height only for the ordinary, collapsed emoji keyboard.
++        if case .text = self.chatPresentationInterfaceState.inputMode,
++           !layout.inputHeightIsInteractivellyChanging,
++           let textNode = self.textInputPanelNode?.richTextInputNode,
++           textNode.isInputFirstResponder, textNode.keyboardInputView == nil,
++           let height = layout.inputHeight, height.isFinite,
++           height >= 120.0, height <= layout.size.height * 0.85 {
++            self.nagramiXSystemKeyboardSize = layout.size
++            self.nagramiXSystemKeyboardHeight = height
++        }
++        var resolvedStandardInputHeight = layout.standardInputHeight
++        let usesMeasuredKeyboardHeight: Bool
++        if case .media(_, nil, _) = self.chatPresentationInterfaceState.inputMode,
++           let inputNodeForState = inputNodeForState as? ChatEntityKeyboardInputNode,
++           inputNodeForState.followsDefaultHeight, !inputNodeForState.hideInput {
++            usesMeasuredKeyboardHeight = true
++        } else if case .text = self.chatPresentationInterfaceState.inputMode,
++                  inputNodeForState != nil,
++                  self.textInputPanelNode?.nagramiXFormattingPanelView(for: self.chatPresentationInterfaceState) != nil {
++            usesMeasuredKeyboardHeight = true
++        } else {
++            usesMeasuredKeyboardHeight = false
++        }
++        if usesMeasuredKeyboardHeight, self.nagramiXSystemKeyboardSize == layout.size,
++           let height = self.nagramiXSystemKeyboardHeight {
++            resolvedStandardInputHeight = height
++        }
++
+         var insets: UIEdgeInsets
+         var inputPanelBottomInsetTerm: CGFloat = 0.0
+         if let inputNodeForState = inputNodeForState {
+@@ -2194,7 +2310,7 @@
+             
+             insets = layout.insets(options: [])
+             insets.bottom = restingBottomInset
+-            inputPanelBottomInsetTerm = max(insets.bottom, layout.standardInputHeight)
++            inputPanelBottomInsetTerm = max(insets.bottom, resolvedStandardInputHeight)
+         } else {
+             insets = layout.insets(options: [.input])
+             // A keyboard taller than the resting inset takes over from it continuously.
+@@ -2222,7 +2338,7 @@
+         var dismissedInputContextPanelNode: ChatInputContextPanelNode?
+         var dismissedOverlayContextPanelNode: ChatInputContextPanelNode?
+         
+-        let inputPanelNodes = inputPanelForChatPresentationIntefaceState(self.chatPresentationInterfaceState, context: self.context, currentPanel: self.inputPanelNode, currentSecondaryPanel: self.secondaryInputPanelNode, textInputPanelNode: self.textInputPanelNode, chatControllerInteraction: self.controllerInteraction, interfaceInteraction: self.interfaceInteraction)
++        let inputPanelNodes = self.controller?.nagramiXReadHistoryDisabled == true ? (nil, nil) : inputPanelForChatPresentationIntefaceState(self.chatPresentationInterfaceState, context: self.context, currentPanel: self.inputPanelNode, currentSecondaryPanel: self.secondaryInputPanelNode, textInputPanelNode: self.textInputPanelNode, chatControllerInteraction: self.controllerInteraction, interfaceInteraction: self.interfaceInteraction)
+         
+         let inputPanelBottomInset = max(insets.bottom, inputPanelBottomInsetTerm)
+         
+@@ -2234,6 +2350,14 @@
+         let inputPanelSideInsets = sideColumnBandInsets(layout: layout, bandMinY: inputPanelBandMinY, bandMaxY: inputPanelBandMaxY, column: sideColumnExtent)
+         
+         if let inputPanelNode = inputPanelNodes.primary, !previewing {
++            if let textPanel = inputPanelNode as? ChatTextInputPanelNode {
++                let isTextInput: Bool
++                if case .text = self.chatPresentationInterfaceState.inputMode { isTextInput = true }
++                else { isTextInput = false }
++                textPanel.nagramiXUpdateFormattingKeyboardGeometry(container: layout.size,
++                    keyboardHeight: layout.inputHeight, standardHeight: layout.standardInputHeight,
++                    interactive: layout.inputHeightIsInteractivellyChanging, isTextInput: isTextInput)
++            }
+             if inputPanelNode !== self.inputPanelNode {
+                 if let inputTextPanelNode = self.inputPanelNode as? ChatTextInputPanelNode {
+                     if inputTextPanelNode.isFocused {
+@@ -2294,7 +2418,7 @@
+         
+         var accessoryPanelSize: CGSize?
+         var immediatelyLayoutAccessoryPanelAndAnimateAppearance = false
+-        if let accessoryPanelNode = accessoryPanelForChatPresentationIntefaceState(self.chatPresentationInterfaceState, context: self.context, currentPanel: self.accessoryPanelNode, chatControllerInteraction: self.controllerInteraction, interfaceInteraction: self.interfaceInteraction) {
++        if let accessoryPanelNode = self.controller?.nagramiXReadHistoryDisabled == true ? nil : accessoryPanelForChatPresentationIntefaceState(self.chatPresentationInterfaceState, context: self.context, currentPanel: self.accessoryPanelNode, chatControllerInteraction: self.controllerInteraction, interfaceInteraction: self.interfaceInteraction) {
+             accessoryPanelSize = accessoryPanelNode.measure(CGSize(width: layout.size.width, height: layout.size.height))
+             
+             accessoryPanelNode.updateState(size: layout.size, inset: layout.safeInsets.left, interfaceState: self.chatPresentationInterfaceState)
+@@ -2404,14 +2528,14 @@
+                 maximumInputNodeHeight += inputPanelSize.height
+             }
+             
+-            let inputHeight = layout.standardInputHeight + self.inputPanelContainerNode.expansionFraction * (maximumInputNodeHeight - layout.standardInputHeight)
++            let inputHeight = resolvedStandardInputHeight + self.inputPanelContainerNode.expansionFraction * (maximumInputNodeHeight - resolvedStandardInputHeight)
+             
+             // iPhone Duo: the keyboard takes the side insets of its own rows, as the input panel above it does (#175),
+             // its content still centred between them. Without corner blocks these are the safe insets.
+             let inputNodeSideInsets = expandableBottomPanelSideInsets(layout: layout, height: inputHeight, expandedHeight: maximumInputNodeHeight, isExpanding: self.inputPanelContainerNode.expansionFraction > 0.0, column: sideColumnExtent)
+             let heightAndOverflow = inputNode.updateLayout(width: layout.size.width, leftInset: inputNodeSideInsets.left, rightInset: inputNodeSideInsets.right, bottomInset: cleanInsets.bottom, standardInputHeight: inputHeight, inputHeight: layout.inputHeight ?? 0.0, maximumHeight: maximumInputNodeHeight, inputPanelHeight: inputPanelNodeBaseHeight, transition: immediatelyLayoutInputNodeAndAnimateAppearance ? .immediate : transition, interfaceState: self.chatPresentationInterfaceState, layoutMetrics: layout.metrics, deviceMetrics: layout.deviceMetrics, isVisible: self.isInFocus, isExpanded: self.inputPanelContainerNode.stableIsExpanded)
+             
+-            let boundedHeight = inputNode.followsDefaultHeight ? min(heightAndOverflow.0, layout.standardInputHeight) : heightAndOverflow.0
++            let boundedHeight = inputNode.followsDefaultHeight ? min(heightAndOverflow.0, resolvedStandardInputHeight) : heightAndOverflow.0
+             
+             inputNodeHeightAndOverflow = (
+                 boundedHeight,
+@@ -2489,6 +2613,7 @@
+                 displayMode = .aspectFit
+             }
+             self.backgroundNode.updateLayout(size: wallpaperBounds.size, displayMode: displayMode, transition: transition)
++            self.nagramiXSnowView.bind(to: self.backgroundNode.view)
+         }
+ 
+         transition.updateBounds(node: self.historyNodeContainer, bounds: contentBounds)
+@@ -2683,7 +2808,7 @@
+         let (duration, curve) = listViewAnimationDurationAndCurve(transition: transition)
+         
+         var immediatelyLayoutInputContextPanelAndAnimateAppearance = false
+-        if let inputContextPanelNode = inputContextPanelForChatPresentationIntefaceState(self.chatPresentationInterfaceState, context: self.context, currentPanel: self.inputContextPanelNode, controllerInteraction: self.controllerInteraction, interfaceInteraction: self.interfaceInteraction, chatPresentationContext: self.controllerInteraction.presentationContext) {
++        if let inputContextPanelNode = self.controller?.nagramiXReadHistoryDisabled == true ? nil : inputContextPanelForChatPresentationIntefaceState(self.chatPresentationInterfaceState, context: self.context, currentPanel: self.inputContextPanelNode, controllerInteraction: self.controllerInteraction, interfaceInteraction: self.interfaceInteraction, chatPresentationContext: self.controllerInteraction.presentationContext) {
+             if inputContextPanelNode !== self.inputContextPanelNode {
+                 dismissedInputContextPanelNode = self.inputContextPanelNode
+                 self.inputContextPanelNode = inputContextPanelNode
+@@ -2702,7 +2827,7 @@
+         }
+         
+         var immediatelyLayoutOverlayContextPanelAndAnimateAppearance = false
+-        if let overlayContextPanelNode = chatOverlayContextPanelForChatPresentationIntefaceState(self.chatPresentationInterfaceState, context: self.context, currentPanel: self.overlayContextPanelNode, interfaceInteraction: self.interfaceInteraction, chatPresentationContext: self.controllerInteraction.presentationContext) {
++        if let overlayContextPanelNode = self.controller?.nagramiXReadHistoryDisabled == true ? nil : chatOverlayContextPanelForChatPresentationIntefaceState(self.chatPresentationInterfaceState, context: self.context, currentPanel: self.overlayContextPanelNode, interfaceInteraction: self.interfaceInteraction, chatPresentationContext: self.controllerInteraction.presentationContext) {
+             if overlayContextPanelNode !== self.overlayContextPanelNode {
+                 dismissedOverlayContextPanelNode = self.overlayContextPanelNode
+                 self.overlayContextPanelNode = overlayContextPanelNode
+@@ -3162,7 +3287,7 @@
+         
+         let previousInputPanelBackgroundFrame = self.inputPanelBackgroundNode.frame
+         transition.updateFrame(node: self.inputPanelContainerNode, frame: CGRect(origin: CGPoint(), size: layout.size))
+-        self.inputPanelContainerNode.update(size: layout.size, scrollableDistance: max(0.0, maximumInputNodeHeight - layout.standardInputHeight), isExpansionEnabled: isInputExpansionEnabled, transition: transition)
++        self.inputPanelContainerNode.update(size: layout.size, scrollableDistance: max(0.0, maximumInputNodeHeight - resolvedStandardInputHeight), isExpansionEnabled: isInputExpansionEnabled, transition: transition)
+         transition.updatePosition(node: self.inputPanelClippingNode, position: CGRect(origin: apparentInputBackgroundFrame.origin, size: layout.size).center, beginWithCurrentState: true)
+         transition.updateBounds(node: self.inputPanelClippingNode, bounds: CGRect(origin: CGPoint(x: 0.0, y: apparentInputBackgroundFrame.origin.y), size: layout.size), beginWithCurrentState: true)
+         transition.updatePosition(node: self.inputPanelOverlayNode, position: CGRect(origin: apparentInputBackgroundFrame.origin, size: layout.size).center, beginWithCurrentState: true)
+@@ -4221,6 +4346,43 @@
+                 self.loadingPlaceholderNode?.updatePresentationInterfaceState(renderedPeer: chatPresentationInterfaceState.renderedPeer.flatMap(EngineRenderedPeer.init), chatLocation: self.chatLocation)
+             }
+             
++            // Arm only the direct, collapsed emoji-to-system-keyboard switch.
++            // Every later input-mode change invalidates the previous timeout.
++            if self.chatPresentationInterfaceState.inputMode != chatPresentationInterfaceState.inputMode {
++                self.nagramiXKeyboardHandoffId &+= 1
++                self.nagramiXKeyboardHandoffPending = false
++                self.nagramiXKeyboardHandoffRawLayout = nil
++                self.nagramiXKeyboardHandoffHeight = nil
++                self.nagramiXKeyboardHandoffSize = nil
++                if case .media(_, nil, _) = self.chatPresentationInterfaceState.inputMode,
++                   case .text = chatPresentationInterfaceState.inputMode,
++                   self.isInFocus, !self.inputPanelContainerNode.stableIsExpanded,
++                   let emojiNode = self.inputNode as? ChatEntityKeyboardInputNode,
++                   emojiNode.followsDefaultHeight, !emojiNode.hideInput,
++                   let (layout, _) = self.validLayout {
++                    let emojiHeight = (self.derivedLayoutState?.inputNodeHeight ?? 0.0) + (self.derivedLayoutState?.inputNodeAdditionalHeight ?? 0.0)
++                    let measuredHeight = self.nagramiXSystemKeyboardSize == layout.size ? self.nagramiXSystemKeyboardHeight : nil
++                    let height = measuredHeight ?? emojiHeight
++                    if height.isFinite, height >= 120.0, height <= layout.size.height * 0.85 {
++                        self.nagramiXKeyboardHandoffHeight = height
++                        self.nagramiXKeyboardHandoffSize = layout.size
++                        self.nagramiXKeyboardHandoffPending = true
++                        let handoffId = self.nagramiXKeyboardHandoffId
++                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
++                            guard let self, self.nagramiXKeyboardHandoffId == handoffId,
++                                  self.nagramiXKeyboardHandoffPending else { return }
++                            self.nagramiXKeyboardHandoffPending = false
++                            self.nagramiXKeyboardHandoffHeight = nil
++                            self.nagramiXKeyboardHandoffSize = nil
++                            if let raw = self.nagramiXKeyboardHandoffRawLayout {
++                                self.nagramiXKeyboardHandoffRawLayout = nil
++                                self.validLayout = raw
++                                self.requestLayout(.animated(duration: 0.2, curve: .easeInOut))
++                            }
++                        }
++                    }
++                }
++            }
+             var updatedInputFocus = self.chatPresentationInterfaceStateRequiresInputFocus(self.chatPresentationInterfaceState) != self.chatPresentationInterfaceStateRequiresInputFocus(chatPresentationInterfaceState)
+             if self.chatPresentationInterfaceStateInputView(self.chatPresentationInterfaceState) !== self.chatPresentationInterfaceStateInputView(chatPresentationInterfaceState) {
+                 updatedInputFocus = true
+@@ -4367,7 +4529,8 @@
+             var waitForKeyboardLayout = false
+             let customTextView = self.chatPresentationInterfaceStateTextFieldView(chatPresentationInterfaceState)
+             if let richTextInputNode = self.textInputPanelNode?.richTextInputNode {
+-                let updatedInputView = self.chatPresentationInterfaceStateInputView(chatPresentationInterfaceState)
++                let updatedInputView = self.textInputPanelNode?.nagramiXFormattingInputView(for: chatPresentationInterfaceState)
++                    ?? self.chatPresentationInterfaceStateInputView(chatPresentationInterfaceState)
+                 if let customTextView {
+                     if customTextView.isActive {
+                         if self.chatPresentationInterfaceStateRequiresInputFocus(chatPresentationInterfaceState), let validLayout = self.validLayout {
+@@ -5645,6 +5808,7 @@
+             // set can't express (heading/list/table/media), and non-empty. Entity-expressible content
+             // (text/quote/code/collapsed-quote/mention/date/custom-emoji-in-body) keeps the text+entities path.
+             // `chatComposerSendRoute` (TextFormat), shared with the composer harness's send-path oracle.
++            let disableNamedLinkPreview = nagramiXHasNamedLink(effectiveInputText)
+             let sendContent = nagramiXComposerSendContent(composeContent, fallbackText: effectiveInputText, sendWithoutFormatting: sendWithoutFormatting)
+             let sendAsRichMessage = !isSecretChat && chatComposerSendRoute(
+                 content: sendContent,
+@@ -5773,7 +5937,7 @@
+                 
+                 var mediaReference: AnyMediaReference?
+                 var webpage: TelegramMediaWebpage?
+-                if let urlPreview = self.chatPresentationInterfaceState.urlPreview {
++                if composeContent.allMedia.isEmpty, !disableNamedLinkPreview, let urlPreview = self.chatPresentationInterfaceState.urlPreview {
+                     if self.chatPresentationInterfaceState.interfaceState.composeDisableUrlPreviews.contains(urlPreview.url) {
+                     } else {
+                         webpage = urlPreview.webPage
+@@ -5807,7 +5971,9 @@
+                     var attributes: [MessageAttribute] = [RichTextMessageAttribute(instantPage: instantPage(from: sendContent), fullInstantPage: nil)]
+ 
+                     // url-preview attribute parity (duplicated, not shared, to keep the text loop byte-identical)
+-                    if let urlPreview = self.chatPresentationInterfaceState.urlPreview {
++                    if !composeContent.allMedia.isEmpty || disableNamedLinkPreview {
++                        attributes.append(OutgoingContentInfoMessageAttribute(flags: [.disableLinkPreviews]))
++                    } else if let urlPreview = self.chatPresentationInterfaceState.urlPreview {
+                         if self.chatPresentationInterfaceState.interfaceState.composeDisableUrlPreviews.contains(urlPreview.url) {
+                             attributes.append(OutgoingContentInfoMessageAttribute(flags: [.disableLinkPreviews]))
+                         } else {
+@@ -5844,7 +6010,9 @@
+                                 attributes.append(TextEntitiesMessageAttribute(entities: entities))
+                             }
+                             
+-                            if let urlPreview = self.chatPresentationInterfaceState.urlPreview {
++                            if disableNamedLinkPreview || nagramiXHasNamedLinkEntities(entities) {
++                                attributes.append(OutgoingContentInfoMessageAttribute(flags: [.disableLinkPreviews]))
++                            } else if let urlPreview = self.chatPresentationInterfaceState.urlPreview {
+                                 if self.chatPresentationInterfaceState.interfaceState.composeDisableUrlPreviews.contains(urlPreview.url) {
+                                     attributes.append(OutgoingContentInfoMessageAttribute(flags: [.disableLinkPreviews]))
+                                 } else {
+@@ -6528,3 +6696,7 @@
+         }
+     }
+ }
++
++private func nagramiXTranslationPanelAllowed(_ config: NagramiXTranslationConfiguration) -> Bool {
++    return !config.enabled || config.showsTranslateButton
++}
+diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/TelegramUI/Sources/ChatController.swift
+--- a/submodules/TelegramUI/Sources/ChatController.swift
++++ b/submodules/TelegramUI/Sources/ChatController.swift
+@@ -6064,6 +6064,33 @@
+         controllerInteraction.enableFullTranslucency = context.sharedContext.energyUsageSettings.fullTranslucency
+         
+         self.controllerInteraction = controllerInteraction
++        controllerInteraction.nagramiXEditMessageOnDoubleTap = { [weak self] message in
++            guard let self, !self.nagramiXReadHistoryDisabled, NagramiXTabSettings.doubleTapEditEnabled, self.isNodeLoaded,
++                  self.presentationInterfaceState.interfaceState.selectionState == nil,
++                  !message.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute }),
++                  !message.media.contains(where: { $0 is TelegramMediaAction }),
++                  let interfaceInteraction = self.interfaceInteraction else {
++                return false
++            }
++            if case .standard(.previewing) = self.presentationInterfaceState.mode {
++                return false
++            }
++            if case .pinnedMessages = self.presentationInterfaceState.subject {
++                return false
++            }
++            if self.presentationInterfaceState.renderedPeer?.peer is TelegramChannel && message.id.peerId.namespace == Namespaces.Peer.CloudGroup {
++                return false
++            }
++            guard canEditMessage(context: self.context, limitsConfiguration: self.context.currentLimitsConfiguration.with { EngineConfiguration.Limits($0) }, message: message) else {
++                return false
++            }
++            if message.media.contains(where: { $0 is TelegramMediaTodo }) {
++                interfaceInteraction.editTodoMessage(message.id, nil, false)
++            } else {
++                interfaceInteraction.setupEditMessage(message.id, { _ in })
++            }
++            return true
++        }
+         controllerInteraction.feedMentionTapped = { [weak self] messageId in
+             self?.chatDisplayNode.historyNode.beginFeedVisitAction(.openLink(.inApp), messageId: messageId)
+         }
+diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
+--- a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
++++ b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
+@@ -4789,6 +4789,12 @@
+             guard let self, let peerId = self.chatLocation.peerId else {
+                 return
+             }
++            if NagramiXTranslationSettings.current.enabled {
++                let key = nagramiXTranslationChatKey(context: self.context, peerId: peerId, threadId: self.chatLocation.threadId)
++                if type == .translated { NagramiXTranslationRuntime.clearFailure(chat: key) }
++                NagramiXTranslationSettings.updateChat(key) { $0.enabled = type == .translated }
++                return
++            }
+             let _ = (updateChatTranslationStateInteractively(engine: self.context.engine, peerId: peerId, threadId: self.chatLocation.threadId,  { current in
+                 return current?.withIsEnabled(type == .translated)
+             })
+@@ -4803,6 +4809,14 @@
+             guard let self, let peerId = self.chatLocation.peerId else {
+                 return
+             }
++            if NagramiXTranslationSettings.current.enabled {
++                let key = nagramiXTranslationChatKey(context: self.context, peerId: peerId, threadId: self.chatLocation.threadId)
++                NagramiXTranslationSettings.updateChat(key) { settings in
++                    settings.target = langCode
++                    settings.enabled = true
++                }
++                return
++            }
+             let langCode = normalizeTranslationLanguage(langCode)
+             let _ = updateChatTranslationStateInteractively(engine: self.context.engine, peerId: peerId, threadId: self.chatLocation.threadId, { current in
+                 return current?.withToLang(langCode).withIsEnabled(true)
+@@ -4811,6 +4825,13 @@
+             guard let self, let peerId = self.chatLocation.peerId else {
+                 return
+             }
++            if NagramiXTranslationSettings.current.enabled {
++                NagramiXTranslationSettings.update { value in
++                    let code = NagramiXTranslationLanguage.base(langCode)
++                    if !value.ignored.contains(code) { value.ignored.append(code) }
++                }
++                return
++            }
+             let _ = updateTranslationSettingsInteractively(accountManager: self.context.sharedContext.accountManager, { current in
+                 var updated = current
+                 if var ignoredLanguages = updated.ignoredLanguages {
+@@ -4852,6 +4873,11 @@
+             }), in: .current)
+         }, hideTranslationPanel: { [weak self] in
+             guard let strongSelf = self, let peerId = strongSelf.chatLocation.peerId else {
++                return
++            }
++            if NagramiXTranslationSettings.current.enabled {
++                let key = nagramiXTranslationChatKey(context: strongSelf.context, peerId: peerId, threadId: strongSelf.chatLocation.threadId)
++                NagramiXTranslationSettings.updateChat(key) { $0.hidden = true }
+                 return
+             }
+             let context = strongSelf.context
+diff --git a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+--- a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
++++ b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+@@ -26,6 +26,7 @@
+ import ReactionListContextMenuContent
+ import TelegramUIPreferences
+ import TranslateUI
++import NagramiXTranscription
+ import DebugSettingsUI
+ import ChatPresentationInterfaceState
+ import Pasteboard
+@@ -1105,6 +1106,42 @@
+             }
+         }
+         
++        var transcriptionActions: [ContextMenuItem] = []
++        let archivedAudio = NagramiXTranscriptionRuntime.isArchivedVoice(message)
++        let showTranscribe = UserDefaults.standard.object(forKey: "nagramix.context.transcribe") as? Bool ?? true
++        if showTranscribe, nagramiXCanProcessOrdinaryMessage(message), NagramiXTranscriptionRuntime.handlesContext(message, context: context),
++           archivedAudio || chatPresentationInterfaceState.isPremium || NagramiXTranscriptionSettings.configuration(accountId: context.account.id.int64).provider != .telegram {
++            let cancel = NagramiXTranscriptionRuntime.cancelContextAction(context: context, messageId: message.id)
++            if archivedAudio || cancel == nil {
++                transcriptionActions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.nagramiXUILocalized("Расшифровать"), icon: { theme in
++                    generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Translate"), color: theme.actionSheet.primaryTextColor)
++                }, action: { _, dismiss in
++                    dismiss(.default)
++                    NagramiXTranscriptionRuntime.startContext(context: context, messageId: message.id) { result in
++                        switch result {
++                        case .success:
++                            let text = NagramiXTranscriptionSettings.configuration(accountId: context.account.id.int64).provider == .telegram && !NagramiXTranscriptionRuntime.handles(message, context: context) ? chatPresentationInterfaceState.strings.nagramiXUILocalized("Запрос отправлен. Результат появится у сообщения после обработки Telegram.") : chatPresentationInterfaceState.strings.nagramiXUILocalized("Готово. Нажмите →A у сообщения, чтобы открыть текст.")
++                            controllerInteraction.displayUndo(.info(title: chatPresentationInterfaceState.strings.nagramiXUILocalized("Расшифровка"), text: chatPresentationInterfaceState.strings.nagramiXUILocalized(text), timeout: nil, customUndoText: nil))
++                        case let .failure(error):
++                            if error != .cancelled {
++                                let text = error == .authorization && NagramiXTranscriptionSettings.configuration(accountId: context.account.id.int64).provider == .telegram ? chatPresentationInterfaceState.strings.nagramiXUILocalized("Для расшифровки через Telegram нужен Telegram Premium.") : error.text
++                                controllerInteraction.displayUndo(.info(title: chatPresentationInterfaceState.strings.nagramiXUILocalized("Расшифровка"), text: chatPresentationInterfaceState.strings.nagramiXUILocalized(text), timeout: nil, customUndoText: nil))
++                            }
++                        }
++                    }
++                })))
++            }
++            if let cancel {
++                transcriptionActions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.nagramiXUILocalized("Отменить расшифровку"), icon: { theme in
++                    generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Translate"), color: theme.actionSheet.primaryTextColor)
++                }, action: { _, dismiss in
++                    dismiss(.default)
++                    cancel()
++                })))
++            }
++        }
++        actions.append(contentsOf: transcriptionActions)
++
+         var audioTranscription: AudioTranscriptionMessageAttribute?
+         var didRateAudioTranscription = false
+         for attribute in message.attributes {
+@@ -1523,7 +1560,26 @@
+                 if let peerId = chatPresentationInterfaceState.chatLocation.peerId, peerId.namespace == Namespaces.Peer.SecretChat {
+                     canTranslate = false
+                 }
+-                if canTranslate {
++                if richTranslationPage == nil, !isCopyProtected, nagramiXCanProcessOrdinaryMessage(message) {
++                    let translationConfiguration = NagramiXTranslationSettings.current
++                    let interface = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode
++                    let chatKey = nagramiXTranslationChatKey(context: context, peerId: message.id.peerId, threadId: message.threadId)
++                    let target = translationConfiguration.resolvedTarget(interface: interface, targetOverride: NagramiXTranslationSettings.chat(chatKey).target)
++                    let canTranslate = message.id.peerId.namespace != Namespaces.Peer.SecretChat && message.richText == nil && message.adAttribute == nil && nagramiXTranslationSource(messageText, interface: target, ignored: translationConfiguration.effectiveIgnored(interface: interface, target: target)) != nil
++                    let inlineTranslation = nagramiXInlineTranslationTarget(message) != nil ? message.attributes.first(where: { $0 is TranslationMessageAttribute }) as? TranslationMessageAttribute : nil
++                    if ((UserDefaults.standard.object(forKey: "nagramix.context.translate") as? Bool ?? true) && canTranslate) || (inlineTranslation != nil && inlineTranslation?.nagramiXInlineHidden == false) {
++                        actions.append(.action(ContextMenuActionItem(text: inlineTranslation?.nagramiXInlineHidden == false ? chatPresentationInterfaceState.strings.nagramiXUILocalized("Показать оригинал") : chatPresentationInterfaceState.strings.Conversation_ContextMenuTranslate, icon: { theme in
++                            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Translate"), color: theme.contextMenu.primaryColor)
++                        }, action: { _, f in
++                            if inlineTranslation?.nagramiXInlineHidden == false {
++                                NagramiXInlineTranslationRuntime.showOriginal(context: context, messageId: message.id)
++                            } else {
++                                NagramiXInlineTranslationRuntime.translate(context: context, messageId: message.id)
++                            }
++                            f(.default)
++                        })))
++                    }
++                } else if canTranslate {
+                     actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuTranslate, icon: { theme in
+                         return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Translate"), color: theme.actionSheet.primaryTextColor)
+                     }, action: { _, f in
+@@ -2054,12 +2110,16 @@
+             actions.append(contentsOf: nagramiXArchivedSaveMediaActions(context: context, message: message, isCopyProtected: isCopyProtected,
+                 notificationSoundList: notificationSoundList, controllerInteraction: controllerInteraction, strings: chatPresentationInterfaceState.strings))
+         }
+-        if data.messageActions.options.contains(.forward) {
++        let nativeForwardMessages = selectAll || isImage ? messages : [message]
++        let includesLocalArchive = nativeForwardMessages.contains { value in
++            value.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute })
++        }
++        if data.messageActions.options.contains(.forward), !includesLocalArchive {
+             if !isCopyProtected {
+                 actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuForward, icon: { theme in
+                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.actionSheet.primaryTextColor)
+                 }, action: { _, f in
+-                    interfaceInteraction.forwardMessages(selectAll || isImage ? messages : [message])
++                    interfaceInteraction.forwardMessages(nativeForwardMessages)
+                     f(.dismissWithoutContent)
+                 })))
+             }
+@@ -2199,7 +2259,7 @@
+                         context.account.pendingUpdateMessageManager.cancel(messageId: message.id)
+                         f(.default)
+                     } else {
+-                        interfaceInteraction.deleteMessages(selectAll ? messages : [message], controller, f)
++                        interfaceInteraction.deleteMessages(selectAll ? messages : nagramiXWholePostMessages(message, messages: messages), controller, f)
+                     }
+                 }), false))
+             } else if !isUnremovableAction {
+@@ -2215,7 +2275,7 @@
+                         context.account.pendingUpdateMessageManager.cancel(messageId: message.id)
+                         f(.default)
+                     } else {
+-                        interfaceInteraction.deleteMessages(selectAll ? messages : [message], controller, f)
++                        interfaceInteraction.deleteMessages(selectAll ? messages : nagramiXWholePostMessages(message, messages: messages), controller, f)
+                     }
+                 })))
+             }
+@@ -4273,3 +4333,9 @@
+         return self
+     }
+ }
++
++private func nagramiXWholePostMessages(_ message: EngineRawMessage, messages: [EngineRawMessage]) -> [EngineRawMessage] {
++    guard nagramiXCanProcessOrdinaryMessage(message), NagramiXTabSettings.current.showDeletedMessages, let key = message.groupingKey else { return [message] }
++    let members = messages.filter { nagramiXCanProcessOrdinaryMessage($0) && $0.id.peerId == message.id.peerId && $0.id.namespace == message.id.namespace && $0.threadId == message.threadId && $0.groupingKey == key }
++    return members.contains(where: { $0.id == message.id }) ? members : [message]
++}
