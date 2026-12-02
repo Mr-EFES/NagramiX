@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the audio transition and optional error code seen in the Apple SDK build."""
+"""Exercise audio, transcription, and report boundaries used in the Apple SDK build."""
 
 import argparse
 from pathlib import Path
@@ -21,8 +21,26 @@ def validate(source, swiftc):
     fixture = (Path(__file__).with_name('tests') / 'NagramiXSDKCompatibility.swift').read_text()
     program = fixture.replace('// APPLY_AUDIO', block(setup, 'switch type {'))
     program = program.replace('// TRANSCRIPTION_ERROR', transcribe[start:end])
+
+    runtime = (source / 'submodules/NagramiXTranscription/Sources/Runtime.swift').read_text()
+    assert 'private static func identity(_ file: TelegramMediaFile)' in runtime
+    assert 'Self.identity(file) == resource' in runtime and 'Self.identity(file, message:' not in runtime
+
+    camera = (source / 'submodules/TelegramUI/Components/VideoMessageCameraScreen/Sources/VideoMessageCameraScreen.swift').read_text()
+    for path in ('func addCaptureResult(', 'func restoreRecordedSegments()'):
+        assert 'self.nagramiXPrepareRecordedPreview(controller)' in block(camera, path)
+    preview = block(camera, 'private func nagramiXPrepareRecordedPreview(')
+    assert 'nagramiXRecordingComposition(with: self.results)' in preview
+    assert 'self.nagramiXCompletedRevision == revision' in preview
+
+    report = (source / 'submodules/CrashReporting/Sources/CrashReport.swift').read_text()
+    reports_ui = (source / 'submodules/DebugSettingsUI/Sources/CrashReportsController.swift').read_text()
+    report_fixture = (Path(__file__).with_name('tests') / 'NagramiXCrashExport.swift').read_text()
+    report_test = report + '\n' + report_fixture.replace('// CRASH_ARCHIVE', block(reports_ui, 'private func crashReportArchive('))
     with tempfile.TemporaryDirectory(prefix='nagramix-sdk-compatibility-') as name:
         for result in execute(swiftc, Path(name), 'SDKCompatibility', program):
+            print(result['mode'], result['output'])
+        for result in execute(swiftc, Path(name), 'CrashExport', report_test):
             print(result['mode'], result['output'])
 
 

@@ -1,0 +1,293 @@
+diff --git a/submodules/ChatPresentationInterfaceState/Sources/ChatPanelInterfaceInteraction.swift b/submodules/ChatPresentationInterfaceState/Sources/ChatPanelInterfaceInteraction.swift
+index dfaadf2620658060a39447886258183bc8693828..6d17ebedbd9c904b8f97bc9ac0b8e6d8c71b1c7d 100644
+--- a/submodules/ChatPresentationInterfaceState/Sources/ChatPanelInterfaceInteraction.swift
++++ b/submodules/ChatPresentationInterfaceState/Sources/ChatPanelInterfaceInteraction.swift
+@@ -94,6 +94,7 @@ public final class ChatPanelInterfaceInteraction {
+     public let forwardEditHistoryVersion: ((EngineRawMessage) -> Void)?
+     public let forwardMessagesWithoutSource: (([EngineRawMessage]) -> Void)?
+     public let copyMessagesWithoutSource: (([EngineRawMessage]) -> Void)?
++    public let canCopyMessagesWithoutSource: (([EngineRawMessage]) -> Bool)?
+     public let updateForwardOptionsState: ((ChatInterfaceForwardOptionsState) -> ChatInterfaceForwardOptionsState) -> Void
+     public let presentForwardOptions: (UIView) -> Void
+     public let presentReplyOptions: (UIView) -> Void
+@@ -233,6 +234,7 @@ public final class ChatPanelInterfaceInteraction {
+         forwardEditHistoryVersion: ((EngineRawMessage) -> Void)? = nil,
+         forwardMessagesWithoutSource: (([EngineRawMessage]) -> Void)? = nil,
+         copyMessagesWithoutSource: (([EngineRawMessage]) -> Void)? = nil,
++        canCopyMessagesWithoutSource: (([EngineRawMessage]) -> Bool)? = nil,
+         updateForwardOptionsState: @escaping ((ChatInterfaceForwardOptionsState) -> ChatInterfaceForwardOptionsState) -> Void,
+         presentForwardOptions: @escaping (UIView) -> Void,
+         presentReplyOptions: @escaping (UIView) -> Void,
+@@ -370,6 +372,7 @@ public final class ChatPanelInterfaceInteraction {
+         self.forwardEditHistoryVersion = forwardEditHistoryVersion
+         self.forwardMessagesWithoutSource = forwardMessagesWithoutSource
+         self.copyMessagesWithoutSource = copyMessagesWithoutSource
++        self.canCopyMessagesWithoutSource = canCopyMessagesWithoutSource
+         self.updateForwardOptionsState = updateForwardOptionsState
+         self.presentForwardOptions = presentForwardOptions
+         self.presentReplyOptions = presentReplyOptions
+diff --git a/submodules/CrashReporting/Sources/CrashReport.swift b/submodules/CrashReporting/Sources/CrashReport.swift
+index 629bf0c794a657fc1704c1b93d5409b8134b5d82..6cd952839161510d86470b6881ebde8e8b63b9cf 100644
+--- a/submodules/CrashReporting/Sources/CrashReport.swift
++++ b/submodules/CrashReporting/Sources/CrashReport.swift
+@@ -95,6 +95,36 @@ public struct CrashReport: Codable, Equatable {
+         lines.append("\nFunction names and source lines require the matching build's dSYM.")
+         return lines.joined(separator: "\n")
+     }
++    public func exportMetadata(bundleId: String) throws -> Data {
++        let encoder = JSONEncoder()
++        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
++        encoder.dateEncodingStrategy = .iso8601
++        return try encoder.encode(ExportMetadata(
++            reportId: self.id,
++            bundleId: bundleId,
++            metadata: ExportMetadata.AppMetadata(
++                applicationVersion: self.metadata.applicationVersion,
++                buildVersion: self.metadata.buildVersion,
++                osVersion: self.metadata.osVersion,
++                deviceType: self.metadata.deviceType
++            ),
++            receivedAt: self.receivedAt
++        ))
++    }
++}
++
++private struct ExportMetadata: Encodable {
++    struct AppMetadata: Encodable {
++        let applicationVersion: String
++        let buildVersion: String
++        let osVersion: String
++        let deviceType: String
++    }
++
++    let reportId: String
++    let bundleId: String
++    let metadata: AppMetadata
++    let receivedAt: Date
+ }
+ 
+ public func crashReportAlertsEnabled(override: Bool?, isInternalBuild: Bool) -> Bool {
+diff --git a/submodules/GalleryUI/Sources/GalleryControllerNode.swift b/submodules/GalleryUI/Sources/GalleryControllerNode.swift
+index 957aca65b7c4a3637fec31cb422c6d0f01421ed7..65c1f7ac2053b9d9487ad850dfc177907e03c542 100644
+--- a/submodules/GalleryUI/Sources/GalleryControllerNode.swift
++++ b/submodules/GalleryUI/Sources/GalleryControllerNode.swift
+@@ -467,7 +467,7 @@ open class GalleryControllerNode: ASDisplayNode, ASScrollViewDelegate, ASGesture
+     /// The title view this gallery hosts (the media gallery's: its bar never takes it), at the size it reports, centred in
+     /// its band under the status bar.
+     private func layoutHostedTitleView(layout: ContainerViewLayout, navigationBarHeight: CGFloat, transition: ContainedViewLayoutTransition) {
+-        guard let titleView = self.titleView, titleView.superview === self.view else {
++        guard let titleView = self.overlayTitleView, titleView.superview === self.view else {
+             return
+         }
+         // The navigation bar's own status height (compact beside iPhone Duo's status island, where the
+diff --git a/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift b/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift
+index aea78228f8f8f500e689cec766babdc553af3d6b..e9cc2121b010982293fb8a4d8738bba6ff6a14ab 100644
+--- a/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift
++++ b/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift
+@@ -52,11 +52,15 @@ private func nagramiXUsesEmbeddedPictureInPicture(_ item: UniversalVideoGalleryI
+ 
+ private func nagramiXCanOfferPictureInPicture(_ item: UniversalVideoGalleryItem?) -> Bool {
+     guard NagramiXTabSettings.videoPictureInPictureEnabled, AVPictureInPictureController.isPictureInPictureSupported(),
+-          let item, !item.isSecret else { return false }
+-    if case let .message(message, _) = item.contentInfo, message.paidContent != nil || message.adAttribute != nil {
++          let item, !item.isSecret, !item.peerIsCopyProtected else { return false }
++    if case let .message(message, _) = item.contentInfo,
++       !nagramiXCanProcessOrdinaryMessage(message) || message.adAttribute != nil {
+         return false
+     }
+-    return item.content is NativeVideoContent || item.content is HLSVideoContent || nagramiXUsesEmbeddedPictureInPicture(item)
++    if let content = item.content as? NativeVideoContent {
++        return !content.fileReference.media.isAnimated
++    }
++    return item.content is HLSVideoContent || nagramiXUsesEmbeddedPictureInPicture(item)
+ }
+ 
+ private extension ViewController {
+@@ -381,6 +385,7 @@ private final class UniversalVideoGalleryItemPictureInPictureNode: ASDisplayNode
+         self.imageSize = imageSize ?? item.content.dimensions
+         super.init()
+         self.isUserInteractionEnabled = false
++        self.imageNode.captureProtected = item.isSecret || item.peerIsCopyProtected
+         self.addSubnode(self.imageNode)
+         // Use the same cached poster as the unopened post, never a second player
+         // or an AVKit/source-layer snapshot containing the technical placard.
+@@ -405,7 +410,6 @@ private final class UniversalVideoGalleryItemPictureInPictureNode: ASDisplayNode
+                 self.imageNode.setSignal(chatMessagePhoto(postbox: item.context.account.postbox, userLocation: .other, photoReference: .standalone(media: image), synchronousLoad: true, highQuality: true), attemptSynchronously: true)
+             }
+         }
+-        setLayerDisableScreenshots(self.imageNode.layer, item.isSecret || item.peerIsCopyProtected)
+     }
+ 
+     func updateLayout(_ size: CGSize, transition: ContainedViewLayoutTransition) {
+@@ -2299,24 +2303,20 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
+             if let contentInfo = item.contentInfo, case .message = contentInfo {
+                 isMessage = true
+             }
+-            let controls = UniversalVideoGalleryItemControls(isSecret: item.isSecret, isMessage: isMessage, isAnimated: isAnimated, disablePlayerControls: disablePlayerControls, disablePictureInPicture: disablePictureInPicture, forceEnablePictureInPicture: forceEnablePiP)
++            let controls = UniversalVideoGalleryItemControls(
++                isSecret: item.isSecret,
++                isMessage: isMessage,
++                isAnimated: isAnimated,
++                disablePlayerControls: disablePlayerControls,
++                disablePictureInPicture: !nagramiXCanOfferPictureInPicture(item),
++                forceEnablePictureInPicture: false
++            )
+                         
+             var barButtonItems: [UIBarButtonItem] = []
+             if hasLinkedStickers {
+                 self.displayStickersButton = true
+             }
+             
+-            if controls.pictureInPicture, !item.isSecret, !item.peerIsCopyProtected,
+-               self.contentInfo().map({ nagramiXCanProcessOrdinaryMessage($0.0) }) != false {
+-                /*let rightBarButtonItem = UIBarButtonItem(image: pictureInPictureButtonImage, style: .plain, target: self, action: #selector(self.pictureInPictureButtonPressed))
+-                rightBarButtonItem.accessibilityLabel = self.presentationData.strings.Gallery_VoiceOver_PictureInPicture
+-                self.pictureInPictureButton = rightBarButtonItem
+-                barButtonItems.append(rightBarButtonItem)*/
+-                self.hasPictureInPicture = true
+-            } else {
+-                self.hasPictureInPicture = false
+-            }
+-            
+             if let contentInfo = item.contentInfo, case let .message(message, mediaSubject) = contentInfo {
+                 var hasMoreButton = false
+                 var file: TelegramMediaFile?
+diff --git a/submodules/NagramiXTranscription/Sources/Runtime.swift b/submodules/NagramiXTranscription/Sources/Runtime.swift
+index f392045f1ed94a604ada211eff777f1951a0a21a..4e181c801c635dc7fc67d6c5a8e5d334c574bd54 100644
+--- a/submodules/NagramiXTranscription/Sources/Runtime.swift
++++ b/submodules/NagramiXTranscription/Sources/Runtime.swift
+@@ -383,7 +383,7 @@ public enum NagramiXTranscriptionRuntime {
+             guard !token.cancelled, !text.isEmpty, text.utf16.count <= 100_000,
+                   Self.configuration(for: current, context: context).enabled, Self.configuration(for: current, context: context).revision == config.revision,
+                   Self.configuration(for: current, context: context).cacheTag == config.cacheTag,
+-                  let file = Self.file(current), Self.identity(file, message: current) == resource,
++                  let file = Self.file(current), Self.identity(file) == resource,
+                   let entry = EngineCodableEntry(NagramiXTranscriptionStamp(tag: config.cacheTag, resource: resource)) else { return nil }
+             // Queued background/button work must not overwrite a newer result.
+             let existing = current.attributes.compactMap { $0 as? AudioTranscriptionMessageAttribute }.first
+diff --git a/submodules/TelegramCore/Sources/Utils/NagramiXMessageArchive.swift b/submodules/TelegramCore/Sources/Utils/NagramiXMessageArchive.swift
+index fe624e1b51a0b74c9d972e8cd8e761b982f443d7..6df7a82fea17ac819b60a25d60fb7cbff261e412 100644
+--- a/submodules/TelegramCore/Sources/Utils/NagramiXMessageArchive.swift
++++ b/submodules/TelegramCore/Sources/Utils/NagramiXMessageArchive.swift
+@@ -1399,10 +1399,7 @@ public final class NagramiXMessageArchive {
+         return result.count > 1 ? result : []
+     }
+ 
+-    /// Обработчики выделения должны получать тот же объект, который виден в ленте,
+-    /// когда вместо истёкшей записи Postbox показано сохранённое вложение.
+-    /// Resolve an incoming one-time message to a completed local copy for
+-    /// explicit copy actions; never turn the original into a server forward.
++    /// Resolve the live message or an ordinary archive entry for this message ID.
+     public func interactionMessage(id: MessageId, liveMessage: Message?) -> Message? {
+         if let liveMessage {
+             guard liveMessage.id == id else { return nil }
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageReplyInfoNode/Sources/ChatMessageReplyInfoNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageReplyInfoNode/Sources/ChatMessageReplyInfoNode.swift
+index 5799990a9b44a28c5fa9724ca1e009a5c1783fad..d025cc532d872ab2351cf5d597787794efde92d7 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageReplyInfoNode/Sources/ChatMessageReplyInfoNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageReplyInfoNode/Sources/ChatMessageReplyInfoNode.swift
+@@ -60,7 +60,7 @@ private let groupIcon: UIImage = {
+ private func nagramiXReplyInfoMessage(context: AccountContext, parentMessage: EngineRawMessage, message: EngineRawMessage?) -> EngineRawMessage? {
+     let messageId = message?.id ?? parentMessage.attributes.compactMap { $0 as? ReplyMessageAttribute }.first?.messageId
+     guard let messageId else { return message }
+-    return context.account.nagramiXMessageArchive.temporaryInteractionMessage(id: messageId, liveMessage: message)
++    return context.account.nagramiXMessageArchive.interactionMessage(id: messageId, liveMessage: message)
+ }
+ 
+ public class ChatMessageReplyInfoNode: ASDisplayNode {
+diff --git a/submodules/TelegramUI/Components/Chat/ReplyAccessoryPanelNode/Sources/ReplyAccessoryPanelNode.swift b/submodules/TelegramUI/Components/Chat/ReplyAccessoryPanelNode/Sources/ReplyAccessoryPanelNode.swift
+index 4cd53fbe57d9f01907ce18cb9c94ebb13b52144e..96c0616119e81e2bdbb81648a749847c78c6fa06 100644
+--- a/submodules/TelegramUI/Components/Chat/ReplyAccessoryPanelNode/Sources/ReplyAccessoryPanelNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ReplyAccessoryPanelNode/Sources/ReplyAccessoryPanelNode.swift
+@@ -122,11 +122,11 @@ public final class ReplyAccessoryPanelNode: AccessoryPanelNode {
+             if let strongSelf = self {
+                 strongSelf.nagramiXReplyMessageGeneration &+= 1
+                 let generation = strongSelf.nagramiXReplyMessageGeneration
+-                let message = context.account.nagramiXMessageArchive.temporaryInteractionMessage(id: messageId, liveMessage: messageView.message)
++                let message = context.account.nagramiXMessageArchive.interactionMessage(id: messageId, liveMessage: messageView.message)
+                 if message == nil {
+                     Queue.mainQueue().justDispatch { [weak self] in
+                         guard let self, self.nagramiXReplyMessageGeneration == generation,
+-                              context.account.nagramiXMessageArchive.temporaryInteractionMessage(id: messageId, liveMessage: messageView.message) == nil else { return }
++                              context.account.nagramiXMessageArchive.interactionMessage(id: messageId, liveMessage: messageView.message) == nil else { return }
+                         // The native dismiss closure validates this is still the current panel.
+                         self.dismiss?()
+                     }
+diff --git a/submodules/TelegramUI/Components/VideoMessageCameraScreen/Sources/VideoMessageCameraScreen.swift b/submodules/TelegramUI/Components/VideoMessageCameraScreen/Sources/VideoMessageCameraScreen.swift
+index a6446168423d8824508b6804c79fa646745699f7..9aab57eb21c56efacadfbd38957709437538f65b 100644
+--- a/submodules/TelegramUI/Components/VideoMessageCameraScreen/Sources/VideoMessageCameraScreen.swift
++++ b/submodules/TelegramUI/Components/VideoMessageCameraScreen/Sources/VideoMessageCameraScreen.swift
+@@ -1693,25 +1693,29 @@ public class VideoMessageCameraScreen: ViewController {
+             Logger.shared.log("NagramiX", "Round recording finalized; segments=\(self.results.count)")
+             self.nagramiXCompletedResults.set(.single((revision: self.nagramiXCompletedRevision, results: self.results)))
+             
+-            if !controller.isSendingImmediately && !controller.didSend && !controller.isDismissed {
+-                let revision = self.nagramiXCompletedRevision
+-                let request = MetaDisposable()
+-                self.nagramiXCompositionDisposable.set(request)
+-                Logger.shared.log("NagramiX", "Round preview preparation started")
+-                request.set(nagramiXRecordingComposition(with: self.results).start(next: { [weak self, weak controller] composition in
+-                    guard let self, let controller, !controller.isDismissed,
+-                          !controller.didSend, !controller.isSendingImmediately,
+-                          self.nagramiXCompletedRevision == revision,
+-                          case .none = controller.cameraState.recording else { return }
+-                    self.transitioningToPreview = false
+-                    Logger.shared.log("NagramiX", "Round preview preparation finished")
+-                    controller.updatePreviewState({ _ in
+-                        return PreviewState(composition: composition, trimRange: nil, isMuted: true)
+-                    }, transition: .spring(duration: 0.4))
+-                }))
+-            } else {
++            self.nagramiXPrepareRecordedPreview(controller)
++        }
++
++        private func nagramiXPrepareRecordedPreview(_ controller: VideoMessageCameraScreen) {
++            guard !controller.isSendingImmediately, !controller.didSend, !controller.isDismissed else {
+                 self.transitioningToPreview = false
++                return
+             }
++            let revision = self.nagramiXCompletedRevision
++            let request = MetaDisposable()
++            self.nagramiXCompositionDisposable.set(request)
++            Logger.shared.log("NagramiX", "Round preview preparation started")
++            request.set(nagramiXRecordingComposition(with: self.results).start(next: { [weak self, weak controller] composition in
++                guard let self, let controller, !controller.isDismissed,
++                      !controller.didSend, !controller.isSendingImmediately,
++                      self.nagramiXCompletedRevision == revision,
++                      case .none = controller.cameraState.recording else { return }
++                self.transitioningToPreview = false
++                Logger.shared.log("NagramiX", "Round preview preparation finished")
++                controller.updatePreviewState({ _ in
++                    return PreviewState(composition: composition, trimRange: nil, isMuted: true)
++                }, transition: .spring(duration: 0.4))
++            }))
+         }
+         
+         /// A segment that recorded nothing ends without a result (#256): the screen goes back to the segments recorded
+@@ -1728,12 +1732,7 @@ public class VideoMessageCameraScreen: ViewController {
+             }
+             
+             self.pauseCameraCapture()
+-            if !controller.isSendingImmediately {
+-                let composition = composition(with: self.results)
+-                controller.updatePreviewState({ _ in
+-                    return PreviewState(composition: composition, trimRange: nil, isMuted: true)
+-                }, transition: .spring(duration: 0.4))
+-            }
++            self.nagramiXPrepareRecordedPreview(controller)
+         }
+         
+         private func debugSaveResult(path: String) {
+diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
+index 9721772169111001d65cc4efc5c8efcd38b5b0d3..8764dc9c842a69d8078a2a67242986e44c7f4ae7 100644
+--- a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
++++ b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
+@@ -2378,6 +2378,9 @@ extension ChatControllerImpl {
+             self?.forwardMessages(messages: messages, resetCurrent: false, transferMode: .forwardWithoutSource)
+         }, copyMessagesWithoutSource: { [weak self] messages in
+             self?.forwardMessages(messages: messages, resetCurrent: false, transferMode: .copyAsNew)
++        }, canCopyMessagesWithoutSource: { [weak self] messages in
++            guard let self else { return false }
++            return nagramiXCanCopyMessagesAsNew(messages, accountPeerId: self.context.account.peerId)
+         }, updateForwardOptionsState: { [weak self] f in
+             if let strongSelf = self {
+                 strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: true, { $0.updatedInterfaceState({ $0.withUpdatedForwardOptionsState(f($0.forwardOptionsState ?? ChatInterfaceForwardOptionsState(hideNames: false, hideCaptions: false, unhideNamesOnCaptionChange: false))) }) })

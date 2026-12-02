@@ -63,8 +63,12 @@ def validate(source, swiftc):
         candidate = (source / path).read_text()
         checks = capture_checks(candidate)
         if path.endswith('/UniversalVideoGalleryItem.swift'):
-            # The custom PiP poster needs its own layer protection.
-            checks[0].remove('setLayerDisableScreenshots(self.imageNode.layer, item.isSecret || item.peerIsCopyProtected)')
+            # The custom PiP poster uses the native TransformImageNode protection.
+            checks[0].remove('self.imageNode.captureProtected = item.isSecret || item.peerIsCopyProtected')
+            eligibility = block(candidate, 'private func nagramiXCanOfferPictureInPicture(')
+            assert '!item.isSecret, !item.peerIsCopyProtected' in eligibility
+            assert '!nagramiXCanProcessOrdinaryMessage(message)' in eligibility
+            assert 'nagramiXCanOfferPictureInPicture(self.item)' in block(candidate, 'private var hasPictureInPicture:')
         assert checks == capture_checks(native), path
 
     settings = source / 'submodules/NagramiXMediaSettings/Sources'

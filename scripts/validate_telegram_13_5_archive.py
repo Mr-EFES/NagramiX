@@ -31,12 +31,18 @@ def validate(source, swiftc):
     assert 'record.hasOrdinaryProvenance' in load and '!peer.isCopyProtectionEnabled' in load
     assert validate_record.index('Self.accepts(message') < validate_record.index('self.encodedRootObject(item)')
     assert 'self.mediaStore.load(owned:' in block(archive, 'private func restoreMediaOwnership()')
-    for retired in ('captureTemporaryBeforeViewing(', 'replayCopyForInteraction(', 'shouldSuppressTemporaryContentReceipt('):
+    for retired in ('captureTemporaryBeforeViewing(', 'replayCopyForInteraction(', 'shouldSuppressTemporaryContentReceipt(', 'temporaryInteractionMessage('):
         assert retired not in archive
     ui = source / 'submodules/TelegramUI/Sources'
     admin = (ui / 'ChatControllerAdminBanUsers.swift').read_text()
     controller = (ui / 'ChatController.swift').read_text()
     display = (ui / 'Chat/ChatControllerLoadDisplayNode.swift').read_text()
+    for name in ('ChatMessageReplyInfoNode', 'ReplyAccessoryPanelNode'):
+        reply = (ui.parent / 'Components/Chat' / name / 'Sources' / (name + '.swift')).read_text()
+        assert 'nagramiXMessageArchive.interactionMessage(' in reply and 'temporaryInteractionMessage(' not in reply
+    panel = (source / 'submodules/ChatPresentationInterfaceState/Sources/ChatPanelInterfaceInteraction.swift').read_text()
+    assert 'self.canCopyMessagesWithoutSource = canCopyMessagesWithoutSource' in panel
+    assert 'nagramiXCanCopyMessagesAsNew(messages, accountPeerId: self.context.account.peerId)' in block(display, 'canCopyMessagesWithoutSource: { [weak self]')
     assert 'nagramiXPostSelectionIds(ids)' in block(controller, 'toggleMessagesSelection: { [weak self]')
     assert 'nagramiXPostSelectionIds(messageIds)' in block(display, 'beginMessageSelection: { [weak self]')
     assert 'nagramiXDeletionActions(' in block(display, 'deleteSelectedMessages: { [weak self]')
