@@ -1,0 +1,80 @@
+diff --git a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/BUILD b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/BUILD
+index 3bc98e0778052d5e9d69a2df6173f9c9daac763d..11740ca22b37c7982aaa1c83d14472a4b43971c0 100644
+--- a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/BUILD
++++ b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/BUILD
+@@ -22,6 +22,7 @@ swift_library(
+         "//submodules/AppBundle:AppBundle",
+         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
+         "//submodules/ChatListUI:ChatListUI",
++        "//submodules/NagramiXCore:NagramiXCore",
+         "//submodules/TelegramUIPreferences:TelegramUIPreferences",
+         "//submodules/TelegramUI/Components/CoreList:CoreList",
+         "//submodules/TelegramUI/Components/CoreListComponentHost:CoreListComponentHost",
+diff --git a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2PageData.swift b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2PageData.swift
+index f35a4c3ed120813b039460888685bd275b6929cd..540edf977d961d0fe65725b630682fcc59bc68ab 100644
+--- a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2PageData.swift
++++ b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2PageData.swift
+@@ -8,12 +8,24 @@ import TelegramPresentationData
+ import TelegramUIPreferences
+ import AccountContext
+ import ChatListUI
++import NagramiXCore
+ import CoreList
+ import CoreListComponentHost
+ import ListViewItemCoreListHost
+ import ChatListV2Model
+ import TelegramNotices
+ 
++private func nagramiXCompactChatListSignal() -> Signal<Bool, NoError> {
++    return Signal { subscriber in
++        let center = NotificationCenter.default
++        let observer = center.addObserver(forName: NagramiXTabSettings.compactChatListChangedNotification, object: nil, queue: .main) { _ in
++            subscriber.putNext(NagramiXTabSettings.compactChatListEnabled)
++        }
++        subscriber.putNext(NagramiXTabSettings.compactChatListEnabled)
++        return ActionDisposable { center.removeObserver(observer) }
++    }
++}
++
+ /// One page's rows, in display order (top first).
+ struct ChatListV2PageUpdate {
+     let items: [CoreListItem]
+@@ -353,8 +365,8 @@ final class ChatListV2PageData {
+         let animationHistory = ChatListV2AnimationHistory()
+         let rowRefresh = ChatListV2RowRefresh<ChatListV2RowRefreshInputs>()
+         let removingItemId = interactionHost.removingItemId
+-        self.disposable = (combineLatest(queue: self.queue, views, hideArchivedFolderByDefault, interactionHost.statePromise.get(), self.sideInsets.get(), chatListFilters, accountIsPremium, extras)
+-        |> map { [weak interactionHost] viewAndRequest, hideArchivedFolderByDefault, state, sideInsets, chatListFilters, isPremium, extras -> (ChatListV2PageUpdate, Request)? in
++        self.disposable = (combineLatest(queue: self.queue, views, hideArchivedFolderByDefault, interactionHost.statePromise.get(), self.sideInsets.get(), chatListFilters, accountIsPremium, extras, nagramiXCompactChatListSignal())
++        |> map { [weak interactionHost] viewAndRequest, hideArchivedFolderByDefault, state, sideInsets, chatListFilters, isPremium, extras, compactChatList -> (ChatListV2PageUpdate, Request)? in
+             let (sideListParentPeer, displayArchiveIntro, contacts) = extras
+             guard let interaction = interactionHost?.interaction else {
+                 return nil
+@@ -375,8 +387,8 @@ final class ChatListV2PageData {
+             }
+             // The entries run bottom to top (ListView's index order); the list's array is top to bottom.
+             let displayEntries = Array(entries.reversed())
+-            // The folders (their tags) and Premium changing lays every row out again (CLN's `forceAllUpdated`).
+-            let refreshRevision = rowRefresh.revision(for: ChatListV2RowRefreshInputs(chatListFilters: chatListFilters, isPremium: isPremium))
++            // Folder tags, Premium and compact geometry can change without changes to the chat entries.
++            let refreshRevision = rowRefresh.revision(for: ChatListV2RowRefreshInputs(chatListFilters: chatListFilters, isPremium: isPremium, compactChatList: compactChatList))
+             let listItems = chatListNodeItems(context: context, nodeInteraction: interaction, location: location, isPremium: isPremium, filterData: filterData, chatListFilters: chatListFilters, mode: mode, entries: displayEntries, presentationData: state.presentationData)
+             var items: [CoreListItem] = []
+             items.reserveCapacity(displayEntries.count)
+@@ -768,7 +780,7 @@ private func chatListV2NearestChatIndex(_ indices: [EngineChatList.Item.Index?],
+     return nil
+ }
+ 
+-/// A row's content: its entry, and the revision that lays every row out again when the folders or Premium change
++/// A row's content: its entry, and the revision that lays every row out again when its other inputs change
+ /// (`ChatListV2RowRefresh`). State the rows read that neither carries is laid out by the page at once
+ /// (`ChatListV2PageView.setInlineNavigationLocation`).
+ private struct ChatListV2RowContent: Equatable {
+@@ -780,6 +792,7 @@ private struct ChatListV2RowContent: Equatable {
+ private struct ChatListV2RowRefreshInputs: Equatable {
+     let chatListFilters: [ChatListFilter]?
+     let isPremium: Bool
++    let compactChatList: Bool
+ }
+ 
+ /// The rows' left and right insets.

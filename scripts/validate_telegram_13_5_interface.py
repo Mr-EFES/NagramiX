@@ -8,6 +8,36 @@ from validate_local_copy_delivery import execute
 from validate_quick_format import block
 
 
+def compact_chat_list_test(source):
+    chat_list = source / 'submodules/TelegramUI/Components/ChatList'
+    screen = chat_list / 'ChatListV2Screen'
+    page = (screen / 'Sources/ChatListV2PageData.swift').read_text()
+    assert 'import NagramiXCore' in page.splitlines()
+    assert '"//submodules/NagramiXCore:NagramiXCore"' in (screen / 'BUILD').read_text()
+    assert 'extras, nagramiXCompactChatListSignal())' in page
+    assert 'isPremium: isPremium, compactChatList: compactChatList)' in page
+    assert 'ChatListV2RowContent(entry: entry, refreshRevision: refreshRevision)' in page
+    settings = (source / 'submodules/NagramiXCore/Sources/NagramiXTabSettings.swift').read_text()
+    notification = next(line.strip() for line in settings.splitlines() if 'static let compactChatListChangedNotification =' in line)
+    notify = block(settings, 'if previousCompactChatList != value.compactChatList')
+    assert 'post(name: self.compactChatListChangedNotification' in notify
+    assert settings.index('defaults.set(value.compactChatList,') < settings.index(notify)
+    kit = source / 'submodules/SSignalKit/SwiftSignalKit/Source'
+    core = [(kit / name).read_text() for name in ('Atomic.swift', 'Disposable.swift', 'Subscriber.swift')]
+    core.append((kit / 'Signal.swift').read_text().split('@available(iOS 13.0', 1)[0])
+    fixture = (Path(__file__).with_name('tests') / 'NagramiXCompactChatListRefresh.swift').read_text()
+    for marker, body in {
+        'NOTIFICATION_NAME': notification,
+        'SIGNAL_KIT': '\n'.join(core),
+        'COMPACT_SIGNAL': block(page, 'private func nagramiXCompactChatListSignal('),
+        'ROW_REFRESH': (chat_list / 'ChatListV2Model/Sources/ChatListV2RowRefresh.swift').read_text(),
+        'ROW_INPUTS': block(page, 'private struct ChatListV2RowRefreshInputs:'),
+        'ROW_CONTENT': block(page, 'private struct ChatListV2RowContent:'),
+    }.items():
+        fixture = fixture.replace('// ' + marker, body)
+    return fixture
+
+
 def validate(source, swiftc):
     filter_source = source / 'submodules/AccountContext/Sources/PeerSelectionController.swift'
     pasteboard = source / 'submodules/Pasteboard/Sources/Pasteboard.swift'
@@ -53,6 +83,7 @@ def validate(source, swiftc):
     with tempfile.TemporaryDirectory(prefix='nagramix-13-5-interface-') as name:
         checks = execute(swiftc, Path(name), 'InterfaceUpgrade', code)
         checks += execute(swiftc, Path(name), 'ChatActionParity', parity)
+        checks += execute(swiftc, Path(name), 'CompactChatListRefresh', compact_chat_list_test(source))
         for result in checks:
             print(result['mode'], result['output'])
 
