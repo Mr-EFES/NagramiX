@@ -438,11 +438,11 @@
     },
     {
       "id": "original_videos",
-      "title": "Видео без сжатия: оригинал галереи со штатным видеоплеером",
+      "title": "Видео без сжатия: оригинал из галереи, камеры и меню «Поделиться» со штатным видеоплеером",
       "specification": "specified",
       "ios": {
         "implementation": "implemented",
-        "compile": "compile_passed",
+        "compile": "compile_pending",
         "device": "device_pending"
       }
     },

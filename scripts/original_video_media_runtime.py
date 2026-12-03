@@ -36,7 +36,11 @@ def parts(source):
     methods = '\n'.join(block(native, marker) for marker in ['    public var isVideo: Bool {', '    public var isInstantVideo: Bool {'])
     boundary = boundary.replace('// NATIVE_FILE_CLASSIFICATION', methods)
     actual = '\nprivate let nagramiXOriginalVideoQueue = Queue(name: "OriginalVideoMediaFixture")\n'
-    actual += '\n' + block(legacy, 'private func nagramiXOriginalVideoSupportsStreaming(')
+    shared_parser = source / 'submodules/NagramiXMediaSettings/Sources/NagramiXOriginalVideoStreaming.swift'
+    if shared_parser.exists():
+        actual += '\n' + shared_parser.read_text()
+    else:
+        actual += '\n' + block(legacy, 'private func nagramiXOriginalVideoSupportsStreaming(')
     actual += '\n' + block(legacy, 'public func nagramiXOriginalVideoFile(')
     actual += '\nfunc nativeUploadFlags(_ file: TelegramMediaFile) -> Int32 {\nvar flags: Int32 = 0\n' + upload + '\nreturn flags\n}\n'
     tests = (ROOT / 'scripts/tests/NagramiXOriginalVideoMediaTests.swift').read_text()

@@ -110,6 +110,7 @@
         }
 
         setEnabled(true)
+        // CAPTURE_AND_SHARE_CASES
         let url = folder.appendingPathComponent("capture")
         try mov.write(to: url)
         check(nagramiXCameraVideoName(url) == "video.mov", "extensionless QuickTime capture")

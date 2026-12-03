@@ -7,6 +7,7 @@ import re
 import subprocess
 import tempfile
 
+from validate_original_video_delivery import check_delivery
 from validate_quick_format import block
 from validate_local_copy_delivery import execute
 
@@ -47,6 +48,37 @@ def capture_checks(source):
     return statements, arguments, conditions
 
 
+def check_original_videos(source, swiftc, work):
+    share = (source / 'submodules/ShareItems/Sources/ShareItems.swift').read_text()
+    extension = (source / 'submodules/TelegramUI/Components/ShareExtensionContext/Sources/ShareExtensionContext.swift').read_text()
+    settings = (source / 'submodules/NagramiXMediaSettings/Sources/NagramiXMediaSettings.swift').read_text()
+    assert 'originalVideos: NagramiXMediaSettings.sharedOriginalVideos(appBundleId: strongSelf.initializationData.appBundleId)' in extension
+    assert 'to: peerId, value: $0, originalVideos: originalVideos)' in share
+    branch = share[share.index('if originalVideos &&'):share.index('return upload\n')]
+    original, stock = branch.split('} else {', 1)
+    assert 'originalShareVideoUpload(' in original and 'LocalFileVideoMediaResource(' in stock
+    assert '!sendAsInstantRoundVideo' in original and 'value["isAnimation"] as? Bool != true' in original
+    assert 'if previous.originalVideos != value.originalVideos' in settings
+    assert 'NagramiXMediaSettings.publishOriginalVideosForSharing()' in (source / 'submodules/TelegramUI/Sources/AppDelegate.swift').read_text()
+    native_file_size = (source / 'submodules/Postbox/Sources/FileSize.swift').read_text()
+    assert 'S_IFLNK' in native_file_size and 'return 0' in native_file_size
+    capture = (source / 'submodules/LegacyComponents/Sources/TGCameraCapturedVideo.m').read_text()
+    assert 'createSymbolicLinkAtPath:updatedUrl.path withDestinationPath:url.path' in capture
+
+    def add_share_cases(code):
+        side_effects = (source / 'submodules/SSignalKit/SwiftSignalKit/Source/Signal_SideEffects.swift').read_text()
+        code += '\n' + block(side_effects, 'public func afterDisposed<T, E, R>(')
+        code += '\n' + block(share, 'private func originalShareVideoUpload(')
+        condition = original.splitlines()[0].removeprefix('if ').removesuffix(' {')
+        cases = (ROOT / 'scripts/tests/NagramiXOriginalVideoShare.swift').read_text()
+        code += '\n' + cases.replace('SHARE_ORIGINAL_CONDITION', condition)
+        marker = '// CAPTURE_AND_SHARE_CASES'
+        assert code.count(marker) == 1
+        return code.replace(marker, 'try checkOriginalCaptureAndShare(folder: folder, mp4: mp4, mov: mov, check: check, wait: wait, verify: verify)')
+
+    check_delivery(source, swiftc, work, extra_tests=add_share_cases)
+
+
 def validate(source, swiftc):
     pin = json.loads((ROOT / 'ios/upstream_13_5/dependencies.json').read_text())['target_pin']
     for path in (*NATIVE_FILES, *NATIVE_METHODS):
@@ -81,6 +113,7 @@ def validate(source, swiftc):
     with tempfile.TemporaryDirectory(prefix='nagramix-native-capture-') as tmp:
         for result in execute(swiftc, Path(tmp), 'NativeCaptureSettings', test_source):
             print(result['mode'], result['output'])
+        check_original_videos(source, swiftc, Path(tmp))
     print('Verified the native view-once viewer, screenshot reporting and playback capture protection')
 
 

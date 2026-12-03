@@ -1,0 +1,362 @@
+diff --git a/submodules/TelegramUI/Components/ChatMediaSend/Sources/NagramiXOriginalVideoSend.swift b/submodules/TelegramUI/Components/ChatMediaSend/Sources/NagramiXOriginalVideoSend.swift
+--- a/submodules/TelegramUI/Components/ChatMediaSend/Sources/NagramiXOriginalVideoSend.swift
++++ b/submodules/TelegramUI/Components/ChatMediaSend/Sources/NagramiXOriginalVideoSend.swift
+@@ -18,7 +18,7 @@
+             comparisonValues = values
+         }
+         guard !chatMediaEditorValuesHaveVisualEdits(comparisonValues),
+-              !values.videoBounce, !values.videoIsMuted, !values.videoIsMirrored, !values.cropMirroring,
++              !values.videoBounce, !values.videoIsMuted,
+               values.videoVolume == nil || values.videoVolume == 1.0,
+               values.additionalVideoPath == nil, !values.additionalVideoIsDual,
+               values.collage.isEmpty, values.maskDrawing == nil else { return false }
+diff --git a/submodules/NagramiXMediaSettings/Sources/NagramiXMediaSettings.swift b/submodules/NagramiXMediaSettings/Sources/NagramiXMediaSettings.swift
+--- a/submodules/NagramiXMediaSettings/Sources/NagramiXMediaSettings.swift
++++ b/submodules/NagramiXMediaSettings/Sources/NagramiXMediaSettings.swift
+@@ -63,6 +63,19 @@
+         return UserDefaults.standard.object(forKey: Key.autoRevealSpoilers) as? Bool ?? true
+     }
+ 
++    public static func sharedOriginalVideos(appBundleId: String) -> Bool {
++        return UserDefaults(suiteName: "group." + appBundleId)?.bool(forKey: Key.originalVideos) ?? false
++    }
++
++    public static func publishOriginalVideosForSharing() {
++        #if os(iOS)
++        guard let id = Bundle.main.bundleIdentifier else { return }
++        let group = "group." + id
++        guard FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) != nil else { return }
++        UserDefaults(suiteName: group)?.set(UserDefaults.standard.bool(forKey: Key.originalVideos), forKey: Key.originalVideos)
++        #endif
++    }
++
+     public static var current: NagramiXMediaSettings {
+         let defaults = UserDefaults.standard
+         return NagramiXMediaSettings(
+@@ -85,6 +98,9 @@
+         defaults.set(value.sendLargePhotos, forKey: Key.sendLargePhotos)
+         defaults.set(value.highQualityPhotos, forKey: Key.highQualityPhotos)
+         defaults.set(value.originalVideos, forKey: Key.originalVideos)
++        if previous.originalVideos != value.originalVideos {
++            Self.publishOriginalVideosForSharing()
++        }
+         defaults.set(value.roundVideo, forKey: Key.roundVideo)
+         defaults.set(size, forKey: Key.stickerSize)
+         defaults.set(value.showStickerTime, forKey: Key.showStickerTime)
+diff --git a/submodules/TelegramUI/Sources/AppDelegate.swift b/submodules/TelegramUI/Sources/AppDelegate.swift
+--- a/submodules/TelegramUI/Sources/AppDelegate.swift
++++ b/submodules/TelegramUI/Sources/AppDelegate.swift
+@@ -9,6 +9,7 @@
+ import AsyncDisplayKit
+ import TelegramUIPreferences
+ import NagramiXCore
++import NagramiXMediaSettings
+ import TelegramPresentationData
+ import TelegramCallsUI
+ import TelegramVoip
+@@ -666,6 +667,9 @@
+             try PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .mainApp, biometricKeychainService: walletBiometricKeychainService, appOnlyStorage: storage.sharedGroup == nil), privateAccessGroup: {
+                 BuildConfig.keychainAccessGroup(baseAppBundleId: baseAppBundleId)
+             })
++            if storage.sharedGroup != nil {
++                NagramiXMediaSettings.publishOriginalVideosForSharing()
++            }
+             self.launchStorage = storage
+             appGroupUrl = storage.baseURL
+         } catch {
+diff --git a/submodules/LegacyMediaPickerUI/Sources/LegacyMediaPickers.swift b/submodules/LegacyMediaPickerUI/Sources/LegacyMediaPickers.swift
+--- a/submodules/LegacyMediaPickerUI/Sources/LegacyMediaPickers.swift
++++ b/submodules/LegacyMediaPickerUI/Sources/LegacyMediaPickers.swift
+@@ -1100,37 +1100,6 @@
+ // Included in LegacyMediaPickers.swift; no second uploader or player is needed.
+ private let nagramiXOriginalVideoQueue = Queue(name: "NagramiXOriginalVideoExport")
+ 
+-private func nagramiXOriginalVideoSupportsStreaming(path: String, size: Int64) -> Bool {
+-    guard let handle = try? FileHandle(forReadingFrom: URL(fileURLWithPath: path)), size >= 8 else { return false }
+-    defer { try? handle.close() }
+-    var offset: UInt64 = 0
+-    let fileSize = UInt64(size)
+-    // Only inspect bounded top-level ISO BMFF headers. Never load an mdat into RAM.
+-    for _ in 0 ..< 1024 {
+-        guard offset <= fileSize, fileSize - offset >= 8 else { return false }
+-        do {
+-            try handle.seek(toOffset: offset)
+-            guard let header = try handle.read(upToCount: 8), header.count == 8 else { return false }
+-            let shortSize = header.prefix(4).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
+-            let type = String(bytes: header.suffix(4), encoding: .ascii)
+-            var boxSize = shortSize
+-            var headerSize: UInt64 = 8
+-            if shortSize == 1 {
+-                guard let extended = try handle.read(upToCount: 8), extended.count == 8 else { return false }
+-                boxSize = extended.reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
+-                headerSize = 16
+-            } else if shortSize == 0 {
+-                boxSize = fileSize - offset
+-            }
+-            guard boxSize >= headerSize, boxSize <= fileSize - offset else { return false }
+-            if type == "moov" { return true }
+-            if type == "mdat" { return false }
+-            offset += boxSize
+-        } catch { return false }
+-    }
+-    return false
+-}
+-
+ private func nagramiXStoreOriginalVideo(account: Account, path: String, name: String, mimeType: String, dimensions: PixelDimensions, duration: Double, thumbnail: UIImage?, cover: UIImage?, asFile: Bool, commit: (() -> Void) -> Bool) -> TelegramMediaFile? {
+     guard let size = engineFileSize(path), size > 0 else { return nil }
+     var attributes: [TelegramMediaFileAttribute] = [.FileName(fileName: name)]
+@@ -1251,7 +1220,8 @@
+ }
+ 
+ private func nagramiXCameraVideoURL(_ path: String) -> URL? {
+-    return path.hasPrefix("file://") ? URL(string: path) : URL(fileURLWithPath: path)
++    let url = path.hasPrefix("file://") ? URL(string: path) : URL(fileURLWithPath: path)
++    return url?.resolvingSymlinksInPath()
+ }
+ 
+ private func nagramiXOriginalVideoMetadata(_ url: URL) -> (dimensions: PixelDimensions, duration: Double)? {
+@@ -1263,17 +1233,6 @@
+           bounds.width >= 1, bounds.height >= 1, bounds.width <= CGFloat(Int32.max), bounds.height <= CGFloat(Int32.max),
+           duration.isFinite, duration > 0 else { return nil }
+     return (PixelDimensions(bounds.size), duration)
+-}
+-
+-private func nagramiXCameraVideoName(_ url: URL) -> String {
+-    // The legacy camera also hands us extensionless temporary files.
+-    if !url.pathExtension.isEmpty { return url.lastPathComponent }
+-    if let handle = try? FileHandle(forReadingFrom: url) {
+-        defer { try? handle.close() }
+-        if let header = try? handle.read(upToCount: 12), header.count == 12,
+-           String(decoding: header[4..<12], as: UTF8.self) == "ftypqt  " { return "video.mov" }
+-    }
+-    return "video.mp4"
+ }
+ 
+ public func nagramiXOriginalCameraVideoFile(account: Account, path: String, thumbnail: UIImage?, cover: UIImage?, asFile: Bool = false) -> Signal<TelegramMediaFile, Void> {
+diff --git a/submodules/NagramiXMediaSettings/Sources/NagramiXOriginalVideoStreaming.swift b/submodules/NagramiXMediaSettings/Sources/NagramiXOriginalVideoStreaming.swift
+new file mode 100644
+--- /dev/null
++++ b/submodules/NagramiXMediaSettings/Sources/NagramiXOriginalVideoStreaming.swift
+@@ -0,0 +1,53 @@
++import Foundation
++
++public func nagramiXOriginalVideoSupportsStreaming(path: String, size: Int64) -> Bool {
++    guard let handle = try? FileHandle(forReadingFrom: URL(fileURLWithPath: path)), size >= 8 else { return false }
++    defer { try? handle.close() }
++    var offset: UInt64 = 0
++    let fileSize = UInt64(size)
++    // Only inspect bounded top-level ISO BMFF headers. Never load an mdat into RAM.
++    for _ in 0 ..< 1024 {
++        guard offset <= fileSize, fileSize - offset >= 8 else { return false }
++        do {
++            try handle.seek(toOffset: offset)
++            guard let header = try handle.read(upToCount: 8), header.count == 8 else { return false }
++            let shortSize = header.prefix(4).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
++            let type = String(bytes: header.suffix(4), encoding: .ascii)
++            var boxSize = shortSize
++            var headerSize: UInt64 = 8
++            if shortSize == 1 {
++                guard let extended = try handle.read(upToCount: 8), extended.count == 8 else { return false }
++                boxSize = extended.reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
++                headerSize = 16
++            } else if shortSize == 0 {
++                boxSize = fileSize - offset
++            }
++            guard boxSize >= headerSize, boxSize <= fileSize - offset else { return false }
++            if type == "moov" { return true }
++            if type == "mdat" { return false }
++            offset += boxSize
++        } catch { return false }
++    }
++    return false
++}
++
++public func nagramiXCameraVideoName(_ url: URL) -> String {
++    let ext = url.pathExtension.lowercased()
++    if let handle = try? FileHandle(forReadingFrom: url) {
++        defer { try? handle.close() }
++        if let header = try? handle.read(upToCount: 12), header.count == 12,
++           String(decoding: header[4..<8], as: UTF8.self) == "ftyp" {
++            let brand = String(decoding: header[8..<12], as: UTF8.self)
++            let stem = ext.isEmpty ? "video" : url.deletingPathExtension().lastPathComponent
++            switch brand {
++            case "qt  ":
++                return ext == "mov" ? url.lastPathComponent : stem + ".mov"
++            case "isom", "iso2", "iso4", "iso5", "iso6", "avc1", "mp41", "mp42", "M4V ", "MSNV":
++                return ext == "mp4" || ext == "m4v" ? url.lastPathComponent : stem + ".mp4"
++            default:
++                break
++            }
++        }
++    }
++    return ext.isEmpty ? "video.mp4" : url.lastPathComponent
++}
+diff --git a/submodules/ShareItems/BUILD b/submodules/ShareItems/BUILD
+--- a/submodules/ShareItems/BUILD
++++ b/submodules/ShareItems/BUILD
+@@ -20,6 +20,7 @@
+         "//submodules/Display:Display",
+         "//submodules/LegacyComponents:LegacyComponents",
+         "//submodules/LocalMediaResources:LocalMediaResources",
++        "//submodules/NagramiXMediaSettings:NagramiXMediaSettings",
+         "//submodules/Pdf:Pdf",
+         "//submodules/AccountContext:AccountContext",
+     	"//submodules/ShareItems/Impl:ShareItemsImpl",
+diff --git a/submodules/ShareItems/Sources/ShareItems.swift b/submodules/ShareItems/Sources/ShareItems.swift
+--- a/submodules/ShareItems/Sources/ShareItems.swift
++++ b/submodules/ShareItems/Sources/ShareItems.swift
+@@ -7,6 +7,8 @@
+ import AccountContext
+ import Pdf
+ import LocalMediaResources
++import NagramiXMediaSettings
++import UniformTypeIdentifiers
+ import AVFoundation
+ import LegacyComponents
+ import ShareItemsImpl
+@@ -50,7 +52,43 @@
+     case fileTooBig(Int64)
+ }
+ 
+-private func preparedShareItem(postbox: Postbox, network: Network, to peerId: PeerId, value: [String: Any]) -> Signal<PreparedShareItem, PreparedShareItemError> {
++private func originalShareVideoUpload(postbox: Postbox, network: Network, peerId: PeerId, asset: AVURLAsset, thumbnailData: Data?) -> Signal<StandaloneUploadMediaEvent, StandaloneUploadMediaError> {
++    let size = asset.originalSize
++    let duration = asset.duration.seconds
++    guard size.width.isFinite, size.height.isFinite, size.width >= 1, size.height >= 1,
++          size.width <= CGFloat(Int32.max), size.height <= CGFloat(Int32.max),
++          duration.isFinite, duration > 0 else { return .fail(.generic) }
++
++    guard asset.url.isFileURL else { return .fail(.generic) }
++    let url = asset.url.resolvingSymlinksInPath()
++    let name = nagramiXCameraVideoName(url)
++    let mimeType = UTType(filenameExtension: (name as NSString).pathExtension)?.preferredMIMEType ?? "application/octet-stream"
++    let dimensions = PixelDimensions(width: Int32(size.width), height: Int32(size.height))
++    return Signal { subscriber in
++        let owned = EngineTempBox.shared.tempFile(fileName: "original-video")
++        do {
++            do { try FileManager.default.linkItem(atPath: url.path, toPath: owned.path) }
++            catch { try FileManager.default.copyItem(atPath: url.path, toPath: owned.path) }
++        } catch {
++            EngineTempBox.shared.dispose(owned)
++            subscriber.putError(.generic)
++            return EmptyDisposable
++        }
++        guard let bytes = engineFileSize(owned.path), bytes > 0 else {
++            EngineTempBox.shared.dispose(owned)
++            subscriber.putError(.generic)
++            return EmptyDisposable
++        }
++        let flags: TelegramMediaVideoFlags = nagramiXOriginalVideoSupportsStreaming(path: owned.path, size: bytes) ? [.supportsStreaming] : []
++        let upload = standaloneUploadedFile(postbox: postbox, network: network, peerId: peerId, text: "", source: .tempFile(owned),
++            thumbnailData: thumbnailData, mimeType: mimeType,
++            attributes: [.FileName(fileName: name), .Video(duration: duration, size: dimensions, flags: flags, preloadSize: nil, coverTime: nil, videoCodec: nil)],
++            hintFileIsLarge: bytes > 10 * 1024 * 1024)
++        return (upload |> afterDisposed { EngineTempBox.shared.dispose(owned) }).start(next: subscriber.putNext, error: subscriber.putError, completed: subscriber.putCompletion)
++    } |> runOn(Queue.concurrentDefaultQueue())
++}
++
++private func preparedShareItem(postbox: Postbox, network: Network, to peerId: PeerId, value: [String: Any], originalVideos: Bool) -> Signal<PreparedShareItem, PreparedShareItemError> {
+     if let imageData = value["scaledImageData"] as? Data, let dimensions = value["scaledImageDimensions"] as? NSValue {
+         let diminsionsSize = dimensions.cgSizeValue
+         return .single(.preparing(true))
+@@ -146,28 +184,34 @@
+                 return getThumbnail(asset)
+                 |> castError(PreparedShareItemError.self)
+                 |> mapToSignal { thumbnail -> Signal<PreparedShareItem, PreparedShareItemError> in
+-                    let preset = adjustments?.preset ?? TGMediaVideoConversionPresetCompressedMedium
+-                    let finalDimensions = TGMediaVideoConverter.dimensions(for: asset.originalSize, adjustments: adjustments, preset: preset)
++                    let thumbnailData = thumbnail?.jpegData(compressionQuality: 0.6)
++                    let upload: Signal<StandaloneUploadMediaEvent, StandaloneUploadMediaError>
++                    if originalVideos && !sendAsInstantRoundVideo && (value["isAnimation"] as? Bool != true) {
++                        upload = originalShareVideoUpload(postbox: postbox, network: network, peerId: peerId, asset: asset, thumbnailData: thumbnailData)
++                    } else {
++                        let preset = adjustments?.preset ?? TGMediaVideoConversionPresetCompressedMedium
++                        let finalDimensions = TGMediaVideoConverter.dimensions(for: asset.originalSize, adjustments: adjustments, preset: preset)
+                     
+-                    var resourceAdjustments: VideoMediaResourceAdjustments?
+-                    if let adjustments = adjustments {
+-                        if adjustments.trimApplied() {
+-                            finalDuration = adjustments.trimEndValue - adjustments.trimStartValue
+-                        }
++                        var resourceAdjustments: VideoMediaResourceAdjustments?
++                        if let adjustments = adjustments {
++                            if adjustments.trimApplied() {
++                                finalDuration = adjustments.trimEndValue - adjustments.trimStartValue
++                            }
+                         
+-                        if let dict = adjustments.dictionary(), let data = try? NSKeyedArchiver.archivedData(withRootObject: dict, requiringSecureCoding: false) {
+-                            let adjustmentsData = MemoryBuffer(data: data)
+-                            let digest = MemoryBuffer(data: adjustmentsData.md5Digest())
+-                            resourceAdjustments = VideoMediaResourceAdjustments(data: adjustmentsData, digest: digest, isStory: false)
+-                        }
+-                    }
++                            if let dict = adjustments.dictionary(), let data = try? NSKeyedArchiver.archivedData(withRootObject: dict, requiringSecureCoding: false) {
++                                let adjustmentsData = MemoryBuffer(data: data)
++                                let digest = MemoryBuffer(data: adjustmentsData.md5Digest())
++                                resourceAdjustments = VideoMediaResourceAdjustments(data: adjustmentsData, digest: digest, isStory: false)
++                            }
++                        }
+                     
+-                    let estimatedSize = TGMediaVideoConverter.estimatedSize(for: preset, duration: finalDuration, hasAudio: true)
++                        let estimatedSize = TGMediaVideoConverter.estimatedSize(for: preset, duration: finalDuration, hasAudio: true)
+                     
+-                    let thumbnailData = thumbnail?.jpegData(compressionQuality: 0.6)
+                     
+-                    let resource = LocalFileVideoMediaResource(randomId: Int64.random(in: Int64.min ... Int64.max), path: asset.url.path, adjustments: resourceAdjustments)
+-                    return standaloneUploadedFile(postbox: postbox, network: network, peerId: peerId, text: "", source: .resource(.standalone(resource: resource)), thumbnailData: thumbnailData, mimeType: "video/mp4", attributes: [.Video(duration: finalDuration, size: PixelDimensions(width: Int32(finalDimensions.width), height: Int32(finalDimensions.height)), flags: flags, preloadSize: nil, coverTime: 0.0, videoCodec: nil)], hintFileIsLarge: estimatedSize > 10 * 1024 * 1024)
++                        let resource = LocalFileVideoMediaResource(randomId: Int64.random(in: Int64.min ... Int64.max), path: asset.url.path, adjustments: resourceAdjustments)
++                        upload = standaloneUploadedFile(postbox: postbox, network: network, peerId: peerId, text: "", source: .resource(.standalone(resource: resource)), thumbnailData: thumbnailData, mimeType: "video/mp4", attributes: [.Video(duration: finalDuration, size: PixelDimensions(width: Int32(finalDimensions.width), height: Int32(finalDimensions.height)), flags: flags, preloadSize: nil, coverTime: 0.0, videoCodec: nil)], hintFileIsLarge: estimatedSize > 10 * 1024 * 1024)
++                    }
++                    return upload
+                     |> mapError { _ -> PreparedShareItemError in
+                         return .generic
+                     }
+@@ -374,7 +418,7 @@
+     }
+ }
+ 
+-public func preparedShareItems(postbox: Postbox, network: Network, to peerId: PeerId, dataItems: [MTSignal]) -> Signal<PreparedShareItems, PreparedShareItemError> {
++public func preparedShareItems(postbox: Postbox, network: Network, to peerId: PeerId, dataItems: [MTSignal], originalVideos: Bool = false) -> Signal<PreparedShareItems, PreparedShareItemError> {
+     var dataSignals: Signal<[String: Any], PreparedShareItemError> = .complete()
+     for dataItem in dataItems {
+         let wrappedSignal: Signal<[String: Any], NoError> = Signal { subscriber in
+@@ -403,7 +447,7 @@
+     })
+     |> mapToSignal { items -> Signal<[PreparedShareItem], PreparedShareItemError> in
+         return combineLatest(items.map {
+-            preparedShareItem(postbox: postbox, network: network, to: peerId, value: $0)
++            preparedShareItem(postbox: postbox, network: network, to: peerId, value: $0, originalVideos: originalVideos)
+         })
+     }
+         
+diff --git a/submodules/TelegramUI/Components/ShareExtensionContext/Sources/ShareExtensionContext.swift b/submodules/TelegramUI/Components/ShareExtensionContext/Sources/ShareExtensionContext.swift
+--- a/submodules/TelegramUI/Components/ShareExtensionContext/Sources/ShareExtensionContext.swift
++++ b/submodules/TelegramUI/Components/ShareExtensionContext/Sources/ShareExtensionContext.swift
+@@ -12,6 +12,7 @@
+ import LegacyUI
+ import PeerInfoUI
+ import ShareItems
++import NagramiXMediaSettings
+ import ShareItemsImpl
+ import SettingsUI
+ import PasscodeUI
+@@ -504,7 +505,7 @@
+                         let shareController = ShareScreen(context: appContext.context, subject: .fromExternal(itemCount, { peerIds, threadIds, requireStars, additionalText, account, silently in
+                             if let strongSelf = self, let inputItems = strongSelf.getExtensionContext()?.inputItems, !inputItems.isEmpty, !peerIds.isEmpty {
+                                 let rawSignals = TGItemProviderSignals.itemSignals(forInputItems: inputItems)!
+-                                return preparedShareItems(postbox: account.stateManager.postbox, network: account.stateManager.network, to: peerIds[0], dataItems: rawSignals)
++                                return preparedShareItems(postbox: account.stateManager.postbox, network: account.stateManager.network, to: peerIds[0], dataItems: rawSignals, originalVideos: NagramiXMediaSettings.sharedOriginalVideos(appBundleId: strongSelf.initializationData.appBundleId))
+                                 |> map(Optional.init)
+                                 |> `catch` { error -> Signal<PreparedShareItems?, ShareControllerError> in
+                                     switch error {
+diff --git a/submodules/TelegramUI/Components/ShareExtensionContext/BUILD b/submodules/TelegramUI/Components/ShareExtensionContext/BUILD
+--- a/submodules/TelegramUI/Components/ShareExtensionContext/BUILD
++++ b/submodules/TelegramUI/Components/ShareExtensionContext/BUILD
+@@ -23,6 +23,7 @@
+         "//submodules/LegacyUI",
+         "//submodules/PeerInfoUI",
+         "//submodules/ShareItems",
++        "//submodules/NagramiXMediaSettings:NagramiXMediaSettings",
+         "//submodules/ShareItems/Impl:ShareItemsImpl",
+         "//submodules/SettingsUI",
+         "//submodules/PasscodeUI",

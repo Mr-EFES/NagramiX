@@ -22,6 +22,10 @@ def check(source, swiftc, folder):
     for path in plan['outputs']:
         subprocess.run([swiftc, '-frontend', '-parse', source / path], check=True)
 
+    check_delivery(source, swiftc, folder)
+
+
+def check_delivery(source, swiftc, folder, extra_tests=None):
     legacy = (source / gallery.LEGACY).read_text()
     picker = (source / 'submodules/MediaPickerUI/Sources/MediaPickerScreen.swift').read_text()
     assert 'let sendAsFile = asFile || controller.subjectIsFile || controller.subject.isFilesMode' in picker
@@ -45,8 +49,10 @@ def check(source, swiftc, folder):
         subprocess.run([swiftc, '-typecheck', '-swift-version', '5', '-warnings-as-errors', '-sdk', sdk, '-target', 'arm64-apple-ios15.0', api], check=True)
 
     extras = (TESTS / 'NagramiXOriginalDeliveryBoundary.swift').read_text()
+    if 'private func nagramiXCameraVideoName(' in legacy:
+        extras += '\n' + block(legacy, 'private func nagramiXCameraVideoName(')
     for marker in ['private func nagramiXStoreOriginalVideo(', 'private func nagramiXCameraVideoURL(',
-                   'private func nagramiXCameraVideoName(', 'public func nagramiXOriginalCameraVideoFile(',
+                   'public func nagramiXOriginalCameraVideoFile(',
                    'private func nagramiXOriginalVideoGroupedValues(', 'private func nagramiXOriginalVideoPickerValues(']:
         extras += '\n' + block(legacy, marker)
     single = (source / (gallery.BASE + 'Sources/ChatMediaSendSingleItem.swift')).read_text()
@@ -55,6 +61,8 @@ def check(source, swiftc, folder):
     dispatch = (source / 'submodules/SSignalKit/SwiftSignalKit/Source/Signal_Dispatch.swift').read_text()
     extras += '\n' + block(dispatch, 'public func runOn<T, E>(_ queue: Queue)')
     code = gallery.fixture(source, test_name='NagramiXOriginalDeliveryTests.swift', extra_source=extras, camera_branch=True)
+    if extra_tests is not None:
+        code = extra_tests(code)
     for result in execute(swiftc, folder, 'OriginalVideoDelivery', code):
         print(result['mode'], result['output'])
 
