@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Verify the upstream view-once viewer, screenshot reporting, and settings upgrades."""
 import argparse
+import base64
 import json
 from pathlib import Path
 import re
@@ -79,6 +80,41 @@ def check_original_videos(source, swiftc, work):
     check_delivery(source, swiftc, work, extra_tests=add_share_cases)
 
 
+def check_story_download(source, swiftc, work):
+    view = (source / 'submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemSetContainerComponent.swift').read_text()
+    save = (source / 'submodules/SaveToCameraRoll/Sources/NagramiXStorySave.swift').read_text()
+    access = (source / 'submodules/DeviceAccess/Sources/DeviceAccess.swift').read_text()
+    settings = (source / 'submodules/SettingsUI/Sources/NagramiXSettingsController.swift').read_text()
+    assert 'NagramiXStoryDownloadSettings.setEnabled(value)' in settings
+    gate = block(view, 'private var nagramiXCanDownloadStory:')
+    assert 'NagramiXStoryDownloadSettings.enabled' in gate and 'guard !item.isForwardingDisabled' in gate
+    assert 'if self.nagramiXCanDownloadStory {' in view and '#selector(self.nagramiXDownloadStoryPressed)' in view
+    assert 'if self.nagramiXCanDownloadStory {\n                self.nagramiXDownloadStoryPressed()' in block(view, 'private func requestSave()')
+    assert 'self.updateIsProgressPaused()' in block(view, 'private var nagramiXStorySaveActive = false')
+    assert 'if self.nagramiXStorySaveActive || component.pinchState != nil {\n                return .pause' in block(view, 'private func itemProgressMode()')
+    engine = (source / 'submodules/TelegramCore/Sources/TelegramEngine/Resources/TelegramEngineResources.swift').read_text()
+    assert 'return self.mediaResourceData.export(to: destinationPath)' in block(engine, 'public func export(to destinationPath:')
+    permission = block(access, 'if case .addOnly = mediaLibrarySubject, #available')
+    assert permission + ' else if let value = cachedMediaLibraryAccessStatus' in access
+
+    kit = source / 'submodules/SSignalKit/SwiftSignalKit/Source'
+    parts = [(kit / name).read_text() for name in ('Atomic.swift', 'Disposable.swift', 'Subscriber.swift')]
+    parts.extend(((kit / 'Signal.swift').read_text().split('@available(iOS 13.0', 1)[0],
+                  block((kit / 'Signal_Take.swift').read_text(), 'public func take<T, E>(_ count:'),
+                  block((kit / 'Signal_Mapping.swift').read_text(), 'public func filter<T, E>(')))
+    fixtures = ROOT / 'scripts/tests'
+    boundary = (fixtures / 'NagramiXStoryProfileBoundary.swift').read_text().split('struct UIImage {}')[0]
+    tests = (fixtures / 'NagramiXStoryDownload135.swift').read_text().replace('// PHOTO_ACCESS_BRANCH', permission)
+    tests = tests.replace('// DOWNLOAD_ELIGIBILITY', gate)
+    sample = (fixtures / 'fixtures/original-video-media/video.mp4').read_bytes()
+    parts.extend((boundary, (source / 'submodules/NagramiXCore/Sources/NagramiXStoryDownloadSettings.swift').read_text(),
+                  block(save, 'public enum NagramiXStorySaveError:'),
+                  block(save, 'private func nagramiXPerformStorySave('),
+                  tests.replace('MP4_FIXTURE', base64.b64encode(sample).decode())))
+    for result in execute(swiftc, work, 'StoryDownload', '\n'.join(parts)):
+        print(result['mode'], result['output'])
+
+
 def validate(source, swiftc):
     pin = json.loads((ROOT / 'ios/upstream_13_5/dependencies.json').read_text())['target_pin']
     for path in (*NATIVE_FILES, *NATIVE_METHODS):
@@ -114,6 +150,7 @@ def validate(source, swiftc):
         for result in execute(swiftc, Path(tmp), 'NativeCaptureSettings', test_source):
             print(result['mode'], result['output'])
         check_original_videos(source, swiftc, Path(tmp))
+        check_story_download(source, swiftc, Path(tmp))
     print('Verified the native view-once viewer, screenshot reporting and playback capture protection')
 
 

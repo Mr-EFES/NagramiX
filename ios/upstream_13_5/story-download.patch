@@ -1,0 +1,110 @@
+diff --git a/submodules/DeviceAccess/Sources/DeviceAccess.swift b/submodules/DeviceAccess/Sources/DeviceAccess.swift
+index 0fb32bf7d178920822d9ad2a8740ee255bbf74fe..3191076f2bd90d5e9cca804f14cae9e700e1f217 100644
+--- a/submodules/DeviceAccess/Sources/DeviceAccess.swift
++++ b/submodules/DeviceAccess/Sources/DeviceAccess.swift
+@@ -30,4 +30,5 @@ public enum DeviceAccessMediaLibrarySubject {
+     case send
+     case save
++    case addOnly
+     case wallpaper
+     case qrCode
+@@ -433,5 +434,5 @@ public final class DeviceAccess {
+                                     case .send:
+                                         text = presentationData.strings.AccessDenied_PhotosAndVideos
+-                                    case .save:
++                                    case .save, .addOnly:
+                                         text = presentationData.strings.AccessDenied_SaveMedia
+                                     case .wallpaper:
+@@ -444,5 +445,9 @@ public final class DeviceAccess {
+                         }
+                     }
+-                    if let value = cachedMediaLibraryAccessStatus.with({ $0 }) {
++                    if case .addOnly = mediaLibrarySubject, #available(iOS 14.0, *) {
++                        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
++                            continueWithValue(status == .authorized || status == .limited)
++                        }
++                    } else if let value = cachedMediaLibraryAccessStatus.with({ $0 }) {
+                         continueWithValue(value)
+                     } else {
+diff --git a/submodules/SaveToCameraRoll/Sources/NagramiXStorySave.swift b/submodules/SaveToCameraRoll/Sources/NagramiXStorySave.swift
+index f981bf2e89f53e48afa71175dbc26e398bdd6a15..fb39d97c01b2b489434251ad7343c1df3ebaf711 100644
+--- a/submodules/SaveToCameraRoll/Sources/NagramiXStorySave.swift
++++ b/submodules/SaveToCameraRoll/Sources/NagramiXStorySave.swift
+@@ -87,5 +87,5 @@ private func nagramiXPerformStorySave(context: AccountContext, userLocation: Med
+             }
+         }
+-        DeviceAccess.authorizeAccess(to: .mediaLibrary(.save), presentationData: context.sharedContext.currentPresentationData.with { $0 }, present: { controller, arguments in
++        DeviceAccess.authorizeAccess(to: .mediaLibrary(.addOnly), presentationData: context.sharedContext.currentPresentationData.with { $0 }, present: { controller, arguments in
+             context.sharedContext.presentGlobalController(controller, arguments)
+         }, openSettings: context.sharedContext.applicationBindings.openSettings, { authorized in
+@@ -105,5 +105,5 @@ private func nagramiXPerformStorySave(context: AccountContext, userLocation: Med
+                 }
+             }))
+-            disposables.add((context.engine.resources.data(resource: EngineMediaResource(resource), pathExtension: isImage ? "jpg" : "mp4", waitUntilFetchStatus: true)
++            disposables.add((context.engine.resources.data(resource: EngineMediaResource(resource), waitUntilFetchStatus: true)
+             |> filter { $0.isComplete }
+             |> take(1)).start(next: { data in
+@@ -112,8 +112,5 @@ private func nagramiXPerformStorySave(context: AccountContext, userLocation: Med
+                     guard active.with({ $0 }) else { return }
+                     let temporary = EngineTempBox.shared.tempFile(fileName: isImage ? "story.jpg" : "story.mp4")
+-                    do {
+-                        do { try FileManager.default.linkItem(atPath: data.path, toPath: temporary.path) }
+-                        catch { try FileManager.default.copyItem(atPath: data.path, toPath: temporary.path) }
+-                    } catch {
++                    guard data.export(to: temporary.path) else {
+                         EngineTempBox.shared.dispose(temporary)
+                         fail(.unavailable)
+@@ -147,4 +144,6 @@ private func nagramiXPerformStorySave(context: AccountContext, userLocation: Med
+                     }
+                 }
++            }, completed: {
++                if !saving.with({ $0 }) { fail(.unavailable) }
+             }))
+         })
+diff --git a/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemSetContainerComponent.swift b/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemSetContainerComponent.swift
+index 09c753c5daec13690fd256afe8dd35dfb685f967..11782739feaa6df9d42c6df2f7b2642016660375 100644
+--- a/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemSetContainerComponent.swift
++++ b/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemSetContainerComponent.swift
+@@ -594,5 +594,10 @@ public final class StoryItemSetContainerComponent: Component {
+         private var nagramiXStoryDownloadObserver: NSObjectProtocol?
+         private let nagramiXStorySaveDisposable = MetaDisposable()
+-        private var nagramiXStorySaveActive = false
++        private var nagramiXStorySaveActive = false {
++            didSet {
++                self.updateIsProgressPaused()
++                self.state?.updated(transition: .immediate)
++            }
++        }
+         private weak var nagramiXStorySaveProgress: SaveProgressScreen?
+         var currentSoundButtonState: Bool?
+@@ -1707,5 +1712,5 @@ public final class StoryItemSetContainerComponent: Component {
+                 return .pause
+             }
+-            if component.pinchState != nil {
++            if self.nagramiXStorySaveActive || component.pinchState != nil {
+                 return .pause
+             }
+@@ -6285,5 +6290,4 @@ public final class StoryItemSetContainerComponent: Component {
+             let reference: AnyMediaReference = .story(peer: peer, id: item.id, media: media._asMedia())
+             self.nagramiXStorySaveActive = true
+-            self.state?.updated(transition: .immediate)
+             let progress = SaveProgressScreen(context: component.context, content: .progress(component.strings.Story_TooltipSaving, 0.0))
+             self.nagramiXStorySaveProgress = progress
+@@ -6299,5 +6303,4 @@ public final class StoryItemSetContainerComponent: Component {
+                 guard let self else { return }
+                 self.nagramiXStorySaveActive = false
+-                self.state?.updated(transition: .immediate)
+                 // DeviceAccess already explains a denied Photos permission.
+                 guard error != .permissionDenied, let current = self.component else { return }
+@@ -6309,5 +6312,4 @@ public final class StoryItemSetContainerComponent: Component {
+             }, completed: { [weak self, weak progress] in
+                 self?.nagramiXStorySaveActive = false
+-                self?.state?.updated(transition: .immediate)
+                 progress?.content = .completion(savedText)
+                 Queue.mainQueue().after(3.0, { [weak progress] in progress?.dismiss() })
+@@ -6316,5 +6318,4 @@ public final class StoryItemSetContainerComponent: Component {
+                 self?.nagramiXStorySaveDisposable.set(nil)
+                 self?.nagramiXStorySaveActive = false
+-                self?.state?.updated(transition: .immediate)
+             }
+         }

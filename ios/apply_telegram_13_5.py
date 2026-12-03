@@ -96,7 +96,7 @@ def apply(source):
                 entries.extend(f'100644 {blob}\t{name}\0'.encode())
         git('update-index', '-z', '--index-info', data=entries, env=env)
         git('apply', '--cached', '--whitespace=nowarn', str(PORT / 'ordinary-read-mode.patch'),
-            str(PORT / 'original-video-send.patch'), env=env)
+            str(PORT / 'original-video-send.patch'), str(PORT / 'story-download.patch'), env=env)
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to

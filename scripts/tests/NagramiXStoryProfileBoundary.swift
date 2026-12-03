@@ -65,7 +65,7 @@ final class Resources {
         return failFetch ? .fail(.failed) : .never()
     }
     func status(resource: EngineMediaResource) -> Signal<ResourceStatus, NoError> { .single(.Fetching(false, 0.5)) }
-    func data(resource: EngineMediaResource, pathExtension: String, waitUntilFetchStatus: Bool) -> Signal<EngineMediaResource.ResourceData, NoError> {
+    func data(resource: EngineMediaResource, pathExtension: String? = nil, waitUntilFetchStatus: Bool) -> Signal<EngineMediaResource.ResourceData, NoError> {
         return Signal { subscriber in
             self.dataSubscriber = subscriber
             if !self.deferData { subscriber.putNext(.init(path: self.path, isComplete: true)) }
@@ -94,13 +94,15 @@ final class SharedContext {
     func presentGlobalController(_ controller: Int, _ arguments: Int) {}
 }
 public final class AccountContext { let sharedContext = SharedContext(); let engine = Engine(); let account = Account() }
-enum MediaAccess { case save }
+enum MediaAccess { case save, addOnly }
 enum Access { case mediaLibrary(MediaAccess) }
 enum DeviceAccess {
+    static var requested: MediaAccess?
     static var allowed = true
     static var deferred = false
     static var pending: ((Bool) -> Void)?
     static func authorizeAccess(to: Access, presentationData: PresentationData, present: (Int, Int) -> Void, openSettings: () -> Void, _ callback: @escaping (Bool) -> Void) {
+        if case let .mediaLibrary(subject) = to { requested = subject }
         if deferred { pending = callback } else { callback(allowed) }
     }
 }
