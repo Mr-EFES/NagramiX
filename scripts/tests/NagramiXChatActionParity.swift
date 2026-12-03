@@ -8,6 +8,8 @@ struct NagramiXTranslationConfiguration {
 struct NagramiXTabSettings {
     static var current = Self()
     static var doubleTapEditEnabled = true
+    var showForwardWithoutAuthor = true
+    var showBroadcastMessages = true
     var showDeletedMessages = true
 }
 
@@ -17,6 +19,8 @@ struct EngineRawMessage {
     let id: MessageId
     var groupingKey: Int64? = 10
     var threadId: Int64? = 11
+    var containsSecretMedia = false
+    var nagramiXRequiresFreeContentCopy = false
     var ordinary = true
     var editable = true
     var attributes: [Any] = []
@@ -28,7 +32,10 @@ class TelegramChannel {}
 class TelegramMediaAction {}
 class TelegramMediaTodo {}
 class NagramiXArchivedMessageAttribute {}
-enum Namespaces { enum Peer { static let CloudGroup = 5 } }
+enum Namespaces {
+    enum Peer { static let CloudGroup = 5 }
+    enum Message { static let Cloud = 0 }
+}
 struct EngineConfiguration { struct Limits { init(_ value: Int) {} } }
 struct LimitsBox { func with<T>(_ f: (Int) -> T) -> T { f(0) } }
 struct Context { var currentLimitsConfiguration = LimitsBox() }
@@ -121,6 +128,7 @@ struct InputPanelLayout {
         protected.ordinary = false
         var otherThread = sibling
         otherThread.threadId = 12
+        checkMessageContextActions(message, sibling: sibling, otherThread: otherThread)
         let album = [otherThread, message, protected, sibling]
         precondition(nagramiXWholePostMessages(message, messages: album).map(\.id) == [message.id, sibling.id])
         NagramiXTabSettings.current.showDeletedMessages = false

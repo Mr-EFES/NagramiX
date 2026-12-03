@@ -1,0 +1,190 @@
+diff --git a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+--- a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
++++ b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+@@ -493,8 +493,8 @@
+ 
+         if let replacementMessage {
+             let isForwardingDisabled = (replacementMessage.attributes.first(where: { $0 is EphemeralMessageAttribute }) as? EphemeralMessageAttribute)?.isForwardingDisabled ?? false
+-            if !isForwardingDisabled && !isCopyProtected && !replacementMessage.containsSecretMedia && !replacementMessage.media.contains(where: { $0 is TelegramMediaAction || $0 is TelegramMediaExpiredContent }) {
+-                actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuForward, icon: { theme in
++            if !isForwardingDisabled && !isCopyProtected && !replacementMessage.nagramiXRequiresFreeContentCopy && !replacementMessage.containsSecretMedia && !replacementMessage.media.contains(where: { $0 is TelegramMediaAction || $0 is TelegramMediaExpiredContent }) {
++                actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.nagramiXForwardWithAuthor, icon: { theme in
+                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.actionSheet.primaryTextColor)
+                 }, action: { _, f in
+                     interfaceInteraction.forwardMessages([replacementMessage])
+@@ -925,7 +925,7 @@
+     
+     let isScheduled = chatPresentationInterfaceState.subject == .scheduledMessages
+     
+-    let dataSignal: Signal<(MessageContextMenuData, [EngineMessage.Id: ChatUpdatingMessageMedia], InfoSummaryData, AppConfiguration, Bool, Int32, AvailableReactions?, TranslationSettings, LoggingSettings, NotificationSoundList?, EnginePeer?), NoError> = combineLatest(
++    let dataSignal: Signal<(MessageContextMenuData, [EngineMessage.Id: ChatUpdatingMessageMedia], InfoSummaryData, AppConfiguration, Bool, Int32, AvailableReactions?, TranslationSettings, NotificationSoundList?, EnginePeer?), NoError> = combineLatest(
+         loadLimits,
+         loadStickerSaveStatusSignal,
+         loadResourceStatusSignal,
+@@ -936,11 +936,11 @@
+         readCounters,
+         ApplicationSpecificNotice.getMessageViewsPrivacyTips(accountManager: context.sharedContext.accountManager),
+         context.engine.stickers.availableReactions(),
+-        context.sharedContext.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.translationSettings, SharedDataKeys.loggingSettings]) |> take(1),
++        context.sharedContext.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.translationSettings]) |> take(1),
+         context.engine.peers.notificationSoundList() |> take(1),
+         context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
+     )
+-    |> map { limitsAndAppConfig, stickerSaveStatus, resourceStatus, messageActions, updatingMessageMedia, infoSummaryData, isMessageRead, messageViewsPrivacyTips, availableReactions, sharedData, notificationSoundList, accountPeer -> (MessageContextMenuData, [EngineMessage.Id: ChatUpdatingMessageMedia], InfoSummaryData, AppConfiguration, Bool, Int32, AvailableReactions?, TranslationSettings, LoggingSettings, NotificationSoundList?, EnginePeer?) in
++    |> map { limitsAndAppConfig, stickerSaveStatus, resourceStatus, messageActions, updatingMessageMedia, infoSummaryData, isMessageRead, messageViewsPrivacyTips, availableReactions, sharedData, notificationSoundList, accountPeer -> (MessageContextMenuData, [EngineMessage.Id: ChatUpdatingMessageMedia], InfoSummaryData, AppConfiguration, Bool, Int32, AvailableReactions?, TranslationSettings, NotificationSoundList?, EnginePeer?) in
+         let (limitsConfiguration, appConfig) = limitsAndAppConfig
+         var canEdit = false
+         if !isAction {
+@@ -953,13 +953,6 @@
+             translationSettings = current
+         } else {
+             translationSettings = TranslationSettings.defaultSettings
+-        }
+-        
+-        let loggingSettings: LoggingSettings
+-        if let current = sharedData.entries[SharedDataKeys.loggingSettings]?.get(LoggingSettings.self) {
+-            loggingSettings = current
+-        } else {
+-            loggingSettings = LoggingSettings.defaultSettings
+         }
+         
+         var messageActions = messageActions
+@@ -988,12 +981,12 @@
+             messageActions: messageActions
+         )
+         
+-        return (data, updatingMessageMedia, infoSummaryData, appConfig, isMessageRead, messageViewsPrivacyTips, availableReactions, translationSettings, loggingSettings, notificationSoundList, accountPeer)
++        return (data, updatingMessageMedia, infoSummaryData, appConfig, isMessageRead, messageViewsPrivacyTips, availableReactions, translationSettings, notificationSoundList, accountPeer)
+     }
+     
+     return dataSignal
+     |> deliverOnMainQueue
+-    |> map { [context] data, updatingMessageMedia, infoSummaryData, appConfig, isMessageRead, messageViewsPrivacyTips, availableReactions, translationSettings, loggingSettings, notificationSoundList, accountPeer -> ContextController.Items in
++    |> map { [context] data, updatingMessageMedia, infoSummaryData, appConfig, isMessageRead, messageViewsPrivacyTips, availableReactions, translationSettings, notificationSoundList, accountPeer -> ContextController.Items in
+         let isPremium = accountPeer?.isPremium ?? false
+ 
+         var actions: [ContextMenuItem] = []
+@@ -1653,21 +1646,6 @@
+             }
+         }
+         
+-        var downloadableMediaResourceInfos: [String] = []
+-        for media in message.effectiveMedia {
+-            if let file = media as? TelegramMediaFile {
+-                if let info = extractMediaResourceDebugInfo(resource: file.resource) {
+-                    downloadableMediaResourceInfos.append(info)
+-                }
+-            } else if let image = media as? TelegramMediaImage {
+-                for representation in image.representations {
+-                    if let info = extractMediaResourceDebugInfo(resource: representation.resource) {
+-                        downloadableMediaResourceInfos.append(info)
+-                    }
+-                }
+-            }
+-        }
+-        
+         if !isCopyProtected {
+             for media in message.effectiveMedia {
+                 if let file = media as? TelegramMediaFile {
+@@ -1682,17 +1660,6 @@
+                     break
+                 }
+             }
+-        }
+-        
+-        if (loggingSettings.logToFile || loggingSettings.logToConsole) && !downloadableMediaResourceInfos.isEmpty {
+-            actions.append(.action(ContextMenuActionItem(text: "Send Logs", icon: { theme in
+-                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Message"), color: theme.actionSheet.primaryTextColor)
+-            }, action: { _, f in
+-                triggerDebugSendLogsUI(context: context, additionalInfo: "User has requested download logs for \(downloadableMediaResourceInfos)", pushController: { c in
+-                    controllerInteraction.navigationController()?.pushViewController(c)
+-                })
+-                f(.default)
+-            })))
+         }
+         
+         var threadId: Int64?
+@@ -2075,20 +2042,35 @@
+             })))
+         }
+ 
+-        let nagramiXTransferMessages = messages
+-        if nagramiXCanCopyMessagesAsNew(nagramiXTransferMessages, accountPeerId: context.account.peerId) {
+-            if NagramiXTabSettings.current.showForwardWithoutAuthor, let forward = interfaceInteraction.forwardMessagesWithoutSource {
++        let transferMessages = nagramiXContextTransferMessages(message, messages: messages, selectAll: selectAll, isImage: isImage)
++        if data.messageActions.options.contains(.forward), !isCopyProtected, transferMessages.allSatisfy({ message in
++            message.id.namespace == Namespaces.Message.Cloud && !message.containsSecretMedia && !message.nagramiXRequiresFreeContentCopy
++                && !message.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute })
++        }) {
++            actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.nagramiXForwardWithAuthor, icon: { theme in
++                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.actionSheet.primaryTextColor)
++            }, action: { _, finish in
++                interfaceInteraction.forwardMessages(transferMessages)
++                finish(.dismissWithoutContent)
++            })))
++        }
++        if !isCopyProtected, nagramiXCanCopyMessagesAsNew(transferMessages, accountPeerId: context.account.peerId) {
++            if NagramiXTabSettings.current.showForwardWithoutAuthor {
++                let forward = interfaceInteraction.forwardMessagesWithoutSource
+                 actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.nagramiXForwardWithoutAuthor,
+-                    icon: { _ in nil }, iconAnimation: ContextMenuActionItem.IconAnimation(name: "message_preview_person_off"), action: { _, finish in
+-                        forward(nagramiXTransferMessages)
++                    textColor: forward == nil ? .disabled : .primary, icon: { _ in nil },
++                    iconAnimation: ContextMenuActionItem.IconAnimation(name: "message_preview_person_off"), action: forward == nil ? nil : { _, finish in
++                        forward?(transferMessages)
+                         finish(.dismissWithoutContent)
+                     })))
+             }
+-            if NagramiXTabSettings.current.showBroadcastMessages, let broadcast = interfaceInteraction.copyMessagesWithoutSource {
++            if NagramiXTabSettings.current.showBroadcastMessages {
++                let broadcast = interfaceInteraction.copyMessagesWithoutSource
+                 actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.nagramiXBroadcastMessages,
+-                    icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Groups"), color: theme.actionSheet.primaryTextColor) },
+-                    action: { _, finish in
+-                        broadcast(nagramiXTransferMessages)
++                    textColor: broadcast == nil ? .disabled : .primary, icon: { theme in
++                        return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Groups"), color: theme.actionSheet.primaryTextColor, flipHorizontally: true)
++                    }, action: broadcast == nil ? nil : { _, finish in
++                        broadcast?(transferMessages)
+                         finish(.dismissWithoutContent)
+                     })))
+             }
+@@ -2110,21 +2092,6 @@
+             actions.append(contentsOf: nagramiXArchivedSaveMediaActions(context: context, message: message, isCopyProtected: isCopyProtected,
+                 notificationSoundList: notificationSoundList, controllerInteraction: controllerInteraction, strings: chatPresentationInterfaceState.strings))
+         }
+-        let nativeForwardMessages = selectAll || isImage ? messages : [message]
+-        let includesLocalArchive = nativeForwardMessages.contains { value in
+-            value.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute })
+-        }
+-        if data.messageActions.options.contains(.forward), !includesLocalArchive {
+-            if !isCopyProtected {
+-                actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuForward, icon: { theme in
+-                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.actionSheet.primaryTextColor)
+-                }, action: { _, f in
+-                    interfaceInteraction.forwardMessages(nativeForwardMessages)
+-                    f(.dismissWithoutContent)
+-                })))
+-            }
+-        }
+-        
+         if data.messageActions.options.contains(.report) {
+             actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuReport, icon: { theme in
+                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Report"), color: theme.actionSheet.primaryTextColor)
+@@ -4334,6 +4301,16 @@
+     }
+ }
+ 
++private func nagramiXContextTransferMessages(_ message: EngineRawMessage, messages: [EngineRawMessage], selectAll: Bool, isImage: Bool) -> [EngineRawMessage] {
++    if selectAll || isImage { return messages.isEmpty ? [message] : messages }
++    guard let key = message.groupingKey else { return [message] }
++    let album = messages.filter {
++        $0.id.peerId == message.id.peerId && $0.id.namespace == message.id.namespace
++            && $0.threadId == message.threadId && $0.groupingKey == key
++    }
++    return album.contains(where: { $0.id == message.id }) ? album : [message]
++}
++
+ private func nagramiXWholePostMessages(_ message: EngineRawMessage, messages: [EngineRawMessage]) -> [EngineRawMessage] {
+     guard nagramiXCanProcessOrdinaryMessage(message), NagramiXTabSettings.current.showDeletedMessages, let key = message.groupingKey else { return [message] }
+     let members = messages.filter { nagramiXCanProcessOrdinaryMessage($0) && $0.id.peerId == message.id.peerId && $0.id.namespace == message.id.namespace && $0.threadId == message.threadId && $0.groupingKey == key }

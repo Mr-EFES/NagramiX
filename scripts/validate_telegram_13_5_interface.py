@@ -221,6 +221,23 @@ def validate(source, swiftc):
     parity = parity.replace('NativeInputPanelResult', panels_type)
     parity = parity.replace('// TRANSLATION_PANEL', block(layout, 'private func nagramiXTranslationPanelAllowed('))
     parity = parity.replace('// WHOLE_POST', block(menu, 'private func nagramiXWholePostMessages('))
+    transfer = menu[menu.index('        let transferMessages = nagramiXContextTransferMessages('):menu.index('        let canExportHistory')]
+    assert 'strings.Conversation_ContextMenuForward' not in menu and 'triggerDebugSendLogsUI(' not in menu
+    replacement = block(menu, 'private func ephemeralReplacementContextMenuItems(')
+    assert 'strings.nagramiXForwardWithAuthor' in replacement and 'interfaceInteraction.forwardMessages([replacementMessage])' in replacement
+    assert 'transferMode: .forwardWithoutSource' in block(handlers, 'forwardMessagesWithoutSource: { [weak self]')
+    assert 'transferMode: .copyAsNew' in block(handlers, 'copyMessagesWithoutSource: { [weak self]')
+    assert 'strongSelf.forwardMessages(messageIds: forwardMessageIds)' in block(handlers, '}, forwardMessages: { [weak self]')
+    getter_source = (source / 'submodules/NagramiXCore/Sources/NagramiXPresentationStrings.swift').read_text()
+    action_names = ('ForwardWithAuthor', 'ForwardWithoutAuthor', 'BroadcastMessages')
+    getters = [block(getter_source, 'var nagramiX' + key + ':') for key in action_names]
+    catalog = (source / 'submodules/NagramiXCore/Resources/ru.lproj/Localizable.strings').read_text()
+    for key, title in zip(action_names, ('Репост', 'Переслать', 'Рассылка')):
+        assert f'"NagramiX.Context.{key}" = "{title}";' in catalog
+    menu_test = (Path(__file__).with_name('tests') / 'NagramiXMessageContextActions.swift').read_text()
+    parity += (menu_test.replace('// TRANSFER_ACTIONS', transfer)
+               .replace('// ACTION_TITLES', '\n'.join(getters))
+               .replace('// TRANSFER_SELECTION', block(menu, 'private func nagramiXContextTransferMessages(')))
     assert 'if !hideTopPanels, showsTranslationPanel,' in layout
     assert 'richTranslationPage == nil, !isCopyProtected, nagramiXCanProcessOrdinaryMessage(message)' in menu
     assert 'NagramiXInlineTranslationRuntime.translate(context:' in menu
