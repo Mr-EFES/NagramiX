@@ -1,0 +1,62 @@
+diff --git a/submodules/ChatListUI/Sources/ChatListControllerNode.swift b/submodules/ChatListUI/Sources/ChatListControllerNode.swift
+index 7b12199af8268e367b56046dbfcdc449144e8265..8487ce0f7712290094e8e2cd3d7e093e33c6f296 100644
+--- a/submodules/ChatListUI/Sources/ChatListControllerNode.swift
++++ b/submodules/ChatListUI/Sources/ChatListControllerNode.swift
+@@ -171,4 +171,6 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
+                 state.selectedPeerMap = selectedState.selectedPeerMap
+                 state.nagramiXCopyThreadIds = selectedState.nagramiXCopyThreadIds
++                state.nagramiXCopyMode = selectedState.nagramiXCopyMode
++                state.nagramiXCopySearchAnchors = selectedState.nagramiXCopySearchAnchors
+                 state.foundPeers = selectedState.foundPeers
+                 return state
+diff --git a/submodules/ChatListUI/Sources/Node/ChatListNode.swift b/submodules/ChatListUI/Sources/Node/ChatListNode.swift
+index b066ed9896e851194cdc5a189555309b9c3b978e..73e7f5810ca295c263792a43c03dc1833df74457 100644
+--- a/submodules/ChatListUI/Sources/Node/ChatListNode.swift
++++ b/submodules/ChatListUI/Sources/Node/ChatListNode.swift
+@@ -475,5 +475,5 @@ private func chatListTopPeerItem(context: AccountContext, nodeInteraction: ChatL
+ /// (`ChatListNodePeersFilter.displayChatListRows`, the forward picker). It takes the `enabled` state and the disabled-tap
+ /// reason the picker's contact-style row would; it shows no stories, inline topic list, swipe actions or preview.
+-private func chatListPeerSelectionRowItem(context: AccountContext, nodeInteraction: ChatListNodeInteraction, location: ChatListControllerLocation, isPremium: Bool, filterData: ChatListItemFilterData?, chatListFilters: [ChatListFilter]?, peerEntry: ChatListNodeEntry.PeerEntryData, header: ListViewItemHeader?, peerSelection: ChatListItem.PeerSelection) -> ChatListItem {
++private func chatListPeerSelectionRowItem(context: AccountContext, nodeInteraction: ChatListNodeInteraction, location: ChatListControllerLocation, isPremium: Bool, filterData: ChatListItemFilterData?, chatListFilters: [ChatListFilter]?, peerEntry: ChatListNodeEntry.PeerEntryData, editing: Bool, header: ListViewItemHeader?, peerSelection: ChatListItem.PeerSelection) -> ChatListItem {
+     let peer = peerEntry.peer
+     let combinedReadState = peerEntry.readState
+@@ -511,5 +511,5 @@ private func chatListPeerSelectionRowItem(context: AccountContext, nodeInteracti
+             isSideListAllThreadsItem: false
+         )),
+-        editing: peerEntry.editing,
++        editing: editing,
+         hasActiveRevealControls: false,
+         selected: peerEntry.selected,
+@@ -803,5 +803,5 @@ private func mappedInsertEntries(context: AccountContext, nodeInteraction: ChatL
+                     if filter.contains(.displayChatListRows), case .chatList = location, threadInfo == nil {
+                         let disabledReason = chatListPeerSelectionDisabledReason(isForum: isForum, isCommunity: isCommunity, isSelecting: isSelecting, editing: editing, requiresPremiumForMessaging: peerEntry.requiresPremiumForMessaging)
+-                        return ListViewInsertItem(index: entry.index, previousIndex: entry.previousIndex, item: chatListPeerSelectionRowItem(context: context, nodeInteraction: nodeInteraction, location: location, isPremium: isPremium, filterData: filterData, chatListFilters: chatListFilters, peerEntry: peerEntry, header: header, peerSelection: ChatListItem.PeerSelection(isEnabled: enabled, disabledReason: disabledReason, isPinned: chatListPeerSelectionRowIsPinned(peerEntry))), directionHint: entry.directionHint)
++                        return ListViewInsertItem(index: entry.index, previousIndex: entry.previousIndex, item: chatListPeerSelectionRowItem(context: context, nodeInteraction: nodeInteraction, location: location, isPremium: isPremium, filterData: filterData, chatListFilters: chatListFilters, peerEntry: peerEntry, editing: editing && !opensCopyContainer, header: header, peerSelection: ChatListItem.PeerSelection(isEnabled: enabled, disabledReason: disabledReason, isPinned: chatListPeerSelectionRowIsPinned(peerEntry))), directionHint: entry.directionHint)
+                     }
+ 
+@@ -1137,5 +1137,5 @@ private func mappedUpdateEntries(context: AccountContext, nodeInteraction: ChatL
+                         if filter.contains(.displayChatListRows), case .chatList = location, threadInfo == nil {
+                             let disabledReason = chatListPeerSelectionDisabledReason(isForum: isForum, isCommunity: isCommunity, isSelecting: isSelecting, editing: editing, requiresPremiumForMessaging: peerEntry.requiresPremiumForMessaging)
+-                            return ListViewUpdateItem(index: entry.index, previousIndex: entry.previousIndex, item: chatListPeerSelectionRowItem(context: context, nodeInteraction: nodeInteraction, location: location, isPremium: isPremium, filterData: filterData, chatListFilters: chatListFilters, peerEntry: peerEntry, header: header, peerSelection: ChatListItem.PeerSelection(isEnabled: enabled, disabledReason: disabledReason, isPinned: chatListPeerSelectionRowIsPinned(peerEntry))), directionHint: entry.directionHint)
++                            return ListViewUpdateItem(index: entry.index, previousIndex: entry.previousIndex, item: chatListPeerSelectionRowItem(context: context, nodeInteraction: nodeInteraction, location: location, isPremium: isPremium, filterData: filterData, chatListFilters: chatListFilters, peerEntry: peerEntry, editing: editing && !opensCopyContainer, header: header, peerSelection: ChatListItem.PeerSelection(isEnabled: enabled, disabledReason: disabledReason, isPinned: chatListPeerSelectionRowIsPinned(peerEntry))), directionHint: entry.directionHint)
+                         }
+                     
+@@ -2901,4 +2901,5 @@ public final class ChatListNode: ListViewImpl {
+                     }
+                     for (offset, var child) in leaves.enumerated() {
++                        child.nagramiXCopyRank = parent.nagramiXCopyRank
+                         child.nagramiXInlineParentIndex = parent.index
+                         child.nagramiXInlineOrder = offset - leaves.count
+diff --git a/submodules/ChatListUI/Sources/Node/ChatListNodeEntries.swift b/submodules/ChatListUI/Sources/Node/ChatListNodeEntries.swift
+index 286926122c3499c33a655a88a665d49da3b4bd11..71f0a09269aedd32954a2830b0311eb05496243c 100644
+--- a/submodules/ChatListUI/Sources/Node/ChatListNodeEntries.swift
++++ b/submodules/ChatListUI/Sources/Node/ChatListNodeEntries.swift
+@@ -522,5 +522,7 @@ public enum ChatListNodeEntry: Comparable, Identifiable {
+     public static func <(lhs: ChatListNodeEntry, rhs: ChatListNodeEntry) -> Bool {
+         if case let .PeerEntry(left) = lhs, case let .PeerEntry(right) = rhs,
+-           let leftRank = left.nagramiXCopyRank, let rightRank = right.nagramiXCopyRank { return leftRank < rightRank }
++           let leftRank = left.nagramiXCopyRank, let rightRank = right.nagramiXCopyRank {
++            return (leftRank, left.nagramiXInlineOrder) < (rightRank, right.nagramiXInlineOrder)
++        }
+         if case let .PeerEntry(peer) = lhs, peer.nagramiXCopyRank != nil {
+             switch rhs {

@@ -105,6 +105,58 @@ def story_strip_test(source):
     return fixture
 
 
+def broadcast_forum_test(source):
+    tests = Path(__file__).with_name('tests')
+    chat_list = source / 'submodules/ChatListUI/Sources'
+    rows = (chat_list / 'Node/ChatListNode.swift').read_text()
+    entries = (chat_list / 'Node/ChatListNodeEntries.swift').read_text()
+    item = (chat_list / 'Node/ChatListItem.swift').read_text()
+    controller = (chat_list / 'ChatListControllerNode.swift').read_text()
+    sender = (source / 'submodules/TelegramUI/Sources/ChatControllerForwardMessages.swift').read_text()
+    enqueue = (source / 'submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift').read_text()
+    filters = (source / 'submodules/AccountContext/Sources/PeerSelectionController.swift').read_text()
+    assert 'editing: editing,' in block(rows, 'private func chatListPeerSelectionRowItem(')
+    assert 'self.interaction.peerSelected(chatPeer, nil, nil, nil, false)' in block(item, 'public func activate()')
+    assert 'item.interaction.togglePeerSelected(mainPeer, nil)' in block(item, 'override public func tapped()')
+    assert 'self?.nagramiXToggleInlineForum(peer) == true' in rows
+    assert 'filter.insert(.nagramiXCopyDestinations)' in block(sender, 'if transferMode.copiesAsNew && !nagramiXOwnViewOnceCopy')
+    callback = block(sender, 'controller.peerSelected =')
+    assert 'nagramiXCopyThreadIds[peer.id] = threadId' in callback
+    assert 'strongController.nagramiXSelectCopyRecipient(peer, threadId: threadId)' in callback
+    assert 'child.nagramiXCopyRank = parent.nagramiXCopyRank' in block(rows, 'entries = entries.flatMap')
+    assert 'return .nagramiXInlineTopic(peerEntry.peer.peerId, threadId)' in entries
+    fixture = (tests / 'NagramiXBroadcastForumSelection.swift').read_text()
+    for phase in ('Insert', 'Update'):
+        mapping = block(rows, 'private func mapped' + phase + 'Entries(')
+        closed = block(mapping, 'if let threadInfo, threadInfo.isClosed')
+        assert 'threadInfo.isOwnedByMe || channel.hasPermission(.manageTopics)' in closed and 'enabled = false' in closed
+        assert 'peerSelection: ChatListItem.PeerSelection(isEnabled: enabled,' in mapping
+        assert 'nodeInteraction.togglePeerSelected(chatPeer, threadId)' in mapping
+        container = next(line.strip() for line in mapping.splitlines() if 'let opensCopyContainer =' in line)
+        rich_row = next(line for line in mapping.splitlines() if 'item: chatListPeerSelectionRowItem(' in line)
+        editing = rich_row.split('editing: ', 1)[1].split(',', 1)[0]
+        fixture = fixture.replace('// ' + phase.upper() + '_ROW', container + '\n    return ' + editing)
+
+    support = (tests / 'NagramiXBroadcastTopicsTests.swift').read_text().split('@main struct Tests')[0]
+    state = block(rows, 'public struct ChatListNodeState:')
+    fields = [line.strip().replace('public ', '').replace('EnginePeer.Id', 'Int') for line in state.splitlines()
+              if line.strip().startswith('public var nagramiXCopy')]
+    support = support.replace('struct SelectionState {', 'struct SelectionState {\n' + '\n'.join(fields))
+    inline = (tests / 'NagramiXBroadcastInlineTests.swift').read_text()
+    for marker, body in {
+        'FILTER': block(filters, 'public struct ChatListNodePeersFilter:'),
+        'ENQUEUE_METHODS': '\n'.join(block(enqueue, 'public func ' + method + '(').replace('public ', '')
+                                    for method in ('withUpdatedThreadId', 'withUpdatedReplyToMessageId')),
+        'HANDOFF': block(controller, 'if self.nagramiXPreserveCopyRecipients,'),
+        'COMPARE': block(entries, 'if case let .PeerEntry(left) = lhs, case let .PeerEntry(right) = rhs,\n           let leftRank'),
+        'TOPIC_HOST': block(inline, 'final class TopicHost'),
+        'TOPIC_TAP': block(rows, 'if let threadId, case let .peers(filter, _, _, _, _, _, _) = strongSelf.mode,'),
+        'ADDRESS': block(sender, 'if transferMode.copiesAsNew, let threadId = destinationThreadIds[peer.id]'),
+    }.items():
+        fixture = fixture.replace('// ' + marker, body)
+    return support + fixture
+
+
 def validate(source, swiftc):
     filter_source = source / 'submodules/AccountContext/Sources/PeerSelectionController.swift'
     pasteboard = source / 'submodules/Pasteboard/Sources/Pasteboard.swift'
@@ -153,6 +205,7 @@ def validate(source, swiftc):
         checks += execute(swiftc, Path(name), 'CompactChatListRefresh', compact_chat_list_test(source))
         checks += execute(swiftc, Path(name), 'ProfileV2Metadata', profile_metadata_test(source))
         checks += execute(swiftc, Path(name), 'StoryStripVisibility', story_strip_test(source))
+        checks += execute(swiftc, Path(name), 'BroadcastForumSelection', broadcast_forum_test(source))
         for result in checks:
             print(result['mode'], result['output'])
 
