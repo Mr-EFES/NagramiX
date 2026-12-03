@@ -429,11 +429,23 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(expected_nagramix_catalogs(version), self.bulk_catalogs)
         self.assertEqual(expected_nagramix_catalogs('1.0.5', source_commit='d00aee310a1a4043fdc774374eb2ca80e459ae65'), self.history_catalogs)
 
-    def test_135_requires_all_catalogs_with_only_the_retired_settings_removed(self):
+    def test_135_requires_news_tab_labels_alongside_debug_and_settings(self):
         expected = {code: {key: value for key, value in values.items() if key not in RETIRED_135_SETTINGS}
                     for code, values in self.bulk_catalogs.items()}
+        port = ROOT / 'ios/upstream_13_5'
+        for label, translations in json.loads((port / 'debug-localization.json').read_text()).items():
+            for code, value in translations.items():
+                expected[code]['NagramiX.Debug.' + label] = value
+        for key, translations in json.loads((port / 'news-tab-localization.json').read_text()).items():
+            for code, value in translations.items():
+                expected[code][key] = value
+        self.assertEqual(expected['ru']['NagramiX.Settings.Tabs.HideNews'], 'Скрывать «Новости»')
+        self.assertEqual(expected['ru']['NagramiX.Tabs.HideNewsAction'], 'Скрыть вкладку Новости')
         with self.archive(expected) as archive:
             self.assertEqual(validate_settings_localizations(archive, PREFIX, '1.0.8', upstream_pin=PIN_135), 71)
+        del expected['ru']['NagramiX.Tabs.HideNewsAction']
+        with self.archive(expected) as archive, self.assertRaises(SystemExit):
+            validate_settings_localizations(archive, PREFIX, '1.0.8', upstream_pin=PIN_135)
         with self.archive(self.bulk_catalogs) as archive, self.assertRaises(SystemExit):
             validate_settings_localizations(archive, PREFIX, '1.0.8', upstream_pin=PIN_135)
 

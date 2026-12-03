@@ -186,6 +186,17 @@ def validate(source, swiftc):
     ui = source / 'submodules/TelegramUI/Sources'
     tab_bar = (source / 'submodules/TabBarUI/Sources/TabBarContollerNode.swift').read_text()
     settings_screen = (source / 'submodules/SettingsUI/Sources/NagramiXSettingsController.swift').read_text()
+    root = (ui / 'TelegramRootController.swift').read_text()
+    tabs = block(root, 'private func nagramiXConfiguredControllers(')
+    assert 'if self.nagramiXShowNewsTab, !settings.hideNews, let newsController' in tabs
+    assert tabs.index('append(chatListController)') < tabs.index('append(newsController)') < tabs.index('append(accountSettingsController)')
+    assert '.hideNews(settings.hideNews)' in settings_screen
+    assert 'updateHideNews: { value in update { $0.hideNews = value } }' in settings_screen
+    news_screen = source / 'submodules/TelegramUI/Components/News/NewsScreen'
+    news = (news_screen / 'Sources/NewsScreen.swift').read_text()
+    assert 'import NagramiXCore' in news.splitlines() and '"//submodules/NagramiXCore:NagramiXCore"' in (news_screen / 'BUILD').read_text()
+    news_menu = block(news, 'private func moreMenuItems()')
+    assert 'strings.nagramiXHideNewsAction' in news_menu and 'NagramiXTabSettings.update { $0.hideNews = true }' in news_menu
     assert 'search: nil,' in tab_bar and 'TabBarComponent.Search(' not in tab_bar
     assert 'showSearchButton' not in settings_screen and 'nagramiXShowSearchButton' not in settings_screen
     chat = (ui / 'ChatController.swift').read_text()

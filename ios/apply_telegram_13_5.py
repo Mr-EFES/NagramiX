@@ -24,11 +24,11 @@ PATCHES = ('mtproto-socket-streams.patch', 'editor-attachments.patch', 'client-c
            'sdk-call-settings-and-history.patch', 'chat-preferences-and-actions.patch', 'ordinary-copy-delivery.patch',
            'debug-localization.patch', 'bottom-bar-search-removal.patch', 'compact-chat-list-refresh.patch',
            'profile-v2-metadata.patch', 'chat-list-v2-hide-stories.patch', 'broadcast-forum-selection.patch',
-           'youtube-watch-sign-in.patch', 'expanded-caption-editor.patch')
+           'youtube-watch-sign-in.patch', 'expanded-caption-editor.patch', 'news-tab-visibility.patch')
 RETIRED_SETTING_LABELS = {key.encode() for key in json.loads((PORT / 'retired-settings.json').read_text())}
 
 
-def settings_catalog(data, language, debug_labels):
+def settings_catalog(data, language, labels):
     remaining = RETIRED_SETTING_LABELS.copy()
     lines = []
     for line in data.splitlines(keepends=True):
@@ -39,8 +39,8 @@ def settings_catalog(data, language, debug_labels):
             lines.append(line)
     if remaining:
         raise ValueError(f'Unexpected settings catalog, missing keys {sorted(remaining)}')
-    for label, translations in debug_labels.items():
-        key = json.dumps('NagramiX.Debug.' + label, ensure_ascii=False)
+    for label, translations in labels.items():
+        key = json.dumps(label, ensure_ascii=False)
         value = json.dumps(translations[language], ensure_ascii=False)
         lines.append(f'{key} = {value};\n'.encode())
     return b''.join(lines)
@@ -51,6 +51,8 @@ def apply(source):
     plan = json.loads((PORT / 'dependencies.json').read_text())
     templates = json.loads((PORT / 'component-templates.json').read_text())
     debug_labels = json.loads((PORT / 'debug-localization.json').read_text())
+    catalog_labels = {'NagramiX.Debug.' + label: values for label, values in debug_labels.items()}
+    catalog_labels.update(json.loads((PORT / 'news-tab-localization.json').read_text()))
 
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
@@ -79,7 +81,7 @@ def apply(source):
             if blob != item['blob']:
                 raise ValueError(f'Template contents changed for {name}')
             if item.get('catalog'):
-                data = settings_catalog(template.read_bytes(), dest.parent.stem, debug_labels)
+                data = settings_catalog(template.read_bytes(), dest.parent.stem, catalog_labels)
                 blob = git('hash-object', '-w', '--stdin', data=data).decode().strip()
             entries.extend(f'100644 {blob}\t{name}\0'.encode())
         icon_root = Path(tmp) / 'icons'

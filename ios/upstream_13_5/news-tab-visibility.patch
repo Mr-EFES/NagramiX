@@ -1,0 +1,60 @@
+diff --git a/submodules/TelegramUI/Sources/TelegramRootController.swift b/submodules/TelegramUI/Sources/TelegramRootController.swift
+--- a/submodules/TelegramUI/Sources/TelegramRootController.swift
++++ b/submodules/TelegramUI/Sources/TelegramRootController.swift
+@@ -246,7 +246,7 @@
+         if let chatListController = self.chatListController {
+             controllers.append(chatListController)
+         }
+-        if self.nagramiXShowNewsTab, let newsController = self.newsController {
++        if self.nagramiXShowNewsTab, !settings.hideNews, let newsController = self.newsController {
+             controllers.append(newsController)
+         }
+         if let accountSettingsController = self.accountSettingsController {
+@@ -293,7 +293,9 @@
+         }
+         let controllers = self.nagramiXConfiguredControllers()
+         var selectedIndex: Int?
+-        if let currentController = rootTabController.currentController, !controllers.contains(where: { $0 === currentController }) {
++        let previousIndex = rootTabController.selectedIndex
++        if rootTabController.controllers.indices.contains(previousIndex),
++           !controllers.contains(where: { $0 === rootTabController.controllers[previousIndex] }) {
+             selectedIndex = controllers.firstIndex(where: { $0 === self.chatListController })
+         }
+         rootTabController.setControllers(controllers, selectedIndex: selectedIndex)
+diff --git a/submodules/TelegramUI/Components/News/NewsScreen/BUILD b/submodules/TelegramUI/Components/News/NewsScreen/BUILD
+--- a/submodules/TelegramUI/Components/News/NewsScreen/BUILD
++++ b/submodules/TelegramUI/Components/News/NewsScreen/BUILD
+@@ -16,6 +16,7 @@
+         "//submodules/ComponentFlow",
+         "//submodules/Components/ComponentDisplayAdapters",
+         "//submodules/AccountContext",
++        "//submodules/NagramiXCore:NagramiXCore",
+         "//submodules/TelegramCore",
+         "//submodules/TelegramPresentationData",
+         "//submodules/TelegramUIPreferences",
+diff --git a/submodules/TelegramUI/Components/News/NewsScreen/Sources/NewsScreen.swift b/submodules/TelegramUI/Components/News/NewsScreen/Sources/NewsScreen.swift
+--- a/submodules/TelegramUI/Components/News/NewsScreen/Sources/NewsScreen.swift
++++ b/submodules/TelegramUI/Components/News/NewsScreen/Sources/NewsScreen.swift
+@@ -15,6 +15,7 @@
+ import AdsInfoScreen
+ import AdsReportScreen
+ import NewsFeedComponents
++import NagramiXCore
+ 
+ /// The News tab: For you and Added feeds under the chat list's header and search.
+ public final class NewsScreen: ViewController {
+@@ -469,6 +470,14 @@
+                 })
+             })))
+         }
++        items.append(.separator)
++        items.append(.action(ContextMenuActionItem(text: strings.nagramiXHideNewsAction, icon: { theme in
++            return generateTintedImage(image: UIImage(bundleImageName: "Peer Info/HideIcon"), color: theme.contextMenu.primaryColor)
++        }, action: { controller, _ in
++            controller?.dismiss(completion: {
++                NagramiXTabSettings.update { $0.hideNews = true }
++            })
++        })))
+         return items
+     }
+ }

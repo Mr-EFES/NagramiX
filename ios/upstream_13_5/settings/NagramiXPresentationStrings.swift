@@ -77,6 +77,8 @@ public extension PresentationStrings {
     var nagramiXHideContactsAction: String { self.nagramiXLocalized("NagramiX.Tabs.HideContactsAction") }
     var nagramiXHideContactsTab: String { self.nagramiXLocalized("NagramiX.Settings.Tabs.HideContacts") }
     var nagramiXHideCallsTab: String { self.nagramiXLocalized("NagramiX.Settings.Tabs.HideCalls") }
+    var nagramiXHideNewsTab: String { self.nagramiXLocalized("NagramiX.Settings.Tabs.HideNews") }
+    var nagramiXHideNewsAction: String { self.nagramiXLocalized("NagramiX.Tabs.HideNewsAction") }
     var nagramiXHideTabTitles: String { self.nagramiXLocalized("NagramiX.Settings.Tabs.HideTitles") }
     var nagramiXForwardWithoutAuthorSetting: String { self.nagramiXLocalized("NagramiX.Settings.ContextMenu.ForwardWithoutAuthor") }
     var nagramiXBroadcastMessagesSetting: String { self.nagramiXLocalized("NagramiX.Settings.ContextMenu.BroadcastMessages") }

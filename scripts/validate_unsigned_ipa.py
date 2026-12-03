@@ -409,21 +409,25 @@ def expected_nagramix_catalogs(version: str | None = None, *, source_commit: str
                     and all(current[key].strip() for key in keys), 'Неверные строки массового прочтения: ' + code)
             catalogs[code] = current
     if upstream_pin == PIN_135:
-        path = 'ios/upstream_13_5/debug-localization.json'
         # Older IPA files use the catalogs shipped by their own source commit.
-        if source_commit is None:
-            labels = json.loads((ROOT / path).read_bytes())
-        elif subprocess.check_output(['git', 'ls-tree', source_commit, '--', path], cwd=ROOT):
-            labels = json.loads(source_file(source_commit, path))
-        else:
-            labels = {}
-        for label, translations in labels.items():
-            key = 'NagramiX.Debug.' + label
-            require(translations.keys() == codes and translations['en'] == label,
-                    'Неполный перевод строки отладки: ' + label)
-            for code, value in translations.items():
-                require(key not in catalogs[code] and value.strip(), 'Некорректный ключ отладки: ' + key)
-                catalogs[code][key] = value
+        for filename, prefix in [('debug-localization.json', 'NagramiX.Debug.'), ('news-tab-localization.json', '')]:
+            path = 'ios/upstream_13_5/' + filename
+            if source_commit is None:
+                labels = json.loads((ROOT / path).read_bytes())
+            elif subprocess.check_output(['git', 'ls-tree', source_commit, '--', path], cwd=ROOT):
+                labels = json.loads(source_file(source_commit, path))
+            else:
+                continue
+            if filename == 'news-tab-localization.json':
+                require(labels.keys() == {'NagramiX.Settings.Tabs.HideNews', 'NagramiX.Tabs.HideNewsAction'},
+                        'Неполные подписи вкладки новостей')
+            for label, translations in labels.items():
+                key = prefix + label
+                require(translations.keys() == codes and (not prefix or translations['en'] == label),
+                        'Неполный перевод строки: ' + key)
+                for code, value in translations.items():
+                    require(key not in catalogs[code] and value.strip(), 'Некорректная строка: ' + key)
+                    catalogs[code][key] = value
         for code, values in catalogs.items():
             require(RETIRED_135_SETTINGS <= values.keys(), 'Неверный исходный каталог Telegram 13.5: ' + code)
             for key in RETIRED_135_SETTINGS:

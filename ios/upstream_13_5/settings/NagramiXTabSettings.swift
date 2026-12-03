@@ -103,6 +103,7 @@ public struct NagramiXTabSettings: Equatable {
         static let wideTabBar = "nagramix.tabs.wideBar"
         static let hideContacts = "nagramix.tabs.hideContacts"
         static let hideCalls = "nagramix.tabs.hideCalls"
+        static let hideNews = "nagramix.tabs.hideNews"
         static let wideChannelPosts = "nagramix.interface.wideChannelPosts"
         static let videoPiPSwipe = "nagramix.video.pipSwipe"
         static let backgroundVideoPlayback = "nagramix.video.backgroundPlayback"
@@ -151,6 +152,7 @@ public struct NagramiXTabSettings: Equatable {
     public var wideTabBar: Bool
     public var hideContacts: Bool
     public var hideCalls: Bool
+    public var hideNews: Bool
     public var wideChannelPosts: Bool
     public var videoPiPSwipe: Bool
     public var backgroundVideoPlayback: Bool
@@ -203,6 +205,7 @@ public struct NagramiXTabSettings: Equatable {
     public init(
         hideContacts: Bool,
         hideCalls: Bool,
+        hideNews: Bool = true,
         wideChannelPosts: Bool,
         useRearCameraForVideoMessages: Bool,
         hideStories: Bool,
@@ -252,6 +255,7 @@ public struct NagramiXTabSettings: Equatable {
         self.wideTabBar = wideTabBar
         self.hideContacts = hideContacts
         self.hideCalls = hideCalls
+        self.hideNews = hideNews
         self.wideChannelPosts = wideChannelPosts
         self.videoPiPSwipe = videoPiPSwipe
         self.backgroundVideoPlayback = backgroundVideoPlayback
@@ -375,6 +379,7 @@ public struct NagramiXTabSettings: Equatable {
         return NagramiXTabSettings(
             hideContacts: defaults.object(forKey: Key.hideContacts) as? Bool ?? true,
             hideCalls: self.storedHideCalls ?? true,
+            hideNews: defaults.object(forKey: Key.hideNews) as? Bool ?? true,
             wideChannelPosts: defaults.object(forKey: Key.wideChannelPosts) as? Bool ?? true,
             useRearCameraForVideoMessages: defaults.object(forKey: Key.useRearCameraForVideoMessages) as? Bool ?? true,
             hideStories: defaults.object(forKey: Key.hideStories) as? Bool ?? true,
@@ -447,6 +452,7 @@ public struct NagramiXTabSettings: Equatable {
         let defaults = UserDefaults.standard
         defaults.set(value.wideTabBar, forKey: Key.wideTabBar)
         defaults.set(value.hideContacts, forKey: Key.hideContacts)
+        defaults.set(value.hideNews, forKey: Key.hideNews)
         if previousHideCalls != value.hideCalls {
             defaults.set(value.hideCalls, forKey: Key.hideCalls)
         }

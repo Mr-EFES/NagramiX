@@ -54,6 +54,7 @@ private struct NagramiXSettingsControllerArguments {
     let updateWideTabBar: (Bool) -> Void
     let updateHideContacts: (Bool) -> Void
     let updateHideCalls: (Bool) -> Void
+    let updateHideNews: (Bool) -> Void
     let updateWideChannelPosts: (Bool) -> Void
     let updateShowChannelBottomPanel: (Bool) -> Void
     let updateDoubleTapEdit: (Bool) -> Void
@@ -214,6 +215,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
     case wideTabBar(Bool)
     case hideContacts(Bool)
     case hideCalls(Bool)
+    case hideNews(Bool)
     case showProxyButton(Bool)
     case showAdvertising(Bool)
     case chatsHeader
@@ -342,7 +344,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
         case .privacyHeader, .privacyToggle, .readLocally: return .features
         case .search, .noSearchResults, .searchHeader:
             return .interface
-        case .tabsHeader, .wideTabBar, .hideContacts, .hideCalls, .showProxyButton, .showAdvertising, .chatsHeader, .wideChannelPosts, .deletionEffect, .disableNextSwipe, .showChannelBottomPanel, .channelBottomPanelInfo, .hideReactions, .hideReactionsInfo, .hideGreetingSticker, .hideGreetingStickerInfo, .hidePremiumOffers, .chatActionsOnHold, .chatActionsOnHoldInfo, .unreadChatsFirst, .compactChatList, .numberRounding, .compactChatListInfo,
+        case .tabsHeader, .wideTabBar, .hideContacts, .hideCalls, .hideNews, .showProxyButton, .showAdvertising, .chatsHeader, .wideChannelPosts, .deletionEffect, .disableNextSwipe, .showChannelBottomPanel, .channelBottomPanelInfo, .hideReactions, .hideReactionsInfo, .hideGreetingSticker, .hideGreetingStickerInfo, .hidePremiumOffers, .chatActionsOnHold, .chatActionsOnHoldInfo, .unreadChatsFirst, .compactChatList, .numberRounding, .compactChatListInfo,
                 .profilesHeader, .showExactLastSeen, .showExactLastSeenInfo, .showProfileIds, .showRegistrationDate, .showMutualContactIcon,
                 .contextMenuHeader, .showForwardWithoutAuthor, .forwardWithoutAuthorInfo, .showBroadcastMessages, .broadcastMessagesInfo, .showSelectByAuthor, .selectByAuthorInfo, .contextTranscribe, .contextTranslate:
             return .interface
@@ -376,7 +378,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
             return -1
         case let .searchHeader(sectionId, _):
             return sectionId
-        case .tabsHeader, .wideTabBar, .hideContacts, .hideCalls, .showProxyButton, .showAdvertising:
+        case .tabsHeader, .wideTabBar, .hideContacts, .hideCalls, .hideNews, .showProxyButton, .showAdvertising:
             return NagramiXSettingsSection.tabs.rawValue
         case .chatsHeader, .wideChannelPosts, .deletionEffect, .disableNextSwipe, .showChannelBottomPanel, .channelBottomPanelInfo, .hideReactions, .hideReactionsInfo, .hideGreetingSticker, .hideGreetingStickerInfo, .hidePremiumOffers, .chatActionsOnHold, .chatActionsOnHoldInfo, .unreadChatsFirst, .compactChatList, .numberRounding, .compactChatListInfo:
             return NagramiXSettingsSection.chats.rawValue
@@ -445,6 +447,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
         case .wideTabBar: return 165
         case .hideContacts: return 1
         case .hideCalls: return 2
+        case .hideNews: return 166
         case .showProxyButton: return 4
         case .showAdvertising: return 5
         case .chatsHeader: return 6
@@ -557,6 +560,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
         func position(_ entry: NagramiXSettingsEntry) -> Int32 {
             switch entry {
             case .wideTabBar: return 5
+            case .hideNews: return 30
             case .contextTranscribe: return 1230
             case .contextTranslate: return 1240
             case .skipCallRating: return 515
@@ -655,6 +659,8 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
             return ItemListSectionHeaderItem(presentationData: presentationData, text: presentationData.strings.nagramiXTabsHeader.uppercased(), sectionId: self.section)
         case let .wideTabBar(value):
             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXWideTabBar, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateWideTabBar)
+        case let .hideNews(value):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXHideNewsTab, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateHideNews)
         case let .hideContacts(value):
             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXHideContactsTab, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateHideContacts)
         case let .hideCalls(value):
@@ -975,6 +981,7 @@ private extension NagramiXSettingsEntry {
         case .wideTabBar: return strings.nagramiXWideTabBar
         case .hideContacts: return strings.nagramiXHideContactsTab
         case .hideCalls: return strings.nagramiXHideCallsTab
+        case .hideNews: return strings.nagramiXHideNewsTab
         case .showProxyButton: return strings.nagramiXShowProxyButton
         case .showAdvertising: return strings.nagramiXShowAdvertising
         case .chatsHeader: return strings.nagramiXChatsHeader
@@ -1256,7 +1263,7 @@ private func nagramiXAllSettingsEntries(settings: NagramiXTabSettings, privacy: 
     }
     // Keep explanatory strings for search, but do not add footer rows to settings.
     return [
-        .tabsHeader, .wideTabBar(settings.wideTabBar), .hideContacts(settings.hideContacts), .hideCalls(settings.hideCalls),
+        .tabsHeader, .wideTabBar(settings.wideTabBar), .hideContacts(settings.hideContacts), .hideCalls(settings.hideCalls), .hideNews(settings.hideNews),
         .showProxyButton(settings.showProxyButton),
         .showAdvertising(settings.showAdvertising),
         .chatsHeader, .wideChannelPosts(settings.wideChannelPosts),
@@ -1475,6 +1482,7 @@ public func nagramiXSettingsController(context: AccountContext) -> ViewControlle
                 $0.withUpdatedShowTab(!hidden)
             }).startStandalone()
         },
+        updateHideNews: { value in update { $0.hideNews = value } },
         updateWideChannelPosts: { value in update { $0.wideChannelPosts = value } },
         updateShowChannelBottomPanel: { value in update { $0.showChannelBottomPanel = value } },
         updateDoubleTapEdit: { value in update { $0.doubleTapEdit = value } },
