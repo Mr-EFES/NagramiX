@@ -38,6 +38,36 @@ def compact_chat_list_test(source):
     return fixture
 
 
+def profile_metadata_test(source):
+    peer_info = source / 'submodules/TelegramUI/Components/PeerInfo'
+    model = peer_info / 'ProfileModel/Sources'
+    ui = peer_info / 'ProfileScreen/Sources'
+    component = (ui / 'ProfileScreenComponent.swift').read_text()
+    screen = (ui / 'ProfileScreen.swift').read_text()
+    interaction = (model / 'ProfileRowInteractions.swift').read_text()
+    sharing = (ui / 'Actions/ProfileSharingHandler.swift').read_text()
+    assert 'nagramiXProfileSettings.rows(for: component.data?.peer' in component
+    assert 'isMediaOnly: snapshot.isMediaOnly)' in component
+    assert 'infoRows(metadataRows + content.infoRows,' in component
+    assert 'lhs.nagramiXProfileSettings != rhs.nagramiXProfileSettings' in component
+    observer = block(screen, 'self.nagramiXProfileObserver = NotificationCenter.default.addObserver')
+    assert 'NagramiXTabSettings.changedNotification' in observer and 'self.updatePageComponent()' in observer
+    assert 'if let observer = self.nagramiXProfileObserver' in screen
+    assert 'tap: .perform(.nagramiXCopyProfileId(id))' in interaction
+    assert 'case let .nagramiXCopyProfileId(id):' in sharing
+    assert 'UIPasteboard.general.string = String(id)' in sharing and 'strings.nagramiXProfileIdCopied)' in sharing
+    for label in ('Contacts_Title', 'nagramiXMutualContact', 'nagramiXProfileId', 'nagramiXRegistrationDate', 'nagramiXApproximateRegistration(year)'):
+        assert 'strings.' + label in component
+    definitions = [block((model / name).read_text(), marker) for name, marker in (
+        ('ProfileContent.swift', 'public enum ProfileInfoRow:'),
+        ('ProfileBotContent.swift', 'public enum ProfileAboutButton:'),
+    )]
+    definitions.append((source / 'submodules/NagramiXCore/Sources/NagramiXPeerMetadata.swift').read_text())
+    policy = block((ui / 'ProfileSnapshotAdapter.swift').read_text(), 'struct NagramiXProfileRowSettings:')
+    fixture = (Path(__file__).with_name('tests') / 'NagramiXProfileV2Metadata.swift').read_text()
+    return fixture.replace('// MODEL', '\n'.join(definitions)).replace('// POLICY', policy)
+
+
 def validate(source, swiftc):
     filter_source = source / 'submodules/AccountContext/Sources/PeerSelectionController.swift'
     pasteboard = source / 'submodules/Pasteboard/Sources/Pasteboard.swift'
@@ -84,6 +114,7 @@ def validate(source, swiftc):
         checks = execute(swiftc, Path(name), 'InterfaceUpgrade', code)
         checks += execute(swiftc, Path(name), 'ChatActionParity', parity)
         checks += execute(swiftc, Path(name), 'CompactChatListRefresh', compact_chat_list_test(source))
+        checks += execute(swiftc, Path(name), 'ProfileV2Metadata', profile_metadata_test(source))
         for result in checks:
             print(result['mode'], result['output'])
 

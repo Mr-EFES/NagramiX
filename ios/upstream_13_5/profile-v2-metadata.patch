@@ -1,0 +1,273 @@
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileAction.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileAction.swift
+index 91b084cd4e74bc90e02711995793b914e43fe23c..81a10978f4b7096f315b8567e273b35d3f87960d 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileAction.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileAction.swift
+@@ -95,6 +95,7 @@ public enum ProfileAction: Equatable {
+     case openPhoneCollectible
+     case phoneCall
+     case copyPhone
++    case nagramiXCopyProfileId(Int64)
+     case shareUsername
+     case openAdditionalUsername(String)
+     case copyUsername
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileContent.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileContent.swift
+index 69205eb385dec03f781ea091d6dc3415b321845d..52acff7d8fa5f12b95ca8b3d5c8314a7aaeab581 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileContent.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileContent.swift
+@@ -271,6 +271,9 @@ public struct ProfileSnapshot: Equatable {
+ 
+ /// A row of the info card.
+ public enum ProfileInfoRow: Equatable {
++    case nagramiXMutualContact
++    case nagramiXProfileId(Int64)
++    case nagramiXRegistration(year: Int)
+     /// `isAnonymous`: a "+888" number, labelled as an anonymous number.
+     case phone(String, isAnonymous: Bool)
+     case username(main: String, additional: [String])
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileRowInteractions.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileRowInteractions.swift
+index d9038f8d70990721c69f6f9f0ed97bab4c32c8eb..65d26fd30659e13fd77054943fa99ef9d4639432 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileRowInteractions.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileRowInteractions.swift
+@@ -91,6 +91,10 @@ private func menuItem(_ kind: ProfileMenuItemKind, _ action: ProfileAction) -> P
+ /// a non-contact too, entering an edit mode whose fields are disabled (slice 3a, Decision 8).
+ public func profileRowInteraction(_ row: ProfileInfoRow, context: ProfileRowContext) -> ProfileRowInteraction {
+     switch row {
++    case .nagramiXMutualContact, .nagramiXRegistration:
++        return ProfileRowInteraction(tap: .none, menu: [])
++    case let .nagramiXProfileId(id):
++        return ProfileRowInteraction(tap: .perform(.nagramiXCopyProfileId(id)), menu: [])
+     case let .phone(_, isAnonymous) where context.isMyProfile:
+         // My Profile (OPH:87-145): Edit (the change-number flow) and Copy, no calls.
+         return ProfileRowInteraction(
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileSharingHandler.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileSharingHandler.swift
+index c8fbef892a5544384a51d4cf9742f823abfddeca..ace4267bb739edb20b3916b1122343e8279ac608 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileSharingHandler.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileSharingHandler.swift
+@@ -13,6 +13,7 @@ import TranslateUI
+ import TextProcessingScreen
+ import ChatRichTextEditorComposer
+ import ProfileModel
++import NagramiXCore
+ import LocationUI
+ 
+ /// Sharing and copying the user (report I §3 item 3, §4): Share Contact, the phone's collectible and `tel:`, the
+@@ -48,6 +49,9 @@ final class ProfileSharingHandler: ProfileActionHandler {
+             self.openPhoneCollectible()
+         case .phoneCall:
+             self.openPhoneCall()
++        case let .nagramiXCopyProfileId(id):
++            UIPasteboard.general.string = String(id)
++            self.copyToast(self.environment.presentationData.strings.nagramiXProfileIdCopied)
+         case .copyPhone:
+             self.copyPhone()
+         case .shareTopicLink:
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreen.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreen.swift
+index a1e90cd28b15e8ead5dc0db59cb4b8005e89c05e..dc120a4025700d16a0bc735aeee3f65238d0bfcb 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreen.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreen.swift
+@@ -15,6 +15,7 @@ import PeerInfoData
+ import PeerInfoPaneNode
+ import GlassBackgroundComponent
+ import ProfileModel
++import NagramiXCore
+ import ContextUI
+ import UndoUI
+ import UIKitRuntimeUtils
+@@ -100,6 +101,8 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
+     /// the widget) starts nothing, but the page's vertical scroll, which lets go of the control.
+     private var widgetPageTouchLock: MessageWidgetChatLockRecognizer?
+     /// The widgets' availability notice (the kill switch, the isolation switch): the page is a live state (design §6.1).
++    private var nagramiXProfileSettings: NagramiXProfileRowSettings
++    private var nagramiXProfileObserver: NSObjectProtocol?
+     private var widgetAvailabilityObserver: NSObjectProtocol?
+     private var lastLayout: ContainerViewLayout?
+     /// The initial data's, until the data subscription's first value: the replay of the data init applied.
+@@ -182,6 +185,8 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
+     }
+ 
+     init(context: AccountContext, peerId: EnginePeer.Id, entry: ProfileEntry, avatarInitiallyExpanded: Bool, isOpenedFromChat: Bool, initialData: ProfileScreenInitialData) {
++        let nagramiXProfileSettings = NagramiXProfileRowSettings(.current)
++        self.nagramiXProfileSettings = nagramiXProfileSettings
+         let initialPresentationData = initialData.presentationData
+         let chatLocation = initialData.chatLocation
+         let chatLocationContextHolder = initialData.chatLocationContextHolder
+@@ -292,11 +297,18 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
+ 
+         super.init(
+             context: context,
+-            component: ProfileScreenComponent(context: context, peerId: peerId, isOpenedFromChat: isOpenedFromChat, data: firstData, presentationData: initialPresentationData, isContactForced: firstData.forceIsContact, reaction: initialReaction, callEntries: callEntries, accountIsFromUS: false, translationSettings: .defaultSettings, storyListContext: initialData.storyListContext, storyState: initialData.firstStoryState, markFiles: initialData.markFiles),
++            component: ProfileScreenComponent(context: context, peerId: peerId, isOpenedFromChat: isOpenedFromChat, data: firstData, presentationData: initialPresentationData, isContactForced: firstData.forceIsContact, nagramiXProfileSettings: nagramiXProfileSettings, reaction: initialReaction, callEntries: callEntries, accountIsFromUS: false, translationSettings: .defaultSettings, storyListContext: initialData.storyListContext, storyState: initialData.firstStoryState, markFiles: initialData.markFiles),
+             navigationBarAppearance: .transparent,
+             updatedPresentationData: (initial: initialPresentationData, signal: sharedPresentationData.get())
+         )
+ 
++        self.nagramiXProfileObserver = NotificationCenter.default.addObserver(forName: NagramiXTabSettings.changedNotification, object: nil, queue: .main) { [weak self] _ in
++            guard let self else { return }
++            let settings = NagramiXProfileRowSettings(.current)
++            guard self.nagramiXProfileSettings != settings else { return }
++            self.nagramiXProfileSettings = settings
++            self.updatePageComponent()
++        }
+         actionEnvironment.controller = self
+ 
+         selection.updated = { [weak self] transition in
+@@ -773,7 +785,7 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
+     }
+ 
+     private func updatePageComponent(transition: ComponentTransition = .immediate) {
+-        self.updateComponent(component: AnyComponent(ProfileScreenComponent(context: self.context, peerId: self.peerId, isOpenedFromChat: self.isOpenedFromChat, data: self.currentData, presentationData: self.presentationData, isContactForced: self.isContactForced, reaction: self.reactionState, callEntries: self.callEntries, accountIsFromUS: self.accountIsFromUS, translationSettings: self.translationSettings, storyListContext: self.storyListContext, storyState: self.firstStoryState)), transition: transition)
++        self.updateComponent(component: AnyComponent(ProfileScreenComponent(context: self.context, peerId: self.peerId, isOpenedFromChat: self.isOpenedFromChat, data: self.currentData, presentationData: self.presentationData, isContactForced: self.isContactForced, nagramiXProfileSettings: self.nagramiXProfileSettings, reaction: self.reactionState, callEntries: self.callEntries, accountIsFromUS: self.accountIsFromUS, translationSettings: self.translationSettings, storyListContext: self.storyListContext, storyState: self.firstStoryState)), transition: transition)
+     }
+ 
+     required public init(coder aDecoder: NSCoder) {
+@@ -791,6 +803,9 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
+         self.refreshMessageTagStatsDisposable?.dispose()
+         self.widgetPageStorageDisposable?.dispose()
+         self.widgetPageChatDisposable?.dispose()
++        if let observer = self.nagramiXProfileObserver {
++            NotificationCenter.default.removeObserver(observer)
++        }
+         if let observer = self.widgetAvailabilityObserver {
+             NotificationCenter.default.removeObserver(observer)
+         }
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift
+index 2ed1688f60c40e4b71d0105f2c7ba18a8a3b63e3..9c1d53c7f8933b32d255f72ba3476c1f956cae38 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift
+@@ -23,6 +23,7 @@ import NavigationExpansionTransition
+ import EdgeEffect
+ import GlassBackgroundComponent
+ import ProfileModel
++import NagramiXCore
+ import CoreList
+ import PeerNameColorItem
+ import BoostLevelIconComponent
+@@ -51,6 +52,7 @@ final class ProfileScreenComponent: Component {
+     let presentationData: PresentationData
+     /// `data.forceIsContact` as a value: the screen sets it on the same data object, which the page compares by identity.
+     let isContactForced: Bool
++    let nagramiXProfileSettings: NagramiXProfileRowSettings
+     /// Opened from a reaction: whether the account can remove it (the screen's subscription).
+     let reaction: ProfileReactionState?
+     /// Opened from Recent Calls: the calls card's entries.
+@@ -65,13 +67,14 @@ final class ProfileScreenComponent: Component {
+     /// The initial data's mark files (`ProfileScreenInitialData.markFiles`): the header keeps them for its first layout.
+     let markFiles: [Int64: TelegramMediaFile]
+ 
+-    init(context: AccountContext, peerId: EnginePeer.Id, isOpenedFromChat: Bool, data: PeerInfoScreenData?, presentationData: PresentationData, isContactForced: Bool, reaction: ProfileReactionState?, callEntries: [ProfileCallEntry], accountIsFromUS: Bool, translationSettings: TranslationSettings, storyListContext: PeerExpiringStoryListContext?, storyState: PeerExpiringStoryListContext.State?, markFiles: [Int64: TelegramMediaFile] = [:]) {
++    init(context: AccountContext, peerId: EnginePeer.Id, isOpenedFromChat: Bool, data: PeerInfoScreenData?, presentationData: PresentationData, isContactForced: Bool, nagramiXProfileSettings: NagramiXProfileRowSettings, reaction: ProfileReactionState?, callEntries: [ProfileCallEntry], accountIsFromUS: Bool, translationSettings: TranslationSettings, storyListContext: PeerExpiringStoryListContext?, storyState: PeerExpiringStoryListContext.State?, markFiles: [Int64: TelegramMediaFile] = [:]) {
+         self.context = context
+         self.peerId = peerId
+         self.isOpenedFromChat = isOpenedFromChat
+         self.data = data
+         self.presentationData = presentationData
+         self.isContactForced = isContactForced
++        self.nagramiXProfileSettings = nagramiXProfileSettings
+         self.reaction = reaction
+         self.callEntries = callEntries
+         self.accountIsFromUS = accountIsFromUS
+@@ -103,7 +106,7 @@ final class ProfileScreenComponent: Component {
+         if lhs.reaction != rhs.reaction {
+             return false
+         }
+-        if lhs.isContactForced != rhs.isContactForced {
++        if lhs.isContactForced != rhs.isContactForced || lhs.nagramiXProfileSettings != rhs.nagramiXProfileSettings {
+             return false
+         }
+         if lhs.accountIsFromUS != rhs.accountIsFromUS {
+@@ -145,6 +148,12 @@ final class ProfileScreenComponent: Component {
+     /// A row's id: its kind, stable across updates (row views, menus and expanded state are keyed by it).
+     static func rowId(_ row: ProfileInfoRow) -> String {
+         switch row {
++        case .nagramiXMutualContact:
++            return "nagramiXMutualContact"
++        case .nagramiXProfileId:
++            return "nagramiXProfileId"
++        case .nagramiXRegistration:
++            return "nagramiXRegistration"
+         case .phone:
+             return "phone"
+         case .topicLink:
+@@ -255,6 +264,17 @@ final class ProfileScreenComponent: Component {
+             var collapse: ProfileInfoCardView.Collapse?
+             let rowId = ProfileScreenComponent.rowId(row)
+             switch row {
++            case .nagramiXMutualContact:
++                label = strings.Contacts_Title
++                value = "⇄ " + strings.nagramiXMutualContact
++                valueText = NSAttributedString(string: value, attributes: ProfileInfoCardView.valueAttributes(color: colors.accentAction))
++            case let .nagramiXProfileId(id):
++                label = strings.nagramiXProfileId
++                value = String(id)
++                valueText = NSAttributedString(string: value, attributes: ProfileInfoCardView.valueAttributes(color: colors.accentAction))
++            case let .nagramiXRegistration(year):
++                label = strings.nagramiXRegistrationDate
++                value = strings.nagramiXApproximateRegistration(year)
+             case let .phone(phone, isAnonymous):
+                 label = isAnonymous ? strings.UserInfo_AnonymousNumberLabel : strings.ContactInfo_PhoneLabelMobile
+                 value = phone
+@@ -1358,7 +1378,8 @@ final class ProfileScreenComponent: Component {
+                 }
+                 // The rows' text is built in the sentinel colours, the same in both looks; the cards draw it in `cardColors`
+                 // as layers whose colours animate on the look switch (`ProfileInfoRowView.tinted`).
+-                let infoRows = ProfileScreenComponent.infoRows(content.infoRows, rowContext: snapshot.rowContext, textContext: textContext, strings: environment.strings, colors: .textSentinels)
++                let metadataRows = component.nagramiXProfileSettings.rows(for: component.data?.peer, accountPeerId: component.context.account.peerId, isMediaOnly: snapshot.isMediaOnly)
++                let infoRows = ProfileScreenComponent.infoRows(metadataRows + content.infoRows, rowContext: snapshot.rowContext, textContext: textContext, strings: environment.strings, colors: .textSentinels)
+                 var infoInteractions = Dictionary(infoRows.map { ($0.row.id, $0.interaction) }, uniquingKeysWith: { first, _ in first })
+                 let infoRowHeights = self.infoCardView.measure(rows: infoRows.map(\.row), width: cardWidth, context: component.context, theme: theme, colors: cardColors, transition: transition)
+                 let encryptionKeyImage = component.data?.encryptionKeyFingerprint.flatMap { secretChatKeyImage($0, size: CGSize(width: 24.0, height: 24.0)) }
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileSnapshotAdapter.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileSnapshotAdapter.swift
+index 9b2cd44384d19bd985d97f72062aca6a61a267ce..90b5e0f3f33fea395c222701bff4bf8e2fcf789d 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileSnapshotAdapter.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileSnapshotAdapter.swift
+@@ -9,6 +9,7 @@ import PeerInfoData
+ import TranslateUI
+ import WalletContext
+ import ProfileModel
++import NagramiXCore
+ import PeerInfoPaneNode
+ 
+ extension ProfileRGB {
+@@ -23,6 +24,42 @@ extension ProfileRGB {
+     }
+ }
+ 
++struct NagramiXProfileRowSettings: Equatable {
++    let showMutualContact: Bool
++    let showId: Bool
++    let showRegistration: Bool
++
++    init(_ settings: NagramiXTabSettings) {
++        self.showMutualContact = settings.showMutualContactIcon
++        self.showId = settings.showProfileIds
++        self.showRegistration = settings.showRegistrationDate
++    }
++
++    func rows(for peer: EnginePeer?, accountPeerId: EnginePeer.Id, isMediaOnly: Bool) -> [ProfileInfoRow] {
++        guard !isMediaOnly, let peer else { return [] }
++        let id = peer.id.id._internalGetInt64Value()
++        switch peer {
++        case let .user(user):
++            var rows: [ProfileInfoRow] = []
++            if self.showMutualContact, user.id != accountPeerId, user.botInfo == nil,
++               user.flags.contains(.mutualContact), !(user.firstName ?? "").isEmpty || !(user.lastName ?? "").isEmpty {
++                rows.append(.nagramiXMutualContact)
++            }
++            if self.showId {
++                rows.append(.nagramiXProfileId(id))
++            }
++            if self.showRegistration {
++                rows.append(.nagramiXRegistration(year: NagramiXPeerMetadata.approximateRegistrationYear(peerId: id)))
++            }
++            return rows
++        case .channel, .legacyGroup:
++            return self.showId ? [.nagramiXProfileId(id)] : []
++        case .secretChat, .community:
++            return []
++        }
++    }
++}
++
+ extension ProfileSnapshot {
+     /// The user profile's values, resolved from today's screen data. nil when the data's peer is not a user (a secret
+     /// chat's data carries its user as `peer` and the secret chat as `chatPeer`).
