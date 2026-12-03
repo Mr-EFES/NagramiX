@@ -2,9 +2,11 @@
 """Check Telegram 13.5 peer-picker options and the rich clipboard API on the host."""
 import argparse
 from pathlib import Path
+import shutil
 import tempfile
 
-from validate_local_copy_delivery import execute
+from validate_local_copy_delivery import execute, run
+from validate_youtube_pip_readiness import youtube_controller_host
 from validate_quick_format import block
 
 
@@ -157,6 +159,24 @@ def broadcast_forum_test(source):
     return support + fixture
 
 
+def youtube_watch_checks(source, swiftc, work):
+    tests = Path(__file__).with_name('tests')
+    video = source / 'submodules/TelegramUniversalVideoContent/Sources'
+    content = (video / 'WebEmbedVideoContent.swift').read_text()
+    gallery = (source / 'submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift').read_text()
+    assert 'combineLatest(self.playerNode.ready, self.youtubeAvailability.get())' in content
+    assert 'self?.imageNode.isHidden = ready && !availability.showsPoster' in content
+    assert 'WebBrowser_AuthChallenge_Title("YouTube")' in block(gallery, 'private func nagramiXLayoutYoutubeFeedback(')
+    assert 'self.nagramiXYoutubeAvailability.requiresExternalPlayback' in block(gallery, '@objc private func nagramiXOpenYoutube()')
+    assert 'guard self.nagramiXYoutubeAvailability.isWatchPage' in block(gallery, 'private func nagramiXCheckReplacement(')
+    for fixture in ('NagramiXYoutubeWatchSignIn.cjs', 'NagramiXYoutubeWatchPage.cjs'):
+        print(run(['node', tests / fixture, video / 'WebEmbedPlayerNode.swift']).stdout.strip())
+    for resource in ('Youtube.html', 'YoutubeUserScript.js'):
+        shutil.copyfile(source / 'submodules/TelegramUI/Resources/WebEmbed' / resource, work / resource)
+    controller = youtube_controller_host((video / 'YoutubeEmbedImplementation.swift').read_text())
+    return execute(swiftc, work, 'YoutubeWatchSignIn', controller + (tests / 'NagramiXYoutubeWatchSignIn.swift').read_text())
+
+
 def validate(source, swiftc):
     filter_source = source / 'submodules/AccountContext/Sources/PeerSelectionController.swift'
     pasteboard = source / 'submodules/Pasteboard/Sources/Pasteboard.swift'
@@ -206,6 +226,7 @@ def validate(source, swiftc):
         checks += execute(swiftc, Path(name), 'ProfileV2Metadata', profile_metadata_test(source))
         checks += execute(swiftc, Path(name), 'StoryStripVisibility', story_strip_test(source))
         checks += execute(swiftc, Path(name), 'BroadcastForumSelection', broadcast_forum_test(source))
+        checks += youtube_watch_checks(source, swiftc, Path(name))
         for result in checks:
             print(result['mode'], result['output'])
 

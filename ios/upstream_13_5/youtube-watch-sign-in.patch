@@ -1,0 +1,271 @@
+diff --git a/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift b/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift
+index e9cc2121b010982293fb8a4d8738bba6ff6a14ab..2aa3fdf57a663682e4dfce2c25c269370d0bd5a2 100644
+--- a/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift
++++ b/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift
+@@ -3633,7 +3633,7 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
+         if let layout = self.validLayout {
+             self.containerLayoutUpdated(layout.layout, navigationBarHeight: layout.navigationBarHeight, transition: .immediate)
+         }
+-        if value == .unavailable && self.isCentral == true { self.updateControlsVisibility(true) }
++        if value.requiresExternalPlayback && self.isCentral == true { self.updateControlsVisibility(true) }
+     }
+ 
+     private func nagramiXYoutubeControlArea(_ layout: ContainerViewLayout, navigationBarHeight: CGFloat) -> CGRect {
+@@ -3669,7 +3669,7 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
+ 
+     private func nagramiXLayoutYoutubeFeedback(_ layout: ContainerViewLayout, navigationBarHeight: CGFloat) {
+         let loading = self.nagramiXYoutubeAvailability == .watchLoading
+-        guard self.nagramiXYoutubeId != nil, loading || self.nagramiXYoutubeAvailability == .unavailable else {
++        guard self.nagramiXYoutubeId != nil, loading || self.nagramiXYoutubeAvailability.requiresExternalPlayback else {
+             self.nagramiXYoutubeFeedback?.removeFromSuperview()
+             self.nagramiXYoutubeFeedback = nil
+             return
+@@ -3683,7 +3683,14 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
+             self.nagramiXYoutubeFeedback = button
+             self.view.addSubview(button)
+         }
+-        let title = loading ? self.presentationData.strings.Channel_NotificationLoading : self.presentationData.strings.External_OpenIn("YouTube").string
++        let title: String
++        if loading {
++            title = self.presentationData.strings.Channel_NotificationLoading
++        } else if self.nagramiXYoutubeAvailability == .signInRequired {
++            title = self.presentationData.strings.WebBrowser_AuthChallenge_Title("YouTube").string
++        } else {
++            title = self.presentationData.strings.External_OpenIn("YouTube").string
++        }
+         var config = UIButton.Configuration.filled()
+         config.baseBackgroundColor = UIColor(white: 0.15, alpha: 0.96)
+         config.baseForegroundColor = .white
+@@ -3722,7 +3729,7 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
+     }
+ 
+     @objc private func nagramiXOpenYoutube() {
+-        guard self.nagramiXYoutubeAvailability == .unavailable, let id = self.nagramiXYoutubeId, self.isCentral == true else { return }
++        guard self.nagramiXYoutubeAvailability.requiresExternalPlayback, let id = self.nagramiXYoutubeId, self.isCentral == true else { return }
+         var page = URLComponents(string: "https://www.youtube.com/watch")
+         page?.queryItems = [URLQueryItem(name: "v", value: id)]
+         guard let url = page?.url else { return }
+@@ -4267,7 +4274,7 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
+ 
+     private func nagramiXCheckReplacement(_ owner: UniversalVideoGalleryItemNode, videoNode: UniversalVideoNode) {
+         guard !owner.nagramiXRetiringPiP else { return }
+-        guard self.nagramiXUsesWatchControls else { owner.nagramiXYieldPiPForReplacement(); return }
++        guard self.nagramiXYoutubeAvailability.isWatchPage else { owner.nagramiXYieldPiPForReplacement(); return }
+         guard !self.nagramiXCheckingReplacement, let source = self.nagramiXYoutubeSource else { return }
+         self.nagramiXCheckingReplacement = true
+         let generation = self.nagramiXPiPEntryGeneration
+diff --git a/submodules/TelegramUniversalVideoContent/Sources/WebEmbedPlayerNode.swift b/submodules/TelegramUniversalVideoContent/Sources/WebEmbedPlayerNode.swift
+index eb47cfe14b87988c0e49448c492a20d26e2ece60..154b3ba363c2b6ce8a25d0ef42a6920b36481a35 100644
+--- a/submodules/TelegramUniversalVideoContent/Sources/WebEmbedPlayerNode.swift
++++ b/submodules/TelegramUniversalVideoContent/Sources/WebEmbedPlayerNode.swift
+@@ -385,12 +385,15 @@ final class WebEmbedPlayerNode: ASDisplayNode, WKNavigationDelegate {
+     }
+     
+     func updateYoutubeSurface(_ availability: NagramiXYoutubeAvailability) {
+-        self.webView.isHidden = availability == .unavailable
++        self.webView.isHidden = availability.requiresExternalPlayback
++        if let youtube = self.impl as? YoutubeEmbedImplementation, youtube.usesWatchPage {
++            self.webView.isUserInteractionEnabled = !availability.showsPoster
++        }
+     }
+ 
+     func notifyPlaybackControlsHidden(_ hidden: Bool) {
+-        if impl is YoutubeEmbedImplementation {
+-            self.webView.isUserInteractionEnabled = (self.impl as? YoutubeEmbedImplementation)?.usesWatchPage == true || !hidden
++        if let youtube = self.impl as? YoutubeEmbedImplementation {
++            self.webView.isUserInteractionEnabled = !youtube.availability.showsPoster && (youtube.availability.showsWatchControls || !hidden)
+         }
+     }
+ 
+@@ -505,7 +508,6 @@ private final class NagramiXWebSystemPictureInPicture: NSObject, WKScriptMessage
+             .replacingOccurrences(of: "__TOKEN__", with: self.token)
+             .replacingOccurrences(of: "__PIP_ENABLED__", with: self.pipEnabled ? "true" : "false")
+         controller.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
+-        webView.isUserInteractionEnabled = true
+         return webView.load(URLRequest(url: url))
+     }
+ 
+@@ -853,14 +855,24 @@ private final class NagramiXWebSystemPictureInPicture: NSObject, WKScriptMessage
+     let playIntent = 0;
+     let previousAudioType = null;
+     let reportedPageError = false;
++    let errorPanels = [];
+     function pageHasError() {
+-        const panel = document.querySelector('.ytp-error-content-wrap, yt-playability-error-supported-renderers, ytm-player-error-message-renderer, ytd-player-error-message-renderer');
+-        if (!panel?.textContent.trim() || !panel.getClientRects().length || window.getComputedStyle(panel).visibility === 'hidden') return false;
+-        if (!reportedPageError) {
++        if (reportedPageError) return true;
++        errorPanels = Array.from(document.querySelectorAll('.ytp-error-content-wrap, yt-playability-error-supported-renderers, yt-player-error-message-renderer, ytm-player-error-message-renderer, ytd-player-error-message-renderer, yt-player-error-message-view-model, ytd-enforcement-message-view-model, ytm-enforcement-message-view-model'));
++        for (const panel of errorPanels) {
++            if (!panel.textContent.trim() || !panel.getClientRects().length || panel.closest('[hidden], [aria-hidden="true"], #related, ytm-item-section-renderer[section-identifier="related-items"]') || window.getComputedStyle(panel).visibility === 'hidden') continue;
++            // Only consult actions inside the visible player error, never the site's account menu.
++            const signIn = Array.from(panel.querySelectorAll('a[href], button, [role="button"]')).some(action => {
++                if (!action.getClientRects().length) return false;
++                if (action.protocol === 'https:' && (action.hostname === 'accounts.google.com' ||
++                    (['youtube.com', 'm.youtube.com', 'www.youtube.com'].includes(action.hostname) && action.pathname === '/signin'))) return true;
++                return /^(sign in|войти)$/i.test(action.textContent.trim());
++            });
+             reportedPageError = true;
+-            send({kind: 'watch', event: 'pageError', revision, position: 0, duration: 0});
++            send({kind: 'watch', event: signIn ? 'signInRequired' : 'pageError', revision, position: 0, duration: 0});
++            return true;
+         }
+-        return true;
++        return false;
+     }
+     let policyDisabledVideo = null, startWithSound = true, explicitlyPaused = false;
+     let retainedMuted = null;
+@@ -1017,6 +1029,7 @@ private final class NagramiXWebSystemPictureInPicture: NSObject, WKScriptMessage
+             send({kind: 'watch', event: 'detached', revision, position: 0, duration: 0, canUsePiP: false});
+             return;
+         }
++        next.closest('#movie_player, ytm-player, #player')?.classList.add('nagramix-watch-player');
+         next.playsInline = true;
+         if (retainedMuted !== null) {
+             next.muted = retainedMuted;
+@@ -1160,7 +1173,7 @@ private final class NagramiXWebSystemPictureInPicture: NSObject, WKScriptMessage
+     // Fit the official player, including its controls, to the existing gallery viewport.
+     // Other pages and consent dialogs keep their own layout.
+     const style = document.createElement('style');
+-    style.textContent = '#movie_player.nagramix-watch-player {position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;background:black}';
++    style.textContent = '.nagramix-watch-player {position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;background:black}';
+     document.head?.appendChild(style);
+     const isPlayControl = target => target === video || !!target?.closest?.('.ytp-play-button, .ytp-large-play-button, .ytp-cued-thumbnail-overlay, .player-control-play-pause-icon, .ytPlayerOverlayPlayButton');
+     document.addEventListener('pointerdown', event => {
+@@ -1185,16 +1198,20 @@ private final class NagramiXWebSystemPictureInPicture: NSObject, WKScriptMessage
+         if (!event.isTrusted || !video || !event.target?.closest?.('#movie_player, #player, ytm-player')) return;
+         if ([' ', 'k', 'K', 'MediaPlayPause', 'MediaPause'].includes(event.key)) pauseRequestedOnPage = !video.paused;
+     }, true);
+-    document.addEventListener('playing', event => {
+-        if (event.target === video && isWatch()) video.closest('#movie_player')?.classList.add('nagramix-watch-player');
+-    }, true);
+     function silenceInlineReplacement(event) {
+         if (pipOwnsPlayback() && event.target !== sessionVideo && event.target === mainVideo()) event.target.pause();
+     }
+     document.addEventListener('play', silenceInlineReplacement, true);
+     document.addEventListener('playing', silenceInlineReplacement, true);
+     window.addEventListener('online', () => state('online'));
+-    new MutationObserver(bind).observe(document.documentElement, {childList:true, subtree:true, attributes:true, attributeFilter:['disablepictureinpicture']});
++    new MutationObserver(records => {
++        if (reportedPageError) return;
++        // Player controls update their styles on every frame. Recheck visibility only around error panels.
++        if (records.some(({type, target, attributeName}) => type === 'childList' || attributeName === 'disablepictureinpicture' ||
++            (attributeName === 'class' && target.classList.contains('ytp-error-content-wrap')) ||
++            errorPanels.some(panel => panel.contains(target) || target.contains(panel)))) bind();
++    }).observe(document.documentElement, {childList:true, subtree:true, characterData:true, attributes:true,
++        attributeFilter:['hidden','aria-hidden','class','style','href','disablepictureinpicture']});
+     send({kind: 'ready'});
+     bind();
+ })();
+diff --git a/submodules/TelegramUniversalVideoContent/Sources/WebEmbedVideoContent.swift b/submodules/TelegramUniversalVideoContent/Sources/WebEmbedVideoContent.swift
+index 565ed7b0ec853e2fe4b6f8810d51aa21f055b111..b38879d6c93a114f7e6f1f41e85a5c3423e146e6 100644
+--- a/submodules/TelegramUniversalVideoContent/Sources/WebEmbedVideoContent.swift
++++ b/submodules/TelegramUniversalVideoContent/Sources/WebEmbedVideoContent.swift
+@@ -173,6 +173,8 @@ final class WebEmbedVideoContentNode: ASDisplayNode, UniversalVideoContentNode,
+         
+         super.init()
+         if let youtube = self.playerNode.impl as? YoutubeEmbedImplementation {
++            self.imageNode.backgroundColor = .black
++            self.imageNode.isUserInteractionEnabled = false
+             youtube.onPlaybackCompleted = { [weak self] in
+                 guard let self else { return }
+                 for listener in self.playbackCompletedListeners.copyItems() { listener() }
+@@ -272,10 +274,8 @@ final class WebEmbedVideoContentNode: ASDisplayNode, UniversalVideoContentNode,
+         self._status.set(self.playerNode.status)
+         self._bufferingStatus.set(.single(nil))
+         
+-        self.readyDisposable.set(self.playerNode.ready.start(next: { [weak self] ready in
+-            if ready {
+-                self?.imageNode.isHidden = true
+-            }
++        self.readyDisposable.set(combineLatest(self.playerNode.ready, self.youtubeAvailability.get()).start(next: { [weak self] ready, availability in
++            self?.imageNode.isHidden = ready && !availability.showsPoster
+         }, error: { _ in }, completed: {}))
+     }
+     
+diff --git a/submodules/TelegramUniversalVideoContent/Sources/YoutubeEmbedImplementation.swift b/submodules/TelegramUniversalVideoContent/Sources/YoutubeEmbedImplementation.swift
+index 7b2d853c98db7775ecaa20dc2c70f7a9ce1368d3..afa8637fbbdfd53517c695f93f06edbbb7d5b2f0 100644
+--- a/submodules/TelegramUniversalVideoContent/Sources/YoutubeEmbedImplementation.swift
++++ b/submodules/TelegramUniversalVideoContent/Sources/YoutubeEmbedImplementation.swift
+@@ -102,12 +102,15 @@ public enum NagramiXYoutubeAvailability: Equatable {
+     case watchInlineOnly
+     case watchPlayable
+     case unavailable
++    case signInRequired
++
++    public var requiresExternalPlayback: Bool { self == .unavailable || self == .signInRequired }
++    var showsPoster: Bool { self == .watchLoading || self.requiresExternalPlayback }
+ 
+     public var canPlayInPiP: Bool { self == .playable || self == .watchPlayable }
+     public var hasPlayableVideo: Bool { self.canPlayInPiP || self == .watchInlineOnly }
+-    public var showsWatchControls: Bool {
+-        self == .watchLoading || self == .watchInteractive || self == .watchInlineOnly || self == .watchPlayable || self == .unavailable
+-    }
++    public var isWatchPage: Bool { self != .loading && self != .playable }
++    public var showsWatchControls: Bool { self.isWatchPage && !self.hasPlayableVideo }
+ }
+ 
+ final class YoutubeEmbedImplementation: WebEmbedImplementation {
+@@ -193,15 +196,16 @@ final class YoutubeEmbedImplementation: WebEmbedImplementation {
+         DispatchQueue.main.asyncAfter(deadline: .now() + (self.usesWatchPage ? 15.0 : 8.0), execute: deadline)
+     }
+ 
+-    func startupFailed() {
++    func startupFailed(requiresSignIn: Bool = false) {
+         self.cancelStartupDeadline()
+         self.clearWatchStall()
+         if self.usesWatchPage {
++            guard !self.availability.requiresExternalPlayback else { return }
+             self.isPlaying = false
+             self.firstPosition = nil
+             self.hasAdvanced = false
+             self.started = false
+-            self.availability = .unavailable
++            self.availability = requiresSignIn ? .signInRequired : .unavailable
+             self.publishPlayback(.paused, soundEnabled: false)
+             self.issueWatchCommand("pause")
+             self.pageVisible?()
+@@ -296,11 +300,11 @@ final class YoutubeEmbedImplementation: WebEmbedImplementation {
+     func watchEvent(_ event: String, position: Double, duration: Double, revision: Int, canUsePiP: Bool) {
+         guard self.usesWatchPage, position.isFinite, duration.isFinite else { return }
+         // The official page can display an error instead of creating a media element.
+-        if event == "pageError" {
+-            if self.availability != .unavailable { self.startupFailed() }
++        if event == "pageError" || event == "signInRequired" {
++            self.startupFailed(requiresSignIn: event == "signInRequired")
+             return
+         }
+-        guard self.availability != .unavailable else { return }
++        guard !self.availability.requiresExternalPlayback else { return }
+         if event == "detached" {
+             self.rememberWatchPosition()
+             self.clearWatchStall()
+@@ -321,7 +325,8 @@ final class YoutubeEmbedImplementation: WebEmbedImplementation {
+             self.pageVisible?()
+             self.hasAdvanced = false
+             self.firstPosition = nil
+-            self.availability = .watchInteractive
++            // A watch page can attach an empty video before displaying its sign-in panel.
++            self.availability = self.isPlaying ? .watchLoading : .watchInteractive
+             self.watchForFirstFrame()
+             if let seek = self.pendingSeek {
+                 self.pendingSeek = nil
+@@ -491,7 +496,7 @@ final class YoutubeEmbedImplementation: WebEmbedImplementation {
+     func play() {
+         self.isPlaying = true
+         if self.usesWatchPage {
+-            if self.availability == .unavailable { self.isPlaying = false; return }
++            if self.availability.requiresExternalPlayback { self.isPlaying = false; return }
+             self.watchForFirstFrame()
+             self.issueWatchCommand("play")
+             return
+@@ -520,7 +525,8 @@ final class YoutubeEmbedImplementation: WebEmbedImplementation {
+         self.cancelStartupDeadline()
+         if self.usesWatchPage {
+             self.issueWatchCommand("pause")
+-            self.publishPlayback(.paused, soundEnabled: self.availability != .unavailable)
++            if self.watchReady && self.availability == .watchLoading { self.availability = .watchInteractive }
++            self.publishPlayback(.paused, soundEnabled: !self.availability.requiresExternalPlayback)
+             return
+         }
+         if !self.ready { self.publishPlayback(.paused) }

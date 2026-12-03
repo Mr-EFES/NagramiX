@@ -24,7 +24,7 @@ const old = video; video = new Video(); page.replace(video);
 assert.equal(events.at(-1).event, 'ready');
 const count = events.length; old.dispatchEvent(new Event('error')); assert.equal(events.length, count);
 transport('pause', 3); video.paused = false; video.dispatchEvent(new Event('playing')); assert.equal(video.paused, true);
-const errorPanel = {textContent: 'Unavailable', getClientRects: () => []};
+const errorPanel = {textContent: 'Unavailable', getClientRects: () => [], closest: () => null, querySelectorAll: () => []};
 page.setErrorPanel(errorPanel); observe(); assert.notEqual(events.at(-1).event, 'pageError');
 errorPanel.getClientRects = () => [{}];
 observe(); observe(); assert.equal(events.filter(e => e.event === 'pageError').length, 1);
