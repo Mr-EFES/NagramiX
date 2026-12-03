@@ -116,10 +116,10 @@ final class GalleryHeaderBinding {
             bar.trailingButtonsInset = CGFloat(island)
             // Reuse the same visible header while the bar adds/removes actions and the device rotates.
             for right in [44, 88, 168, 240, 300, 44] {
-                for length: CGFloat in [0, 55, 360] {
-                    title.titleString = length == 55 ? nil : "3 из 20"
+                for length: CGFloat in [0, 18, 55, 360] {
+                    title.titleString = length == 18 || length == 55 ? nil : "3 из 20"
                     title.authorNameNode.textWidth = length
-                    title.dateNode.textWidth = 66
+                    title.dateNode.textWidth = length == 18 ? 77 : 66
                     title.title.textWidth = 180
                     let row = NavigationBarComponent.View(primaryLeftButtonsWidth: 44, primaryRightButtonsWidth: CGFloat(right))
                     bar.layoutTitleView(layout: layout, rowView: row, /* WINDOW_CONTROLS */ contentVerticalOrigin: 36, transition: .immediate)

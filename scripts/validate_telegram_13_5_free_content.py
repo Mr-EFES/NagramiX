@@ -1,13 +1,37 @@
 """Exercise the restored 1.0.7 privacy switch against the Telegram 13.5 port."""
 import os
 import re
+import subprocess
 from pathlib import Path
 
 from validate_free_content import run_swift
-from validate_local_copy_delivery import execute
+from validate_local_copy_delivery import execute, run
 from validate_quick_format import block
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def check_story_imports(source, swiftc, work):
+    story = source / 'submodules/TelegramUI/Components/Stories/StoryContainerScreen'
+    assert '"//submodules/NagramiXMediaSettings:NagramiXMediaSettings"' in (story / 'BUILD').read_text()
+    expressions = {
+        'StoryItemContentComponent.swift': r'captureProtected: (NagramiXPrivacySettings[^\n]+),',
+        'StoryItemSetContainerComponent.swift': r'forName: (NagramiXPrivacySettings\.changedNotification),',
+    }
+    for name, pattern in expressions.items():
+        text = (story / 'Sources' / name).read_text()
+        imports = '\n'.join(line for line in text.splitlines() if line in ('import Foundation', 'import NagramiXMediaSettings'))
+        expression = re.search(pattern, text).group(1).replace('component.item.isForwardingDisabled', 'true')
+        probe = work / name
+        probe.write_text(imports + '\nfunc checkStoryPrivacyImport() { let _ = ' + expression + ' }\n')
+        command = [swiftc, '-typecheck', '-warnings-as-errors', '-I', work / 'modules',
+                   '-module-cache-path', work / 'cache', probe]
+        for flags in ([], ['-O']):
+            run([*command, *flags])
+        probe.write_text(probe.read_text().replace('import NagramiXMediaSettings\n', ''))
+        rejected = subprocess.run(list(map(str, command)), capture_output=True, text=True)
+        assert rejected.returncode != 0 and "cannot find 'NagramiXPrivacySettings' in scope" in rejected.stderr, name
+        print(name, 'direct module import checked, original compiler error reproduced', flush=True)
 
 
 def check_free_content(source, swiftc, work):
@@ -57,3 +81,4 @@ def check_free_content(source, swiftc, work):
     rule_matching = 'extension RestrictionRule {\n' + block(peer_utils, 'func appliesTo(platform:') + '\n}'
     for result in run_swift(source, swiftc, work, extra_source=rule_matching):
         print(result, flush=True)
+    check_story_imports(source, swiftc, work)

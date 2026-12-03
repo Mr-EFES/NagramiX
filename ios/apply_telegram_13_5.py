@@ -97,7 +97,7 @@ def apply(source):
         git('update-index', '-z', '--index-info', data=entries, env=env)
         git('apply', '--cached', '--whitespace=nowarn', str(PORT / 'ordinary-read-mode.patch'),
             str(PORT / 'original-video-send.patch'), str(PORT / 'story-download.patch'),
-            str(PORT / 'free-content-restoration.patch'), env=env)
+            str(PORT / 'free-content-restoration.patch'), str(PORT / 'sdk-story-privacy-imports.patch'), env=env)
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to
