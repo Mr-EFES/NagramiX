@@ -11,6 +11,7 @@ import tempfile
 from validate_original_video_delivery import check_delivery
 from validate_quick_format import block
 from validate_local_copy_delivery import execute
+from validate_telegram_13_5_free_content import check_free_content
 
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE_FILES = (
@@ -43,10 +44,24 @@ NATIVE_PLAYERS = (
 
 
 def capture_checks(source):
-    statements = re.findall(r'(?m)^\s*(.*(?:setLayerDisableScreenshots\(|\.preventsCapture\s*=|\.captureProtected\s*=).*)$', source)
+    statements = re.findall(r'(?m)^\s*(.*(?:setLayerDisableScreenshots\(|nagramiXSetLayerDisableScreenshots\(|nagramiXSetVideoCaptureProtection\(|\.preventsCapture\s*=|\.captureProtected\s*=).*)$', source)
     arguments = re.findall(r'\bcaptureProtected:\s*([\w.]+)(?=[,)])', source)
     conditions = re.findall(r'(?m)^\s*(if .*\bcaptureProtected\b.*)\s*\{', source)
     return statements, arguments, conditions
+
+
+def expected_capture_source(native, path):
+    plan = json.loads((ROOT / 'ios/screenshot_bypass_patches.json').read_text())
+    for changed, before, after, count in plan['patches']:
+        if changed == path:
+            native = native.replace(before, after, count)
+    if path.endswith('/HLSVideoNativeContentNode.swift'):
+        native = native.replace('setLayerDisableScreenshots(self.imageNode.layer, true)',
+            'nagramiXSetLayerDisableScreenshots(self.imageNode.layer, true, allowsBypass: nagramiXAllowsScreenshotBypass)')
+    if path.endswith('/ChatImageGalleryItem.swift'):
+        native = native.replace('message.nagramiXAllowsScreenshotBypass && !isSecret',
+            'message.nagramiXAllowsScreenshotBypass')
+    return native
 
 
 def check_original_videos(source, swiftc, work):
@@ -88,7 +103,8 @@ def check_story_download(source, swiftc, work):
     settings = (source / 'submodules/SettingsUI/Sources/NagramiXSettingsController.swift').read_text()
     assert 'NagramiXStoryDownloadSettings.setEnabled(value)' in settings
     gate = block(view, 'private var nagramiXCanDownloadStory:')
-    assert 'NagramiXStoryDownloadSettings.enabled' in gate and 'guard !item.isForwardingDisabled' in gate
+    assert 'NagramiXStoryDownloadSettings.enabled' in gate and 'isForwardingDisabled' not in gate
+    assert '} else if !component.slice.item.storyItem.isForwardingDisabled || self.nagramiXCanDownloadStory {' in view
     assert 'if self.nagramiXCanDownloadStory {' in view and '#selector(self.nagramiXDownloadStoryPressed)' in view
     assert 'if self.nagramiXCanDownloadStory {\n                self.nagramiXDownloadStoryPressed()' in block(view, 'private func requestSave()')
     assert 'self.updateIsProgressPaused()' in block(view, 'private var nagramiXStorySaveActive = false')
@@ -123,7 +139,20 @@ def validate(source, swiftc):
         candidate = (source / path).read_bytes()
         if path in NATIVE_METHODS:
             method = NATIVE_METHODS[path]
-            assert block(candidate.decode(), method) == block(native.decode(), method), path
+            expected = block(native.decode(), method)
+            if path == ENGINE:
+                expected = expected.replace('return _internal_addSecretChatMessageScreenshot',
+                    'if NagramiXPrivacySettings.current.bypassScreenshots { return .complete() }\n            return _internal_addSecretChatMessageScreenshot')
+            elif path == CHAT:
+                expected = expected.replace('                        let _ = strongSelf.context.engine.messages.addSecretChatMessageScreenshot',
+                    '                        if !nagramiXShouldNotifyScreenCapture() { return true }\n                        let _ = strongSelf.context.engine.messages.addSecretChatMessageScreenshot')
+                expected = expected.replace('                    let _ = (self.context.sharedContext.mediaManager.globalMediaPlayerState',
+                    '                    guard nagramiXShouldNotifyScreenCapture() else { return true }\n                    let _ = (self.context.sharedContext.mediaManager.globalMediaPlayerState')
+            assert block(candidate.decode(), method) == expected, path
+        elif path.endswith('/SecretMediaPreviewController.swift'):
+            expected = native.decode().replace('if let strongSelf = self, strongSelf.traceVisibility() {',
+                'if let strongSelf = self, strongSelf.traceVisibility(), nagramiXShouldNotifyScreenCapture() {')
+            assert candidate.decode() == expected, path
         else:
             assert candidate == native, path
 
@@ -138,7 +167,7 @@ def validate(source, swiftc):
             assert '!item.isSecret, !item.peerIsCopyProtected' in eligibility
             assert '!nagramiXCanProcessOrdinaryMessage(message)' in eligibility
             assert 'nagramiXCanOfferPictureInPicture(self.item)' in block(candidate, 'private var hasPictureInPicture:')
-        assert checks == capture_checks(native), path
+        assert checks == capture_checks(expected_capture_source(native, path)), (path, checks, capture_checks(expected_capture_source(native, path)))
 
     settings = source / 'submodules/NagramiXMediaSettings/Sources'
     suite = ROOT / 'scripts/tests/NagramiXNativeCaptureSettings.swift'
@@ -152,7 +181,8 @@ def validate(source, swiftc):
             print(result['mode'], result['output'])
         check_original_videos(source, swiftc, Path(tmp))
         check_story_download(source, swiftc, Path(tmp))
-    print('Verified the native view-once viewer, screenshot reporting and playback capture protection')
+        check_free_content(source, swiftc, Path(tmp))
+    print('Verified story downloads, Free Content ON/OFF and capture policies')
 
 
 if __name__ == '__main__':

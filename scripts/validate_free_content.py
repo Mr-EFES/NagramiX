@@ -193,7 +193,7 @@ def runtime_source(source, old_peer=False, old_message=False):
     ])
 
 
-def run_swift(source, swiftc, temp):
+def run_swift(source, swiftc, temp, extra_source=''):
     runs = []
     modules = temp / 'modules'
     modules.mkdir()
@@ -213,7 +213,7 @@ def run_swift(source, swiftc, temp):
     runs.append('module-interface: actual privacy module and Core accessor compile with explicit imports')
     for label, old_peer, old_message in [('current', False, False), ('old-peer', True, False), ('old-message', False, True)]:
         source_path = temp / (label + '.swift')
-        source_path.write_text(runtime_source(source, old_peer, old_message))
+        source_path.write_text(runtime_source(source, old_peer, old_message) + '\n' + extra_source)
         for optimized in (False, True):
             binary = temp / (label + ('-O' if optimized else '-debug'))
             command = [str(swiftc), '-parse-as-library', '-warnings-as-errors', '-module-cache-path', str(temp / 'cache')]

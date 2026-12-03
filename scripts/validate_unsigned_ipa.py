@@ -428,9 +428,11 @@ def expected_nagramix_catalogs(version: str | None = None, *, source_commit: str
                 for code, value in translations.items():
                     require(key not in catalogs[code] and value.strip(), 'Некорректная строка: ' + key)
                     catalogs[code][key] = value
+        retired_settings = RETIRED_135_SETTINGS if source_commit is None else set(json.loads(
+            source_file(source_commit, 'ios/upstream_13_5/retired-settings.json')))
         for code, values in catalogs.items():
-            require(RETIRED_135_SETTINGS <= values.keys(), 'Неверный исходный каталог Telegram 13.5: ' + code)
-            for key in RETIRED_135_SETTINGS:
+            require(retired_settings <= values.keys(), 'Неверный исходный каталог Telegram 13.5: ' + code)
+            for key in retired_settings:
                 del values[key]
     return catalogs
 

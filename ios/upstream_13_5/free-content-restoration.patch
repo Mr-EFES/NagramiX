@@ -1,0 +1,785 @@
+diff --git a/submodules/Display/Source/NagramiXCaptureProtection.swift b/submodules/Display/Source/NagramiXCaptureProtection.swift
+new file mode 100644
+--- /dev/null
++++ b/submodules/Display/Source/NagramiXCaptureProtection.swift
+@@ -0,0 +1,68 @@
++import Foundation
++import UIKit
++import AVFoundation
++import UIKitRuntimeUtils
++import NagramiXMediaSettings
++
++// Only explicitly opted-in chat/media layers use this adapter. Other secure
++// UI and paid previews keep their native protection.
++private final class NagramiXCaptureProtectionRegistry {
++    static let shared = NagramiXCaptureProtectionRegistry()
++
++    private struct Entry {
++        weak var layer: CALayer?
++        let required: Bool
++        let allowsBypass: Bool
++        let video: Bool
++    }
++    private var entries: [ObjectIdentifier: Entry] = [:]
++    private var registrations = 0
++    private var bypass = NagramiXPrivacySettings.current.bypassScreenshots
++    private var observer: NSObjectProtocol?
++
++    private init() {
++        self.observer = NotificationCenter.default.addObserver(forName: NagramiXPrivacySettings.changedNotification, object: nil, queue: .main) { [weak self] _ in
++            guard let self else { return }
++            let bypass = NagramiXPrivacySettings.current.bypassScreenshots
++            guard bypass != self.bypass else { return }
++            self.bypass = bypass
++            self.entries = self.entries.filter { $0.value.layer != nil }
++            for entry in self.entries.values { self.apply(entry) }
++        }
++    }
++
++    deinit {
++        if let observer = self.observer { NotificationCenter.default.removeObserver(observer) }
++    }
++
++    func update(_ layer: CALayer, required: Bool, allowsBypass: Bool, video: Bool) {
++        assert(Thread.isMainThread)
++        self.registrations &+= 1
++        if self.registrations % 64 == 0 {
++            self.entries = self.entries.filter { $0.value.layer != nil }
++        }
++        let entry = Entry(layer: layer, required: required, allowsBypass: allowsBypass, video: video)
++        self.entries[ObjectIdentifier(layer)] = entry
++        self.apply(entry)
++    }
++
++    private func apply(_ entry: Entry) {
++        guard let layer = entry.layer else { return }
++        let required = NagramiXPrivacySettings.current.requiresScreenshotProtection(entry.required, allowsBypass: entry.allowsBypass)
++        if entry.video {
++            if #available(iOS 13.0, *), let layer = layer as? AVSampleBufferDisplayLayer {
++                layer.preventsCapture = required
++            }
++        } else {
++            setLayerDisableScreenshots(layer, required)
++        }
++    }
++}
++
++public func nagramiXSetLayerDisableScreenshots(_ layer: CALayer, _ required: Bool, allowsBypass: Bool = true) {
++    NagramiXCaptureProtectionRegistry.shared.update(layer, required: required, allowsBypass: allowsBypass, video: false)
++}
++
++public func nagramiXSetVideoCaptureProtection(_ layer: AVSampleBufferDisplayLayer, _ required: Bool, allowsBypass: Bool) {
++    NagramiXCaptureProtectionRegistry.shared.update(layer, required: required, allowsBypass: allowsBypass, video: true)
++}
+diff --git a/submodules/Display/Source/TransformImageNode.swift b/submodules/Display/Source/TransformImageNode.swift
+--- a/submodules/Display/Source/TransformImageNode.swift
++++ b/submodules/Display/Source/TransformImageNode.swift
+@@ -30,9 +30,17 @@
+     private var overlayNode: ASDisplayNode?
+ 
++    public var nagramiXAllowsScreenshotBypass: Bool = false {
++        didSet {
++            if self.nagramiXAllowsScreenshotBypass != oldValue && self.isNodeLoaded {
++                nagramiXSetLayerDisableScreenshots(self.layer, self.captureProtected, allowsBypass: self.nagramiXAllowsScreenshotBypass)
++            }
++        }
++    }
++
+     public var captureProtected: Bool = false {
+         didSet {
+             if self.captureProtected != oldValue {
+                 if self.isNodeLoaded {
+-                    setLayerDisableScreenshots(self.layer, self.captureProtected)
++                    nagramiXSetLayerDisableScreenshots(self.layer, self.captureProtected, allowsBypass: self.nagramiXAllowsScreenshotBypass)
+                 }
+             }
+@@ -59,5 +67,5 @@
+         }
+         if self.captureProtected {
+-            setLayerDisableScreenshots(self.layer, self.captureProtected)
++            nagramiXSetLayerDisableScreenshots(self.layer, self.captureProtected, allowsBypass: self.nagramiXAllowsScreenshotBypass)
+         }
+     }
+@@ -129,5 +137,5 @@
+                         /*let tempLayer = CALayer()
+                         if strongSelf.captureProtected {
+-                            setLayerDisableScreenshots(tempLayer, strongSelf.captureProtected)
++                            nagramiXSetLayerDisableScreenshots(tempLayer, strongSelf.captureProtected, allowsBypass: strongSelf.nagramiXAllowsScreenshotBypass)
+                         }
+                         tempLayer.frame = strongSelf.bounds
+@@ -288,8 +296,16 @@
+     }
+ 
++    public var nagramiXAllowsScreenshotBypass: Bool = false {
++        didSet {
++            if self.nagramiXAllowsScreenshotBypass != oldValue {
++                nagramiXSetLayerDisableScreenshots(self.layer, self.captureProtected, allowsBypass: self.nagramiXAllowsScreenshotBypass)
++            }
++        }
++    }
++
+     public var captureProtected: Bool = false {
+         didSet {
+             if self.captureProtected != oldValue {
+-                setLayerDisableScreenshots(self.layer, self.captureProtected)
++                nagramiXSetLayerDisableScreenshots(self.layer, self.captureProtected, allowsBypass: self.nagramiXAllowsScreenshotBypass)
+             }
+         }
+@@ -354,5 +370,5 @@
+                         let tempLayer = CALayer()
+                         if strongSelf.captureProtected {
+-                            setLayerDisableScreenshots(tempLayer, strongSelf.captureProtected)
++                            nagramiXSetLayerDisableScreenshots(tempLayer, strongSelf.captureProtected, allowsBypass: strongSelf.nagramiXAllowsScreenshotBypass)
+                         }
+                         tempLayer.frame = strongSelf.bounds
+diff --git a/submodules/GalleryUI/Sources/GalleryController.swift b/submodules/GalleryUI/Sources/GalleryController.swift
+--- a/submodules/GalleryUI/Sources/GalleryController.swift
++++ b/submodules/GalleryUI/Sources/GalleryController.swift
+@@ -314,5 +314,5 @@
+             }
+             
+-            let content = NativeVideoContent(id: .message(message.stableId, file.fileId), userLocation: .peer(message.id.peerId), fileReference: .message(message: MessageReference(message), media: file), imageReference: mediaImage.flatMap({ ImageMediaReference.message(message: MessageReference(message), media: $0) }), streamVideo: .conservative, loopVideo: loopVideos, tempFilePath: tempFilePath, captureProtected: captureProtected, storeAfterDownload: generateStoreAfterDownload?(message, file))
++            let content = NativeVideoContent(id: .message(message.stableId, file.fileId), userLocation: .peer(message.id.peerId), fileReference: .message(message: MessageReference(message), media: file), imageReference: mediaImage.flatMap({ ImageMediaReference.message(message: MessageReference(message), media: $0) }), streamVideo: .conservative, loopVideo: loopVideos, tempFilePath: tempFilePath, captureProtected: captureProtected, nagramiXAllowsScreenshotBypass: message.nagramiXAllowsScreenshotBypass, storeAfterDownload: generateStoreAfterDownload?(message, file))
+             
+             var (text, entities) = galleryMessageCaptionText(message, mediaSubject: entry.mediaSubject)
+@@ -366,5 +366,5 @@
+             let captureProtected = message.isCopyProtected() || message.containsSecretMedia || message.minAutoremoveOrClearTimeout == viewOnceTimeout || message.paidContent != nil || peerIsCopyProtected
+             if file.isAnimated {
+-                content = NativeVideoContent(id: .message(message.stableId, file.fileId), userLocation: .peer(message.id.peerId), fileReference: .message(message: MessageReference(message), media: file), imageReference: mediaImage.flatMap({ ImageMediaReference.message(message: MessageReference(message), media: $0) }), loopVideo: true, enableSound: false, tempFilePath: tempFilePath, captureProtected: captureProtected, storeAfterDownload: generateStoreAfterDownload?(message, file))
++                content = NativeVideoContent(id: .message(message.stableId, file.fileId), userLocation: .peer(message.id.peerId), fileReference: .message(message: MessageReference(message), media: file), imageReference: mediaImage.flatMap({ ImageMediaReference.message(message: MessageReference(message), media: $0) }), loopVideo: true, enableSound: false, tempFilePath: tempFilePath, captureProtected: captureProtected, nagramiXAllowsScreenshotBypass: message.nagramiXAllowsScreenshotBypass, storeAfterDownload: generateStoreAfterDownload?(message, file))
+             } else {
+                 if true || (file.mimeType == "video/mpeg4" || file.mimeType == "video/mov" || file.mimeType == "video/mp4") {
+@@ -394,7 +394,7 @@
+                             }
+                         }
+-                        content = HLSVideoContent(id: .message(message.stableId, file.fileId), userLocation: .peer(message.id.peerId), fileReference: .message(message: MessageReference(message), media: file), streamVideo: streamVideos, loopVideo: loopVideos, autoFetchFullSizeThumbnail: true, captureProtected: captureProtected, codecConfiguration: HLSCodecConfiguration(context: context), startTimestamp: startTimestamp)
++                        content = HLSVideoContent(id: .message(message.stableId, file.fileId), userLocation: .peer(message.id.peerId), fileReference: .message(message: MessageReference(message), media: file), streamVideo: streamVideos, loopVideo: loopVideos, autoFetchFullSizeThumbnail: true, captureProtected: captureProtected, nagramiXAllowsScreenshotBypass: message.nagramiXAllowsScreenshotBypass, codecConfiguration: HLSCodecConfiguration(context: context), startTimestamp: startTimestamp)
+                     } else {
+-                        content = NativeVideoContent(id: .message(message.stableId, file.fileId), userLocation: .peer(message.id.peerId), fileReference: .message(message: MessageReference(message), media: file), imageReference: mediaImage.flatMap({ ImageMediaReference.message(message: MessageReference(message), media: $0) }), streamVideo: .conservative, loopVideo: loopVideos, tempFilePath: tempFilePath, captureProtected: captureProtected, storeAfterDownload: generateStoreAfterDownload?(message, file))
++                        content = NativeVideoContent(id: .message(message.stableId, file.fileId), userLocation: .peer(message.id.peerId), fileReference: .message(message: MessageReference(message), media: file), imageReference: mediaImage.flatMap({ ImageMediaReference.message(message: MessageReference(message), media: $0) }), streamVideo: .conservative, loopVideo: loopVideos, tempFilePath: tempFilePath, captureProtected: captureProtected, nagramiXAllowsScreenshotBypass: message.nagramiXAllowsScreenshotBypass, storeAfterDownload: generateStoreAfterDownload?(message, file))
+                     }
+                 } else {
+@@ -505,5 +505,5 @@
+         switch websiteType(of: webpageContent.websiteName) {
+         case .instagram where webpageContent.file != nil && webpageContent.image != nil && webpageContent.file!.isVideo:
+-            content = NativeVideoContent(id: .message(message.stableId, webpageContent.file?.id ?? webpage.webpageId), userLocation: .peer(message.id.peerId), fileReference: .message(message: MessageReference(message), media: webpageContent.file!), imageReference: webpageContent.image.flatMap({ ImageMediaReference.message(message: MessageReference(message), media: $0) }), streamVideo: .conservative, enableSound: true, captureProtected: message.isCopyProtected() || message.containsSecretMedia || peerIsCopyProtected, storeAfterDownload: nil)
++            content = NativeVideoContent(id: .message(message.stableId, webpageContent.file?.id ?? webpage.webpageId), userLocation: .peer(message.id.peerId), fileReference: .message(message: MessageReference(message), media: webpageContent.file!), imageReference: webpageContent.image.flatMap({ ImageMediaReference.message(message: MessageReference(message), media: $0) }), streamVideo: .conservative, enableSound: true, captureProtected: message.isCopyProtected() || message.containsSecretMedia || peerIsCopyProtected, nagramiXAllowsScreenshotBypass: message.nagramiXAllowsScreenshotBypass, storeAfterDownload: nil)
+         default:
+             let isYouTube: Bool
+@@ -515,5 +515,5 @@
+             if let file = webpageContent.file, file.isVideo,
+                isYouTube || (webpageContent.embedUrl != nil && webpageContent.image != nil) {
+-                content = NativeVideoContent(id: .message(message.stableId, file.fileId), userLocation: .peer(message.id.peerId), fileReference: .message(message: MessageReference(message), media: file), imageReference: mediaImage.flatMap({ ImageMediaReference.message(message: MessageReference(message), media: $0) }), streamVideo: .conservative, loopVideo: loopVideos, tempFilePath: tempFilePath, captureProtected: message.isCopyProtected() || message.containsSecretMedia || peerIsCopyProtected, storeAfterDownload: generateStoreAfterDownload?(message, file))
++                content = NativeVideoContent(id: .message(message.stableId, file.fileId), userLocation: .peer(message.id.peerId), fileReference: .message(message: MessageReference(message), media: file), imageReference: mediaImage.flatMap({ ImageMediaReference.message(message: MessageReference(message), media: $0) }), streamVideo: .conservative, loopVideo: loopVideos, tempFilePath: tempFilePath, captureProtected: message.isCopyProtected() || message.containsSecretMedia || peerIsCopyProtected, nagramiXAllowsScreenshotBypass: message.nagramiXAllowsScreenshotBypass, storeAfterDownload: generateStoreAfterDownload?(message, file))
+             } else if let embedUrl = webpageContent.embedUrl, let image = webpageContent.image, URL(string: embedUrl)?.pathExtension == "mp4" {
+                 content = SystemVideoContent(userLocation: .peer(message.id.peerId), url: embedUrl, imageReference: .webPage(webPage: WebpageReference(webpage), media: image), dimensions: webpageContent.embedSize?.cgSize ?? CGSize(width: 640.0, height: 640.0), duration: webpageContent.duration.flatMap(Double.init) ?? 0.0)
+diff --git a/submodules/GalleryUI/Sources/Items/ChatImageGalleryItem.swift b/submodules/GalleryUI/Sources/Items/ChatImageGalleryItem.swift
+--- a/submodules/GalleryUI/Sources/Items/ChatImageGalleryItem.swift
++++ b/submodules/GalleryUI/Sources/Items/ChatImageGalleryItem.swift
+@@ -465,4 +465,5 @@
+         self.peerIsCopyProtected = peerIsCopyProtected
+         self.isSecret = isSecret
++        self.imageNode.nagramiXAllowsScreenshotBypass = message.nagramiXAllowsScreenshotBypass
+         self.imageNode.captureProtected = message.id.peerId.namespace == Namespaces.Peer.SecretChat || message.isCopyProtected() || peerIsCopyProtected || isSecret || message.paidContent != nil
+         self.updateFooter(animated: false)
+diff --git a/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift b/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift
+--- a/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift
++++ b/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift
+@@ -386,4 +386,7 @@
+         super.init()
+         self.isUserInteractionEnabled = false
++        if case let .message(message, _) = item.contentInfo {
++            self.imageNode.nagramiXAllowsScreenshotBypass = message.nagramiXAllowsScreenshotBypass
++        }
+         self.imageNode.captureProtected = item.isSecret || item.peerIsCopyProtected
+         self.addSubnode(self.imageNode)
+diff --git a/submodules/GalleryUI/Sources/NagramiXGallerySavePolicy.swift b/submodules/GalleryUI/Sources/NagramiXGallerySavePolicy.swift
+--- a/submodules/GalleryUI/Sources/NagramiXGallerySavePolicy.swift
++++ b/submodules/GalleryUI/Sources/NagramiXGallerySavePolicy.swift
+@@ -1,6 +1,7 @@
+ import TelegramCore
++import NagramiXMediaSettings
+ 
+ func nagramiXCanSaveGalleryMedia(_ message: EngineRawMessage, peerIsCopyProtected: Bool) -> Bool {
+-    return !peerIsCopyProtected && !message.isCopyProtected() && message.paidContent == nil
+-        && nagramiXCanProcessOrdinaryMessage(message)
++    guard message.paidContent == nil, !message.id.peerId.isVerificationCodes else { return false }
++    return (!peerIsCopyProtected && !message.isCopyProtected()) || NagramiXPrivacySettings.current.allowsFreeContent
+ }
+diff --git a/submodules/GalleryUI/Sources/SecretMediaPreviewController.swift b/submodules/GalleryUI/Sources/SecretMediaPreviewController.swift
+--- a/submodules/GalleryUI/Sources/SecretMediaPreviewController.swift
++++ b/submodules/GalleryUI/Sources/SecretMediaPreviewController.swift
+@@ -422,5 +422,5 @@
+             self.screenCaptureEventsDisposable = (screenCaptureEvents()
+             |> deliverOnMainQueue).start(next: { [weak self] _ in
+-                if let strongSelf = self, strongSelf.traceVisibility() {
++                if let strongSelf = self, strongSelf.traceVisibility(), nagramiXShouldNotifyScreenCapture() {
+                     if strongSelf.messageId.peerId.namespace == Namespaces.Peer.CloudUser {
+                         let _ = enqueueMessages(account: strongSelf.context.account, peerId: strongSelf.messageId.peerId, messages: [.message(text: "", attributes: [], inlineStickers: [:], mediaReference: .standalone(media: TelegramMediaAction(action: TelegramMediaActionType.historyScreenshot)), threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])]).start()
+diff --git a/submodules/MediaPlayer/Sources/MediaPlayerNode.swift b/submodules/MediaPlayer/Sources/MediaPlayerNode.swift
+--- a/submodules/MediaPlayer/Sources/MediaPlayerNode.swift
++++ b/submodules/MediaPlayer/Sources/MediaPlayerNode.swift
+@@ -362,5 +362,5 @@
+     }
+     
+-    public init(backgroundThread: Bool = false, captureProtected: Bool = false) {
++    public init(backgroundThread: Bool = false, captureProtected: Bool = false, nagramiXAllowsScreenshotBypass: Bool = false) {
+         self.videoNode = MediaPlayerNodeDisplayNode()
+         
+@@ -400,5 +400,5 @@
+                     strongSelf.videoLayer = videoLayer
+                     if #available(iOS 13.0, *) {
+-                        videoLayer.preventsCapture = captureProtected
++                        nagramiXSetVideoCaptureProtection(videoLayer, captureProtected, allowsBypass: nagramiXAllowsScreenshotBypass)
+                     }
+                     strongSelf.updateLayout()
+diff --git a/submodules/NagramiXMediaSettings/Sources/NagramiXPrivacySettings.swift b/submodules/NagramiXMediaSettings/Sources/NagramiXPrivacySettings.swift
+--- a/submodules/NagramiXMediaSettings/Sources/NagramiXPrivacySettings.swift
++++ b/submodules/NagramiXMediaSettings/Sources/NagramiXPrivacySettings.swift
+@@ -3,5 +3,5 @@
+ public struct NagramiXPrivacySettings: Equatable {
+     public enum Option: String, CaseIterable {
+-        case storyReads, online, typing, readOnAction
++        case storyReads, online, typing, readOnAction, screenshotBypass
+     }
+ 
+@@ -30,4 +30,13 @@
+     public var automaticOffline: Bool { self.hidesOnline }
+     public var readsOnAction: Bool { self[.readOnAction] }
++    // One persisted switch controls content visibility and eligible capture/export.
++    // Keep screenshotBypass as its storage key and compatibility API.
++    public var allowsFreeContent: Bool { self[.screenshotBypass] }
++    public var bypassScreenshots: Bool { self.allowsFreeContent }
++
++    public func requiresScreenshotProtection(_ required: Bool, allowsBypass: Bool) -> Bool {
++        return required && !(allowsBypass && self.bypassScreenshots)
++    }
++
+     public enum PresenceDirective: Equatable { case online, offline, unchanged }
+     public func presenceDirective(requestedOnline: Bool, forceOffline: Bool) -> PresenceDirective {
+@@ -70,4 +79,5 @@
+         var settings = Self(readMode: mode)
+         for option in Option.allCases { settings[option] = active(option.rawValue) }
++        settings[.screenshotBypass] = false
+         settings[.online] = active("online") || active("automaticOffline")
+         settings[.storyReads] = settings[.storyReads] || (defaults.object(forKey: "nagramix.stories.anonymousViewing") as? Bool ?? false)
+diff --git a/submodules/PlatformRestrictionMatching/Sources/PlatformRestrictionMatching.swift b/submodules/PlatformRestrictionMatching/Sources/PlatformRestrictionMatching.swift
+--- a/submodules/PlatformRestrictionMatching/Sources/PlatformRestrictionMatching.swift
++++ b/submodules/PlatformRestrictionMatching/Sources/PlatformRestrictionMatching.swift
+@@ -19,4 +19,5 @@
+ public extension RestrictedContentMessageAttribute {
+     func platformText(platform: String, contentSettings: ContentSettings) -> String? {
++        if contentSettings.nagramiXAllowsFreeContent { return nil }
+         for rule in self.rules {
+             if rule.reason == "sensitive" {
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsController.swift b/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
+@@ -439,4 +439,5 @@
+             case .typing: return 151
+             case .readOnAction: return 153
++            case .screenshotBypass: return 154
+             }
+         case .readLocally: return 148
+@@ -575,4 +576,5 @@
+                 case .typing: return 495
+                 case .readOnAction: return 497
++                case .screenshotBypass: return 498
+                 }
+             case .originalVideos: return 116
+@@ -1313,4 +1315,5 @@
+         .privacyToggle(.typing, privacy[.typing]),
+         .privacyToggle(.readOnAction, privacy[.readOnAction]),
++        .privacyToggle(.screenshotBypass, privacy[.screenshotBypass]),
+         .callsHeader, .confirmOutgoingCalls(settings.confirmOutgoingCalls),
+         .skipCallRating(settings.skipCallRating),
+diff --git a/submodules/TelegramCore/Sources/Settings/ContentSettings.swift b/submodules/TelegramCore/Sources/Settings/ContentSettings.swift
+--- a/submodules/TelegramCore/Sources/Settings/ContentSettings.swift
++++ b/submodules/TelegramCore/Sources/Settings/ContentSettings.swift
+@@ -3,8 +3,12 @@
+ internal import TelegramApi
+ import SwiftSignalKit
++import NagramiXMediaSettings
+ 
+ public struct ContentSettings: Equatable {
+     public static var `default` = ContentSettings(ignoreContentRestrictionReasons: [], addContentRestrictionReasons: [])
+     
++    /// Read the shared switch at the point of use, including cached settings.
++    public var nagramiXAllowsFreeContent: Bool { NagramiXPrivacySettings.current.allowsFreeContent }
++
+     public var ignoreContentRestrictionReasons: Set<String>
+     public var addContentRestrictionReasons: [String]
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift
+@@ -1,3 +1,4 @@
+ import Foundation
++import NagramiXMediaSettings
+ import MtProtoKit
+ import SwiftSignalKit
+@@ -384,4 +385,5 @@
+ 
+         public func addSecretChatMessageScreenshot(peerId: PeerId) -> Signal<Never, NoError> {
++            if NagramiXPrivacySettings.current.bypassScreenshots { return .complete() }
+             return _internal_addSecretChatMessageScreenshot(account: self.account, peerId: peerId)
+             |> ignoreValues
+diff --git a/submodules/TelegramCore/Sources/Utils/NagramiXCaptureProtectionPolicy.swift b/submodules/TelegramCore/Sources/Utils/NagramiXCaptureProtectionPolicy.swift
+new file mode 100644
+--- /dev/null
++++ b/submodules/TelegramCore/Sources/Utils/NagramiXCaptureProtectionPolicy.swift
+@@ -0,0 +1,15 @@
++import Foundation
++import Postbox
++import NagramiXMediaSettings
++
++// Used at the capture-event producer before any local enqueue or server RPC.
++public func nagramiXShouldNotifyScreenCapture() -> Bool {
++    return !NagramiXPrivacySettings.current.bypassScreenshots
++}
++
++public extension Message {
++    var nagramiXAllowsScreenshotBypass: Bool {
++        return self.paidContent == nil
++            && !self.id.peerId.isVerificationCodes
++    }
++}
+diff --git a/submodules/TelegramCore/Sources/Utils/PeerUtils.swift b/submodules/TelegramCore/Sources/Utils/PeerUtils.swift
+--- a/submodules/TelegramCore/Sources/Utils/PeerUtils.swift
++++ b/submodules/TelegramCore/Sources/Utils/PeerUtils.swift
+@@ -39,4 +39,5 @@
+     
+     func restrictionText(platform: String, contentSettings: ContentSettings) -> String? {
++        if contentSettings.nagramiXAllowsFreeContent { return nil }
+         var restrictionInfo: PeerAccessRestrictionInfo?
+         switch self {
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift
+@@ -892,5 +892,5 @@
+                                     }
+                                 }
+-                            }), content: NativeVideoContent(id: .message(item.message.stableId, telegramFile.fileId), userLocation: .peer(item.message.id.peerId), fileReference: .message(message: MessageReference(item.message), media: telegramFile), streamVideo: streamVideo ? .conservative : .none, enableSound: false, fetchAutomatically: false, isAudioVideoMessage: true, captureProtected: item.associatedData.isCopyProtectionEnabled || item.message.isCopyProtected(), storeAfterDownload: nil, nagramiXArchivedMessageId: nagramiXArchivedInstantVideo ? item.message.id : nil), priority: item.associatedData.isStandalone ? .overlay : .embedded, autoplay: item.context.sharedContext.energyUsageSettings.autoplayVideo && !isViewOnceMessage)
++                            }), content: NativeVideoContent(id: .message(item.message.stableId, telegramFile.fileId), userLocation: .peer(item.message.id.peerId), fileReference: .message(message: MessageReference(item.message), media: telegramFile), streamVideo: streamVideo ? .conservative : .none, enableSound: false, fetchAutomatically: false, isAudioVideoMessage: true, captureProtected: item.associatedData.isCopyProtectionEnabled || item.message.isCopyProtected(), nagramiXAllowsScreenshotBypass: item.message.nagramiXAllowsScreenshotBypass, storeAfterDownload: nil, nagramiXArchivedMessageId: nagramiXArchivedInstantVideo ? item.message.id : nil), priority: item.associatedData.isStandalone ? .overlay : .embedded, autoplay: item.context.sharedContext.energyUsageSettings.autoplayVideo && !isViewOnceMessage)
+                             if let previousVideoNode = previousVideoNode {
+                                 videoNode.bounds = previousVideoNode.bounds
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveMediaNode/Sources/ChatMessageInteractiveMediaNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveMediaNode/Sources/ChatMessageInteractiveMediaNode.swift
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveMediaNode/Sources/ChatMessageInteractiveMediaNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveMediaNode/Sources/ChatMessageInteractiveMediaNode.swift
+@@ -2129,4 +2129,5 @@
+                                             placeholderColor: emptyColor,
+                                             captureProtected: associatedData.isCopyProtectionEnabled || message.isCopyProtected() || isExtendedMedia,
++                                            nagramiXAllowsScreenshotBypass: message.nagramiXAllowsScreenshotBypass && !isExtendedMedia,
+                                             storeAfterDownload: { [weak context] in
+                                                 guard let context, let peerId else {
+@@ -2414,4 +2415,5 @@
+                             
+                             if let updateImageSignal = updateImageSignal {
++                                strongSelf.imageNode.nagramiXAllowsScreenshotBypass = message.nagramiXAllowsScreenshotBypass && !isExtendedMedia
+                                 strongSelf.imageNode.captureProtected = associatedData.isCopyProtectionEnabled || message.isCopyProtected() || isExtendedMedia
+                                 strongSelf.imageNode.setSignal(updateImageSignal(synchronousLoads, false), attemptSynchronously: synchronousLoads)
+@@ -3501,10 +3503,10 @@
+                     imageView.layer.contents = imageView.image?.cgImage
+                 }
+-                setLayerDisableScreenshots(imageView.layer, true)
++                nagramiXSetLayerDisableScreenshots(imageView.layer, true, allowsBypass: strongSelf.imageNode.nagramiXAllowsScreenshotBypass)
+                 strongSelf.imageNode.view.superview?.insertSubview(imageView, aboveSubview: strongSelf.imageNode.view)
+                 
+                 view = self?.view.snapshotContentTree(unhide: true)
+                 if let view {
+-                    setLayerDisableScreenshots(view.layer, true)
++                    nagramiXSetLayerDisableScreenshots(view.layer, true, allowsBypass: strongSelf.imageNode.nagramiXAllowsScreenshotBypass)
+                 }
+                 imageView.removeFromSuperview()
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
+@@ -3026,5 +3026,5 @@
+         }
+         
+-        setLayerDisableScreenshots(self.layer, peerInfoIsCopyProtected(data: data, sharedMediaFromForumTopic: self.sharedMediaFromForumTopic))
++        nagramiXSetLayerDisableScreenshots(self.layer, peerInfoIsCopyProtected(data: data, sharedMediaFromForumTopic: self.sharedMediaFromForumTopic))
+     }
+     
+diff --git a/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemContentComponent.swift b/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemContentComponent.swift
+--- a/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemContentComponent.swift
++++ b/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemContentComponent.swift
+@@ -357,5 +357,6 @@
+                             autoFetchFullSizeThumbnail: false,
+                             tempFilePath: nil,
+-                            captureProtected: component.item.isForwardingDisabled,
++                            captureProtected: NagramiXPrivacySettings.current.requiresScreenshotProtection(component.item.isForwardingDisabled, allowsBypass: true),
++                            nagramiXAllowsScreenshotBypass: true,
+                             hintDimensions: file.dimensions?.cgSize,
+                             storeAfterDownload: nil,
+diff --git a/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemImageView.swift b/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemImageView.swift
+--- a/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemImageView.swift
++++ b/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemImageView.swift
+@@ -12,8 +12,12 @@
+ import BundleIconComponent
+ import MultilineTextComponent
++import NagramiXMediaSettings
+ 
+ final class StoryItemImageView: UIView {
+     private let contentView: UIImageView
+     private var captureProtectedView: UITextField?
++    private var nagramiXCaptureObserver: NSObjectProtocol?
++    private var nagramiXCaptureUpdate: (() -> Void)?
++    private var nagramiXCaptureBypass = NagramiXPrivacySettings.current.bypassScreenshots
+     
+     private var captureProtectedInfo: ComponentView<Empty>?
+@@ -31,4 +35,11 @@
+         
+         super.init(frame: frame)
++        self.nagramiXCaptureObserver = NotificationCenter.default.addObserver(forName: NagramiXPrivacySettings.changedNotification, object: nil, queue: .main) { [weak self] _ in
++            guard let self else { return }
++            let bypass = NagramiXPrivacySettings.current.bypassScreenshots
++            guard bypass != self.nagramiXCaptureBypass else { return }
++            self.nagramiXCaptureBypass = bypass
++            self.nagramiXCaptureUpdate?()
++        }
+     }
+     
+@@ -38,8 +49,12 @@
+     
+     deinit {
++        if let observer = self.nagramiXCaptureObserver { NotificationCenter.default.removeObserver(observer) }
+         self.disposable?.dispose()
+     }
+     
+     private func updateImage(image: UIImage, isCaptureProtected: Bool) {
++        // Read the setting at delivery time as image decoding may finish after
++        // the user changed it. The original story requirement stays unchanged.
++        let isCaptureProtected = NagramiXPrivacySettings.current.requiresScreenshotProtection(isCaptureProtected, allowsBypass: true)
+         self.contentView.image = image
+         
+@@ -67,5 +82,15 @@
+     
+     func update(context: AccountContext, strings: PresentationStrings, peer: EnginePeer, storyId: Int32, media: EngineMedia, size: CGSize, isCaptureProtected: Bool, attemptSynchronous: Bool, transition: ComponentTransition) {
+-        self.backgroundColor = isCaptureProtected ? UIColor(rgb: 0x181818) : nil
++        self.nagramiXCaptureUpdate = { [weak self] in
++            self?.update(context: context, strings: strings, peer: peer, storyId: storyId, media: media, size: size,
++                isCaptureProtected: isCaptureProtected, attemptSynchronous: false, transition: .immediate)
++        }
++        let nagramiXIsCaptureProtected = NagramiXPrivacySettings.current.requiresScreenshotProtection(isCaptureProtected, allowsBypass: true)
++        self.backgroundColor = nagramiXIsCaptureProtected ? UIColor(rgb: 0x181818) : nil
++        // Reuse the decoded image when only protection changes. The native
++        // geometry below also repositions it after secure-layer reparenting.
++        if let image = self.contentView.image, (self.captureProtectedView != nil) != nagramiXIsCaptureProtected {
++            self.updateImage(image: image, isCaptureProtected: isCaptureProtected)
++        }
+         
+         var dimensions: CGSize?
+@@ -246,5 +271,5 @@
+         }
+         
+-        if isCaptureProtected {
++        if nagramiXIsCaptureProtected {
+             let captureProtectedInfo: ComponentView<Empty>
+             var captureProtectedInfoTransition = transition
+diff --git a/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemSetContainerComponent.swift b/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemSetContainerComponent.swift
+--- a/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemSetContainerComponent.swift
++++ b/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemSetContainerComponent.swift
+@@ -593,4 +593,5 @@
+         private let nagramiXStoryDownloadButton = UIButton(type: .custom)
+         private var nagramiXStoryDownloadObserver: NSObjectProtocol?
++        private var nagramiXFreeContentObserver: NSObjectProtocol?
+         private let nagramiXStorySaveDisposable = MetaDisposable()
+         private var nagramiXStorySaveActive = false {
+@@ -815,4 +816,8 @@
+             self.nagramiXStoryDownloadButton.addTarget(self, action: #selector(self.nagramiXDownloadStoryPressed), for: .touchUpInside)
+             self.nagramiXStoryDownloadObserver = NotificationCenter.default.addObserver(forName: NagramiXStoryDownloadSettings.changedNotification, object: nil, queue: .main) { [weak self] _ in
++                self?.state?.updated(transition: .immediate)
++            }
++
++            self.nagramiXFreeContentObserver = NotificationCenter.default.addObserver(forName: NagramiXPrivacySettings.changedNotification, object: nil, queue: .main) { [weak self] _ in
+                 self?.state?.updated(transition: .immediate)
+             }
+@@ -973,4 +978,5 @@
+             self.nagramiXStorySaveProgress?.dismiss()
+             if let observer = self.nagramiXStoryDownloadObserver { NotificationCenter.default.removeObserver(observer) }
++            if let observer = self.nagramiXFreeContentObserver { NotificationCenter.default.removeObserver(observer) }
+             self.audioRecorderDisposable?.dispose()
+             self.audioRecorderStatusDisposable?.dispose()
+@@ -6273,5 +6279,4 @@
+             guard NagramiXStoryDownloadSettings.enabled, let component = self.component else { return false }
+             let item = component.slice.item.storyItem
+-            guard !item.isForwardingDisabled else { return false }
+             switch item.media {
+             case let .image(image): return !image.representations.isEmpty
+@@ -7747,5 +7752,5 @@
+                             self.beginPictureInPicture()
+                         })))
+-                    } else if !component.slice.item.storyItem.isForwardingDisabled {
++                    } else if !component.slice.item.storyItem.isForwardingDisabled || self.nagramiXCanDownloadStory {
+                         let saveText: String = component.strings.Story_Context_SaveToGallery
+                         let nagramiXCanSaveStory = self.nagramiXCanDownloadStory
+diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/TelegramUI/Sources/ChatController.swift
+--- a/submodules/TelegramUI/Sources/ChatController.swift
++++ b/submodules/TelegramUI/Sources/ChatController.swift
+@@ -1,4 +1,5 @@
+ import Foundation
+ import NagramiXCore
++import NagramiXMediaSettings
+ import UIKit
+ import Postbox
+@@ -376,4 +377,6 @@
+     var nagramiXIsSelectingAuthorMessages = false
+     let nagramiXContentCopyDisposable = MetaDisposable()
++    private var nagramiXFreeContentObserver: NSObjectProtocol?
++    private var nagramiXFreeContentEnabled = NagramiXPrivacySettings.current.allowsFreeContent
+     let enqueueMediaMessageDisposable = MetaDisposable()
+     var resolvePeerByNameDisposable: MetaDisposable?
+@@ -845,4 +848,9 @@
+         
+         super.init(context: context, navigationBarPresentationData: navigationBarPresentationData)
++
++        self.nagramiXFreeContentObserver = NotificationCenter.default.addObserver(forName: NagramiXPrivacySettings.changedNotification, object: nil, queue: .main, using: { [weak self] _ in
++            self?.nagramiXRefreshFreeContent()
++        })
++        self.nagramiXRefreshFreeContent()
+         
+         self._hasGlassStyle = true
+@@ -2507,4 +2515,5 @@
+                 return strongSelf.chatDisplayNode.view.convert(strongSelf.chatDisplayNode.frameForVisibleArea(), to: nil)
+             })
++            nagramiXSetLayerDisableScreenshots(pinchController.displayNode.layer, isSecret, allowsBypass: strongSelf.chatLocation.peerId?.isVerificationCodes != true)
+             strongSelf.currentPinchController = pinchController
+             strongSelf.currentPinchSourceItemNode = sourceItemNode
+@@ -7008,4 +7017,5 @@
+ 
+     deinit {
++        if let observer = self.nagramiXFreeContentObserver { NotificationCenter.default.removeObserver(observer) }
+         self.isOnScreenPromise.set(false)
+         let _ = ChatControllerCount.modify { value in
+@@ -7633,6 +7643,21 @@
+     }
+     
++    private func nagramiXRefreshFreeContent() {
++        let enabled = NagramiXPrivacySettings.current.allowsFreeContent
++        guard self.nagramiXFreeContentEnabled != enabled else { return }
++        self.nagramiXFreeContentEnabled = enabled
++        guard self.isNodeLoaded else { return }
++        self.updateChatPresentationInterfaceState(transition: .immediate, interactive: false, force: true, { $0 })
++        var messageIds = Set<MessageId>()
++        self.chatDisplayNode.historyNode.forEachItemNode { itemNode in
++            guard let item = (itemNode as? ChatMessageItemView)?.item else { return }
++            for (message, _) in item.content { messageIds.insert(message.id) }
++        }
++        for id in messageIds { self.chatDisplayNode.historyNode.requestMessageUpdate(id) }
++    }
++
+     override public func viewWillAppear(_ animated: Bool) {
+         super.viewWillAppear(animated)
++        self.nagramiXRefreshFreeContent()
+         self.forwardSideListAppearance(.willAppear, animated: animated)
+ 
+@@ -7763,4 +7788,5 @@
+                     // backgrounded is still reported once the chat comes into view.
+                     if let strongSelf = self, strongSelf.isApplicationInForegroundValue, strongSelf.traceVisibility() {
++                        if !nagramiXShouldNotifyScreenCapture() { return true }
+                         let _ = strongSelf.context.engine.messages.addSecretChatMessageScreenshot(peerId: peerId).startStandalone()
+                         return true
+@@ -7793,4 +7819,5 @@
+                     }
+                     
++                    guard nagramiXShouldNotifyScreenCapture() else { return true }
+                     let _ = (self.context.sharedContext.mediaManager.globalMediaPlayerState
+                     |> take(1)
+diff --git a/submodules/TelegramUI/Sources/ChatControllerNode.swift b/submodules/TelegramUI/Sources/ChatControllerNode.swift
+--- a/submodules/TelegramUI/Sources/ChatControllerNode.swift
++++ b/submodules/TelegramUI/Sources/ChatControllerNode.swift
+@@ -164,8 +164,15 @@
+ 
+ class HistoryNodeContainer: ASDisplayNode {
++    var nagramiXAllowsScreenshotBypass = false {
++        didSet {
++            if self.nagramiXAllowsScreenshotBypass != oldValue {
++                nagramiXSetLayerDisableScreenshots(self.layer, self.isSecret, allowsBypass: self.nagramiXAllowsScreenshotBypass)
++            }
++        }
++    }
+     var isSecret: Bool {
+         didSet {
+             if self.isSecret != oldValue {
+-                setLayerDisableScreenshots(self.layer, self.isSecret)
++                nagramiXSetLayerDisableScreenshots(self.layer, self.isSecret, allowsBypass: self.nagramiXAllowsScreenshotBypass)
+             }
+         }
+@@ -182,5 +189,5 @@
+         
+         if self.isSecret {
+-            setLayerDisableScreenshots(self.layer, self.isSecret)
++            nagramiXSetLayerDisableScreenshots(self.layer, self.isSecret, allowsBypass: self.nagramiXAllowsScreenshotBypass)
+         }
+     }
+@@ -753,5 +760,5 @@
+         self.floatingTopicsPanelContainer = ChatControllerTitlePanelNodeContainer()
+         
+-        setLayerDisableScreenshots(self.titleAccessoryPanelContainer.layer, chatLocation.peerId?.namespace == Namespaces.Peer.SecretChat)
++        nagramiXSetLayerDisableScreenshots(self.titleAccessoryPanelContainer.layer, chatLocation.peerId?.namespace == Namespaces.Peer.SecretChat, allowsBypass: chatLocation.peerId?.isVerificationCodes != true)
+         
+         self.inputContextPanelContainer = ChatControllerTitlePanelNodeContainer()
+@@ -1062,4 +1069,5 @@
+ 
+         self.historyNodeContainer = HistoryNodeContainer(isSecret: chatLocation.peerId?.namespace == Namespaces.Peer.SecretChat)
++        self.historyNodeContainer.nagramiXAllowsScreenshotBypass = chatLocation.peerId?.isVerificationCodes != true
+         
+         self.historyNodeContainer.contentNode.addSubnode(self.historyNode)
+@@ -1657,4 +1665,5 @@
+         }
+         
++        self.historyNodeContainer.nagramiXAllowsScreenshotBypass = self.chatLocation.peerId?.isVerificationCodes != true
+         let isSecret = self.chatPresentationInterfaceState.copyProtectionEnabled || self.chatLocation.peerId?.namespace == Namespaces.Peer.SecretChat || self.chatLocation.peerId?.isVerificationCodes == true
+         if self.historyNodeContainer.isSecret != isSecret {
+@@ -1664,5 +1673,5 @@
+             self.historyNodeContainer.isSecret = isSecret
+             #endif
+-            setLayerDisableScreenshots(self.titleAccessoryPanelContainer.layer, isSecret)
++            nagramiXSetLayerDisableScreenshots(self.titleAccessoryPanelContainer.layer, isSecret, allowsBypass: self.chatLocation.peerId?.isVerificationCodes != true)
+         }
+ 
+diff --git a/submodules/TelegramUI/Sources/ChatPinnedMessageTitlePanelNode.swift b/submodules/TelegramUI/Sources/ChatPinnedMessageTitlePanelNode.swift
+--- a/submodules/TelegramUI/Sources/ChatPinnedMessageTitlePanelNode.swift
++++ b/submodules/TelegramUI/Sources/ChatPinnedMessageTitlePanelNode.swift
+@@ -107,5 +107,5 @@
+             if self.captureProtected != oldValue {
+                 if self.isNodeLoaded {
+-                    setLayerDisableScreenshots(self.contentContainer.layer, self.captureProtected)
++                    nagramiXSetLayerDisableScreenshots(self.contentContainer.layer, self.captureProtected)
+                 }
+             }
+diff --git a/submodules/TelegramUI/Sources/SharedMediaPlayer.swift b/submodules/TelegramUI/Sources/SharedMediaPlayer.swift
+--- a/submodules/TelegramUI/Sources/SharedMediaPlayer.swift
++++ b/submodules/TelegramUI/Sources/SharedMediaPlayer.swift
+@@ -253,5 +253,5 @@
+                                     switch playbackData.source {
+                                         case let .telegramFile(fileReference, _, _):
+-                                        let videoNode = OverlayInstantVideoNode(context: context, audioSession: strongSelf.audioSession, manager: mediaManager.universalVideoManager, content: NativeVideoContent(id: .message(item.message.stableId, fileReference.media.fileId), userLocation: .peer(item.message.id.peerId), fileReference: fileReference, enableSound: false, baseRate: rateValue, isAudioVideoMessage: true, captureProtected: item.message.isCopyProtected(), storeAfterDownload: nil, nagramiXArchivedMessageId: item.message.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute }) ? item.message.id : nil), close: { [weak mediaManager] in
++                                        let videoNode = OverlayInstantVideoNode(context: context, audioSession: strongSelf.audioSession, manager: mediaManager.universalVideoManager, content: NativeVideoContent(id: .message(item.message.stableId, fileReference.media.fileId), userLocation: .peer(item.message.id.peerId), fileReference: fileReference, enableSound: false, baseRate: rateValue, isAudioVideoMessage: true, captureProtected: item.message.isCopyProtected(), nagramiXAllowsScreenshotBypass: item.message.nagramiXAllowsScreenshotBypass, storeAfterDownload: nil, nagramiXArchivedMessageId: item.message.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute }) ? item.message.id : nil), close: { [weak mediaManager] in
+                                                 mediaManager?.setPlaylist(nil, type: .voice, control: .playback(.pause))
+                                             })
+diff --git a/submodules/TelegramUniversalVideoContent/Sources/HLSVideoContent.swift b/submodules/TelegramUniversalVideoContent/Sources/HLSVideoContent.swift
+--- a/submodules/TelegramUniversalVideoContent/Sources/HLSVideoContent.swift
++++ b/submodules/TelegramUniversalVideoContent/Sources/HLSVideoContent.swift
+@@ -212,4 +212,5 @@
+     let autoFetchFullSizeThumbnail: Bool
+     let captureProtected: Bool
++    let nagramiXAllowsScreenshotBypass: Bool
+     let codecConfiguration: HLSCodecConfiguration
+     // Where playback will start (a tapped timecode or a stored position), when the caller knows it before playing.
+@@ -220,5 +221,5 @@
+     let storeAfterDownload: (() -> Void)?
+     
+-    public init(id: NativeVideoContentId, userLocation: MediaResourceUserLocation, fileReference: FileMediaReference, streamVideo: Bool = false, loopVideo: Bool = false, enableSound: Bool = true, baseRate: Double = 1.0, fetchAutomatically: Bool = true, onlyFullSizeThumbnail: Bool = false, useLargeThumbnail: Bool = false, autoFetchFullSizeThumbnail: Bool = false, captureProtected: Bool = false, codecConfiguration: HLSCodecConfiguration, startTimestamp: Double? = nil, continuePlayingWithoutSoundOnLostAudioSession: Bool = false, placeholderColor: UIColor = .white, storeAfterDownload: (() -> Void)? = nil) {
++    public init(id: NativeVideoContentId, userLocation: MediaResourceUserLocation, fileReference: FileMediaReference, streamVideo: Bool = false, loopVideo: Bool = false, enableSound: Bool = true, baseRate: Double = 1.0, fetchAutomatically: Bool = true, onlyFullSizeThumbnail: Bool = false, useLargeThumbnail: Bool = false, autoFetchFullSizeThumbnail: Bool = false, captureProtected: Bool = false, nagramiXAllowsScreenshotBypass: Bool = false, codecConfiguration: HLSCodecConfiguration, startTimestamp: Double? = nil, continuePlayingWithoutSoundOnLostAudioSession: Bool = false, placeholderColor: UIColor = .white, storeAfterDownload: (() -> Void)? = nil) {
+         self.id = id
+         self.userLocation = userLocation
+@@ -236,4 +237,5 @@
+         self.autoFetchFullSizeThumbnail = autoFetchFullSizeThumbnail
+         self.captureProtected = captureProtected
++        self.nagramiXAllowsScreenshotBypass = nagramiXAllowsScreenshotBypass
+         self.codecConfiguration = codecConfiguration
+         self.startTimestamp = startTimestamp
+@@ -246,9 +248,9 @@
+         guard let qualities = HLSVideoNativeContentNode.qualityFiles(file: self.fileReference, codecConfiguration: self.codecConfiguration) else {
+             // Nothing to play adaptively: play the base file rather than nothing.
+-            return NativeVideoContent(id: self.nativeId, userLocation: self.userLocation, fileReference: self.fileReference, streamVideo: .conservative, loopVideo: self.loopVideo, enableSound: self.enableSound, baseRate: self.baseRate, fetchAutomatically: self.fetchAutomatically, onlyFullSizeThumbnail: self.onlyFullSizeThumbnail, useLargeThumbnail: self.useLargeThumbnail, autoFetchFullSizeThumbnail: self.autoFetchFullSizeThumbnail, startTimestamp: self.startTimestamp, continuePlayingWithoutSoundOnLostAudioSession: self.continuePlayingWithoutSoundOnLostAudioSession, placeholderColor: self.placeholderColor, captureProtected: self.captureProtected, storeAfterDownload: self.storeAfterDownload).makeContentNode(context: context, postbox: postbox, audioSession: audioSession)
++            return NativeVideoContent(id: self.nativeId, userLocation: self.userLocation, fileReference: self.fileReference, streamVideo: .conservative, loopVideo: self.loopVideo, enableSound: self.enableSound, baseRate: self.baseRate, fetchAutomatically: self.fetchAutomatically, onlyFullSizeThumbnail: self.onlyFullSizeThumbnail, useLargeThumbnail: self.useLargeThumbnail, autoFetchFullSizeThumbnail: self.autoFetchFullSizeThumbnail, startTimestamp: self.startTimestamp, continuePlayingWithoutSoundOnLostAudioSession: self.continuePlayingWithoutSoundOnLostAudioSession, placeholderColor: self.placeholderColor, captureProtected: self.captureProtected, nagramiXAllowsScreenshotBypass: self.nagramiXAllowsScreenshotBypass, storeAfterDownload: self.storeAfterDownload).makeContentNode(context: context, postbox: postbox, audioSession: audioSession)
+         }
+         let thumbnailVideoReference = HLSVideoContent.minimizedHLSQuality(file: self.fileReference, codecConfiguration: self.codecConfiguration)?.file ?? self.fileReference
+         let thumbnail = internalMediaGridMessageVideo(postbox: postbox, userLocation: self.userLocation, videoReference: thumbnailVideoReference, previewSourceFileReference: self.fileReference, imageReference: nil, onlyFullSize: self.onlyFullSizeThumbnail, useLargeThumbnail: self.useLargeThumbnail, autoFetchFullSizeThumbnail: self.autoFetchFullSizeThumbnail || self.fileReference.media.isInstantVideo)
+-        return HLSVideoNativeContentNode(context: context, audioSessionManager: audioSession, userLocation: self.userLocation, fileReference: self.fileReference, levels: qualities.levels, qualityFiles: qualities.files, loopVideo: self.loopVideo, enableSound: self.enableSound, baseRate: self.baseRate, captureProtected: self.captureProtected, startTimestamp: self.startTimestamp, thumbnail: thumbnail)
++        return HLSVideoNativeContentNode(context: context, audioSessionManager: audioSession, userLocation: self.userLocation, fileReference: self.fileReference, levels: qualities.levels, qualityFiles: qualities.files, loopVideo: self.loopVideo, enableSound: self.enableSound, baseRate: self.baseRate, captureProtected: self.captureProtected, nagramiXAllowsScreenshotBypass: self.nagramiXAllowsScreenshotBypass, startTimestamp: self.startTimestamp, thumbnail: thumbnail)
+     }
+     
+diff --git a/submodules/TelegramUniversalVideoContent/Sources/HLSVideoNativeContentNode.swift b/submodules/TelegramUniversalVideoContent/Sources/HLSVideoNativeContentNode.swift
+--- a/submodules/TelegramUniversalVideoContent/Sources/HLSVideoNativeContentNode.swift
++++ b/submodules/TelegramUniversalVideoContent/Sources/HLSVideoNativeContentNode.swift
+@@ -131,5 +131,5 @@
+     private var networkClass = "unknown"
+     
+-    init(context: AccountContext, audioSessionManager: ManagedAudioSession, userLocation: MediaResourceUserLocation, fileReference: FileMediaReference, levels: [HLSLevel], qualityFiles: [HLSNativeQualityFile], loopVideo: Bool, enableSound: Bool, baseRate: Double, captureProtected: Bool, startTimestamp: Double?, thumbnail: Signal<(() -> CGSize?, (TransformImageArguments) -> DrawingContext?), NoError>) {
++    init(context: AccountContext, audioSessionManager: ManagedAudioSession, userLocation: MediaResourceUserLocation, fileReference: FileMediaReference, levels: [HLSLevel], qualityFiles: [HLSNativeQualityFile], loopVideo: Bool, enableSound: Bool, baseRate: Double, captureProtected: Bool, nagramiXAllowsScreenshotBypass: Bool = false, startTimestamp: Double?, thumbnail: Signal<(() -> CGSize?, (TransformImageArguments) -> DrawingContext?), NoError>) {
+         self.fileReference = fileReference
+         self.approximateDuration = fileReference.media.duration ?? 0.0
+@@ -160,5 +160,5 @@
+         
+         self.imageNode = TransformImageNode()
+-        self.playerNode = MediaPlayerNode(captureProtected: captureProtected)
++        self.playerNode = MediaPlayerNode(captureProtected: captureProtected, nagramiXAllowsScreenshotBypass: nagramiXAllowsScreenshotBypass)
+         
+         let engine = context.engine
+@@ -202,5 +202,5 @@
+         
+         if captureProtected {
+-            setLayerDisableScreenshots(self.imageNode.layer, true)
++            nagramiXSetLayerDisableScreenshots(self.imageNode.layer, true, allowsBypass: nagramiXAllowsScreenshotBypass)
+         }
+         self.imageNode.setSignal(thumbnail |> map { [weak self] getSize, getData in
+diff --git a/submodules/TelegramUniversalVideoContent/Sources/NativeVideoContent.swift b/submodules/TelegramUniversalVideoContent/Sources/NativeVideoContent.swift
+--- a/submodules/TelegramUniversalVideoContent/Sources/NativeVideoContent.swift
++++ b/submodules/TelegramUniversalVideoContent/Sources/NativeVideoContent.swift
+@@ -62,4 +62,5 @@
+     let isAudioVideoMessage: Bool
+     let captureProtected: Bool
++    let nagramiXAllowsScreenshotBypass: Bool
+     let hintDimensions: CGSize?
+     let storeAfterDownload: (() -> Void)?
+@@ -88,5 +89,5 @@
+     }
+     
+-    public init(id: NativeVideoContentId, userLocation: MediaResourceUserLocation, fileReference: FileMediaReference, previewSourceFileReference: FileMediaReference? = nil, limitedFileRange: Range<Int64>? = nil, imageReference: ImageMediaReference? = nil, streamVideo: MediaPlayerStreaming = .none, loopVideo: Bool = false, enableSound: Bool = true, soundMuted: Bool = false, beginWithAmbientSound: Bool = false, mixWithOthers: Bool = false, baseRate: Double = 1.0, fetchAutomatically: Bool = true, onlyFullSizeThumbnail: Bool = false, useLargeThumbnail: Bool = false, autoFetchFullSizeThumbnail: Bool = false, startTimestamp: Double? = nil, endTimestamp: Double? = nil, continuePlayingWithoutSoundOnLostAudioSession: Bool = false, placeholderColor: UIColor = .white, tempFilePath: String? = nil, isAudioVideoMessage: Bool = false, captureProtected: Bool = false, hintDimensions: CGSize? = nil, storeAfterDownload: (() -> Void)?, displayImage: Bool = true, hasSentFramesToDisplay: (() -> Void)? = nil, nagramiXArchivedMessageId: MessageId? = nil) {
++    public init(id: NativeVideoContentId, userLocation: MediaResourceUserLocation, fileReference: FileMediaReference, previewSourceFileReference: FileMediaReference? = nil, limitedFileRange: Range<Int64>? = nil, imageReference: ImageMediaReference? = nil, streamVideo: MediaPlayerStreaming = .none, loopVideo: Bool = false, enableSound: Bool = true, soundMuted: Bool = false, beginWithAmbientSound: Bool = false, mixWithOthers: Bool = false, baseRate: Double = 1.0, fetchAutomatically: Bool = true, onlyFullSizeThumbnail: Bool = false, useLargeThumbnail: Bool = false, autoFetchFullSizeThumbnail: Bool = false, startTimestamp: Double? = nil, endTimestamp: Double? = nil, continuePlayingWithoutSoundOnLostAudioSession: Bool = false, placeholderColor: UIColor = .white, tempFilePath: String? = nil, isAudioVideoMessage: Bool = false, captureProtected: Bool = false, nagramiXAllowsScreenshotBypass: Bool = false, hintDimensions: CGSize? = nil, storeAfterDownload: (() -> Void)?, displayImage: Bool = true, hasSentFramesToDisplay: (() -> Void)? = nil, nagramiXArchivedMessageId: MessageId? = nil) {
+         if let messageId = nagramiXArchivedMessageId, fileReference.media.isInstantVideo {
+             self.nagramiXArchivedInstantVideo = true
+@@ -133,4 +134,5 @@
+         self.tempFilePath = tempFilePath
+         self.captureProtected = captureProtected
++        self.nagramiXAllowsScreenshotBypass = nagramiXAllowsScreenshotBypass
+         self.isAudioVideoMessage = isAudioVideoMessage
+         self.hintDimensions = hintDimensions
+@@ -141,5 +143,5 @@
+     
+     public func makeContentNode(context: AccountContext, postbox: Postbox, audioSession: ManagedAudioSession) -> UniversalVideoContentNode & ASDisplayNode {
+-        return NativeVideoContentNode(context: context, postbox: postbox, audioSessionManager: audioSession, userLocation: self.userLocation, fileReference: self.fileReference, previewSourceFileReference: self.previewSourceFileReference, limitedFileRange: self.limitedFileRange, imageReference: self.imageReference, streamVideo: self.streamVideo, loopVideo: self.loopVideo, enableSound: self.enableSound, soundMuted: self.soundMuted, beginWithAmbientSound: self.beginWithAmbientSound, mixWithOthers: self.mixWithOthers, baseRate: self.baseRate, fetchAutomatically: self.fetchAutomatically, onlyFullSizeThumbnail: self.onlyFullSizeThumbnail, useLargeThumbnail: self.useLargeThumbnail, autoFetchFullSizeThumbnail: self.autoFetchFullSizeThumbnail, startTimestamp: self.startTimestamp, endTimestamp: self.endTimestamp, continuePlayingWithoutSoundOnLostAudioSession: self.continuePlayingWithoutSoundOnLostAudioSession, placeholderColor: self.placeholderColor, tempFilePath: self.tempFilePath, isAudioVideoMessage: self.isAudioVideoMessage, captureProtected: self.captureProtected, hintDimensions: self.hintDimensions, storeAfterDownload: self.storeAfterDownload, displayImage: self.displayImage, hasSentFramesToDisplay: self.hasSentFramesToDisplay, nagramiXArchivedInstantVideo: self.nagramiXArchivedInstantVideo)
++        return NativeVideoContentNode(context: context, postbox: postbox, audioSessionManager: audioSession, userLocation: self.userLocation, fileReference: self.fileReference, previewSourceFileReference: self.previewSourceFileReference, limitedFileRange: self.limitedFileRange, imageReference: self.imageReference, streamVideo: self.streamVideo, loopVideo: self.loopVideo, enableSound: self.enableSound, soundMuted: self.soundMuted, beginWithAmbientSound: self.beginWithAmbientSound, mixWithOthers: self.mixWithOthers, baseRate: self.baseRate, fetchAutomatically: self.fetchAutomatically, onlyFullSizeThumbnail: self.onlyFullSizeThumbnail, useLargeThumbnail: self.useLargeThumbnail, autoFetchFullSizeThumbnail: self.autoFetchFullSizeThumbnail, startTimestamp: self.startTimestamp, endTimestamp: self.endTimestamp, continuePlayingWithoutSoundOnLostAudioSession: self.continuePlayingWithoutSoundOnLostAudioSession, placeholderColor: self.placeholderColor, tempFilePath: self.tempFilePath, isAudioVideoMessage: self.isAudioVideoMessage, captureProtected: self.captureProtected, nagramiXAllowsScreenshotBypass: self.nagramiXAllowsScreenshotBypass, hintDimensions: self.hintDimensions, storeAfterDownload: self.storeAfterDownload, displayImage: self.displayImage, hasSentFramesToDisplay: self.hasSentFramesToDisplay, nagramiXArchivedInstantVideo: self.nagramiXArchivedInstantVideo)
+     }
+     
+@@ -316,4 +318,5 @@
+     private let isAudioVideoMessage: Bool
+     private let captureProtected: Bool
++    private let nagramiXAllowsScreenshotBypass: Bool
+     private let continuePlayingWithoutSoundOnLostAudioSession: Bool
+     private let displayImage: Bool
+@@ -386,5 +389,5 @@
+     private var nagramiXArchivedInstantVideoHasFrame = false
+     
+-    init(context: AccountContext, postbox: Postbox, audioSessionManager: ManagedAudioSession, userLocation: MediaResourceUserLocation, fileReference: FileMediaReference, previewSourceFileReference: FileMediaReference?, limitedFileRange: Range<Int64>?, imageReference: ImageMediaReference?, streamVideo: MediaPlayerStreaming, loopVideo: Bool, enableSound: Bool, soundMuted: Bool, beginWithAmbientSound: Bool, mixWithOthers: Bool, baseRate: Double, fetchAutomatically: Bool, onlyFullSizeThumbnail: Bool, useLargeThumbnail: Bool, autoFetchFullSizeThumbnail: Bool, startTimestamp: Double?, endTimestamp: Double?, continuePlayingWithoutSoundOnLostAudioSession: Bool = false, placeholderColor: UIColor, tempFilePath: String?, isAudioVideoMessage: Bool, captureProtected: Bool, hintDimensions: CGSize?, storeAfterDownload: (() -> Void)? = nil, displayImage: Bool, hasSentFramesToDisplay: (() -> Void)?, nagramiXArchivedInstantVideo: Bool = false) {
++    init(context: AccountContext, postbox: Postbox, audioSessionManager: ManagedAudioSession, userLocation: MediaResourceUserLocation, fileReference: FileMediaReference, previewSourceFileReference: FileMediaReference?, limitedFileRange: Range<Int64>?, imageReference: ImageMediaReference?, streamVideo: MediaPlayerStreaming, loopVideo: Bool, enableSound: Bool, soundMuted: Bool, beginWithAmbientSound: Bool, mixWithOthers: Bool, baseRate: Double, fetchAutomatically: Bool, onlyFullSizeThumbnail: Bool, useLargeThumbnail: Bool, autoFetchFullSizeThumbnail: Bool, startTimestamp: Double?, endTimestamp: Double?, continuePlayingWithoutSoundOnLostAudioSession: Bool = false, placeholderColor: UIColor, tempFilePath: String?, isAudioVideoMessage: Bool, captureProtected: Bool, nagramiXAllowsScreenshotBypass: Bool = false, hintDimensions: CGSize?, storeAfterDownload: (() -> Void)? = nil, displayImage: Bool, hasSentFramesToDisplay: (() -> Void)?, nagramiXArchivedInstantVideo: Bool = false) {
+         self.nagramiXArchivedInstantVideo = nagramiXArchivedInstantVideo
+         self.postbox = postbox
+@@ -404,4 +407,5 @@
+         self.isAudioVideoMessage = isAudioVideoMessage
+         self.captureProtected = captureProtected
++        self.nagramiXAllowsScreenshotBypass = nagramiXAllowsScreenshotBypass
+         self.continuePlayingWithoutSoundOnLostAudioSession = continuePlayingWithoutSoundOnLostAudioSession
+         self.displayImage = displayImage
+@@ -409,4 +413,5 @@
+         
+         self.imageNode = TransformImageNode()
++        self.imageNode.nagramiXAllowsScreenshotBypass = nagramiXAllowsScreenshotBypass
+         
+         var userContentType = MediaResourceUserContentType(file: fileReference.media)
+@@ -420,5 +425,5 @@
+         let selectedFile = fileReference.media
+         
+-        self.playerNode = MediaPlayerNode(backgroundThread: false, captureProtected: captureProtected)
++        self.playerNode = MediaPlayerNode(backgroundThread: false, captureProtected: captureProtected, nagramiXAllowsScreenshotBypass: nagramiXAllowsScreenshotBypass)
+         
+         self.dimensions = fileReference.media.dimensions?.cgSize
+@@ -452,4 +457,4 @@
+         if displayImage {
+             if captureProtected {
+-                setLayerDisableScreenshots(self.imageNode.layer, captureProtected)
++                nagramiXSetLayerDisableScreenshots(self.imageNode.layer, captureProtected, allowsBypass: nagramiXAllowsScreenshotBypass)
+             }

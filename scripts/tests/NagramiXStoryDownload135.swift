@@ -53,7 +53,7 @@ private struct Viewer {
                 for restricted in [true, false] {
                     let story = Viewer.Story(isForwardingDisabled: restricted, media: media)
                     let viewer = Viewer(component: .init(slice: .init(item: .init(storyItem: story))))
-                    precondition(viewer.canDownload() == (enabled && supported && !restricted))
+                    precondition(viewer.canDownload() == (enabled && supported))
                 }
             }
         }

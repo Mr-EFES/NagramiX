@@ -598,11 +598,11 @@
     },
     {
       "id": "screenshot_bypass",
-      "title": "Штатная защита экрана и уведомления о захвате для входящих одноразовых медиа",
+      "title": "Свободный контент: доступ к содержимому, снимки и запись экрана по настройке пользователя",
       "specification": "specified",
       "ios": {
         "implementation": "implemented",
-        "compile": "compile_passed",
+        "compile": "compile_pending",
         "device": "device_pending"
       }
     },
@@ -698,7 +698,7 @@
     },
     {
       "id": "story_download",
-      "title": "Скачивать доступные фото- и видеоистории в Фото отдельной кнопкой",
+      "title": "Скачивать фото- и видеоистории в Фото отдельной кнопкой и через меню",
       "specification": "specified",
       "ios": {
         "implementation": "implemented",

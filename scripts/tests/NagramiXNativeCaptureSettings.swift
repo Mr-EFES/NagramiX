@@ -13,11 +13,19 @@ struct NativeCaptureSettingsTest {
         defaults.set(true, forKey: "nagramix.messages.saveTemporaryMessages")
         let upgraded = NagramiXPrivacySettings.read(from: defaults)
         precondition(upgraded.hidesOnline && !upgraded.hidesTyping)
-        precondition(!NagramiXPrivacySettings.Option.allCases.map(\.rawValue).contains("screenshotBypass"))
+        precondition(upgraded.allowsFreeContent && upgraded.bypassScreenshots)
+        precondition(upgraded.requiresScreenshotProtection(true, allowsBypass: false))
+        precondition(!upgraded.requiresScreenshotProtection(true, allowsBypass: true))
         NagramiXPrivacySettings.update(in: defaults) { $0[.typing] = true }
         let stored = defaults.dictionary(forKey: key)!
-        precondition(stored["screenshotBypass"] == nil)
+        precondition(stored["screenshotBypass"] as? Bool == true)
         precondition(NagramiXPrivacySettings.read(from: defaults).hidesTyping)
+        for enabled in [false, true, false] {
+            NagramiXPrivacySettings.update(in: defaults) { $0[.screenshotBypass] = enabled }
+            let reopened = NagramiXPrivacySettings.read(from: UserDefaults(suiteName: suite)!)
+            precondition(reopened.allowsFreeContent == enabled)
+            precondition(reopened.requiresScreenshotProtection(true, allowsBypass: true) == !enabled)
+        }
         print("Verified upgrade from saved 1.0.7 privacy settings")
     }
 }
