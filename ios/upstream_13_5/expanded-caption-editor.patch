@@ -1,0 +1,41 @@
+diff --git a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
+--- a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
+@@ -4612,9 +4612,7 @@
+             )
+         }
+         
+-        let isExpandInputEnabled = self.isExpandInputAvailable(interfaceState)
+-
+-        if isExpandInputEnabled {
++        if self.isExpandInputAvailable {
+             let expandButton: (button: HighlightTrackingButton, icon: UIImageView)
+             if let current = self.expandButton {
+                 expandButton = current
+@@ -6811,20 +6809,12 @@
+             // The emoji button and the mic share the text's row.
+             return 80.0
+         }
+-        return self.isExpandInputAvailable(self.presentationInterfaceState) ? 44.0 : 0.0
+-    }
+-
+-    /// Whether the field offers the expanded rich editor. Not while a media message's caption is edited: a caption
+-    /// is text + entities only, and, as in Telegram Android, the editor of rich blocks is not offered for it
+-    /// (issue #236; the edit itself never saves a caption as a rich message, `chatComposerEditRoute`).
+-    private func isExpandInputAvailable(_ interfaceState: ChatPresentationInterfaceState?) -> Bool {
+-        guard self.enableRichTextInput && self.isAIEnabled else {
+-            return false
+-        }
+-        if case .media = interfaceState?.editMessageState?.content {
+-            return false
+-        }
+-        return true
++        return self.isExpandInputAvailable ? 44.0 : 0.0
++    }
++
++    /// Media captions open the same editor. The edit submission path validates caption formatting.
++    private var isExpandInputAvailable: Bool {
++        return self.enableRichTextInput && self.isAIEnabled
+     }
+     
+     private func resolveIsAgentCollapsed(_ interfaceState: ChatPresentationInterfaceState) -> Bool {

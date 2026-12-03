@@ -23,7 +23,8 @@ PATCHES = ('mtproto-socket-streams.patch', 'editor-attachments.patch', 'client-c
            'sdk-story-transcription.patch', 'settings-tab-account.patch', 'ordinary-author-selection.patch',
            'sdk-call-settings-and-history.patch', 'chat-preferences-and-actions.patch', 'ordinary-copy-delivery.patch',
            'debug-localization.patch', 'bottom-bar-search-removal.patch', 'compact-chat-list-refresh.patch',
-           'profile-v2-metadata.patch', 'chat-list-v2-hide-stories.patch', 'broadcast-forum-selection.patch', 'youtube-watch-sign-in.patch')
+           'profile-v2-metadata.patch', 'chat-list-v2-hide-stories.patch', 'broadcast-forum-selection.patch',
+           'youtube-watch-sign-in.patch', 'expanded-caption-editor.patch')
 RETIRED_SETTING_LABELS = {key.encode() for key in json.loads((PORT / 'retired-settings.json').read_text())}
 
 
