@@ -1,6 +1,10 @@
-# NagramiX 1.0.8
+# NagramiX 1.0.9
 
-## Сборка №256 для iPhone
+## Подготовка 1.0.9
+
+В сборку на Telegram iOS 13.5 входят исправления после №256. Проверка на физическом iPhone ожидается.
+
+## Версия 1.0.8, сборка №256 для iPhone
 
 **[Скачать исходный ZIP с IPA](https://github.com/Mr-EFES/NagramiX/actions/runs/46959835101/artifacts/15666076673)**. Архив GitHub Actions доступен до 16 декабря 2026 года, 23:22 UTC. Внутри находится `NagramiX-1.0.8-unsigned.ipa`. Для установки на iPhone требуется подпись.
 

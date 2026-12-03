@@ -170,6 +170,10 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", type=Path, required=True)
     args = parser.parse_args()
+    versions = args.source / "versions.json"
+    if versions.is_file() and json.loads(versions.read_text()).get("app") == "13.5":
+        validate_native(args.source)
+        return
     resources = args.source / "submodules/NagramiXCore/Resources"
     ru = strings(resources / "ru.lproj/Localizable.strings")
     en = strings(resources / "en.lproj/Localizable.strings")

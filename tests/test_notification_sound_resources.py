@@ -1,17 +1,16 @@
 """Не допускать публикацию пакета с пустыми разделами встроенных мелодий."""
 
-import importlib.util
 import io
 import json
+import sys
 import unittest
 import zipfile
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("ipa_validator", ROOT / "scripts/validate_unsigned_ipa.py")
-validator = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(validator)
+sys.path.insert(0, str(ROOT / "scripts"))
+import validate_unsigned_ipa as validator
 SOUNDS = ROOT / "ios/Resources/NotificationSounds"
 MANIFEST = json.loads((SOUNDS / "manifest.json").read_text())
 PREFIX = "Payload/NagramiX.app/"

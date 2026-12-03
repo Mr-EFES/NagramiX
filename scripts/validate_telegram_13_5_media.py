@@ -70,6 +70,7 @@ def check_original_videos(source, swiftc, work):
         side_effects = (source / 'submodules/SSignalKit/SwiftSignalKit/Source/Signal_SideEffects.swift').read_text()
         code += '\n' + block(side_effects, 'public func afterDisposed<T, E, R>(')
         code += '\n' + block(share, 'private func originalShareVideoUpload(')
+        code += '\nprivate ' + block(share, 'func loadValues(_ avAsset:')
         condition = original.splitlines()[0].removeprefix('if ').removesuffix(' {')
         cases = (ROOT / 'scripts/tests/NagramiXOriginalVideoShare.swift').read_text()
         code += '\n' + cases.replace('SHARE_ORIGINAL_CONDITION', condition)

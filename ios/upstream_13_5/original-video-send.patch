@@ -259,7 +259,27 @@ diff --git a/submodules/ShareItems/Sources/ShareItems.swift b/submodules/ShareIt
      if let imageData = value["scaledImageData"] as? Data, let dimensions = value["scaledImageDimensions"] as? NSValue {
          let diminsionsSize = dimensions.cgSizeValue
          return .single(.preparing(true))
-@@ -146,28 +184,34 @@
+@@ -112,12 +150,17 @@
+                 adjustments = TGVideoEditAdjustments(originalSize: size, cropRect: cropRect, cropOrientation: .up, cropRotation: 0.0, cropLockedAspectRatio: 1.0, cropMirrored: false, trimStartValue: 0.0, trimEndValue: 0.0, toolValues: nil, paintingData: nil, sendAsGif: false, preset: TGMediaVideoConversionPresetVideoMessage)
+             }
+         }
+-        var finalDuration: Double = CMTimeGetSeconds(asset.duration)
+         
+         func loadValues(_ avAsset: AVURLAsset) -> Signal<AVURLAsset, PreparedShareItemError> {
+             return Signal { subscriber in
+-                avAsset.loadValuesAsynchronously(forKeys: ["tracks", "duration", "playable"]) {
++                let keys = ["tracks", "duration", "playable"]
++                avAsset.loadValuesAsynchronously(forKeys: keys) {
++                    guard keys.allSatisfy({ avAsset.statusOfValue(forKey: $0, error: nil) == .loaded }), avAsset.isPlayable else {
++                        subscriber.putError(.generic)
++                        return
++                    }
+                     subscriber.putNext(avAsset)
++                    subscriber.putCompletion()
+                 }
+                 return EmptyDisposable
+             }
+@@ -146,28 +189,35 @@
                  return getThumbnail(asset)
                  |> castError(PreparedShareItemError.self)
                  |> mapToSignal { thumbnail -> Signal<PreparedShareItem, PreparedShareItemError> in
@@ -278,6 +298,7 @@ diff --git a/submodules/ShareItems/Sources/ShareItems.swift b/submodules/ShareIt
 -                        if adjustments.trimApplied() {
 -                            finalDuration = adjustments.trimEndValue - adjustments.trimStartValue
 -                        }
++                        var finalDuration = CMTimeGetSeconds(asset.duration)
 +                        var resourceAdjustments: VideoMediaResourceAdjustments?
 +                        if let adjustments = adjustments {
 +                            if adjustments.trimApplied() {
@@ -311,7 +332,7 @@ diff --git a/submodules/ShareItems/Sources/ShareItems.swift b/submodules/ShareIt
                      |> mapError { _ -> PreparedShareItemError in
                          return .generic
                      }
-@@ -374,7 +418,7 @@
+@@ -374,7 +424,7 @@
      }
  }
  
@@ -320,7 +341,7 @@ diff --git a/submodules/ShareItems/Sources/ShareItems.swift b/submodules/ShareIt
      var dataSignals: Signal<[String: Any], PreparedShareItemError> = .complete()
      for dataItem in dataItems {
          let wrappedSignal: Signal<[String: Any], NoError> = Signal { subscriber in
-@@ -403,7 +447,7 @@
+@@ -403,7 +453,7 @@
      })
      |> mapToSignal { items -> Signal<[PreparedShareItem], PreparedShareItemError> in
          return combineLatest(items.map {

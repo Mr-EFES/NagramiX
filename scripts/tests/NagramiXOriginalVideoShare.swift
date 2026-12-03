@@ -5,7 +5,18 @@ private struct AVURLAsset {
     let url: URL
     var originalSize = CGSize(width: 96, height: 64)
     var duration = Duration(seconds: 0.5)
+    enum KeyStatus { case loaded, failed }
+    var failedKey: String?
+    var isPlayable = true
+    func loadValuesAsynchronously(forKeys keys: [String], completionHandler: @escaping () -> Void) {
+        precondition(Set(keys) == Set(["tracks", "duration", "playable"]))
+        completionHandler()
+    }
+    func statusOfValue(forKey key: String, error: UnsafeMutablePointer<NSError?>?) -> KeyStatus {
+        return key == failedKey ? .failed : .loaded
+    }
 }
+private enum PreparedShareItemError { case generic }
 private struct Postbox {}
 private struct Network {}
 private typealias PeerId = Int64
@@ -45,6 +56,16 @@ private func checkShareMovie(url: URL, bytes: Data, mime: String) {
 
 private func checkOriginalCaptureAndShare(folder: URL, mp4: Data, mov: Data, check: (Bool, String) -> Void,
                                           wait: (() -> Bool) -> Void, verify: (TelegramMediaFile, Account, Data, Bool) throws -> Void) throws {
+    for failedKey: String? in [nil, "tracks", "duration", "playable"] {
+        for playable in [true, false] {
+            let asset = AVURLAsset(url: folder, failedKey: failedKey, isPlayable: playable)
+            var events: [String] = []
+            let subscription = loadValues(asset).start(next: { _ in events.append("ready") },
+                error: { _ in events.append("error") }, completed: { events.append("completed") })
+            check(events == (failedKey == nil && playable ? ["ready", "completed"] : ["error"]), "share asset readiness")
+            subscription.dispose()
+        }
+    }
     var mirror = MediaEditorValues()
     mirror.videoIsMirrored = true
     mirror.cropMirroring = true
