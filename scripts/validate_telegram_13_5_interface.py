@@ -68,6 +68,43 @@ def profile_metadata_test(source):
     return fixture.replace('// MODEL', '\n'.join(definitions)).replace('// POLICY', policy)
 
 
+def story_strip_test(source):
+    chat_list = source / 'submodules/TelegramUI/Components/ChatList'
+    screen = chat_list / 'ChatListV2Screen/Sources'
+    component = (screen / 'ChatListV2ScreenComponent.swift').read_text()
+    stories = (screen / 'ChatListV2ScreenStories.swift').read_text()
+    host = (screen / 'ChatListV2HeaderHost.swift').read_text()
+    settings = (source / 'submodules/NagramiXCore/Sources/NagramiXTabSettings.swift').read_text()
+    settings_update = block(settings, 'public static func update(_ transform: (inout NagramiXTabSettings)')
+    assert settings_update.index('defaults.set(value.hideStories,') < settings_update.index('post(name: self.changedNotification')
+    assert 'updateHideStories: { value in update { $0.hideStories = value } }' in (source / 'submodules/SettingsUI/Sources/NagramiXSettingsController.swift').read_text()
+    assert 'headerHost.storySubscriptions = component.shared.storySubscriptions' in component
+    assert 'storySubscriptions = self.storySubscriptions\n' in host and 'self.storySubscriptions ?? EngineStorySubscriptions' not in host
+    assert 'self.storySubscriptions != nil && chatListV2AllowsAvatarsExpansion' in host
+    assert 'self.applyStorySubscriptions(storySubscriptions)' in stories and 'self.storiesReady.set(true)' in stories
+    assert 'self.nagramiXStorySettingsObserver' in block((screen / 'ChatListV2Screen.swift').read_text(), '    deinit {')
+    rules = (chat_list / 'ChatListV2Model/Sources/ChatListV2ScrollRules.swift').read_text()
+    eligibility = (source / 'submodules/ChatListUI/Sources/ChatListControllerNode.swift').read_text()
+    start = component.index('var nagramiXHideStories =')
+    end = component.index('    /// The account\'s story subscriptions', start)
+    fixtures = Path(__file__).with_name('tests')
+    fixture = (fixtures / 'NagramiXStoryStripVisibility.swift').read_text()
+    for marker, body in {
+        'RULES': '\n'.join([block(rules, 'public enum ChatListV2ScrollOffset:'),
+                            block(rules, 'public enum ChatListV2HeaderMetrics'),
+                            block(rules, 'public struct ChatListV2StoriesPull:'),
+                            (chat_list / 'ChatListV2Model/Sources/ChatListV2StoryOrder.swift').read_text(),
+                            block(eligibility, 'public func shouldDisplayStoriesInChatListHeader(')]),
+        'HEADER_STATE': component[start:end],
+        'OBSERVE': block(stories, 'self.nagramiXStorySettingsObserver = NotificationCenter.default.addObserver'),
+        'SUBSCRIPTIONS': block(stories, 'func applyStorySubscriptions('),
+        'COLLAPSE_STRIP': block(component, 'func nagramiXHideStoryStrip()'),
+        'COLLAPSE_PAGE': block((screen / 'ChatListV2PageView.swift').read_text(), 'func nagramiXCollapseStoryInset()'),
+    }.items():
+        fixture = fixture.replace('// ' + marker, body)
+    return fixture
+
+
 def validate(source, swiftc):
     filter_source = source / 'submodules/AccountContext/Sources/PeerSelectionController.swift'
     pasteboard = source / 'submodules/Pasteboard/Sources/Pasteboard.swift'
@@ -115,6 +152,7 @@ def validate(source, swiftc):
         checks += execute(swiftc, Path(name), 'ChatActionParity', parity)
         checks += execute(swiftc, Path(name), 'CompactChatListRefresh', compact_chat_list_test(source))
         checks += execute(swiftc, Path(name), 'ProfileV2Metadata', profile_metadata_test(source))
+        checks += execute(swiftc, Path(name), 'StoryStripVisibility', story_strip_test(source))
         for result in checks:
             print(result['mode'], result['output'])
 

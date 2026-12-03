@@ -1,0 +1,244 @@
+diff --git a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2HeaderHost.swift b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2HeaderHost.swift
+index 24871c7b54276edfee4027a2810516867abf379f..5c040d938cc76a70dee18cfa2f80d7c690bd9cc8 100644
+--- a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2HeaderHost.swift
++++ b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2HeaderHost.swift
+@@ -28,7 +28,7 @@ final class ChatListV2HeaderHost {
+     private weak var model: ChatListV2HeaderModel?
+     private let previousItemPresent: () -> Bool
+     private let backPressed: () -> Void
+-    /// Story subscriptions as the strip shows them; always a value on the root (the strip draws the title).
++    /// Visible story subscriptions, or nil to let the regular chat title draw without the strip.
+     var storySubscriptions: EngineStorySubscriptions?
+     /// The stories pull: negative offsets open the strip (`chatListV2AllowsAvatarsExpansion`).
+     var allowsAvatarsExpansion = false
+@@ -70,7 +70,7 @@ final class ChatListV2HeaderHost {
+     }
+ 
+     var storiesUnlocked: Bool {
+-        return self.headerView?.storiesUnlocked ?? false
++        return self.storySubscriptions != nil && (self.headerView?.storiesUnlocked ?? false)
+     }
+ 
+     /// Lays the header out at the top of `size` and returns its height: the list's resting top inset (the field
+@@ -118,13 +118,13 @@ final class ChatListV2HeaderHost {
+         )
+ 
+         // `ChatListControllerNode.updateNavigationBar`: a forum's and a sub-chat list's header has no stories (they would
+-        // take its title); the chat lists always pass a value, since the strip draws their title.
++        // take its title); the chat lists supply the strip only when enabled.
+         let storySubscriptions: EngineStorySubscriptions?
+         switch self.model?.location {
+         case .forum, .savedMessagesChats:
+             storySubscriptions = nil
+         default:
+-            storySubscriptions = self.storySubscriptions ?? EngineStorySubscriptions(accountItem: nil, items: [], hasMoreToken: nil)
++            storySubscriptions = self.storySubscriptions
+         }
+         let headerComponent = AnyComponent(ChatListNavigationBar(
+                 context: self.context,
+@@ -224,7 +224,7 @@ final class ChatListV2HeaderHost {
+     }
+ 
+     private var currentAllowsAvatarsExpansion: Bool {
+-        return chatListV2AllowsAvatarsExpansion(startedAtTop: self.allowsAvatarsExpansion, storiesUnlocked: self.headerView?.storiesUnlocked ?? false)
++        return self.storySubscriptions != nil && chatListV2AllowsAvatarsExpansion(startedAtTop: self.allowsAvatarsExpansion, storiesUnlocked: self.storiesUnlocked)
+     }
+ 
+     /// The header's pass for the bake. Every apply after a recording, and every recorded vertex, forces the pass: the
+@@ -256,7 +256,7 @@ final class ChatListV2HeaderHost {
+         guard let headerView = self.headerView else {
+             return
+         }
+-        let allowsAvatarsExpansion = chatListV2AllowsAvatarsExpansion(startedAtTop: self.allowsAvatarsExpansion, storiesUnlocked: headerView.storiesUnlocked)
++        let allowsAvatarsExpansion = self.currentAllowsAvatarsExpansion
+         headerView.applyScroll(offset: chatListV2HeaderInput(offset), allowAvatarsExpansion: allowsAvatarsExpansion, forceUpdate: forceUpdate, transition: transition)
+     }
+ }
+diff --git a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2PageView.swift b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2PageView.swift
+index 497effc920bbbc12ed61408f6d41a924503384fc..5d5f6e18c6c1b8e941753337cde65206f4b1d2dd 100644
+--- a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2PageView.swift
++++ b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2PageView.swift
+@@ -541,6 +541,19 @@ final class ChatListV2PageView: UIView {
+     /// ListView's insertion animation (`insertionAnimationDuration`, a 0.4 s spring), for the changes a user makes.
+     static let userChangeTransition = CoreListTransition(animation: .curve(duration: 0.4, curve: .spring))
+ 
++    func nagramiXCollapseStoryInset() {
++        // A request for the top window may still be carrying an earlier scroll-to-stories.
++        if let pending = self.pendingTopScroll, pending.offset < 0.0 {
++            self.pendingTopScroll = (0.0, .immediate)
++        }
++        guard self.listView.storiesInset != 0.0 else { return }
++        let offset = self.listView.offset
++        self.listView.setStoriesInset(0.0)
++        if case let .known(value) = offset, value < 0.0 {
++            self.scroll(toOffsetNearTop: 0.0, transition: .immediate)
++        }
++    }
++
+     /// To the top of the list, the search field shown; through a window at the top when this one is not.
+     func scrollToTop() {
+         self.scroll(toOffsetNearTop: 0.0, transition: ChatListV2PageView.scrollToTopTransition)
+diff --git a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2Screen.swift b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2Screen.swift
+index 2166c0811bda26dcd63a5a55b8b06ac62fe103aa..cb0f0f8123d461008c529d31c576bf90a2550615 100644
+--- a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2Screen.swift
++++ b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2Screen.swift
+@@ -172,6 +172,7 @@ public final class ChatListV2Screen: ViewControllerComponentContainer, ChatListC
+     override public func toolbarActionSelected(action: ToolbarActionOption) {
+         self.v2ToolbarActionSelected(action: action)
+     }
++    var nagramiXStorySettingsObserver: NSObjectProtocol?
+     var storySubscriptionsDisposable: Disposable?
+     var storyArchiveSubscriptionsDisposable: Disposable?
+     var storyProgressDisposable: Disposable?
+@@ -354,6 +355,9 @@ public final class ChatListV2Screen: ViewControllerComponentContainer, ChatListC
+     deinit {
+         self.presentationDataDisposable?.dispose()
+         self.sideListTopicIconsDisposable.dispose()
++        if let observer = self.nagramiXStorySettingsObserver {
++            NotificationCenter.default.removeObserver(observer)
++        }
+         self.storySubscriptionsDisposable?.dispose()
+         self.storyArchiveSubscriptionsDisposable?.dispose()
+         self.storyProgressDisposable?.dispose()
+diff --git a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenComponent.swift b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenComponent.swift
+index 5b99060e8a9599557090ea1053d771e27e7f60dc..82143a7fba6406ee16a182d19d5385e43f33ca27 100644
+--- a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenComponent.swift
++++ b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenComponent.swift
+@@ -12,6 +12,7 @@ import ChatListUI
+ import CoreList
+ import CoreListComponentHost
+ import ChatListV2Model
++import NagramiXCore
+ import ChatListV2ListHost
+ import MotionBake
+ import ChatListHeaderComponent
+@@ -32,10 +33,19 @@ final class ChatListV2ScreenShared {
+     let rootPageData: ChatListV2PageData
+     /// The current page applied its first rows (`ChatListController.listContentsReady`).
+     let listContentsReady = ValuePromise<Bool>(false, ignoreRepeated: true)
+-    /// The header's story subscriptions (the screen's subscription); `onStoriesUpdated` re-renders the header.
+-    var storySubscriptions: EngineStorySubscriptions?
+-    /// The strip has something to show (`shouldDisplayStoriesInChatListHeader`): the stories pull needs it.
+-    var storiesShown = false
++    var nagramiXHideStories = NagramiXTabSettings.current.hideStories
++    // Keep the latest eligible subscriptions even while the strip is hidden.
++    var displayableStorySubscriptions: EngineStorySubscriptions?
++    private let emptyStorySubscriptions = EngineStorySubscriptions(accountItem: nil, items: [], hasMoreToken: nil)
++
++    var storySubscriptions: EngineStorySubscriptions? {
++        guard !self.nagramiXHideStories else { return nil }
++        return self.displayableStorySubscriptions ?? self.emptyStorySubscriptions
++    }
++
++    var storiesShown: Bool {
++        return !self.nagramiXHideStories && self.displayableStorySubscriptions != nil
++    }
+     /// The account's story subscriptions as they came (`ChatListControllerImpl.rawStorySubscriptions`).
+     var rawStorySubscriptions: EngineStorySubscriptions?
+     /// While stories opened from the expanded strip are viewed, the strip keeps its order (`fixedStoryOrder`) until the
+@@ -371,6 +381,17 @@ final class ChatListV2ScreenComponent: Component {
+             }
+         }
+ 
++        func nagramiXHideStoryStrip() {
++            self.storiesPull = ChatListV2StoriesPull()
++            self.headerHost?.allowsAvatarsExpansion = false
++            for page in self.pages.values {
++                page.nagramiXCollapseStoryInset()
++            }
++            if let page = self.page {
++                self.applyStoriesPull(listView: page.listView)
++            }
++        }
++
+         /// The current list's drag ends (a story opening over it).
+         func cancelListPan() {
+             if let pan = self.page?.listView.coreList.physicsScrollEngine?.panGestureRecognizer, pan.isEnabled {
+diff --git a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenStories.swift b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenStories.swift
+index 2e1ee6eb8b848b7d7165ab9f31ca9561cabbf182..b6951859114b4be0d996468123dc49b7b1605ff7 100644
+--- a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenStories.swift
++++ b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenStories.swift
+@@ -5,6 +5,7 @@ import AsyncDisplayKit
+ import SwiftSignalKit
+ import ComponentFlow
+ import ChatListV2Model
++import NagramiXCore
+ import TelegramCore
+ import TelegramPresentationData
+ import AccountContext
+@@ -37,6 +38,18 @@ extension ChatListV2Screen {
+         let context = self.context
+         let isArchive = self.location == .chatList(groupId: .archive)
+ 
++        self.nagramiXStorySettingsObserver = NotificationCenter.default.addObserver(forName: NagramiXTabSettings.changedNotification, object: nil, queue: .main) { [weak self] _ in
++            guard let self else { return }
++            let hidden = NagramiXTabSettings.current.hideStories
++            guard self.shared.nagramiXHideStories != hidden else { return }
++            self.shared.nagramiXHideStories = hidden
++            if hidden {
++                self.storyTooltip?.dismiss()
++                self.componentView?.nagramiXHideStoryStrip()
++            }
++            self.shared.onStoriesUpdated?(.immediate)
++        }
++
+         let automaticDownloadNetworkType = context.account.networkType
+         |> map { type -> MediaAutoDownloadNetworkType in
+             switch type {
+@@ -105,14 +118,16 @@ extension ChatListV2Screen {
+             }
+             self.shared.rawStorySubscriptions = storySubscriptions
+             self.applyStorySubscriptions(storySubscriptions)
+-            self.shared.onStoriesUpdated?(self.didAppearOnce ? ComponentTransition(animation: .curve(duration: 0.4, curve: .spring)) : .immediate)
+-            if !self.shared.storiesShown {
+-                self.componentView?.storiesVanished()
++            if !self.shared.nagramiXHideStories {
++                self.shared.onStoriesUpdated?(self.didAppearOnce ? ComponentTransition(animation: .curve(duration: 0.4, curve: .spring)) : .immediate)
++                if !self.shared.storiesShown {
++                    self.componentView?.storiesVanished()
++                }
++                Queue.mainQueue().after(1.0, { [weak self] in
++                    self?.maybeDisplayStoryTooltip()
++                })
+             }
+             self.storiesReady.set(true)
+-            Queue.mainQueue().after(1.0, { [weak self] in
+-                self?.maybeDisplayStoryTooltip()
+-            })
+         })
+         self.storyProgressDisposable = (context.engine.messages.allStoriesUploadProgress()
+         |> deliverOnMainQueue).startStrict(next: { [weak self] progress in
+@@ -687,8 +702,7 @@ extension ChatListV2Screen {
+     }
+ 
+     /// The strip's subscriptions in their order (CLC:2056-2079): the fixed order's peers first while stories are viewed.
+-    /// The strip shows them only when there is something to show; the chat lists always pass a value, since the strip
+-    /// draws their title.
++    /// Retain the current eligible stories so enabling the strip can restore them immediately.
+     func applyStorySubscriptions(_ raw: EngineStorySubscriptions) {
+         let isArchive = self.location == .chatList(groupId: .archive)
+         let orderedIds = chatListV2OrderedStoryPeers(raw: raw.items.map(\.peer.id), fixed: self.shared.fixedStoryOrder, keepsFixedOrder: self.shared.shouldFixStoryOrder)
+@@ -700,13 +714,7 @@ extension ChatListV2Screen {
+         }
+         let ordered = EngineStorySubscriptions(accountItem: raw.accountItem, items: items, hasMoreToken: raw.hasMoreToken)
+         self.shared.fixedStoryOrder = items.map(\.peer.id)
+-        if shouldDisplayStoriesInChatListHeader(storySubscriptions: raw, isHidden: isArchive) {
+-            self.shared.storySubscriptions = ordered
+-            self.shared.storiesShown = true
+-        } else {
+-            self.shared.storySubscriptions = EngineStorySubscriptions(accountItem: nil, items: [], hasMoreToken: nil)
+-            self.shared.storiesShown = false
+-        }
++        self.shared.displayableStorySubscriptions = shouldDisplayStoriesInChatListHeader(storySubscriptions: raw, isHidden: isArchive) ? ordered : nil
+     }
+ 
+     /// The header's strip may reorder again (CLC:766-788): the server's order, crossfading the peers.
+@@ -872,7 +880,7 @@ extension ChatListV2Screen {
+         if case .chatList(groupId: .root) = self.location, let orderedStorySubscriptions = self.shared.storySubscriptions, !orderedStorySubscriptions.items.isEmpty {
+             let _ = (ApplicationSpecificNotice.displayChatListStoriesTooltip(accountManager: self.context.sharedContext.accountManager)
+             |> deliverOnMainQueue).startStandalone(next: { [weak self] didDisplay in
+-                guard let self else {
++                guard let self, self.shared.storiesShown else {
+                     return
+                 }
+                 if didDisplay {
