@@ -49,6 +49,7 @@ protocol NavigationBarTitleView: UIView {
 }
 final class GalleryTitleView: UIView, NavigationBarTitleView {
     var alignedContentInsets: UIEdgeInsets?
+    var availableSize: CGSize?
     let authorNameNode = Label(), dateNode = Label()
     let backgroundContainer = Glass(), backgroundView = Glass(), titleBackgroundContainer = Glass(), titleBackground = Glass()
     let title = Counter()
@@ -81,6 +82,9 @@ final class NavigationItem {
 final class GalleryHeaderBinding {
     let navigationItem = NavigationItem()
     let titleView = GalleryTitleView()
+    init() {
+        // PRODUCTION_ALIGNMENT
+    }
     func update(_ content: GalleryTitleView.Content?) {
         let changed: (GalleryTitleView.Content?) -> Void = { [weak self] titleContent in
             // PRODUCTION_BINDING
@@ -91,6 +95,10 @@ final class GalleryHeaderBinding {
 
 @main enum HeaderTests {
     static func main() {
+        checkLayout(expectCentered: CHECK_CENTER)
+    }
+
+    static func checkLayout(expectCentered: Bool) {
         let binding = GalleryHeaderBinding()
         binding.update(nil)
         precondition(binding.navigationItem.titleAssignments == 0)
@@ -102,7 +110,6 @@ final class GalleryHeaderBinding {
         let title = binding.titleView
         let bar = NavigationBarNode()
         bar.titleView = title
-        title.alignedContentInsets = .zero
         var cases = 0
         for (width, safeLeft, safeRight, island) in [(320, 0, 0, 0), (393, 0, 0, 0), (852, 59, 59, 0), (744, 42, 8, 23)] {
             let layout = NavigationBarNode.Layout(size: CGSize(width: width, height: 88), leftInset: CGFloat(safeLeft), rightInset: CGFloat(safeRight))
@@ -110,17 +117,31 @@ final class GalleryHeaderBinding {
             // Reuse the same visible header while the bar adds/removes actions and the device rotates.
             for right in [44, 88, 168, 240, 300, 44] {
                 for length: CGFloat in [0, 55, 360] {
+                    title.titleString = length == 55 ? nil : "3 из 20"
                     title.authorNameNode.textWidth = length
                     title.dateNode.textWidth = 66
                     title.title.textWidth = 180
                     let row = NavigationBarComponent.View(primaryLeftButtonsWidth: 44, primaryRightButtonsWidth: CGFloat(right))
-                    bar.layoutTitleView(layout: layout, rowView: row, contentVerticalOrigin: 36, transition: .immediate)
+                    bar.layoutTitleView(layout: layout, rowView: row, /* WINDOW_CONTROLS */ contentVerticalOrigin: 36, transition: .immediate)
                     let leftEdge = CGFloat(safeLeft + 16 + 44)
                     let rightEdge = CGFloat(width - safeRight - island - 16 - right)
-                    if rightEdge - leftEdge <= 16 {
+                    let spacing: CGFloat = title.alignedContentInsets == nil ? 10 : 8
+                    if rightEdge - leftEdge <= 2 * spacing {
                         precondition(title.isHidden && title.frame.width == 0)
                     } else {
-                        precondition(!title.isHidden && title.frame.minX >= leftEdge + 8 && title.frame.maxX <= rightEdge - 8)
+                        precondition(!title.isHidden && title.frame.minX >= leftEdge + spacing && title.frame.maxX <= rightEdge - spacing)
+                        let center = CGFloat(safeLeft + width - safeRight) / 2
+                        let halfWidth = title.frame.width / 2
+                        if expectCentered && center - halfWidth >= leftEdge + spacing && center + halfWidth <= rightEdge - spacing {
+                            let pill = title.backgroundContainer.frame
+                            precondition(abs(title.frame.minX + pill.midX - center) <= 1, "Gallery heading is off-center")
+                            for label in [title.authorNameNode, title.dateNode] where !label.frame.isEmpty {
+                                precondition(abs(title.frame.minX + pill.minX + label.frame.midX - center) <= 1.5)
+                            }
+                            if !title.titleBackgroundContainer.isHidden {
+                                precondition(abs(title.frame.minX + title.titleBackgroundContainer.frame.midX - center) <= 1)
+                            }
+                        }
                         for frame in [title.backgroundContainer.frame, title.titleBackgroundContainer.frame] {
                             precondition(frame.minX >= 0 && frame.maxX <= title.frame.width)
                         }

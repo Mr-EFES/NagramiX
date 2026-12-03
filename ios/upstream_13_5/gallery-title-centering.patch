@@ -1,0 +1,23 @@
+diff --git a/submodules/GalleryUI/Sources/GalleryController.swift b/submodules/GalleryUI/Sources/GalleryController.swift
+--- a/submodules/GalleryUI/Sources/GalleryController.swift
++++ b/submodules/GalleryUI/Sources/GalleryController.swift
+@@ -849,7 +849,6 @@
+         }
+         
+         self.titleView = GalleryTitleView(context: context, presentationData: self.presentationData)
+-        self.titleView.alignedContentInsets = .zero
+         
+         super.init(navigationBarPresentationData: NavigationBarPresentationData(theme: GalleryController.darkNavigationTheme, strings: NavigationBarStrings(presentationStrings: self.presentationData.strings)))
+         
+diff --git a/submodules/GalleryUI/Sources/GalleryTitleView.swift b/submodules/GalleryUI/Sources/GalleryTitleView.swift
+--- a/submodules/GalleryUI/Sources/GalleryTitleView.swift
++++ b/submodules/GalleryUI/Sources/GalleryTitleView.swift
+@@ -97,8 +97,5 @@
+     
+     private var content: Content?
+     private var titleString: String?
+-    
+-    // Use the actual gap between the leading and trailing button groups, including asymmetric layouts.
+-    public internal(set) var alignedContentInsets: UIEdgeInsets?
+     /// The room its host last offered (`updateLayout`).
+     private var availableSize: CGSize?

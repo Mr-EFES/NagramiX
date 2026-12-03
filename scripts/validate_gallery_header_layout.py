@@ -29,9 +29,13 @@ def validate(source, swiftc, work):
     for path in plan['outputs']:
         run([swiftc, '-frontend', '-parse', source / path])
     guard_checks(source, STAGE, plan, work / 'guards')
+    assert 'self.titleView.alignedContentInsets = .zero' in (source / GALLERY / 'GalleryController.swift').read_text()
+    check_geometry(source, swiftc, work, native_13_5=False)
+
+
+def check_geometry(source, swiftc, work, *, native_13_5):
     controller = (source / GALLERY / 'GalleryController.swift').read_text()
     node = (source / GALLERY / 'GalleryControllerNode.swift').read_text()
-    assert 'self.titleView.alignedContentInsets = .zero' in controller
     assert 'titleView: titleView, disableTapNavigation: disableTapNavigation, titleInNavigationBar: true)' in controller
     binding = block(controller, 'self.centralItemTitleContent.get().start(next:')
     assert 'titleContent == nil ? nil : self.titleView' in binding and 'self.navigationItem.titleView = titleView' in binding
@@ -51,6 +55,12 @@ def validate(source, swiftc, work):
     nav = block((source / NAVIGATION).read_text(), '    private func layoutTitleView(').replace('private func', 'func', 1)
     placement = (source / PLACEMENT).read_text().replace('import UIKit', '')
     fixture = (ROOT / 'scripts/tests/NagramiXGalleryHeaderLayout.swift').read_text()
+    if native_13_5:
+        placement += '\n' + block(title, 'struct GalleryTitleLayout: Equatable')
+    alignment = '\n'.join(line for line in controller.splitlines() if 'self.titleView.alignedContentInsets =' in line)
+    fixture = fixture.replace('// PRODUCTION_ALIGNMENT', alignment)
+    fixture = fixture.replace('/* WINDOW_CONTROLS */', 'windowControlsInset: 0,' if native_13_5 else '')
+    fixture = fixture.replace('CHECK_CENTER', 'true' if native_13_5 else 'false')
     fixture = fixture.replace('// PRODUCTION_TITLE', method).replace('// PRODUCTION_NAVIGATION', nav).replace('// PRODUCTION_PLACEMENT', placement)
     fixture = fixture.replace('// PRODUCTION_BINDING', binding.split('titleContent in', 1)[1].rsplit('}', 1)[0])
     for result in execute(swiftc, work, 'GalleryHeaderLayout', fixture):

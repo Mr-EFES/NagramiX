@@ -6,6 +6,7 @@ import shutil
 import tempfile
 
 from validate_local_copy_delivery import execute, run
+from validate_gallery_header_layout import check_geometry
 from validate_youtube_pip_readiness import youtube_controller_host
 from validate_quick_format import block
 
@@ -255,6 +256,7 @@ def validate(source, swiftc):
         checks += execute(swiftc, Path(name), 'StoryStripVisibility', story_strip_test(source))
         checks += execute(swiftc, Path(name), 'BroadcastForumSelection', broadcast_forum_test(source))
         checks += youtube_watch_checks(source, swiftc, Path(name))
+        check_geometry(source, swiftc, Path(name), native_13_5=True)
         for result in checks:
             print(result['mode'], result['output'])
 
