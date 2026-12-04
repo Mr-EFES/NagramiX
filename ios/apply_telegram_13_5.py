@@ -80,6 +80,15 @@ def apply(source):
             or set(chat_plan['inputs']) != chat_paths
             or chat_plan['inputs'].keys() != chat_plan['outputs'].keys()):
         raise ValueError('Invalid chat message compatibility checkpoint')
+    selection_plan = json.loads((PORT / 'sdk-text-selection-typing.json').read_text())
+    selection_patch = PORT / 'sdk-text-selection-typing.patch'
+    selection_path = 'submodules/TelegramUI/Sources/ChatController.swift'
+    if (hashlib.sha256(selection_patch.read_bytes()).hexdigest() != selection_plan['patch_sha256']
+            or selection_plan['upstream_pin'] != plan['target_pin']
+            or set(selection_plan['inputs']) != {selection_path}
+            or selection_plan['inputs'].keys() != selection_plan['outputs'].keys()
+            or selection_plan['inputs'][selection_path] != chat_plan['outputs'][selection_path]):
+        raise ValueError('Invalid text selection typing checkpoint')
 
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
@@ -152,6 +161,13 @@ def apply(source):
         for name, expected in chat_plan['outputs'].items():
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
                 raise ValueError(f'Chat message output changed: {name}')
+        for name, expected in selection_plan['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Text selection input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(selection_patch), env=env)
+        for name, expected in selection_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Text selection output changed: {name}')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to

@@ -1,0 +1,257 @@
+diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/TelegramUI/Sources/ChatController.swift
+--- a/submodules/TelegramUI/Sources/ChatController.swift
++++ b/submodules/TelegramUI/Sources/ChatController.swift
+@@ -4681,126 +4681,7 @@
+                 }, delay: true)
+             }
+         }, performTextSelectionAction: { [weak self] message, canCopy, text, entities, action in
+-            guard let self else {
+-                return
+-            }
+-            
+-            if let performTextSelectionAction = self.performTextSelectionAction {
+-                performTextSelectionAction(message, canCopy, text, entities, action)
+-                return
+-            }
+-            
+-            switch action {
+-            case .copy:
+-                storeAttributedTextInPasteboard(text)
+-            case .share:
+-                let f = { [weak self] in
+-                    guard let self else {
+-                        return
+-                    }
+-                    let shareController = self.context.sharedContext.makeShareScreen(context: self.context, params: ShareControllerParams(subject: .text(text.string), externalShare: true, updatedPresentationData: self.updatedPresentationData))
+-                    self.chatDisplayNode.dismissInput()
+-                    self.present(shareController, in: .window(.root))
+-                }
+-                if let currentContextController = self.currentContextController {
+-                    currentContextController.dismiss(completion: {
+-                        f()
+-                    })
+-                } else {
+-                    f()
+-                }
+-            case .lookup:
+-                let controller = UIReferenceLibraryViewController(term: text.string)
+-                if let window = self.effectiveNavigationController?.view.window {
+-                    controller.popoverPresentationController?.sourceView = window
+-                    controller.popoverPresentationController?.sourceRect = CGRect(origin: CGPoint(x: window.bounds.width / 2.0, y: window.bounds.size.height - 1.0), size: CGSize(width: 1.0, height: 1.0))
+-                    window.rootViewController?.present(controller, animated: true)
+-                }
+-            case .speak:
+-                if let speechHolder = speakText(text: text.string) {
+-                    speechHolder.completion = { [weak self, weak speechHolder] in
+-                        if let self, self.currentSpeechHolder == speechHolder {
+-                            self.currentSpeechHolder = nil
+-                        }
+-                    }
+-                    self.currentSpeechHolder = speechHolder
+-                }
+-            case .translate:
+-                self.openTranslateScreen(inputText: .plain(text: text.string, entities: entities ?? []), canCopy: canCopy)
+-            case let .quote(range):
+-                let completion: (ContainedViewLayoutTransition?) -> Void = { [weak self] transition in
+-                    guard let self else {
+-                        return
+-                    }
+-                    if let currentContextController = self.currentContextController {
+-                        self.currentContextController = nil
+-                        
+-                        if let transition {
+-                            currentContextController.dismissWithCustomTransition(transition: transition, completion: nil)
+-                        } else {
+-                            currentContextController.dismiss(completion: {})
+-                        }
+-                    }
+-                }
+-                if let messageId = message?.id, let message = self.chatDisplayNode.historyNode.messageInCurrentHistoryView(messageId)?._asMessage() ?? message {
+-                    // A quote is a reply, and a reply to an EphemeralLocal message goes to its bot, which is unknown
+-                    // when it is not stored. Every bubble that offers Quote comes here.
+-                    if message.id.namespace == Namespaces.Message.EphemeralLocal, ephemeralReplyBotPeerId(message, accountPeerId: self.context.account.peerId) == nil {
+-                        completion(nil)
+-                        return
+-                    }
+-
+-                    var quoteData: EngineMessageReplyQuote?
+-
+-                    if message.richText != nil {
+-                        // A rich message's selection lives in its bubble's combined page text, not in
+-                        // `message.text` (which is empty): the bubble cuts the quote from its page. Its
+-                        // selection is still live, since the menu action runs before the menu closes.
+-                        var quoteContentNode: ChatMessageQuoteSourceContentNode?
+-                        self.chatDisplayNode.historyNode.enumerateItemNodes { itemNode in
+-                            if let itemNode = itemNode as? ChatMessageBubbleItemNode, itemNode.item?.message.id == message.id {
+-                                quoteContentNode = itemNode.contentNodes.first(where: { $0 is ChatMessageQuoteSourceContentNode }) as? ChatMessageQuoteSourceContentNode
+-                            }
+-                            return quoteContentNode == nil
+-                        }
+-                        quoteData = quoteContentNode?.currentReplyQuote(maxLength: quoteMaxLength(appConfig: self.context.currentAppConfiguration.with({ $0 })))
+-                    } else {
+-                        let nsRange = NSRange(location: range.lowerBound, length: range.upperBound - range.lowerBound)
+-                        let quoteText = (message.text as NSString).substring(with: nsRange)
+-
+-                        let trimmedText = trimStringWithEntities(string: quoteText, entities: messageTextEntitiesInRange(entities: message.textEntitiesAttribute?.entities ?? [], range: nsRange, onlyQuoteable: true), maxLength: quoteMaxLength(appConfig: self.context.currentAppConfiguration.with({ $0 })))
+-                        if !trimmedText.string.isEmpty {
+-                            quoteData = EngineMessageReplyQuote(text: trimmedText.string, offset: nsRange.location, entities: trimmedText.entities, media: nil)
+-                        }
+-                    }
+-                    
+-                    let replySubject = ChatInterfaceState.ReplyMessageSubject(
+-                        messageId: message.id,
+-                        quote: quoteData,
+-                        innerSubject: nil
+-                    )
+-                    if canSendMessagesToChat(self.presentationInterfaceState) {
+-                        let _ = self.presentVoiceMessageDiscardAlert(action: {
+-                            self.updateChatPresentationInterfaceState(animated: true, interactive: true, { $0.updatedInterfaceState({ $0.withUpdatedReplyMessageSubject(replySubject) }).updatedSearch(nil).updatedShowCommands(false) }, completion: completion)
+-                            self.updateItemNodesSearchTextHighlightStates()
+-                            self.chatDisplayNode.ensureInputViewFocused()
+-                        }, alertAction: {
+-                            completion(nil)
+-                        }, delay: true)
+-                    } else {
+-                        moveReplyMessageToAnotherChat(selfController: self, replySubject: replySubject)
+-                        completion(nil)
+-                    }
+-                } else {
+-                    let clearReply: (ChatPresentationInterfaceState) -> ChatPresentationInterfaceState = { state in
+-                        let withoutReply: ChatInterfaceState = state.interfaceState.withUpdatedReplyMessageSubject(nil)
+-                        let withoutEffect: ChatInterfaceState = withoutReply.withUpdatedSendMessageEffect(nil)
+-                        let withoutSuggestion: ChatInterfaceState = withoutEffect.withUpdatedPostSuggestionState(nil)
+-                        return state.updatedInterfaceState { _ in withoutSuggestion }
+-                    }
+-                    self.updateChatPresentationInterfaceState(animated: true, interactive: true, clearReply, completion: completion)
+-                }
+-            }
++            self?.nagramiXPerformTextSelectionAction(message: message, canCopy: canCopy, text: text, entities: entities, action: action)
+         }, displayImportedMessageTooltip: { [weak self] _ in
+             guard let strongSelf = self else {
+                 return
+@@ -8787,6 +8668,125 @@
+         }
+     }
+     
++    private func nagramiXPerformTextSelectionAction(message: EngineRawMessage?, canCopy: Bool, text: NSAttributedString, entities: [MessageTextEntity]?, action: TextSelectionAction) {
++        if let performTextSelectionAction = self.performTextSelectionAction {
++            performTextSelectionAction(message, canCopy, text, entities, action)
++            return
++        }
++
++        switch action {
++        case .copy:
++            storeAttributedTextInPasteboard(text)
++        case .share:
++            let f = { [weak self] in
++                guard let self else {
++                    return
++                }
++                let shareController = self.context.sharedContext.makeShareScreen(context: self.context, params: ShareControllerParams(subject: .text(text.string), externalShare: true, updatedPresentationData: self.updatedPresentationData))
++                self.chatDisplayNode.dismissInput()
++                self.present(shareController, in: .window(.root))
++            }
++            if let currentContextController = self.currentContextController {
++                currentContextController.dismiss(completion: {
++                    f()
++                })
++            } else {
++                f()
++            }
++        case .lookup:
++            let controller = UIReferenceLibraryViewController(term: text.string)
++            if let window = self.effectiveNavigationController?.view.window {
++                controller.popoverPresentationController?.sourceView = window
++                controller.popoverPresentationController?.sourceRect = CGRect(origin: CGPoint(x: window.bounds.width / 2.0, y: window.bounds.size.height - 1.0), size: CGSize(width: 1.0, height: 1.0))
++                window.rootViewController?.present(controller, animated: true)
++            }
++        case .speak:
++            if let speechHolder = speakText(text: text.string) {
++                speechHolder.completion = { [weak self, weak speechHolder] in
++                    if let self, self.currentSpeechHolder == speechHolder {
++                        self.currentSpeechHolder = nil
++                    }
++                }
++                self.currentSpeechHolder = speechHolder
++            }
++        case .translate:
++            self.openTranslateScreen(inputText: .plain(text: text.string, entities: entities ?? []), canCopy: canCopy)
++        case let .quote(range):
++            let completion: (ContainedViewLayoutTransition?) -> Void = { [weak self] transition in
++                guard let self else {
++                    return
++                }
++                if let currentContextController = self.currentContextController {
++                    self.currentContextController = nil
++
++                    if let transition {
++                        currentContextController.dismissWithCustomTransition(transition: transition, completion: nil)
++                    } else {
++                        currentContextController.dismiss(completion: {})
++                    }
++                }
++            }
++            if let messageId = message?.id, let message = self.chatDisplayNode.historyNode.messageInCurrentHistoryView(messageId)?._asMessage() ?? message {
++                // A quote is a reply, and a reply to an EphemeralLocal message goes to its bot, which is unknown
++                // when it is not stored. Every bubble that offers Quote comes here.
++                if message.id.namespace == Namespaces.Message.EphemeralLocal, ephemeralReplyBotPeerId(message, accountPeerId: self.context.account.peerId) == nil {
++                    completion(nil)
++                    return
++                }
++
++                var quoteData: EngineMessageReplyQuote?
++
++                if message.richText != nil {
++                    // A rich message's selection lives in its bubble's combined page text, not in
++                    // `message.text` (which is empty): the bubble cuts the quote from its page. Its
++                    // selection is still live, since the menu action runs before the menu closes.
++                    var quoteContentNode: ChatMessageQuoteSourceContentNode?
++                    self.chatDisplayNode.historyNode.enumerateItemNodes { itemNode in
++                        if let itemNode = itemNode as? ChatMessageBubbleItemNode, itemNode.item?.message.id == message.id {
++                            quoteContentNode = itemNode.contentNodes.first(where: { $0 is ChatMessageQuoteSourceContentNode }) as? ChatMessageQuoteSourceContentNode
++                        }
++                        return quoteContentNode == nil
++                    }
++                    quoteData = quoteContentNode?.currentReplyQuote(maxLength: quoteMaxLength(appConfig: self.context.currentAppConfiguration.with({ $0 })))
++                } else {
++                    let nsRange = NSRange(location: range.lowerBound, length: range.upperBound - range.lowerBound)
++                    let quoteText = (message.text as NSString).substring(with: nsRange)
++
++                    let trimmedText = trimStringWithEntities(string: quoteText, entities: messageTextEntitiesInRange(entities: message.textEntitiesAttribute?.entities ?? [], range: nsRange, onlyQuoteable: true), maxLength: quoteMaxLength(appConfig: self.context.currentAppConfiguration.with({ $0 })))
++                    if !trimmedText.string.isEmpty {
++                        quoteData = EngineMessageReplyQuote(text: trimmedText.string, offset: nsRange.location, entities: trimmedText.entities, media: nil)
++                    }
++                }
++
++                let replySubject = ChatInterfaceState.ReplyMessageSubject(
++                    messageId: message.id,
++                    quote: quoteData,
++                    innerSubject: nil
++                )
++                if canSendMessagesToChat(self.presentationInterfaceState) {
++                    let _ = self.presentVoiceMessageDiscardAlert(action: {
++                        self.updateChatPresentationInterfaceState(animated: true, interactive: true, { $0.updatedInterfaceState({ $0.withUpdatedReplyMessageSubject(replySubject) }).updatedSearch(nil).updatedShowCommands(false) }, completion: completion)
++                        self.updateItemNodesSearchTextHighlightStates()
++                        self.chatDisplayNode.ensureInputViewFocused()
++                    }, alertAction: {
++                        completion(nil)
++                    }, delay: true)
++                } else {
++                    moveReplyMessageToAnotherChat(selfController: self, replySubject: replySubject)
++                    completion(nil)
++                }
++            } else {
++                let clearReply: (ChatPresentationInterfaceState) -> ChatPresentationInterfaceState = { state in
++                    let withoutReply: ChatInterfaceState = state.interfaceState.withUpdatedReplyMessageSubject(nil)
++                    let withoutEffect: ChatInterfaceState = withoutReply.withUpdatedSendMessageEffect(nil)
++                    let withoutSuggestion: ChatInterfaceState = withoutEffect.withUpdatedPostSuggestionState(nil)
++                    return state.updatedInterfaceState { _ in withoutSuggestion }
++                }
++                self.updateChatPresentationInterfaceState(animated: true, interactive: true, clearReply, completion: completion)
++            }
++        }
++    }
++    
+     func updateChatPresentationInterfaceState(animated: Bool = true, interactive: Bool, saveInterfaceState: Bool = false, _ f: (ChatPresentationInterfaceState) -> ChatPresentationInterfaceState, completion: @escaping (ContainedViewLayoutTransition) -> Void = { _ in }) {
+         self.updateChatPresentationInterfaceState(transition: animated ? .animated(duration: 0.4, curve: .spring) : .immediate, interactive: interactive, saveInterfaceState: saveInterfaceState, f, completion: completion)
+     }

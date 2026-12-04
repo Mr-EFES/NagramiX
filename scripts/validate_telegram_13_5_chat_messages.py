@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 
 from validate_local_copy_delivery import execute
 from validate_quick_format import block
@@ -23,6 +24,18 @@ ROOT = Path(__file__).resolve().parents[1]
 COPY = 'submodules/TelegramCore/Sources/Utils/NagramiXContentCopy.swift'
 CHAT = 'submodules/TelegramUI/Sources/ChatController.swift'
 NODE = 'submodules/TelegramUI/Sources/ChatControllerNode.swift'
+SELECTION = 'sdk-text-selection-typing'
+
+
+def reverse_selection(source, env):
+    port = ROOT / 'ios/upstream_13_5'
+    plan = json.loads((port / (SELECTION + '.json')).read_text())
+    patch = port / (SELECTION + '.patch')
+    assert hashlib.sha256(patch.read_bytes()).hexdigest() == plan['patch_sha256']
+    run(['git', 'apply', '--cached', '--reverse', '--whitespace=nowarn', patch], cwd=source, env=env)
+    before = subprocess.check_output(['git', 'show', ':' + CHAT], cwd=source, env=env)
+    assert hashlib.sha256(before).hexdigest() == plan['inputs'][CHAT]
+    return before.decode()
 
 
 def run(command, **kwargs):
@@ -95,6 +108,7 @@ def reset_and_capture_fixture(source, plan):
         env = dict(os.environ, GIT_INDEX_FILE=str(Path(tmp) / 'index'))
         tree = subprocess.check_output(['git', 'write-tree'], cwd=source).decode().strip()
         run(['git', 'read-tree', tree], cwd=source, env=env)
+        reverse_selection(source, env)
         run(['git', 'apply', '--cached', '--reverse', '--whitespace=nowarn',
              ROOT / 'ios/upstream_13_5/sdk-chat-message-compatibility.patch'], cwd=source, env=env)
         previous_sources = {}
@@ -124,6 +138,160 @@ def reset_and_capture_fixture(source, plan):
         code = code.replace('// ' + name, signature)
     code = code.replace('// FINISH_HEADER', finish.splitlines()[0])
     return code
+
+
+def selection_fixture(source):
+    chat = (source / CHAT).read_text()
+    with tempfile.TemporaryDirectory(prefix='selection-input-index-') as tmp:
+        env = dict(os.environ, GIT_INDEX_FILE=str(Path(tmp) / 'index'))
+        tree = subprocess.check_output(['git', 'write-tree'], cwd=source).decode().strip()
+        run(['git', 'read-tree', tree], cwd=source, env=env)
+        previous = reverse_selection(source, env)
+    marker = 'performTextSelectionAction: { [weak self] message, canCopy, text, entities, action in'
+    old = block(previous, marker)
+    prefix = marker + '\n            guard let self else {\n                return\n            }\n'
+    assert old.startswith(prefix)
+    method = block(chat, '    private func nagramiXPerformTextSelectionAction(')
+    old_body = textwrap.dedent(old[len(prefix):-1]).strip('\n')
+    new_body = textwrap.dedent(method.split('\n', 1)[1].rsplit('\n', 1)[0]).strip('\n')
+    assert old_body == new_body, 'Text selection action body changed during extraction'
+    route = block(chat, marker)
+    assert route == marker + '\n            self?.nagramiXPerformTextSelectionAction(message: message, canCopy: canCopy, text: text, entities: entities, action: action)\n        }'
+    anchor = '    func updateChatPresentationInterfaceState(animated: Bool = true,'
+    expected = previous.replace(old, route, 1).replace(anchor, method + '\n    \n' + anchor, 1)
+    assert expected == chat, 'Unexpected native changes outside the extracted handler'
+    interaction = (source / 'submodules/TelegramUI/Components/ChatControllerInteraction/Sources/ChatControllerInteraction.swift').read_text()
+    declaration, = [line.strip() for line in interaction.splitlines() if 'public let performTextSelectionAction:' in line]
+    callback_type = declaration.split(': ', 1)[1]
+    assert callback_type == '(EngineRawMessage?, Bool, NSAttributedString, [MessageTextEntity]?, TextSelectionAction) -> Void'
+    alias, = [line for line in (source / 'submodules/TelegramCore/Sources/TelegramEngine/Utils/EnginePostboxCoding.swift').read_text().splitlines() if line.startswith('public typealias EngineRawMessage =')]
+    action = block((source / 'submodules/TextSelectionNode/Sources/TextSelectionNode.swift').read_text(), 'public enum TextSelectionAction: Equatable')
+    call, = [line.strip() for line in method.splitlines() if 'interactive: true, clearReply, completion: completion)' in line]
+    state = (source / 'submodules/ChatInterfaceState/Sources/ChatInterfaceState.swift').read_text()
+    code = SELECTION_BOUNDARY
+    for name in ('withUpdatedReplyMessageSubject', 'withUpdatedSendMessageEffect', 'withUpdatedPostSuggestionState'):
+        signature = next(line.strip().removeprefix('public ') for line in state.splitlines() if 'public func ' + name + '(' in line)
+        code = code.replace('// ' + name, signature)
+    replacements = {
+        'ACTION': action, 'MESSAGE_ALIAS': alias, 'CALLBACK_TYPE': callback_type,
+        'METHOD_HEADER': method.splitlines()[0], 'ROUTE': route.removeprefix('performTextSelectionAction: '),
+        'CLEAR': block(method, 'let clearReply: (ChatPresentationInterfaceState) -> ChatPresentationInterfaceState ='),
+        'CALL': call,
+        'ANIMATED_UPDATE': update_method(chat, anchor),
+        'TRANSITION_UPDATE': update_method(chat, '    func updateChatPresentationInterfaceState(transition: ContainedViewLayoutTransition,'),
+    }
+    for marker, value in replacements.items():
+        code = code.replace('// ' + marker, value)
+    return code
+
+
+def update_method(chat, marker):
+    """Default closure arguments precede the method's opening body brace."""
+    assert chat.count(marker) == 1
+    start = chat.index(marker)
+    newline = chat.index('\n', start)
+    brace = chat.rfind('{', start, newline)
+    assert chat[brace:newline] == '{'
+    depth = 1
+    for end in range(newline + 1, len(chat)):
+        if chat[end] == '{': depth += 1
+        elif chat[end] == '}': depth -= 1
+        if depth == 0:
+            return chat[start:end + 1]
+    raise AssertionError(marker)
+
+
+SELECTION_BOUNDARY = r'''
+import Foundation
+// ACTION
+public struct Message: Equatable { let id: Int }
+// MESSAGE_ALIAS
+struct MessageTextEntity: Equatable { let id: Int }
+enum Curve: Equatable { case spring }
+enum ContainedViewLayoutTransition: Equatable { case immediate; case animated(duration: Double, curve: Curve) }
+struct ChatInterfaceState: Equatable {
+ typealias ReplyMessageSubject = Int
+ typealias PostSuggestionState = Int
+ var replyMessageSubject: ReplyMessageSubject?
+ var sendMessageEffect: Int64?
+ var postSuggestionState: PostSuggestionState?
+ var preservedDraft: Int
+ // withUpdatedReplyMessageSubject
+  var copy=self; copy.replyMessageSubject=replyMessageSubject; return copy
+ }
+ // withUpdatedSendMessageEffect
+  var copy=self; copy.sendMessageEffect=sendMessageEffect; return copy
+ }
+ // withUpdatedPostSuggestionState
+  var copy=self; copy.postSuggestionState=postSuggestionState; return copy
+ }
+}
+struct ChatPresentationInterfaceState: Equatable {
+ var interfaceState: ChatInterfaceState
+ var preservedThread: Int
+ func updatedInterfaceState(_ f:(ChatInterfaceState)->ChatInterfaceState)->ChatPresentationInterfaceState {
+  var copy=self; copy.interfaceState=f(copy.interfaceState); return copy
+ }
+}
+typealias SelectionCallback = // CALLBACK_TYPE
+final class SelectionOwner {
+ var record: SelectionCallback = { _,_,_,_,_ in }
+ var state=ChatPresentationInterfaceState(interfaceState:ChatInterfaceState(replyMessageSubject:1,sendMessageEffect:2,postSuggestionState:3,preservedDraft:77),preservedThread:88)
+ var applied: ContainedViewLayoutTransition?
+ // METHOD_HEADER
+  self.record(message,canCopy,text,entities,action)
+ }
+ func makeHandler()->SelectionCallback {
+  let callback: SelectionCallback = // ROUTE
+  return callback
+ }
+ func clear(completion: @escaping (ContainedViewLayoutTransition?) -> Void) {
+  // CLEAR
+  // CALL
+ }
+ // ANIMATED_UPDATE
+ // TRANSITION_UPDATE
+}
+func updateChatPresentationInterfaceStateImpl(selfController: SelectionOwner, transition: ContainedViewLayoutTransition, interactive: Bool, force: Bool, saveInterfaceState: Bool, _ f:(ChatPresentationInterfaceState)->ChatPresentationInterfaceState, completion:@escaping(ContainedViewLayoutTransition)->Void) {
+ precondition(interactive && !force && !saveInterfaceState)
+ selfController.state=f(selfController.state);selfController.applied=transition;completion(transition)
+}
+var checks=0
+func check(_ value:@autoclosure()->Bool,_ label:String){checks += 1;if !value(){print("FAIL "+label);exit(91)}}
+@main struct SelectionBoundaryTests {
+ static func main() {
+  var owner:SelectionOwner?=SelectionOwner()
+  weak var weakOwner=owner
+  let handler=owner!.makeHandler()
+  var calls=0
+  for message in [EngineRawMessage?.none,EngineRawMessage(id:42)] {for canCopy in [false,true] {for entities in [[MessageTextEntity]?.none,[MessageTextEntity(id:9)]] {
+   for action in [TextSelectionAction.copy,.share,.lookup,.speak,.translate,.quote(range:1..<3)] {
+    let text=NSAttributedString(string:"selected 😀 text")
+    owner!.record={received,allowed,attributed,receivedEntities,receivedAction in
+     calls += 1
+     check(received==message && allowed==canCopy && attributed==text && receivedEntities==entities && receivedAction==action,"all five action arguments preserved")
+    }
+    handler(message,canCopy,text,entities,action)
+   }
+  }}}
+  check(calls==48,"six actions routed in all input combinations")
+  var completionCalls=0
+  owner!.clear { transition in
+   completionCalls += 1
+   check(transition == .animated(duration:0.4,curve:.spring),"nonoptional native transition passed to optional completion")
+  }
+  let state=owner!.state
+  check(state.interfaceState.replyMessageSubject==nil && state.interfaceState.sendMessageEffect==nil && state.interfaceState.postSuggestionState==nil,"actual clear caller clears all reply state")
+  check(state.interfaceState.preservedDraft==77 && state.preservedThread==88,"clear caller preserves draft and thread")
+  check(completionCalls==1,"context completion delivered once")
+  owner=nil
+  check(weakOwner==nil,"stored text selection callback keeps weak ownership")
+  handler(nil,true,NSAttributedString(string:"late"),nil,.copy)
+  check(calls==48,"late selection after release has no effect")
+  print("text selection caller/route checks: \(checks)")
+ }
+}
+'''
 
 
 STATE_CAPTURE = r'''
@@ -206,8 +374,11 @@ def validate(source, swiftc):
     source = source.resolve(strict=True)
     port = ROOT / 'ios/upstream_13_5'
     plan = json.loads((port / 'sdk-chat-message-compatibility.json').read_text())
+    selection_plan = json.loads((port / (SELECTION + '.json')).read_text())
     assert hashlib.sha256((port / 'sdk-chat-message-compatibility.patch').read_bytes()).hexdigest() == plan['patch_sha256']
+    assert selection_plan['inputs'] == {path: plan['outputs'][path] for path in selection_plan['inputs']}
     for path, digest in plan['outputs'].items():
+        digest = selection_plan['outputs'].get(path, digest)
         assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
     with tempfile.TemporaryDirectory(prefix='chat-sdk-compatibility-') as tmp:
         folder = Path(tmp)
@@ -222,7 +393,9 @@ def validate(source, swiftc):
             shutil.copyfile(source / path, target)
         run(['git', 'add', '--', *plan['outputs']], cwd=minimal)
         for path in ['submodules/ChatInterfaceState/Sources/ChatInterfaceState.swift',
-                     'submodules/TelegramUI/Components/ChatControllerInteraction/Sources/ChatControllerInteraction.swift']:
+                     'submodules/TelegramUI/Components/ChatControllerInteraction/Sources/ChatControllerInteraction.swift',
+                     'submodules/TelegramCore/Sources/TelegramEngine/Utils/EnginePostboxCoding.swift',
+                     'submodules/TextSelectionNode/Sources/TextSelectionNode.swift']:
             target = minimal / path
             target.parent.mkdir(parents=True, exist_ok=True)
             target.symlink_to(source / path)
@@ -237,11 +410,24 @@ def validate(source, swiftc):
                                   'let finishNativeSend: () -> Void = { [weak self] in guard let self else { return }')
         assert owner_lost != code
         runs += execute(swiftc, folder, 'LostPendingOwner', owner_lost, 'pending ready callback retains owner')
+        selection = selection_fixture(source)
+        assert selection_fixture(minimal) == selection
+        selection_runs = execute(swiftc, folder, 'SelectionBoundary', selection)
+        for label, old, new, diagnostic in (
+            ('LostCanCopy', 'canCopy: canCopy, text: text', 'canCopy: true, text: text', 'all five action arguments preserved'),
+            ('StrongSelectionOwner', '{ [weak self] message, canCopy, text, entities, action in\n            self?', '{ [self] message, canCopy, text, entities, action in\n            self', 'stored text selection callback keeps weak ownership'),
+            ('LostSelectionCompletion', 'clearReply, completion: completion)', 'clearReply)', 'context completion delivered once'),
+        ):
+            rejected = selection.replace(old, new)
+            assert rejected != selection, label
+            selection_runs += execute(swiftc, folder, label, rejected, diagnostic)
     report = {'exports': exports, 'state_and_ownership': runs,
+              'text_selection_caller_and_route': selection_runs,
+              'extracted_selection_body': 'all 116 source lines unchanged except indentation; whole-file reconstruction checked',
               'fresh_index_without_intermediate_tree': 'passed; verified input blobs reconstructed privately',
               'double_tap_parameter': 'EngineRawMessage -> Bool; actual declaration checked',
               'native_finish_body': 'unchanged except explicit strong capture',
-              'boundary': 'Real export/privacy source and reset closure; bounded Message/Postbox/UIKit state and lifetime adapters. Whole initializer and Apple SDK remain required.'}
+              'boundary': 'Real export/privacy source, reset closure and caller, update overloads, action enum, alias and weak route; bounded Message/Postbox/UIKit state and lifetime adapters. Whole UIKit initializer and Apple SDK remain required; Apple timeout is not reproduced on Linux.'}
     print('chat message SDK compatibility', json.dumps(report, ensure_ascii=False), flush=True)
     return report
 

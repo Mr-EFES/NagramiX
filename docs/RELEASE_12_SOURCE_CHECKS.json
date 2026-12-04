@@ -4,7 +4,7 @@
   "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
   "reference_build": 244,
   "reference_source": "325957002f33f94213a0117b0462b09fe50d081f",
-  "native_candidate_tree": "674586622e4781a4f73216f0030aee19fa82528e",
+  "native_candidate_tree": "37ea700a644117889dff355aa670275ec746bc40",
   "native_changed_files": 45,
   "languages": 71,
   "catalog_keys": 783,
@@ -197,5 +197,102 @@
     "tooling_tests": 99,
     "swift_parse_files": 45,
     "localization_checks_per_mode": 55762
+  },
+  "sdk_selection_typing": {
+    "failed_run_id": 47382794556,
+    "failed_run_number": 263,
+    "failed_source": "9a912ba76adf0fae06dbba2acc4cddb52e06de31",
+    "failed_job_id": 145261428148,
+    "all_five_preliminary_jobs": "passed",
+    "diagnostics": [
+      "ChatController.swift:4801:21 type-check timeout at clearReply update call"
+    ],
+    "other_262_diagnostics": "absent in full263 SDK log",
+    "full_job_log_bytes": 3980703,
+    "full_job_log_sha256": "a5b2703f690b7d46bd43f2cb583eeff5184dcacad83b04bb07237f4bd894b34f",
+    "native_files_changed_from_263": 1,
+    "previous_native_tree": "674586622e4781a4f73216f0030aee19fa82528e",
+    "native_tree": "37ea700a644117889dff355aa670275ec746bc40",
+    "patch_sha256": "303dbf335182cc812232c2ab39034239fd6a5d834a50cb73729d8608c71f9164",
+    "inputs": {
+      "submodules/TelegramUI/Sources/ChatController.swift": "618109a09565f4fb8a624b40992abe044cf85010d9d62b5d0bd469d17ce8904f"
+    },
+    "outputs": {
+      "submodules/TelegramUI/Sources/ChatController.swift": "0453214431312d9cc3c9595bea00e1cc17fd7aaf4213fed349c414f18cbc695f"
+    },
+    "extracted_body_lines": 116,
+    "body_and_weak_ownership": "preserved; exact whole-file reconstruction checked",
+    "sdk_timeout_reproduced_on_linux": false,
+    "full_UIKit_SDK": "pending",
+    "source_checks": "passed",
+    "device": "device_pending",
+    "guard_checks": {
+      "repeat_apply_passes": 2,
+      "refusals_before_source_writes": [
+        {
+          "kind": "input",
+          "error": "Invalid text selection typing checkpoint"
+        },
+        {
+          "kind": "output",
+          "error": "Text selection output changed: submodules/TelegramUI/Sources/ChatController.swift"
+        },
+        {
+          "kind": "patch",
+          "error": "Invalid text selection typing checkpoint"
+        }
+      ],
+      "native_tree": "37ea700a644117889dff355aa670275ec746bc40",
+      "source_unchanged": true
+    },
+    "runtime_checks_per_mode": 55,
+    "semantic_negative_variants": 3,
+    "semantic_negative_runs": 6,
+    "fresh_index_without_intermediate_tree": "passed; both SDK layers reversed privately; no intermediate object required",
+    "actual_native_boundaries": [
+      "performTextSelectionAction property signature",
+      "EngineRawMessage public alias",
+      "TextSelectionAction enum",
+      "weak initializer route",
+      "clearReply closure and actual call",
+      "both updateChatPresentationInterfaceState overloads"
+    ],
+    "scope": "Whole native action body unchanged, checked by exact reconstruction; bounded UIKit/Message state adapters for caller/route execution; complete Apple initializer still pending",
+    "foundation_checks": [
+      "members",
+      "native-strings",
+      "localization",
+      "cold",
+      "workflow",
+      "postbox",
+      "tooling"
+    ],
+    "swift_parse_files": 45,
+    "localization_checks_per_mode": 55762,
+    "upstream": "CURRENT",
+    "tooling_tests": 99,
+    "related_checks": [
+      "interface",
+      "sdk_compatibility",
+      "messages",
+      "media",
+      "editors",
+      "camera",
+      "profile_expansion",
+      "archive"
+    ],
+    "checks_report": {
+      "production_source_suites": 8,
+      "foundation_suites": 7,
+      "swift_parse_files": 45,
+      "tooling_tests": 99,
+      "localization_checks_per_mode": 55762,
+      "custom_member_audit_files": 8552,
+      "archive_checks_per_mode": 495,
+      "reply_checks_per_mode": 64,
+      "reply_negative_runs": 10,
+      "profile_native_samples_per_mode": 6132
+    },
+    "profile_check_mode": "--native-13-5; 13.2-mode harness invocation rejected and corrected without changing validator"
   }
 }
