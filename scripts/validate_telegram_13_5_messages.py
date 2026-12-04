@@ -1,0 +1,362 @@
+#!/usr/bin/env python3
+"""Check the 244 message features ported to the native 13.5 interfaces.
+
+The send fixtures execute the exact production helpers against serialized IO
+adapters. The archive fixture uses the real records, codecs and mutation bodies.
+UIKit navigation and physical-device acceptance remain separate checks.
+"""
+import argparse
+import hashlib
+import json
+import os
+import subprocess
+from pathlib import Path
+import tempfile
+
+import temporary_expiration_semantics_runtime as expiry
+import validate_temporary_interaction_archive as archive_tests
+import validate_temporary_interaction_send as send_tests
+from validate_local_copy_delivery import execute
+from validate_quick_format import block
+
+ROOT = Path(__file__).resolve().parents[1]
+CORE = 'submodules/TelegramCore/Sources/'
+UI = 'submodules/TelegramUI/Sources/'
+
+
+def previous_message_sources(source):
+    """Check the exact 1.1 inputs in a private index, leaving the source intact."""
+    source_contract(source)
+    port = ROOT / 'ios/upstream_13_5'
+    plan = json.loads((port / 'message-functions-restoration.json').read_text())
+    with tempfile.TemporaryDirectory(prefix='message-input-index-') as tmp:
+        env = dict(os.environ, GIT_INDEX_FILE=str(Path(tmp) / 'index'))
+        def git(*args, private=True, data=None):
+            return subprocess.check_output(['git', '-C', str(source), *args],
+                                           env=env if private else None, input=data)
+        tree = git('write-tree', private=False).decode().strip()
+        git('read-tree', tree)
+        git('apply', '--cached', '--reverse', '--whitespace=nowarn', str(port / 'message-functions-restoration.patch'))
+        before = {}
+        for path, expected in plan['inputs'].items():
+            if expected is None:
+                assert not git('ls-files', '--', path)
+                continue
+            data = git('show', ':' + path)
+            assert hashlib.sha256(data).hexdigest() == expected, path
+            before[path] = data
+    return before
+
+
+def context_actions_fixture(parity, fixture):
+    """Extend the 1.1 UI adapters for signed reposts; execute the real menu body."""
+    parity = parity.replace('    var ordinary = true', '''    var author:Int? = 1
+    var temporary = false
+    func nagramiXAllowsOwnViewOnceCopy(accountPeerId:Int?) -> Bool { false }
+    var ordinary = true''')
+    parity += '''
+private enum FreeContentProbe { static var enabled = false }
+func nagramiXCanUseTemporaryMediaActions(_ message:Message)->Bool { message.temporary }
+extension MessageId: Comparable {
+    static func < (a:Self,b:Self)->Bool { a.id < b.id }
+}
+private struct ArchiveLookup {
+    func replayCopyForInteraction(id:MessageId,liveMessage:Message?)->Message? { liveMessage }
+}
+private struct EnginePeer {
+    init(_ author:Int) {}
+    func displayTitle(strings:MenuStrings,displayOrder:Int)->String { "Author" }
+}
+private func nagramiXTemporaryReplySignedSource(_ message:Message,authorName:String)->Message { message }
+private enum TransferMode { case copyToSingleRecipient }
+private final class ChatControllerImpl {
+    let send:([Message])->Void
+    init(_ send:@escaping([Message])->Void) { self.send=send }
+    func presentAccountFrozenInfoIfNeeded(delay:Bool)->Bool { false }
+    func forwardMessages(messages:[Message],resetCurrent:Bool,transferMode:TransferMode,nagramiXTransferTitle:String) { send(messages) }
+}
+'''
+    fixture = fixture.replace('    // ACTION_TITLES', '    let User_DeletedAccount = "Deleted"\n    // ACTION_TITLES')
+    fixture = fixture.replace('private struct MenuState {', 'private struct MenuState { let nameDisplayOrder=0;')
+    fixture = fixture.replace('private struct MenuAccount {', 'private struct MenuAccount { let nagramiXMessageArchive=ArchiveLookup();')
+    fixture = fixture.replace('private enum Finish { case dismissWithoutContent }', 'private enum Finish { case `default`, dismissWithoutContent }')
+    fixture = fixture.replace('    let forwardMessages: ([Message]) -> Void', '''    func chatController()->Any { ChatControllerImpl(forwardMessages) }
+    let forwardMessages: ([Message]) -> Void''')
+    fixture = fixture.replace('!messages.isEmpty && messages.allSatisfy(nagramiXCanProcessOrdinaryMessage)', '''!messages.isEmpty && messages.allSatisfy {
+        $0.ordinary && (!$0.nagramiXRequiresFreeContentCopy || FreeContentProbe.enabled)
+            && (!$0.containsSecretMedia || $0.temporary)
+    }''')
+    fixture = fixture.replace('        let message = selected, selectAll = all, isImage = image, isCopyProtected = protected', '''        var selected=selected, messages=messages
+        if protected {
+            selected.nagramiXRequiresFreeContentCopy=true
+            messages=messages.map { value in var value=value; if value.id==selected.id {value.nagramiXRequiresFreeContentCopy=true};return value }
+        }
+        let message = selected, selectAll = all, isImage = image, isCopyProtected = protected''')
+    fixture = fixture.replace('items(message, [message, archived]).map(\\.text) == copies', 'items(message, [message, archived]).map(\\.text) == keys')
+    fixture = fixture.replace('items(text, [text], permitted: false).map(\\.text) == copies', 'items(text, [text], permitted: false).map(\\.text) == keys')
+    fixture = fixture.replace('    let copies = Array(keys.dropFirst())\n', '')
+    fixture = fixture.replace('    precondition(items(localOnly, [localOnly]).map(\\.text) == copies)', '''    precondition(items(localOnly, [localOnly]).isEmpty)
+    FreeContentProbe.enabled=true
+    let protectedMenu=items(localOnly,[localOnly])
+    precondition(protectedMenu.map(\\.text)==keys)
+    for item in protectedMenu { item.action?(nil) { _ in } }
+    precondition(Array(calls.suffix(3))==["repost","single","broadcast"])
+    precondition(items(text,[text],protected:true).map(\\.text)==keys)
+    FreeContentProbe.enabled=false
+    precondition(items(localOnly,[localOnly]).isEmpty)''')
+    return parity, fixture
+
+
+def archive_fixture(source):
+    # Later 244 stages made key fileprivate for the shared state codec.
+    original = archive_tests.body
+
+    def actual_body(text, marker):
+        if marker not in text:
+            marker = marker.replace('private static func key(', 'fileprivate static func key(')
+        return original(text, marker)
+
+    archive_tests.body = actual_body
+    try:
+        # Stage 165 distinguishes media expiry from an actual server deletion.
+        # Execute that final behavior, including its clear/retention regressions.
+        code = expiry.archive(source)
+    finally:
+        archive_tests.body = original
+    code = code.replace('    let path:String\n', '''    let path:String
+    var basePath:String { URL(fileURLWithPath:path).deletingLastPathComponent().path }
+    var remoteTimestamp:()->Int32 { { 1000 } }
+''')
+    code = code.replace('struct AudioTranscriptionMessageAttribute: MessageAttribute {',
+                        'struct AudioTranscriptionMessageAttribute: MessageAttribute { var isPending=false;var error:String?=nil;')
+    code = code.replace('final class Transaction {',
+                        'final class Transaction {func getTopPeerMessageId(peerId:PeerId,namespace:Int32)->MessageId?{nil};')
+    archive = (source / archive_tests.ARCHIVE).read_text()
+    code += '\nprivate typealias NagramiXMessageArchive = Archive\n'
+    code += '\n' + archive_tests.clean(block((source / archive_tests.POLICY).read_text(), 'public func nagramiXTranscriptionUsesFile('))
+    code += '\nextension Archive {\n' + '\n'.join(archive_tests.clean(block(archive, marker)) for marker in (
+        '    func receivedNewHistoryMessage(', '    private func recordForDeletion(')) + '\n}\n'
+    marker = '  print("temporary-expiry archive checks: \\(count)")'
+    assert code.count(marker) == 1
+    code = code.replace(marker, MIGRATION_TESTS + '\n' + marker)
+    return code
+
+
+MIGRATION_TESTS = r'''
+  do {
+  configure(true,true)
+  let migrationRoot=root.appendingPathComponent("migration")
+  try FileManager.default.createDirectory(at:migrationRoot,withIntermediateDirectories:true)
+  func state(_ values:[(Int32,Int32?,String)]) -> NagramiXMessageArchiveState {
+    let archive=Archive(root.appendingPathComponent(UUID().uuidString+".json").path)
+    for (id,ttl,text) in values {
+      let (message,peers)=sample(id,ttl:ttl,text:text)
+      archive.captureIncoming(message,peers:peers)
+    }
+    archive.queue.drain()
+    return archive.saved
+  }
+  var current=state([(910,900,"current"),(915,nil,"ordinary-current")])
+  var legacy=state([(910,900,"stale"),(911,900,"retained"),(912,900,"purged-current"),(913,900,"purged-legacy"),(914,nil,"stale-ordinary")])
+  func key(_ id:Int32)->String { legacy.records.first{$0.value.id==id}!.key }
+  current.purgedMessageKeys=[key(912)]
+  legacy.purgedMessageKeys=[key(913)]
+  func oldJSON(_ state:NagramiXMessageArchiveState)->Data {
+    var object=try! JSONSerialization.jsonObject(with:JSONEncoder().encode(state)) as! [String:Any]
+    object.removeValue(forKey:"legacyTemporaryImported")
+    return try! JSONSerialization.data(withJSONObject:object)
+  }
+  let currentPath=migrationRoot.appendingPathComponent("nagramix-ordinary-message-archive.json")
+  let legacyPath=migrationRoot.appendingPathComponent("nagramix-message-archive.json")
+  try oldJSON(current).write(to:currentPath)
+  try oldJSON(legacy).write(to:legacyPath)
+  let upgraded=Archive(currentPath.path);upgraded.restore()
+  check(upgraded.saved.legacyTemporaryImported==true,"migration persists its completion marker")
+  check(Set(upgraded.saved.records.values.map{$0.id})==[910,911,915],"migration merges only unpurged temporary records")
+  check(upgraded.saved.records.values.first{$0.id==910}?.content.text=="current","current record wins over stale legacy record")
+  check(upgraded.saved.purgedMessageKeys==current.purgedMessageKeys!.union(legacy.purgedMessageKeys!),"migration preserves both deletion ledgers")
+  let restarted=Archive(currentPath.path);restarted.restore()
+  check(restarted.saved==upgraded.saved,"migration state survives a fresh decoder")
+  upgraded.clearAll();upgraded.queue.drain()
+  let afterClear=Archive(currentPath.path);afterClear.restore()
+  check(afterClear.saved.records.isEmpty,"legacy file cannot resurrect cleared records")
+  check(afterClear.saved.legacyTemporaryImported==true,"clear preserves completed migration")
+  }
+'''
+
+
+def source_contract(source):
+    plan = json.loads((ROOT / 'ios/upstream_13_5/message-functions-restoration.json').read_text())
+    patch = ROOT / 'ios/upstream_13_5/message-functions-restoration.patch'
+    assert hashlib.sha256(patch.read_bytes()).hexdigest() == plan['patch_sha256']
+    for path, expected in plan['outputs'].items():
+        assert hashlib.sha256((source / path).read_bytes()).hexdigest() == expected, path
+    assert plan['reference_build'] == 244 and plan['reference_source'] == '325957002f33f94213a0117b0462b09fe50d081f'
+    settings = (source / 'submodules/NagramiXCore/Sources/NagramiXTabSettings.swift').read_text()
+    assert 'previewMessages: defaults.object(forKey: Key.previewMessages) as? Bool ?? true' in settings
+    assert settings.count('defaults.bool(forKey: Key.saveTemporaryMessages) || defaults.bool(forKey: Key.replayViewOnce)') == 2
+    screen = (source / 'submodules/SettingsUI/Sources/NagramiXSettingsController.swift').read_text()
+    assert 'case .previewMessages: return 167' in screen and 'case .saveTemporaryMessages: return 168' in screen
+    assert '$0.saveTemporaryMessages = value' in screen and '$0.replayViewOnce = value' in screen
+    controller = (source / UI / 'ChatController.swift').read_text()
+    commit = send_tests.function_block(controller, '    func nagramiXCommitReadOnlyPreview(')
+    for required in ('guard self.nagramiXReadHistoryDisabled', 'case let .replyThread(thread)',
+                     'menu.dismiss(completion: navigate)', 'nagramiXStagePreviewReply(',
+                     'useExisting: false', 'filter { $0 !== self }', 'nagramiXPreviewCommitController == nil'):
+        assert required in commit, required
+    load = (source / UI / 'Chat/ChatControllerLoadDisplayNode.swift').read_text()
+    assert 'guard let strongSelf = self, !strongSelf.nagramiXReadHistoryDisabled' in load
+    assert 'nagramiXCommitReadOnlyPreview(reply:' in load
+    assert 'submittedContent: ChatInputContent? = nil' in (source / UI / 'ChatControllerNode.swift').read_text()
+    menu = (source / UI / 'ChatInterfaceStateContextMenus.swift').read_text()
+    assert 'replayCopyForInteraction(id:' in menu and 'nagramiXTemporaryReplySignedSource(' in menu
+    assert 'transferMode: .copyToSingleRecipient' in menu
+    copy = (source / CORE / 'Utils/NagramiXContentCopy.swift').read_text()
+    assert 'NagramiXPrivacySettings.current.allowsFreeContent' in copy
+    assert 'nagramiXCanUseTemporaryMediaActions(self)' in copy
+    # Both 13.5's typed executor and its legacy recovery path must settle
+    # queued secret reads locally while temporary retention is enabled.
+    for path in ('State/Core/SyncCoreReadStateExecutors.swift', 'State/SynchronizePeerReadState.swift'):
+        assert 'nagramiXShouldSuppressTemporarySecretHistory(peerId: peerId)' in (source / CORE / path).read_text()
+    counters = (source / CORE / 'State/ManagedSynchronizeMarkAllUnseenPersonalMessagesOperations.swift').read_text()
+    assert 'readMessageContents(' not in counters
+    for method in ('readMentions', 'readReactions', 'readPollVotes'):
+        assert method in counters
+    return plan
+
+
+def validate_archive(source, swiftc):
+    with tempfile.TemporaryDirectory(prefix='archive-13-5-messages-') as tmp:
+        code = archive_fixture(source)
+        results = execute(swiftc, Path(tmp), 'TemporaryArchiveConsent', code)
+        for item in results:
+            print(item['mode'], item['output'], flush=True)
+        for name, old, new, diagnostic in (
+            ('legacy-wins', 'loaded.records[key] == nil', 'true', 'current record wins over stale legacy record'),
+            ('ordinary-import', 'where record.wasTemporary &&', 'where', 'migration merges only unpurged temporary records'),
+            ('lost-purge-ledger', '(loaded.purgedMessageKeys ?? []).union(legacy.purgedMessageKeys ?? [])', '(loaded.purgedMessageKeys ?? [])', 'migration merges only unpurged temporary records'),
+        ):
+            assert code.count(old) == 1, old
+            execute(swiftc, Path(tmp), name, code.replace(old, new), diagnostic, failure_code=96)
+    return results
+
+
+def validate_preferences(source, swiftc, folder):
+    media = source / 'submodules/NagramiXMediaSettings/Sources'
+    names = ('NagramiXMediaSettings', 'NagramiXAdvertisingSettings', 'NagramiXPrivacySettings',
+             'NagramiXReadModeSettings', 'NagramiXGhostSettings', 'NagramiXStorySettings',
+             'NagramiXCallSettings', 'NagramiXDownloadSettings', 'NagramiXProxyPreferences')
+    code = '\n'.join((media / (name + '.swift')).read_text() for name in names)
+    code += '\n' + (source / 'submodules/NagramiXCore/Sources/NagramiXTabSettings.swift').read_text().replace('import NagramiXMediaSettings\n', '')
+    code += r'''
+@main struct MessagePreferenceTests {
+    static func main() {
+        let defaults=UserDefaults.standard
+        let keys=["nagramix.messages.previewMessages","nagramix.messages.saveTemporaryMessages","nagramix.messages.replayViewOnce"]
+        for key in keys { defaults.removeObject(forKey:key) }
+        precondition(NagramiXTabSettings.current.previewMessages)
+        precondition(!NagramiXTabSettings.current.saveTemporaryMessages && !NagramiXTabSettings.current.replayViewOnce)
+        NagramiXTabSettings.update { $0.previewMessages=false }
+        precondition(!NagramiXTabSettings.current.previewMessages)
+        NagramiXTabSettings.update { $0.compactChatList.toggle() }
+        precondition(!NagramiXTabSettings.current.previewMessages)
+        for legacy in [false,true] {
+            defaults.set(!legacy,forKey:keys[1]);defaults.set(legacy,forKey:keys[2])
+            precondition(NagramiXTabSettings.current.saveTemporaryMessages && NagramiXTabSettings.current.replayViewOnce)
+        }
+        NagramiXTabSettings.update { $0.saveTemporaryMessages=false;$0.replayViewOnce=false }
+        precondition(!NagramiXTabSettings.current.saveTemporaryMessages && !NagramiXTabSettings.current.replayViewOnce)
+        NagramiXTabSettings.update { $0.hideNews.toggle() }
+        precondition(!NagramiXTabSettings.current.saveTemporaryMessages && !NagramiXTabSettings.current.previewMessages)
+        NagramiXTabSettings.update { $0.previewMessages=true;$0.saveTemporaryMessages=true;$0.replayViewOnce=true }
+        precondition(NagramiXTabSettings.current.previewMessages && NagramiXTabSettings.current.saveTemporaryMessages && NagramiXTabSettings.current.replayViewOnce)
+        for key in keys { defaults.removeObject(forKey:key) }
+        print("Message preferences: fresh defaults, saved OFF, legacy aliases and unrelated updates passed")
+    }
+}
+'''
+    previous = os.environ.get('XDG_CONFIG_HOME')
+    os.environ['XDG_CONFIG_HOME'] = str(folder / 'prefs')
+    try:
+        for result in execute(swiftc, folder, 'MessagePreferences', code):
+            print(result['mode'], result['output'], flush=True)
+    finally:
+        if previous is None:
+            os.environ.pop('XDG_CONFIG_HOME', None)
+        else:
+            os.environ['XDG_CONFIG_HOME'] = previous
+
+
+def validate_preview_copy(source, swiftc, folder):
+    controller = (source / UI / 'ChatController.swift').read_text()
+    interaction = (source / 'submodules/TelegramUI/Components/ChatControllerInteraction/Sources/ChatControllerInteraction.swift').read_text()
+    declaration, = (line.strip() for line in controller.splitlines() if 'public private(set) var controllerInteraction:' in line)
+    copy, = (line.strip() for line in interaction.splitlines() if 'public let copyText:' in line)
+    route, = (line.strip() for line in controller.splitlines() if 'if strongSelf.nagramiXCommitReadOnlyPreview(completion:' in line)
+    code = '''import Foundation
+public final class ChatControllerInteraction {
+    // ACTUAL_COPY
+    init(_ copy: @escaping (String)->Void) { self.copyText=copy }
+}
+final class Controller {
+    // ACTUAL_PROPERTY
+    var preview=false
+    var next:Controller?
+    init(_ interaction:ChatControllerInteraction?) { self.controllerInteraction=interaction }
+    func nagramiXCommitReadOnlyPreview(completion:(Controller)->Void)->Bool {
+        guard preview else { return false }
+        if let next { completion(next) }
+        return true
+    }
+    func tap(_ text:String) {
+        let strongSelf=self
+        // ACTUAL_ROUTE
+        controllerInteraction?.copyText(text)
+    }
+}
+@main struct PreviewCopyTests {
+    static func main() {
+        var oldCopies:[String]=[],activeCopies:[String]=[]
+        let old=Controller(ChatControllerInteraction { oldCopies.append($0) })
+        let active=Controller(ChatControllerInteraction { activeCopies.append($0) })
+        old.preview=true;old.next=active;old.tap("from-preview")
+        precondition(oldCopies.isEmpty && activeCopies==["from-preview"])
+        active.tap("ordinary")
+        precondition(activeCopies==["from-preview","ordinary"])
+        old.next=Controller(nil);old.tap("not-ready")
+        old.next=nil;old.tap("cancelled")
+        precondition(oldCopies.isEmpty && activeCopies==["from-preview","ordinary"])
+        print("Preview copy: actual optional interaction and closure compile; active, ordinary, not-ready and cancelled routes passed")
+    }
+}
+'''.replace('// ACTUAL_COPY', copy).replace('// ACTUAL_PROPERTY', declaration).replace('// ACTUAL_ROUTE', route)
+    for result in execute(swiftc, folder, 'PreviewCopyBoundary', code):
+        print(result['mode'], result['output'], flush=True)
+    broken = code.replace('active.controllerInteraction?.copyText(text)', 'active.controllerInteraction.copyText(text)')
+    assert broken != code
+    path = folder / 'PreviewCopyOld.swift'
+    path.write_text(broken)
+    rejected = subprocess.run([str(swiftc), '-parse-as-library', '-typecheck', '-warnings-as-errors', '-module-cache-path', str(folder / 'cache'), str(path)], capture_output=True, text=True)
+    assert rejected.returncode != 0 and 'must be unwrapped' in rejected.stderr, rejected.stderr
+
+
+def validate(source, swiftc):
+    plan = source_contract(source)
+    texts = {getattr(send_tests, name): (source / getattr(send_tests, name)).read_text() for name in (
+        'NODE', 'LOAD', 'HELPER', 'CORE', 'ENQUEUE', 'COPY', 'RESOURCE', 'OBJECTS',
+        'PAGE', 'ENGINE_MEDIA', 'RICH_ATTRIBUTE', 'TEXT_ATTRIBUTE', 'POSTBOX_MESSAGE', 'ENGINE_ALIAS', 'RICH_TEXT')}
+    texts[archive_tests.ARCHIVE] = (source / archive_tests.ARCHIVE).read_text()
+    with tempfile.TemporaryDirectory(prefix='reply-13-5-messages-') as tmp:
+        validate_preferences(source, swiftc, Path(tmp))
+        validate_preview_copy(source, swiftc, Path(tmp))
+        result = send_tests.execute(texts, swiftc, Path(tmp))
+        print('temporary reply send', json.dumps(result, ensure_ascii=False), flush=True)
+    print('native 13.5 message restoration', len(plan['outputs']), 'source files checked', flush=True)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--source', required=True, type=Path)
+    parser.add_argument('--swiftc', required=True, type=Path)
+    args = parser.parse_args()
+    validate(args.source, args.swiftc)

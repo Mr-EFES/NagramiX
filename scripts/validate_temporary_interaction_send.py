@@ -179,6 +179,10 @@ public struct EngineMessageReplySubject {}
 public final class NagramiXArchivedMediaCopy {
     private var committed = false
 ''' + block(texts[COPY], '    public func commit(') + '\n}\n' + grouping + '\n' + native_cases
+    archive_path = 'submodules/TelegramCore/Sources/Utils/NagramiXMessageArchive.swift'
+    if archive_path in texts:
+        core += '\nfinal class ArchivePageProbe {\nfunc localMedia(_ media: Media) -> Media { media }\n'
+        core += block(texts[archive_path], '    private func localRichPage(') + '\n}\n'
     postbox_path = folder/'Postbox.swift'; postbox_path.write_text(postbox)
     core_path = folder/'TelegramCore.swift'; core_path.write_text(core)
     for name, path in (('Postbox', postbox_path), ('TelegramCore', core_path)):
@@ -191,7 +195,7 @@ public final class NagramiXArchivedMediaCopy {
     sources = {
         'public-surface': (helper, None),
         'old-internal-storage': (helper.replace('media: page.media', 'rawMedia: page.rawMedia', 1), "'rawMedia' is inaccessible due to 'internal' protection level"),
-        'old-internal-factory': (helper.replace('media: page.media', 'rawMedia: [:]', 1), 'incorrect argument label in call'),
+        'old-internal-factory': (helper.replace('media: page.media', 'rawMedia: [:]', 1), ('incorrect argument label in call', "extra argument 'rawMedia' in call")),
     }
     assert sources['old-internal-storage'][0] != helper and sources['old-internal-factory'][0] != helper
     for name, (content, diagnostic) in sources.items():
@@ -201,7 +205,8 @@ public final class NagramiXArchivedMediaCopy {
         if diagnostic is None:
             assert checked.returncode == 0, checked.stderr
         else:
-            assert checked.returncode != 0 and diagnostic in checked.stderr, (name, checked.returncode, checked.stderr)
+            expected = (diagnostic,) if isinstance(diagnostic, str) else diagnostic
+            assert checked.returncode != 0 and any(item in checked.stderr for item in expected), (name, checked.returncode, checked.stderr)
         (folder/(name+'.diagnostics.txt')).write_text(checked.stderr)
     return {'full_exact_ui_helper_typecheck': 'passed without direct Postbox import', 'old_internal_api_compiler_rejections': 2,
             'native_instant_page_surface_sha256': hashlib.sha256(instant_page_surface(texts).encode()).hexdigest(),
@@ -281,7 +286,17 @@ def fixture(texts):
     ))
     fee_line = next(line for line in node.splitlines() if 'guard (!nagramiXForwardPaymentRequired && nagramiXResolvedTemporaryReply == nil)' in line)
     submit = block(node, 'private func nagramiXSubmitComposerForwardMessages(').replace('private ', '', 1)
-    return ADAPTERS.replace('// NATIVE_COMMIT', native_commit).replace('// NATIVE_ROLLBACK', native_rollback).replace('// NATIVE_INSTANT_PAGE', clean(instant_page_surface(texts))) + '\n' + enum + '\nextension TelegramEngine.Messages {\n' + resolve + '\n}\n' + full_enqueue + helper + '\n' + submit + '\n' + NODE_HEADER + functions + FEE_TEST_METHOD.replace('// FEE_GUARD', fee_line) + '\n}\n' + TESTS
+    tests = TESTS
+    if 'public let noAnimatePaths:' in texts[PAGE]:
+        marker = 'print("PASS temporary reply send production checks: \\(checks)")'
+        assert tests.count(marker) == 1
+        tests = tests.replace(marker, '''let streamed = InstantPage(blocks: [.paragraph(.plain("body"))], media: [:], isComplete: true, rtl: false, url: "", views: nil, noAnimatePaths: Set([[0], [0, 1]]))
+        let streamMessage = Message(.init(peerId: 10, id: 93), attributes: [RichTextMessageAttribute(instantPage: streamed, fullInstantPage: nil)])
+        let signedStream = nagramiXTemporaryReplySignedSource(streamMessage, authorName: "Author")
+        let signedStreamPage = signedStream.attributes.compactMap { $0 as? RichTextMessageAttribute }.first!.instantPage
+        check(signedStreamPage.noAnimatePaths == Set([[1], [1, 1]]), "13.5 streamed block paths follow the author prefix")
+        ''' + marker)
+    return ADAPTERS.replace('// NATIVE_COMMIT', native_commit).replace('// NATIVE_ROLLBACK', native_rollback).replace('// NATIVE_INSTANT_PAGE', clean(instant_page_surface(texts))) + '\n' + enum + '\nextension TelegramEngine.Messages {\n' + resolve + '\n}\n' + full_enqueue + helper + '\n' + submit + '\n' + NODE_HEADER + functions + FEE_TEST_METHOD.replace('// FEE_GUARD', fee_line) + '\n}\n' + tests
 
 
 ADAPTERS = r'''

@@ -134,6 +134,12 @@ def check_story_download(source, swiftc, work):
 
 def validate(source, swiftc):
     pin = json.loads((ROOT / 'ios/upstream_13_5/dependencies.json').read_text())['target_pin']
+    policy = (source / 'submodules/TelegramCore/Sources/Utils/NagramiXCaptureProtectionPolicy.swift').read_text()
+    restored_messages = 'public func nagramiXTemporaryMessagesEnabled()' in policy
+    previous = {}
+    if restored_messages:
+        from validate_telegram_13_5_messages import previous_message_sources
+        previous = previous_message_sources(source)
     for path in (*NATIVE_FILES, *NATIVE_METHODS):
         native = subprocess.check_output(['git', '-C', source, 'show', f'{pin}:{path}'])
         candidate = (source / path).read_bytes()
@@ -154,7 +160,9 @@ def validate(source, swiftc):
                 'if let strongSelf = self, strongSelf.traceVisibility(), nagramiXShouldNotifyScreenCapture() {')
             assert candidate.decode() == expected, path
         else:
-            assert candidate == native, path
+            # The 1.2 patch adds explicit temporary-message branches. Its exact
+            # checked 1.1 input must still equal the native 13.5 implementation.
+            assert previous.get(path, candidate) == native, path
 
     for path in NATIVE_PLAYERS:
         native = subprocess.check_output(['git', '-C', source, 'show', f'{pin}:{path}'], text=True)
@@ -173,7 +181,10 @@ def validate(source, swiftc):
     suite = ROOT / 'scripts/tests/NagramiXNativeCaptureSettings.swift'
     tab_settings = (source / 'submodules/NagramiXCore/Sources/NagramiXTabSettings.swift').read_text()
     for key in ('nagramix.messages.replayViewOnce', 'nagramix.messages.saveTemporaryMessages'):
-        assert key not in tab_settings, key
+        if restored_messages:
+            assert key in tab_settings, key
+        else:
+            assert key not in tab_settings, key
     test_source = '\n'.join(path.read_text() for path in
                             (settings / 'NagramiXPrivacySettings.swift', settings / 'NagramiXReadModeSettings.swift', suite))
     with tempfile.TemporaryDirectory(prefix='nagramix-native-capture-') as tmp:

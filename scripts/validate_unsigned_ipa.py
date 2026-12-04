@@ -410,7 +410,8 @@ def expected_nagramix_catalogs(version: str | None = None, *, source_commit: str
             catalogs[code] = current
     if upstream_pin == PIN_135:
         # Older IPA files use the catalogs shipped by their own source commit.
-        for filename, prefix in [('debug-localization.json', 'NagramiX.Debug.'), ('news-tab-localization.json', '')]:
+        for filename, prefix in [('debug-localization.json', 'NagramiX.Debug.'), ('news-tab-localization.json', ''),
+                                 ('message-preview-localization.json', '')]:
             path = 'ios/upstream_13_5/' + filename
             if source_commit is None:
                 labels = json.loads((ROOT / path).read_bytes())
@@ -428,7 +429,7 @@ def expected_nagramix_catalogs(version: str | None = None, *, source_commit: str
                 for code, value in translations.items():
                     require(key not in catalogs[code] and value.strip(), 'Некорректная строка: ' + key)
                     catalogs[code][key] = value
-        retired_settings = RETIRED_135_SETTINGS if source_commit is None else set(json.loads(
+        retired_settings = set(json.loads((ROOT / 'ios/upstream_13_5/retired-settings.json').read_bytes())) if source_commit is None else set(json.loads(
             source_file(source_commit, 'ios/upstream_13_5/retired-settings.json')))
         for code, values in catalogs.items():
             require(retired_settings <= values.keys(), 'Неверный исходный каталог Telegram 13.5: ' + code)

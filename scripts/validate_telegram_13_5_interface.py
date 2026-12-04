@@ -222,11 +222,18 @@ def validate(source, swiftc):
     parity = parity.replace('NativeInputPanelResult', panels_type)
     parity = parity.replace('// TRANSLATION_PANEL', block(layout, 'private func nagramiXTranslationPanelAllowed('))
     parity = parity.replace('// WHOLE_POST', block(menu, 'private func nagramiXWholePostMessages('))
-    transfer = menu[menu.index('        let transferMessages = nagramiXContextTransferMessages('):menu.index('        let canExportHistory')]
+    restored_messages = 'let selectedMessages = nagramiXContextTransferMessages(' in menu
+    transfer_start = '        let selectedMessages = nagramiXContextTransferMessages(' if restored_messages else '        let transferMessages = nagramiXContextTransferMessages('
+    transfer = menu[menu.index(transfer_start):menu.index('        let canExportHistory')]
     assert 'strings.Conversation_ContextMenuForward' not in menu and 'triggerDebugSendLogsUI(' not in menu
     replacement = block(menu, 'private func ephemeralReplacementContextMenuItems(')
     assert 'strings.nagramiXForwardWithAuthor' in replacement and 'interfaceInteraction.forwardMessages([replacementMessage])' in replacement
-    assert 'transferMode: .forwardWithoutSource' in block(handlers, 'forwardMessagesWithoutSource: { [weak self]')
+    authorless = block(handlers, 'forwardMessagesWithoutSource: { [weak self]')
+    if restored_messages:
+        assert 'transferMode: needsCopy ? .copyToSingleRecipient : .forwardWithoutSource' in authorless
+        assert '$0.nagramiXRequiresFreeContentCopy || nagramiXCanUseTemporaryMediaActions($0)' in authorless
+    else:
+        assert 'transferMode: .forwardWithoutSource' in authorless
     assert 'transferMode: .copyAsNew' in block(handlers, 'copyMessagesWithoutSource: { [weak self]')
     assert 'strongSelf.forwardMessages(messageIds: forwardMessageIds)' in block(handlers, '}, forwardMessages: { [weak self]')
     getter_source = (source / 'submodules/NagramiXCore/Sources/NagramiXPresentationStrings.swift').read_text()
@@ -236,6 +243,9 @@ def validate(source, swiftc):
     for key, title in zip(action_names, ('Репост', 'Переслать', 'Рассылка')):
         assert f'"NagramiX.Context.{key}" = "{title}";' in catalog
     menu_test = (Path(__file__).with_name('tests') / 'NagramiXMessageContextActions.swift').read_text()
+    if restored_messages:
+        from validate_telegram_13_5_messages import context_actions_fixture
+        parity, menu_test = context_actions_fixture(parity, menu_test)
     parity += (menu_test.replace('// TRANSFER_ACTIONS', transfer)
                .replace('// ACTION_TITLES', '\n'.join(getters))
                .replace('// TRANSFER_SELECTION', block(menu, 'private func nagramiXContextTransferMessages(')))
@@ -243,7 +253,10 @@ def validate(source, swiftc):
     assert 'richTranslationPage == nil, !isCopyProtected, nagramiXCanProcessOrdinaryMessage(message)' in menu
     assert 'NagramiXInlineTranslationRuntime.translate(context:' in menu
     assert 'NagramiXInlineTranslationRuntime.showOriginal(context:' in menu
-    assert 'if showTranscribe, nagramiXCanProcessOrdinaryMessage(message),' in menu
+    if restored_messages:
+        assert 'if showTranscribe, NagramiXTranscriptionRuntime.handlesContext(message, context: context),' in menu
+    else:
+        assert 'if showTranscribe, nagramiXCanProcessOrdinaryMessage(message),' in menu
     assert 'NagramiXTranscriptionRuntime.startContext(context:' in menu
     assert 'NagramiXTranslationSettings.updateChat(key)' in block(handlers, 'toggleTranslation: {')
     assert 'nagramiXConfigureFormattingHost(inputView:' in layout

@@ -11,6 +11,10 @@ from validate_quick_format import block
 def validate(source, swiftc):
     utils = source / 'submodules/TelegramCore/Sources/Utils'
     archive = (utils / 'NagramiXMessageArchive.swift').read_text()
+    if 'public func temporaryInteractionMessage(' in archive:
+        from validate_telegram_13_5_messages import validate_archive
+        validate_archive(source, swiftc)
+        return
     store = (utils / 'NagramiXArchivedMediaStore.swift').read_text()
     processing = (utils.parent / 'TelegramEngine/Messages/NagramiXLocalMessageData.swift').read_text()
     test = (Path(__file__).with_name('tests') / 'NagramiXArchiveUpgrade.swift').read_text()

@@ -436,11 +436,16 @@ class CatalogTests(unittest.TestCase):
         for label, translations in json.loads((port / 'debug-localization.json').read_text()).items():
             for code, value in translations.items():
                 expected[code]['NagramiX.Debug.' + label] = value
-        for key, translations in json.loads((port / 'news-tab-localization.json').read_text()).items():
-            for code, value in translations.items():
-                expected[code][key] = value
+        for filename in ('news-tab-localization.json', 'message-preview-localization.json'):
+            for key, translations in json.loads((port / filename).read_text()).items():
+                for code, value in translations.items():
+                    expected[code][key] = value
         self.assertEqual(expected['ru']['NagramiX.Settings.Tabs.HideNews'], 'Скрывать «Новости»')
         self.assertEqual(expected['ru']['NagramiX.Tabs.HideNewsAction'], 'Скрыть вкладку Новости')
+        self.assertEqual(expected['ru']['NagramiX.Settings.Messages.Preview'], 'Предпросмотр сообщений')
+        self.assertIn('NagramiX.Settings.Messages.Temporary', expected['ru'])
+        self.assertIn('NagramiX.Settings.Messages.TemporaryInfo', expected['ru'])
+        self.assertTrue(all(len(values) == 783 for values in expected.values()))
         with self.archive(expected) as archive:
             self.assertEqual(validate_settings_localizations(archive, PREFIX, '1.0.8', upstream_pin=PIN_135), 71)
         del expected['ru']['NagramiX.Tabs.HideNewsAction']
@@ -448,6 +453,13 @@ class CatalogTests(unittest.TestCase):
             validate_settings_localizations(archive, PREFIX, '1.0.8', upstream_pin=PIN_135)
         with self.archive(self.bulk_catalogs) as archive, self.assertRaises(SystemExit):
             validate_settings_localizations(archive, PREFIX, '1.0.8', upstream_pin=PIN_135)
+
+    def test_11_ipa_keeps_the_catalogs_from_its_own_source(self):
+        expected = expected_nagramix_catalogs('1.1', source_commit='3378ea4573adc5e8b8c30e26750113fb1d27b7d1', upstream_pin=PIN_135)
+        self.assertTrue(all(len(values) == 780 for values in expected.values()))
+        for values in expected.values():
+            for key in ('NagramiX.Settings.Messages.Preview', 'NagramiX.Settings.Messages.Temporary', 'NagramiX.Settings.Messages.TemporaryInfo'):
+                self.assertNotIn(key, values)
 
     def test_short_and_patch_versions_keep_complete_catalog_contract(self):
         for version in ['1.0','1.0.1','1.1','1.1.9','1.2']:

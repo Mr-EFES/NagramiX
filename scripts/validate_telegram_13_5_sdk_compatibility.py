@@ -80,8 +80,13 @@ def validate(source, swiftc):
     program = program.replace('// TRANSCRIPTION_ERROR', transcribe[start:end])
 
     runtime = (source / 'submodules/NagramiXTranscription/Sources/Runtime.swift').read_text()
-    assert 'private static func identity(_ file: TelegramMediaFile)' in runtime
-    assert 'Self.identity(file) == resource' in runtime and 'Self.identity(file, message:' not in runtime
+    if 'private static func identity(_ file: TelegramMediaFile, message: EngineRawMessage)' in runtime:
+        assert 'Self.identity(file, message: current) == resource' in runtime
+        assert 'let prefix = nagramiXIsTemporaryMessage(message) ? "temporary:" : "file:"' in runtime
+        assert 'Self.identity(file)' not in runtime
+    else:
+        assert 'private static func identity(_ file: TelegramMediaFile)' in runtime
+        assert 'Self.identity(file) == resource' in runtime and 'Self.identity(file, message:' not in runtime
 
     camera = (source / 'submodules/TelegramUI/Components/VideoMessageCameraScreen/Sources/VideoMessageCameraScreen.swift').read_text()
     for path in ('func addCaptureResult(', 'func restoreRecordedSegments()'):

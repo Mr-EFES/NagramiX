@@ -30,7 +30,7 @@ on:
         default: true
 
 env:
-  NAGRAMIX_VERSION: "1.1"
+  NAGRAMIX_VERSION: "1.2"
 
 permissions:
   contents: read
@@ -906,6 +906,7 @@ jobs:
           python3 scripts/validate_telegram_13_5_editors.py --source Telegram-iOS --swiftc "$swiftc"
           python3 scripts/validate_telegram_13_5_interface.py --source Telegram-iOS --swiftc "$swiftc"
           python3 scripts/validate_telegram_13_5_archive.py --source Telegram-iOS --swiftc "$swiftc"
+          python3 scripts/validate_telegram_13_5_messages.py --source Telegram-iOS --swiftc "$swiftc"
           python3 scripts/validate_telegram_13_5_camera.py --source Telegram-iOS --swiftc "$swiftc"
           python3 scripts/validate_telegram_13_5_sdk_compatibility.py --source Telegram-iOS --swiftc "$swiftc"
           python3 scripts/validate_telegram_13_5_media.py --source Telegram-iOS --swiftc "$swiftc"

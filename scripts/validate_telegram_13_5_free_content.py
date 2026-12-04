@@ -62,9 +62,11 @@ def check_free_content(source, swiftc, work):
     for name, body in zip(('productionPrivacyStableId', 'productionPrivacyPosition'), blocks):
         ui_methods.append('func ' + name + '(_ option: NagramiXPrivacySettings.Option) -> Int32 { switch option {' + body + '\n} }')
     ui_code = '\n'.join(ui_methods)
+    capture_policy = block(policy, 'public func nagramiXShouldNotifyScreenCapture(')
+    capture_policy += '\n' + block(policy, 'public extension Message {')
     code = '\n'.join([privacy.read_text(), read_mode.read_text(),
         '\n'.join(line for line in helper.splitlines() if not line.startswith('import ')),
-        '\n'.join(line for line in policy.splitlines() if not line.startswith('import ')),
+        capture_policy,
         'final class ProductionScreenshotEngine { let account: ScreenshotAccount\ninit(account: ScreenshotAccount) { self.account = account }\n' + method + '\n}',
         ui_code, fixture])
     old_config = os.environ.get('XDG_CONFIG_HOME')

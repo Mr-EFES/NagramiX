@@ -166,12 +166,15 @@ def runtime_source(source, old_peer=False, old_message=False):
     observer_end = controller.index('        self.nagramiXRefreshFreeContent()\n', observer_start) + len('        self.nagramiXRefreshFreeContent()\n')
     observer = controller[observer_start:observer_end]
     cleanup = next(line for line in controller.splitlines() if 'if let observer = self.nagramiXFreeContentObserver {' in line)
+    capture = (source / CAPTURE).read_text()
+    screenshot_policy = block(capture, 'public func nagramiXShouldNotifyScreenCapture(')
+    screenshot_policy += '\n' + block(capture, 'public extension Message {')
     return '\n'.join([
         (ROOT / 'scripts/tests/NagramiXFreeContentBoundary.swift').read_text(),
         block((source / C).read_text(), 'public struct ContentSettings:'),
         'public extension Peer {\n' + block(peer_source, 'func restrictionText(') + '\n}',
         without_imports(matching),
-        without_imports((source / CAPTURE).read_text()),
+        screenshot_policy,
         '''private final class ControllerHarness {
     var isNodeLoaded = true
     let chatDisplayNode = DisplayNode()

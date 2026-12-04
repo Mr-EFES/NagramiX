@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Apply NagramiX components prepared against the official Telegram iOS 13.5 tree."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -54,6 +55,13 @@ def apply(source):
     debug_labels = json.loads((PORT / 'debug-localization.json').read_text())
     catalog_labels = {'NagramiX.Debug.' + label: values for label, values in debug_labels.items()}
     catalog_labels.update(json.loads((PORT / 'news-tab-localization.json').read_text()))
+    catalog_labels.update(json.loads((PORT / 'message-preview-localization.json').read_text()))
+    message_plan = json.loads((PORT / 'message-functions-restoration.json').read_text())
+    message_patch = PORT / 'message-functions-restoration.patch'
+    if hashlib.sha256(message_patch.read_bytes()).hexdigest() != message_plan['patch_sha256']:
+        raise ValueError('Message restoration patch changed')
+    if message_plan['upstream_pin'] != plan['target_pin'] or message_plan['inputs'].keys() != message_plan['outputs'].keys():
+        raise ValueError('Invalid message restoration checkpoint')
 
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
@@ -98,6 +106,20 @@ def apply(source):
         git('apply', '--cached', '--whitespace=nowarn', str(PORT / 'ordinary-read-mode.patch'),
             str(PORT / 'original-video-send.patch'), str(PORT / 'story-download.patch'),
             str(PORT / 'free-content-restoration.patch'), str(PORT / 'sdk-story-privacy-imports.patch'), env=env)
+        occupied = set(git('ls-files', '-z', env=env).decode().split('\0'))
+        for name, expected in message_plan['inputs'].items():
+            dest = Path(name)
+            if dest.is_absolute() or '..' in dest.parts or '.git' in dest.parts or dest.as_posix() != name:
+                raise ValueError(f'Invalid message restoration path {name}')
+            if expected is None:
+                if name in occupied:
+                    raise ValueError(f'Message helper already exists: {name}')
+            elif hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Message restoration input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(message_patch), env=env)
+        for name, expected in message_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Message restoration output changed: {name}')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to

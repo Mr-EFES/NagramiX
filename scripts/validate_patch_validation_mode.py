@@ -24,6 +24,7 @@ def check_workers(text):
         'validate_custom_member_references.py', 'validate_native_string_references.py',
         'validate_localization_standard.py', 'validate_telegram_13_5_editors.py',
         'validate_telegram_13_5_interface.py', 'validate_telegram_13_5_archive.py',
+        'validate_telegram_13_5_messages.py',
         'validate_telegram_13_5_media.py', 'PostboxImportCheck.py',
     )
     for name in expected_checks:
