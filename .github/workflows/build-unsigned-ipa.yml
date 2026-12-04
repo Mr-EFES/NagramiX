@@ -66,6 +66,10 @@ jobs:
 
       - name: Проверить метаданные релиза
         run: |
+          # The 1.1 IPA regression reads its own immutable source catalogs.
+          # actions/checkout is shallow, so this commit must be fetched explicitly.
+          git fetch --no-tags --depth=1 origin 3378ea4573adc5e8b8c30e26750113fb1d27b7d1
+          git cat-file -e 3378ea4573adc5e8b8c30e26750113fb1d27b7d1^{commit}
           python3 scripts/validate_release_metadata.py
           python3 -m unittest discover -s scripts/tests -p test_release_version.py
           python3 -m unittest discover -s scripts/tests -p test_release_workflow_version.py

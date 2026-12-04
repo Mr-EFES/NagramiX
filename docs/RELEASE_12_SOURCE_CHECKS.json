@@ -41,5 +41,29 @@
     "workflow_validation": "passed",
     "upstream": "CURRENT",
     "reapply": "passed with all 44 input and output hashes in a private index"
+  },
+  "ci_checkout_regression": {
+    "run_id": 47280595833,
+    "run_number": 260,
+    "source": "ca10e199e0b5bce94d7a46562b9eec5e447e2203",
+    "failed_job_id": 144864977635,
+    "stage": "preflight metadata; SDK not started",
+    "diagnosis": "Historical IPA 1.1 source absent from shallow CI checkout; git ls-tree exit 128",
+    "full_job_log_sha256": "51ea5e5221301039e385c8867f6d990ee2b8ec786ca8ff445465190c6f5e2e0e",
+    "fix": "Fetch exact 3378ea4573adc5e8b8c30e26750113fb1d27b7d1 and verify commit before metadata",
+    "fresh_shallow_checkout": {
+      "shallow_failure_reproduced": true,
+      "workflow_preparation_passed": true,
+      "historical_source": "3378ea4573adc5e8b8c30e26750113fb1d27b7d1",
+      "tests": 64,
+      "failures": 0,
+      "errors": 0,
+      "success": true
+    },
+    "head_after_fetch": "ca10e199e0b5bce94d7a46562b9eec5e447e2203",
+    "application_files_changed": 0,
+    "native_tree_unchanged": "6a0aeb5a11f162136430d65c032087f1770bf67a",
+    "workflow_metadata_and_modes": "passed",
+    "upstream": "CURRENT"
   }
 }
