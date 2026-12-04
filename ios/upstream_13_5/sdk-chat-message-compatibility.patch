@@ -1,0 +1,62 @@
+diff --git a/submodules/TelegramCore/Sources/Utils/NagramiXContentCopy.swift b/submodules/TelegramCore/Sources/Utils/NagramiXContentCopy.swift
+--- a/submodules/TelegramCore/Sources/Utils/NagramiXContentCopy.swift
++++ b/submodules/TelegramCore/Sources/Utils/NagramiXContentCopy.swift
+@@ -66,6 +66,10 @@
+         return self.nagramiXRequiresFreeContentCopy || nagramiXCanUseTemporaryMediaActions(self)
+             || self.attributes.contains { $0 is NagramiXArchivedMessageAttribute }
+     }
++}
++
++public func nagramiXAllowsProtectedContentExport(_ message: EngineRawMessage) -> Bool {
++    return NagramiXPrivacySettings.current.allowsFreeContent && message.nagramiXAllowsContentCopy
+ }
+ 
+ private enum NagramiXContentCopyFetchError: Error { case unavailable }
+diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/TelegramUI/Sources/ChatController.swift
+--- a/submodules/TelegramUI/Sources/ChatController.swift
++++ b/submodules/TelegramUI/Sources/ChatController.swift
+@@ -981,7 +981,7 @@
+             return true
+         }
+         
+-        let controllerInteraction = ChatControllerInteraction(openMessage: { [weak self] message, params in
++        let controllerInteraction: ChatControllerInteraction = ChatControllerInteraction(openMessage: { [weak self] message, params in
+             guard let self, self.isNodeLoaded, let message = self.chatDisplayNode.historyNode.messageInCurrentHistoryView(message.id)?._asMessage() else {
+                 return false
+             }
+@@ -4792,7 +4792,13 @@
+                         completion(nil)
+                     }
+                 } else {
+-                    self.updateChatPresentationInterfaceState(animated: true, interactive: true, { $0.updatedInterfaceState({ $0.withUpdatedReplyMessageSubject(nil).withUpdatedSendMessageEffect(nil).withUpdatedPostSuggestionState(nil) }) }, completion: completion)
++                    let clearReply: (ChatPresentationInterfaceState) -> ChatPresentationInterfaceState = { state in
++                        let withoutReply: ChatInterfaceState = state.interfaceState.withUpdatedReplyMessageSubject(nil)
++                        let withoutEffect: ChatInterfaceState = withoutReply.withUpdatedSendMessageEffect(nil)
++                        let withoutSuggestion: ChatInterfaceState = withoutEffect.withUpdatedPostSuggestionState(nil)
++                        return state.updatedInterfaceState { _ in withoutSuggestion }
++                    }
++                    self.updateChatPresentationInterfaceState(animated: true, interactive: true, clearReply, completion: completion)
+                 }
+             }
+         }, displayImportedMessageTooltip: { [weak self] _ in
+@@ -6078,7 +6084,7 @@
+         controllerInteraction.enableFullTranslucency = context.sharedContext.energyUsageSettings.fullTranslucency
+         
+         self.controllerInteraction = controllerInteraction
+-        controllerInteraction.nagramiXEditMessageOnDoubleTap = { [weak self] message in
++        controllerInteraction.nagramiXEditMessageOnDoubleTap = { [weak self] (message: EngineRawMessage) -> Bool in
+             guard let self, !self.nagramiXReadHistoryDisabled, NagramiXTabSettings.doubleTapEditEnabled, self.isNodeLoaded,
+                   self.presentationInterfaceState.interfaceState.selectionState == nil,
+                   !message.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute }),
+diff --git a/submodules/TelegramUI/Sources/ChatControllerNode.swift b/submodules/TelegramUI/Sources/ChatControllerNode.swift
+--- a/submodules/TelegramUI/Sources/ChatControllerNode.swift
++++ b/submodules/TelegramUI/Sources/ChatControllerNode.swift
+@@ -6328,7 +6328,7 @@
+                         }
+                     }
+                     
+-                    let finishNativeSend: () -> Void = {
++                    let finishNativeSend: () -> Void = { [self] in
+                         self.setupSendActionOnViewUpdate({ [weak self] in
+                             guard let self, let textInputPanelNode = self.inputPanelNode as? ChatTextInputPanelNode else {
+                                 return

@@ -70,6 +70,16 @@ def apply(source):
             or set(consume_plan['inputs']) != {consume_path}
             or consume_plan['inputs'].keys() != consume_plan['outputs'].keys()):
         raise ValueError('Invalid temporary consume compatibility checkpoint')
+    chat_plan = json.loads((PORT / 'sdk-chat-message-compatibility.json').read_text())
+    chat_patch = PORT / 'sdk-chat-message-compatibility.patch'
+    chat_paths = {'submodules/TelegramCore/Sources/Utils/NagramiXContentCopy.swift',
+                  'submodules/TelegramUI/Sources/ChatController.swift',
+                  'submodules/TelegramUI/Sources/ChatControllerNode.swift'}
+    if (hashlib.sha256(chat_patch.read_bytes()).hexdigest() != chat_plan['patch_sha256']
+            or chat_plan['upstream_pin'] != plan['target_pin']
+            or set(chat_plan['inputs']) != chat_paths
+            or chat_plan['inputs'].keys() != chat_plan['outputs'].keys()):
+        raise ValueError('Invalid chat message compatibility checkpoint')
 
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
@@ -135,6 +145,13 @@ def apply(source):
         for name, expected in consume_plan['outputs'].items():
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
                 raise ValueError(f'Temporary consume output changed: {name}')
+        for name, expected in chat_plan['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Chat message input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(chat_patch), env=env)
+        for name, expected in chat_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Chat message output changed: {name}')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to

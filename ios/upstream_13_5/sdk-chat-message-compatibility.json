@@ -1,0 +1,15 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "previous_native_tree": "81170e0924bafe4972007c3c82c5b114023f221c",
+  "patch_sha256": "819420d7b5d8ef9d0c1747bbd4152ca4ec07d8d3730997c515563396e5a51c1b",
+  "inputs": {
+    "submodules/TelegramCore/Sources/Utils/NagramiXContentCopy.swift": "7b93a8b53070abf2b7f472cd2fbe101cdf91d8e8de3e09c526ef3013a600a451",
+    "submodules/TelegramUI/Sources/ChatController.swift": "ce3c5af09cf11a6ced60d0e81cc2529b088bf5a79aefbea1ad4756cbe40835f4",
+    "submodules/TelegramUI/Sources/ChatControllerNode.swift": "b238a8850b60fbe72dd764a6f123e4bfeef5f84dfb79feb305732a30205ae4e0"
+  },
+  "outputs": {
+    "submodules/TelegramCore/Sources/Utils/NagramiXContentCopy.swift": "bd16e0595c733d49ef8916b3a8d35336773c3800e2f1ee4204f2a36695297f0d",
+    "submodules/TelegramUI/Sources/ChatController.swift": "618109a09565f4fb8a624b40992abe044cf85010d9d62b5d0bd469d17ce8904f",
+    "submodules/TelegramUI/Sources/ChatControllerNode.swift": "7413e4911391cf7a4af89d200348e8068bb4f73a62d91717b3bdb640c547434d"
+  }
+}

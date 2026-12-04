@@ -19,6 +19,7 @@ import validate_temporary_interaction_send as send_tests
 from validate_local_copy_delivery import execute
 from validate_quick_format import block
 from validate_telegram_13_5_consume_operation import validate as validate_consume_operation
+from validate_telegram_13_5_chat_messages import validate as validate_chat_messages
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = 'submodules/TelegramCore/Sources/'
@@ -37,6 +38,10 @@ def previous_message_sources(source):
                                            env=env if private else None, input=data)
         tree = git('write-tree', private=False).decode().strip()
         git('read-tree', tree)
+        chat_plan = json.loads((port / 'sdk-chat-message-compatibility.json').read_text())
+        git('apply', '--cached', '--reverse', '--whitespace=nowarn', str(port / 'sdk-chat-message-compatibility.patch'))
+        for path, expected in chat_plan['inputs'].items():
+            assert hashlib.sha256(git('show', ':' + path)).hexdigest() == expected, path
         git('apply', '--cached', '--reverse', '--whitespace=nowarn', str(port / 'message-functions-restoration.patch'))
         before = {}
         for path, expected in plan['inputs'].items():
@@ -188,9 +193,13 @@ MIGRATION_TESTS = r'''
 
 def source_contract(source):
     plan = json.loads((ROOT / 'ios/upstream_13_5/message-functions-restoration.json').read_text())
+    chat_plan = json.loads((ROOT / 'ios/upstream_13_5/sdk-chat-message-compatibility.json').read_text())
+    assert chat_plan['inputs'] == {path: plan['outputs'][path] for path in chat_plan['inputs']}
+    assert hashlib.sha256((ROOT / 'ios/upstream_13_5/sdk-chat-message-compatibility.patch').read_bytes()).hexdigest() == chat_plan['patch_sha256']
     patch = ROOT / 'ios/upstream_13_5/message-functions-restoration.patch'
     assert hashlib.sha256(patch.read_bytes()).hexdigest() == plan['patch_sha256']
     for path, expected in plan['outputs'].items():
+        expected = chat_plan['outputs'].get(path, expected)
         assert hashlib.sha256((source / path).read_bytes()).hexdigest() == expected, path
     assert plan['reference_build'] == 244 and plan['reference_source'] == '325957002f33f94213a0117b0462b09fe50d081f'
     settings = (source / 'submodules/NagramiXCore/Sources/NagramiXTabSettings.swift').read_text()
@@ -344,6 +353,7 @@ final class Controller {
 def validate(source, swiftc):
     plan = source_contract(source)
     validate_consume_operation(source, swiftc)
+    validate_chat_messages(source, swiftc)
     texts = {getattr(send_tests, name): (source / getattr(send_tests, name)).read_text() for name in (
         'NODE', 'LOAD', 'HELPER', 'CORE', 'ENQUEUE', 'COPY', 'RESOURCE', 'OBJECTS',
         'PAGE', 'ENGINE_MEDIA', 'RICH_ATTRIBUTE', 'TEXT_ATTRIBUTE', 'POSTBOX_MESSAGE', 'ENGINE_ALIAS', 'RICH_TEXT')}

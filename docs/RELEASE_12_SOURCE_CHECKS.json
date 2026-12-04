@@ -4,7 +4,7 @@
   "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
   "reference_build": 244,
   "reference_source": "325957002f33f94213a0117b0462b09fe50d081f",
-  "native_candidate_tree": "81170e0924bafe4972007c3c82c5b114023f221c",
+  "native_candidate_tree": "674586622e4781a4f73216f0030aee19fa82528e",
   "native_changed_files": 45,
   "languages": 71,
   "catalog_keys": 783,
@@ -36,7 +36,7 @@
     ],
     "postbox_import_check": "passed",
     "native_string_references": "passed; Apple Objective-C header import awaits SDK",
-    "tooling_tests": 96,
+    "tooling_tests": 99,
     "ipa_localization_contract_tests": 64,
     "workflow_validation": "passed",
     "upstream": "CURRENT",
@@ -124,5 +124,78 @@
     "upstream": "CURRENT",
     "postbox_imports": "passed",
     "source_checks": "passed; full SDK compilation awaits clean retry"
+  },
+  "sdk_chat_messages": {
+    "failed_run_id": 47329517946,
+    "failed_run_number": 262,
+    "failed_source": "7fb5ceba690d11d000a496286ef37121c5d817ca",
+    "failed_job_id": 145070095954,
+    "all_five_preliminary_jobs": "passed",
+    "TelegramCore": "previous SDK error fixed; UI compilation reached",
+    "diagnostics": [
+      "missing nagramiXAllowsProtectedContentExport at ChatController.swift:5297",
+      "type-check expression timeout at ChatController.swift:4795",
+      "closure message type inference at ChatController.swift:6081",
+      "weak/implicit-strong self capture at ChatControllerNode.swift:6332"
+    ],
+    "full_job_log_bytes": 4767361,
+    "full_job_log_sha256": "3684e30d0bbfe1612df8a14509ac94866fd0ec8b1a907db144d4f66a92b30057",
+    "native_files_changed_from_262": 3,
+    "previous_native_tree": "81170e0924bafe4972007c3c82c5b114023f221c",
+    "native_tree": "674586622e4781a4f73216f0030aee19fa82528e",
+    "patch_sha256": "819420d7b5d8ef9d0c1747bbd4152ca4ec07d8d3730997c515563396e5a51c1b",
+    "inputs": {
+      "submodules/TelegramCore/Sources/Utils/NagramiXContentCopy.swift": "7b93a8b53070abf2b7f472cd2fbe101cdf91d8e8de3e09c526ef3013a600a451",
+      "submodules/TelegramUI/Sources/ChatController.swift": "ce3c5af09cf11a6ced60d0e81cc2529b088bf5a79aefbea1ad4756cbe40835f4",
+      "submodules/TelegramUI/Sources/ChatControllerNode.swift": "b238a8850b60fbe72dd764a6f123e4bfeef5f84dfb79feb305732a30205ae4e0"
+    },
+    "outputs": {
+      "submodules/TelegramCore/Sources/Utils/NagramiXContentCopy.swift": "bd16e0595c733d49ef8916b3a8d35336773c3800e2f1ee4204f2a36695297f0d",
+      "submodules/TelegramUI/Sources/ChatController.swift": "618109a09565f4fb8a624b40992abe044cf85010d9d62b5d0bd469d17ce8904f",
+      "submodules/TelegramUI/Sources/ChatControllerNode.swift": "7413e4911391cf7a4af89d200348e8068bb4f73a62d91717b3bdb640c547434d"
+    },
+    "global_helper_name_audit": "expanded to unqualified calls; full project passed; missing helper regression test added",
+    "export_helper_scope": "debug/optimized Swift module import passed; missing/internal helper counterexamples rejected",
+    "export_permission_combinations_per_mode": 4,
+    "reset_and_ownership_checks_per_mode": 76,
+    "semantic_negative_variants": 2,
+    "native_finish_body": "unchanged except explicit strong capture; internal layout callback remains weak",
+    "weak_capture_diagnostic": "confirmed by Apple SDK log; Linux fixture checks ownership/lifetime and explicit capture, not whole UIKit initializer",
+    "guard_checks": {
+      "repeat_apply_passes": 2,
+      "refusals_before_source_writes": [
+        "Chat message input changed: submodules/TelegramCore/Sources/Utils/NagramiXContentCopy.swift",
+        "Chat message output changed: submodules/TelegramCore/Sources/Utils/NagramiXContentCopy.swift",
+        "Invalid chat message compatibility checkpoint"
+      ],
+      "native_tree": "674586622e4781a4f73216f0030aee19fa82528e",
+      "source_unchanged": true
+    },
+    "reverse_to_11": "remove SDK chat layer before main restoration; original input SHA checks preserved",
+    "related_checks": [
+      "interface",
+      "messages",
+      "sdk_compatibility",
+      "media"
+    ],
+    "sdk": "pending",
+    "device": "device_pending",
+    "fresh_index_without_intermediate_tree": "passed: verified inputs reconstructed by reverse patch in a private index; no uncommitted prefix-tree dependency",
+    "foundation_checks": [
+      "expanded custom globals/members",
+      "71x783 localization in debug/optimized",
+      "native strings",
+      "99 tooling",
+      "cold",
+      "workflow",
+      "Postbox",
+      "45 Swift parse"
+    ],
+    "upstream": "CURRENT",
+    "whole_UIKit_and_SDK": "pending",
+    "source_checks": "passed; final message suite rerun includes fresh CI index proof",
+    "tooling_tests": 99,
+    "swift_parse_files": 45,
+    "localization_checks_per_mode": 55762
   }
 }
