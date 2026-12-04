@@ -1,0 +1,13 @@
+diff --git a/submodules/TelegramCore/Sources/State/SynchronizeConsumeMessageContentsOperation.swift b/submodules/TelegramCore/Sources/State/SynchronizeConsumeMessageContentsOperation.swift
+--- a/submodules/TelegramCore/Sources/State/SynchronizeConsumeMessageContentsOperation.swift
++++ b/submodules/TelegramCore/Sources/State/SynchronizeConsumeMessageContentsOperation.swift
+@@ -1,6 +1,8 @@
+ import Postbox
++import NagramiXMediaSettings
+ 
+-func addSynchronizeConsumeMessageContentsOperation(transaction: Transaction, messageIds: [MessageId]) {
++func addSynchronizeConsumeMessageContentsOperation(transaction: Transaction, messageIds: [MessageId], explicitMediaOpen: Bool = false) {
++    guard !NagramiXGhostSettings.current.hidesMessageReads || explicitMediaOpen else { return }
+     for (peerId, messageIds) in messagesIdsGroupedByPeerId(Set(messageIds)) {
+         let updateLocalIndex: Int32? = nil
+         /*transaction.operationLogEnumerateEntries(peerId: peerId, tag: OperationLogTags.SynchronizeConsumeMessageContents, { entry in

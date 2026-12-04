@@ -18,6 +18,7 @@ import validate_temporary_interaction_archive as archive_tests
 import validate_temporary_interaction_send as send_tests
 from validate_local_copy_delivery import execute
 from validate_quick_format import block
+from validate_telegram_13_5_consume_operation import validate as validate_consume_operation
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = 'submodules/TelegramCore/Sources/'
@@ -342,6 +343,7 @@ final class Controller {
 
 def validate(source, swiftc):
     plan = source_contract(source)
+    validate_consume_operation(source, swiftc)
     texts = {getattr(send_tests, name): (source / getattr(send_tests, name)).read_text() for name in (
         'NODE', 'LOAD', 'HELPER', 'CORE', 'ENQUEUE', 'COPY', 'RESOURCE', 'OBJECTS',
         'PAGE', 'ENGINE_MEDIA', 'RICH_ATTRIBUTE', 'TEXT_ATTRIBUTE', 'POSTBOX_MESSAGE', 'ENGINE_ALIAS', 'RICH_TEXT')}

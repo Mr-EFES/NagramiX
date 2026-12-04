@@ -1,0 +1,13 @@
+{
+  "reference_build": 244,
+  "reference_source": "325957002f33f94213a0117b0462b09fe50d081f",
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "previous_native_tree": "6a0aeb5a11f162136430d65c032087f1770bf67a",
+  "patch_sha256": "e0db912d77a8cca1a644eee408ed53a4de4c934b57ba8f941374991e4bdfa0e8",
+  "inputs": {
+    "submodules/TelegramCore/Sources/State/SynchronizeConsumeMessageContentsOperation.swift": "46043d4df36e81e78b844ca48350ac4ba7c7e6d8a66d1e80595ec77c191ebb78"
+  },
+  "outputs": {
+    "submodules/TelegramCore/Sources/State/SynchronizeConsumeMessageContentsOperation.swift": "0edf92c2a5c1059e541ef8c0d6116b260941c3612abe7840164e6247b17d813e"
+  }
+}

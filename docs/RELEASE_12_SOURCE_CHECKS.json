@@ -4,8 +4,8 @@
   "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
   "reference_build": 244,
   "reference_source": "325957002f33f94213a0117b0462b09fe50d081f",
-  "native_candidate_tree": "6a0aeb5a11f162136430d65c032087f1770bf67a",
-  "native_changed_files": 44,
+  "native_candidate_tree": "81170e0924bafe4972007c3c82c5b114023f221c",
+  "native_changed_files": 45,
   "languages": 71,
   "catalog_keys": 783,
   "sdk": "pending",
@@ -14,7 +14,7 @@
   "patch_sha256": "676756c79c1c9fc557718e7ccd2e62c61c7d12fa5640c952b8627059cc482305",
   "feature_count": 81,
   "checks": {
-    "swift_parse_files": 44,
+    "swift_parse_files": 45,
     "actual_custom_member_audit_swift_files": 8552,
     "localization_runtime_checks_per_mode": 55762,
     "temporary_archive_checks_per_mode": 495,
@@ -65,5 +65,64 @@
     "native_tree_unchanged": "6a0aeb5a11f162136430d65c032087f1770bf67a",
     "workflow_metadata_and_modes": "passed",
     "upstream": "CURRENT"
+  },
+  "sdk_consume_operation": {
+    "failed_run_id": 47288183433,
+    "failed_run_number": 261,
+    "failed_source": "b888b4b2108196b29e6b9896096de4dd99e0cd28",
+    "failed_job_id": 144922757691,
+    "all_five_preliminary_jobs": "passed",
+    "compiler_errors": 1,
+    "diagnosis": "Extra argument explicitMediaOpen in MarkMessageContentAsConsumedInteractively.swift:349; queue producer signature was not restored",
+    "full_job_log_sha256": "60d6791189500a702c4ab138f42ecc0073621bd0a5303d9e977799b08e1b3aeb",
+    "native_files_changed_from_261": 1,
+    "previous_native_tree": "6a0aeb5a11f162136430d65c032087f1770bf67a",
+    "native_tree": "81170e0924bafe4972007c3c82c5b114023f221c",
+    "patch_sha256": "e0db912d77a8cca1a644eee408ed53a4de4c934b57ba8f941374991e4bdfa0e8",
+    "restored_exact_244_source": {
+      "submodules/TelegramCore/Sources/State/SynchronizeConsumeMessageContentsOperation.swift": "0edf92c2a5c1059e541ef8c0d6116b260941c3612abe7840164e6247b17d813e"
+    },
+    "production_callers": 2,
+    "native_test_callers_using_preserved_default": 5,
+    "runtime_checks_per_mode": 252,
+    "actual_privacy_sources": true,
+    "postbox": "bounded IO adapter",
+    "original_sdk_error_reproduced_and_rejected": true,
+    "semantic_negative_variants": 3,
+    "semantic_negative_modes": [
+      "debug",
+      "optimized"
+    ],
+    "guards": {
+      "repeat_apply_passes": 2,
+      "refusals_before_source_writes": [
+        "Temporary consume input changed: submodules/TelegramCore/Sources/State/SynchronizeConsumeMessageContentsOperation.swift",
+        "Temporary consume output changed: submodules/TelegramCore/Sources/State/SynchronizeConsumeMessageContentsOperation.swift",
+        "Invalid temporary consume compatibility checkpoint"
+      ],
+      "native_tree": "81170e0924bafe4972007c3c82c5b114023f221c",
+      "source_unchanged": true
+    },
+    "related_checks": [
+      "messages",
+      "sdk_compatibility",
+      "media"
+    ],
+    "sdk": "pending",
+    "device": "device_pending",
+    "foundation_checks": [
+      "members",
+      "localization",
+      "native-strings",
+      "tooling",
+      "cold",
+      "workflow"
+    ],
+    "tooling_tests": 96,
+    "swift_parse_files": 45,
+    "localization_checks_per_mode": 55762,
+    "upstream": "CURRENT",
+    "postbox_imports": "passed",
+    "source_checks": "passed; full SDK compilation awaits clean retry"
   }
 }

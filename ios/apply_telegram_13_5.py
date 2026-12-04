@@ -62,6 +62,14 @@ def apply(source):
         raise ValueError('Message restoration patch changed')
     if message_plan['upstream_pin'] != plan['target_pin'] or message_plan['inputs'].keys() != message_plan['outputs'].keys():
         raise ValueError('Invalid message restoration checkpoint')
+    consume_plan = json.loads((PORT / 'sdk-temporary-consume-operation.json').read_text())
+    consume_patch = PORT / 'sdk-temporary-consume-operation.patch'
+    consume_path = 'submodules/TelegramCore/Sources/State/SynchronizeConsumeMessageContentsOperation.swift'
+    if (hashlib.sha256(consume_patch.read_bytes()).hexdigest() != consume_plan['patch_sha256']
+            or consume_plan['upstream_pin'] != plan['target_pin']
+            or set(consume_plan['inputs']) != {consume_path}
+            or consume_plan['inputs'].keys() != consume_plan['outputs'].keys()):
+        raise ValueError('Invalid temporary consume compatibility checkpoint')
 
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
@@ -120,6 +128,13 @@ def apply(source):
         for name, expected in message_plan['outputs'].items():
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
                 raise ValueError(f'Message restoration output changed: {name}')
+        for name, expected in consume_plan['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Temporary consume input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(consume_patch), env=env)
+        for name, expected in consume_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Temporary consume output changed: {name}')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to
