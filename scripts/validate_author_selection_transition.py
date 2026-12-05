@@ -44,7 +44,8 @@ def fixture(source: Path, *, shared_menu: bool = False) -> str:
     assert len(occurrences) == (2 if shared_menu else 3)
     if shared_menu:
         entry = block(menus, 'if !isPinnedMessages, !isReplyThreadHead, data.canSelect {')
-        assert 'NagramiXTabSettings.current.showSelectByAuthor, nagramiXCanProcessOrdinaryMessage(message)' in entry
+        assert 'NagramiXTabSettings.current.showSelectByAuthor, let authorId = message.author?.id' in entry
+        assert 'nagramiXCanProcessOrdinaryMessage(message)' not in entry
         assert 'chat.context.engine.messages.nagramiXLocalMessages(localIds)' in load
     actions = [block(text, 'action: { action in').removeprefix('action: ') for text in (
         part.split('})))', 1)[0] + '}' for part in occurrences[1:]
@@ -61,6 +62,10 @@ def fixture(source: Path, *, shared_menu: bool = False) -> str:
 }}
 '''
     test = (Path(__file__).with_name('tests') / 'NagramiXAuthorSelectionTransition.swift').read_text()
+    if shared_menu:
+        producer = (source / 'submodules/TelegramCore/Sources/TelegramEngine/Messages/NagramiXLocalMessageData.swift').read_text()
+        actual = block(producer, '    func nagramiXLocalMessages(')
+        test = test.replace('// ACTUAL_LOCAL_MESSAGES_BODY', actual.split('{', 1)[1].rsplit('}', 1)[0])
     return test.replace('// ACTUAL_AUTHOR_PRESENTATION', disposables + '\n' + presentation, 1)
 
 

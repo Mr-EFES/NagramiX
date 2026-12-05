@@ -172,8 +172,9 @@ def validate(source, swiftc):
             # The custom PiP poster uses the native TransformImageNode protection.
             checks[0].remove('self.imageNode.captureProtected = item.isSecret || item.peerIsCopyProtected')
             eligibility = block(candidate, 'private func nagramiXCanOfferPictureInPicture(')
-            assert '!item.isSecret, !item.peerIsCopyProtected' in eligibility
-            assert '!nagramiXCanProcessOrdinaryMessage(message)' in eligibility
+            assert 'let item, !item.isSecret else' in eligibility
+            assert 'message.paidContent != nil || message.adAttribute != nil' in eligibility
+            assert 'nagramiXCanProcessOrdinaryMessage(message)' not in eligibility
             assert 'nagramiXCanOfferPictureInPicture(self.item)' in block(candidate, 'private var hasPictureInPicture:')
         assert checks == capture_checks(expected_capture_source(native, path)), (path, checks, capture_checks(expected_capture_source(native, path)))
 

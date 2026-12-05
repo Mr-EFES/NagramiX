@@ -44,7 +44,7 @@ def call_settings_and_history_test(source):
     assert 'broadcast: (([EngineRawMessage]) -> Void)?' in screen
     menu = (ui / 'ChatInterfaceStateContextMenus.swift').read_text()
     assert 'broadcast: interfaceInteraction.copyMessagesWithoutSource), nil)' in menu
-    assert 'let canExportHistory = nagramiXCanProcessOrdinaryMessage(message) && !isCopyProtected' in menu
+    assert 'let canExportHistory = !isCopyProtected && !message.isCopyProtected() && !message.containsSecretMedia && message.id.peerId.namespace != Namespaces.Peer.SecretChat && !message.media.contains(where: { $0 is TelegramMediaPaidContent })' in menu
     def signature(path, marker):
         return next(line.strip() for line in (source / path).read_text().splitlines() if marker in line)
     kit = 'submodules/SSignalKit/SwiftSignalKit/Source/'

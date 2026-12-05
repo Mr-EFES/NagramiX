@@ -124,13 +124,13 @@ struct InputPanelLayout {
         precondition(controller.interfaceInteraction?.edited == [message.id] && controller.interfaceInteraction?.todos == [todo.id])
 
         let sibling = Message(id: .init(peerId: message.id.peerId, namespace: message.id.namespace, id: 2))
-        var protected = sibling
+        var protected = Message(id: .init(peerId: message.id.peerId, namespace: message.id.namespace, id: 3))
         protected.ordinary = false
         var otherThread = sibling
         otherThread.threadId = 12
         checkMessageContextActions(message, sibling: sibling, otherThread: otherThread)
         let album = [otherThread, message, protected, sibling]
-        precondition(nagramiXWholePostMessages(message, messages: album).map(\.id) == [message.id, sibling.id])
+        precondition(nagramiXWholePostMessages(message, messages: album).map(\.id) == [message.id, protected.id, sibling.id])
         NagramiXTabSettings.current.showDeletedMessages = false
         precondition(nagramiXWholePostMessages(message, messages: album).map(\.id) == [message.id])
         print("Verified input panels, translation settings, double-tap dispatch and scoped album selection")

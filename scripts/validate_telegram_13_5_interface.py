@@ -252,7 +252,8 @@ def validate(source, swiftc):
                .replace('// ACTION_TITLES', '\n'.join(getters))
                .replace('// TRANSFER_SELECTION', block(menu, 'private func nagramiXContextTransferMessages(')))
     assert 'if !hideTopPanels, showsTranslationPanel,' in layout
-    assert 'richTranslationPage == nil, !isCopyProtected, nagramiXCanProcessOrdinaryMessage(message)' in menu
+    assert 'if richTranslationPage == nil {' in menu
+    assert 'richTranslationPage == nil, !isCopyProtected, nagramiXCanProcessOrdinaryMessage(message)' not in menu
     assert 'NagramiXInlineTranslationRuntime.translate(context:' in menu
     assert 'NagramiXInlineTranslationRuntime.showOriginal(context:' in menu
     if restored_messages:

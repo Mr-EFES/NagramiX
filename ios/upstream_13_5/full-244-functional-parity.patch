@@ -1,0 +1,825 @@
+diff --git a/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift b/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift
+index 38553649aec257c2663f92a0d0cb4027b0a75ef5..b04f767e49994f038e7679aa630059fe12d47d22 100644
+--- a/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift
++++ b/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift
+@@ -52,15 +52,11 @@ private func nagramiXUsesEmbeddedPictureInPicture(_ item: UniversalVideoGalleryI
+ 
+ private func nagramiXCanOfferPictureInPicture(_ item: UniversalVideoGalleryItem?) -> Bool {
+     guard NagramiXTabSettings.videoPictureInPictureEnabled, AVPictureInPictureController.isPictureInPictureSupported(),
+-          let item, !item.isSecret, !item.peerIsCopyProtected else { return false }
+-    if case let .message(message, _) = item.contentInfo,
+-       !nagramiXCanProcessOrdinaryMessage(message) || message.adAttribute != nil {
++          let item, !item.isSecret else { return false }
++    if case let .message(message, _) = item.contentInfo, message.paidContent != nil || message.adAttribute != nil {
+         return false
+     }
+-    if let content = item.content as? NativeVideoContent {
+-        return !content.fileReference.media.isAnimated
+-    }
+-    return item.content is HLSVideoContent || nagramiXUsesEmbeddedPictureInPicture(item)
++    return item.content is NativeVideoContent || item.content is HLSVideoContent || nagramiXUsesEmbeddedPictureInPicture(item)
+ }
+ 
+ private extension ViewController {
+@@ -2503,8 +2499,7 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
+             backdrop.frame = controller.view.bounds
+             return backdrop
+         }
+-        guard self.hasPictureInPicture, let item = self.item, let videoNode = self.videoNode,
+-              !item.isSecret, !item.peerIsCopyProtected else { return nil }
++        guard let item = self.item, let videoNode = self.videoNode else { return nil }
+         let decoded = self.nagramiXPiPDeferredDimensions ?? self.playerStatusValue?.dimensions ?? item.content.dimensions
+         let dimensions = NagramiXPiPVideoGeometry.isValid(decoded) ? decoded : item.content.dimensions
+         let frame = videoNode.view.convert(videoNode.bounds, to: controller.view)
+diff --git a/submodules/GalleryUI/Sources/NagramiXGallerySavePolicy.swift b/submodules/GalleryUI/Sources/NagramiXGallerySavePolicy.swift
+index 42cbc0fe8a5d9e047fea9fd4dd658ea43258b3d2..70bca211fc213724576ccf8bf15e3d40100b97e8 100644
+--- a/submodules/GalleryUI/Sources/NagramiXGallerySavePolicy.swift
++++ b/submodules/GalleryUI/Sources/NagramiXGallerySavePolicy.swift
+@@ -2,6 +2,9 @@ import TelegramCore
+ import NagramiXMediaSettings
+ 
+ func nagramiXCanSaveGalleryMedia(_ message: EngineRawMessage, peerIsCopyProtected: Bool) -> Bool {
+-    guard message.paidContent == nil, !message.id.peerId.isVerificationCodes else { return false }
+-    return (!peerIsCopyProtected && !message.isCopyProtected()) || NagramiXPrivacySettings.current.allowsFreeContent
++    guard message.paidContent == nil else { return false }
++    if !message.isCopyProtected() && !peerIsCopyProtected {
++        return true
++    }
++    return nagramiXAllowsProtectedContentExport(message)
+ }
+diff --git a/submodules/TelegramCore/Sources/NagramiXGhostReadActions.swift b/submodules/TelegramCore/Sources/NagramiXGhostReadActions.swift
+index 5e11aba1551163c5ef370745a06eb0ad3463783f..be5b793198e78f6b48ee270abbcdb9b1522c5c23 100644
+--- a/submodules/TelegramCore/Sources/NagramiXGhostReadActions.swift
++++ b/submodules/TelegramCore/Sources/NagramiXGhostReadActions.swift
+@@ -50,12 +50,18 @@ func nagramiXAcknowledgePrivateRead(transaction: Transaction, peerId: PeerId, ma
+ // read commit together; no user-default/account-id or schema migration is needed.
+ func nagramiXRecordPrivateRead(transaction: Transaction, index: MessageIndex, threadId: Int64? = nil, affectedIds: [MessageId] = []) -> Bool {
+     if nagramiXShouldSuppressTemporarySecretHistory(peerId: index.id.peerId) { return true }
+-
+-    guard NagramiXGhostSettings.current.hidesMessageReads,
+-          let boundary = transaction.getMessage(index.id), nagramiXCanProcessOrdinaryMessage(boundary),
+-          affectedIds.allSatisfy({ id in
+-              transaction.getMessage(id).map(nagramiXCanProcessOrdinaryMessage) == true
+-          }) else { return false }
++    guard NagramiXGhostSettings.current.hidesMessageReads else { return false }
++    if index.id.peerId.namespace == Namespaces.Peer.SecretChat {
++        if index.id.namespace == Namespaces.Message.SecretIncoming, index.timestamp > 0 {
++            let key = nagramiXGhostReadKey(index.id.peerId, threadId: nil)
++            let prior = transaction.getPreferencesEntry(key: key)?.get(NagramiXGhostReadMarker.self)
++            if index.timestamp > (prior?.maxId ?? 0) {
++                transaction.setPreferencesEntry(key: key, value: PreferencesEntry(NagramiXGhostReadMarker(maxId: index.timestamp, previousRead: 0, acknowledgedThrough: prior?.acknowledgedThrough, generation: prior?.generation)))
++            }
++        }
++        return true
++    }
++    guard index.id.namespace == Namespaces.Message.Cloud else { return true }
+     let key = nagramiXGhostReadKey(index.id.peerId, threadId: threadId)
+     let old = transaction.getPreferencesEntry(key: key)?.get(NagramiXGhostReadMarker.self)?.maxId ?? 0
+     if index.id.id > old {
+diff --git a/submodules/TelegramCore/Sources/State/PendingMessageManager.swift b/submodules/TelegramCore/Sources/State/PendingMessageManager.swift
+index ac4e8ea628958ff84f27b7af648c5b766e8f6783..1aa703a014a2c218cd1f8256332d4c7c9401e22e 100644
+--- a/submodules/TelegramCore/Sources/State/PendingMessageManager.swift
++++ b/submodules/TelegramCore/Sources/State/PendingMessageManager.swift
+@@ -1663,7 +1663,7 @@ public final class PendingMessageManager {
+                         if let strongSelf = self {
+                             let errorText: String = error.errorDescription
+                             
+-                            if errorText.hasPrefix("FILEREF_INVALID") || errorText.hasPrefix("FILE_REFERENCE_") {
++                            if errorText.hasPrefix("FILEREF_INVALID") || errorText.hasPrefix("FILE_REFERENCE_") || messages.allSatisfy({ nagramiXCopyShouldReupload($0.0, error: errorText) }) {
+                                 var selectiveIndices: [Int]?
+                                 if errorText.hasPrefix("FILE_REFERENCE_") && errorText.hasSuffix("_EXPIRED") && errorText.count > "FILE_REFERENCE_".count + "_EXPIRED".count {
+                                     if let value = Int(errorText[errorText.index(errorText.startIndex, offsetBy: "FILE_REFERENCE_".count)..<errorText.index(errorText.endIndex, offsetBy: -"_EXPIRED".count)]), value >= 0, value < messages.count {
+@@ -2281,7 +2281,26 @@ public final class PendingMessageManager {
+                         guard let strongSelf = self, let context = strongSelf.messageContexts[messageId] else {
+                             return
+                         }
+-                        if error.errorDescription.hasPrefix("FILEREF_INVALID") || error.errorDescription.hasPrefix("FILE_REFERENCE_") {
++                        if let fallback = nagramiXCopyServerFallbackText(message, error: error.errorDescription) {
++                            // The first RPC was rejected: keep the same pending ID and
++                            // random_id, replace only this unsupported object with its
++                            // agreed original-object card, then use the native outbox.
++                            let _ = (postbox.transaction { transaction -> Void in
++                                transaction.updateMessage(message.id, update: { current in
++                                    var attributes = current.attributes.filter { !($0 is TextEntitiesMessageAttribute) && !($0 is OutgoingContentInfoMessageAttribute) }
++                                    attributes.append(OutgoingContentInfoMessageAttribute(flags: [.nagramiXCopy, .disableLinkPreviews]))
++                                    if let start = fallback.range(of: "https://", options: .backwards) {
++                                        let offset = fallback[..<start.lowerBound].utf16.count
++                                        attributes.append(TextEntitiesMessageAttribute(entities: [MessageTextEntity(range: offset ..< fallback.utf16.count, type: .Url)]))
++                                    }
++                                    return .update(StoreMessage(id: current.id, customStableId: nil, globallyUniqueId: current.globallyUniqueId, groupingKey: nil, threadId: current.threadId, timestamp: current.timestamp, flags: [.Unsent], tags: [], globalTags: [], localTags: current.localTags, forwardInfo: nil, authorId: current.author?.id, text: fallback, attributes: attributes, media: []))
++                                })
++                            } |> deliverOn(queue)).start(completed: { [weak self] in
++                                self?.beginSendingMessages([messageId])
++                            })
++                            return
++                        }
++                        if error.errorDescription.hasPrefix("FILEREF_INVALID") || error.errorDescription.hasPrefix("FILE_REFERENCE_") || nagramiXCopyShouldReupload(message, error: error.errorDescription) {
+                             if strongSelf.nagramiXRefreshCopiedMediaReferencesIfNeeded(messages: [message], error: error.errorDescription) {
+                                 return
+                             }
+diff --git a/submodules/TelegramCore/Sources/State/Sync/StateReplay+ReadStates.swift b/submodules/TelegramCore/Sources/State/Sync/StateReplay+ReadStates.swift
+index e329a1e2907427ea9507132ae200e08345d4e717..9ba488fd813aece4ae442d736bc0f789389b41db 100644
+--- a/submodules/TelegramCore/Sources/State/Sync/StateReplay+ReadStates.swift
++++ b/submodules/TelegramCore/Sources/State/Sync/StateReplay+ReadStates.swift
+@@ -22,7 +22,7 @@ extension ReplayContext {
+     func applyResetReadState(_ peerId: PeerId, _ namespace: MessageId.Namespace, _ maxIncomingReadId: MessageId.Id, _ maxOutgoingReadId: MessageId.Id, _ maxKnownId: MessageId.Id, _ count: Int32, _ markedUnread: Bool?) {
+         var markedUnreadValue: Bool = false
+         if let markedUnread = markedUnread {
+-            markedUnreadValue = markedUnread
++            markedUnreadValue = nagramiXLocalUnreadMark(transaction: transaction, peerId: peerId, threadId: nil, serverValue: markedUnread)
+         } else if let states = transaction.getPeerReadStates(peerId) {
+             inner: for (stateNamespace, stateValue) in states {
+                 if stateNamespace == namespace {
+@@ -117,13 +117,13 @@ extension ReplayContext {
+     func applyUpdatePeerChatUnreadMark(_ peerId: PeerId, _ threadId: Int64?, _ namespace: MessageId.Namespace, _ value: Bool) {
+         if let threadId {
+             if var data = transaction.getMessageHistoryThreadInfo(peerId: peerId, threadId: threadId)?.data.get(MessageHistoryThreadData.self) {
+-                data.isMarkedUnread = value
++                data.isMarkedUnread = nagramiXLocalUnreadMark(transaction: transaction, peerId: peerId, threadId: threadId, serverValue: value)
+                 if let entry = StoredMessageHistoryThreadInfo(data) {
+                     transaction.setMessageHistoryThreadInfo(peerId: peerId, threadId: threadId, info: entry)
+                 }
+             }
+         } else {
+-            transaction.applyMarkUnread(peerId: peerId, namespace: namespace, value: value, interactive: false)
++            transaction.applyMarkUnread(peerId: peerId, namespace: namespace, value: nagramiXLocalUnreadMark(transaction: transaction, peerId: peerId, threadId: nil, serverValue: value), interactive: false)
+         }
+     }
+     
+diff --git a/submodules/TelegramCore/Sources/State/SynchronizePeerReadState.swift b/submodules/TelegramCore/Sources/State/SynchronizePeerReadState.swift
+index 136e65e0f1f0358168cb942a81cb436d3f629707..0527d28f4a713bb41c08b7d76a9805b6271d7020 100644
+--- a/submodules/TelegramCore/Sources/State/SynchronizePeerReadState.swift
++++ b/submodules/TelegramCore/Sources/State/SynchronizePeerReadState.swift
+@@ -2,6 +2,7 @@ import Foundation
+ import Postbox
+ internal import TelegramApi
+ import SwiftSignalKit
++import NagramiXMediaSettings
+ 
+ 
+ private enum PeerReadStateMarker: Equatable {
+@@ -250,7 +251,7 @@ private func validatePeerReadState(network: Network, postbox: Postbox, stateMana
+                     if namespace == Namespaces.Message.Cloud {
+                         switch state {
+                         case let .idBased(_, maxOutgoingReadId, _, _, _):
+-                            updatedReadState = .idBased(maxIncomingReadId: updatedMaxIncomingReadId, maxOutgoingReadId: max(updatedMaxOutgoingReadId, maxOutgoingReadId), maxKnownId: updatedMaxKnownId, count: updatedCount, markedUnread: updatedMarkedUnread)
++                            updatedReadState = .idBased(maxIncomingReadId: updatedMaxIncomingReadId, maxOutgoingReadId: max(updatedMaxOutgoingReadId, maxOutgoingReadId), maxKnownId: updatedMaxKnownId, count: updatedCount, markedUnread: nagramiXLocalUnreadMark(transaction: transaction, peerId: peerId, threadId: nil, serverValue: updatedMarkedUnread))
+                         case .indexBased:
+                             break
+                         }
+@@ -399,11 +400,11 @@ func pushedReadStateCoversLocalMark(local: PeerReadState, pushed: PeerReadState)
+ }
+ 
+ private func pushPeerReadState(network: Network, postbox: Postbox, stateManager: AccountStateManager, peerId: PeerId, willValidate: Bool) -> Signal<Never, PeerReadStateValidationError> {
+-    let currentReadState = postbox.transaction { transaction -> (MessageId.Namespace, PeerReadState)? in
++    let currentReadState = postbox.transaction { transaction -> (MessageId.Namespace, PeerReadState, PeerReadState?)? in
+         if let readStates = transaction.getPeerReadStates(peerId) {
+             for (namespace, readState) in readStates {
+                 if namespace == Namespaces.Message.Cloud || namespace == Namespaces.Message.SecretIncoming {
+-                    return (namespace, readState)
++                    return (namespace, readState, nagramiXNativePushState(transaction: transaction, peerId: peerId, state: readState))
+                 }
+             }
+         }
+@@ -412,10 +413,22 @@ private func pushPeerReadState(network: Network, postbox: Postbox, stateManager:
+     
+     let pushedState = currentReadState
+     |> mapToSignalPromotingError { namespaceAndReadState -> Signal<(MessageId.Namespace, PeerReadState), PeerReadStateValidationError> in
+-        if let (namespace, readState) = namespaceAndReadState {
++        if let (namespace, original, allowed) = namespaceAndReadState {
++            guard let readState = allowed else {
++                // A manual unread flag can be sent without disclosing the private read position.
++                guard namespace == Namespaces.Message.Cloud, original.markedUnread else { return .single((namespace, original)) }
++                return inputPeer(postbox: postbox, peerId: peerId)
++                |> mapToSignal { input -> Signal<(MessageId.Namespace, PeerReadState), PeerReadStateValidationError> in
++                    guard let input else { return .single((namespace, original)) }
++                    guard !NagramiXGhostSettings.current.hidesMessageReads, !nagramiXShouldSuppressTemporarySecretHistory(peerId: peerId) else { return .single((namespace, original)) }
++                    return network.request(Api.functions.messages.markDialogUnread(flags: 1 << 0, parentPeer: nil, peer: .inputDialogPeer(.init(peer: input))))
++                    |> map { _ in (namespace, original) }
++                    |> `catch` { _ -> Signal<(MessageId.Namespace, PeerReadState), PeerReadStateValidationError> in .single((namespace, original)) }
++                }
++            }
+             return pushPeerReadState(network: network, postbox: postbox, stateManager: stateManager, peerId: peerId, readState: readState)
+-            |> map { updatedReadState -> (MessageId.Namespace, PeerReadState) in
+-                return (namespace, updatedReadState)
++            |> map { _ -> (MessageId.Namespace, PeerReadState) in
++                return (namespace, original)
+             }
+         } else if willValidate {
+             // Validation runs next and owns the confirm; leave the operation in place so it
+diff --git a/submodules/TelegramCore/Sources/Utils/NagramiXArchivedMediaCopy.swift b/submodules/TelegramCore/Sources/Utils/NagramiXArchivedMediaCopy.swift
+index ab7f6af4ec06fbfbbdfc0c19f1ef7a7b18ba0867..8870f662f336726c446f1524c783657959b46a8b 100644
+--- a/submodules/TelegramCore/Sources/Utils/NagramiXArchivedMediaCopy.swift
++++ b/submodules/TelegramCore/Sources/Utils/NagramiXArchivedMediaCopy.swift
+@@ -55,17 +55,20 @@ public final class NagramiXArchivedMediaCopy {
+             return resource
+         }
+         let sourcePath: String?
++        let cachedResource: Bool
+         var expectedSize: Int64?
+         if let original = original as? LocalFileReferenceMediaResource {
+             sourcePath = original.localFilePath
++            cachedResource = false
+             expectedSize = original.size
+         } else {
+-            sourcePath = self.mediaBox.completedResourcePath(original)
++            sourcePath = self.mediaBox.completedResourceStoragePath(original)
++            cachedResource = true
+         }
+         guard let sourcePath,
+               let attributes = try? FileManager.default.attributesOfItem(atPath: sourcePath),
+               attributes[.type] as? FileAttributeType == .typeRegular,
+-              let size = (attributes[.size] as? NSNumber)?.int64Value,
++              let size = MediaBoxContent.contentSize(path: sourcePath),
+               size > 0, expectedSize == nil || expectedSize == size else {
+             return nil
+         }
+@@ -81,12 +84,20 @@ public final class NagramiXArchivedMediaCopy {
+         }
+         let path = NSTemporaryDirectory() + "nagramix-archive-copy-" + UUID().uuidString + cacheKeySuffix
+         do {
+-            do {
+-                // A hard link pins the complete bytes even if the archive is
+-                // cleared while a scheduled or multi-recipient send is pending.
+-                try FileManager.default.linkItem(atPath: sourcePath, toPath: path)
+-            } catch {
+-                try FileManager.default.copyItem(atPath: sourcePath, toPath: path)
++            if cachedResource {
++                // Cache storage can be encrypted on 13.5. Export complete
++                // plaintext bytes before handing a new file to native upload.
++                guard MediaBoxContent.export(path: sourcePath, to: path) else {
++                    throw NSError(domain: "org.nagramix.archive-copy", code: 1)
++                }
++            } else {
++                do {
++                    // A hard link pins the complete archive bytes even if it is
++                    // cleared while a scheduled or multi-recipient send is pending.
++                    try FileManager.default.linkItem(atPath: sourcePath, toPath: path)
++                } catch {
++                    try FileManager.default.copyItem(atPath: sourcePath, toPath: path)
++                }
+             }
+             let resource = LocalFileReferenceMediaResource(localFilePath: path, randomId: Int64.random(in: 1 ... Int64.max), isUniquelyReferencedTemporaryFile: true, size: size)
+             self.paths.append(path)
+diff --git a/submodules/TelegramCore/Sources/Utils/NagramiXArchivedMediaStore.swift b/submodules/TelegramCore/Sources/Utils/NagramiXArchivedMediaStore.swift
+index 1313659158929b8f808286fea4b0f382eccaff19..e28475bce5e03e894620dcc6056c8e2ac84379b1 100644
+--- a/submodules/TelegramCore/Sources/Utils/NagramiXArchivedMediaStore.swift
++++ b/submodules/TelegramCore/Sources/Utils/NagramiXArchivedMediaStore.swift
+@@ -118,7 +118,7 @@ final class NagramiXArchivedMediaStore {
+                 }
+                 try? FileManager.default.linkItem(atPath: path, toPath: cachePath)
+             }
+-            let _ = self.mediaBox.completedResourcePath(localResource)
++            let _ = self.mediaBox.completedResourceStoragePath(localResource)
+         }
+         return localResource
+     }
+@@ -364,18 +364,21 @@ final class NagramiXArchivedMediaStore {
+     }
+ 
+     private func copyComplete(data: MediaResourceData, id: String) throws {
+-        guard data.complete, data.offset == 0,
+-              let attributes = try? FileManager.default.attributesOfItem(atPath: data.path),
+-              attributes[.type] as? FileAttributeType == .typeRegular,
+-              (attributes[.size] as? NSNumber)?.int64Value == data.size else {
++        guard data.complete, data.offset == 0, data.size >= 0 else {
+             throw NSError(domain: "org.nagramix.archive", code: 1)
+         }
+         try FileManager.default.createDirectory(atPath: self.directory, withIntermediateDirectories: true)
+         let file = NagramiXArchivedResourceFile(fileName: UUID().uuidString.lowercased() + ".bin", localId: Int64.random(in: 1 ... Int64.max), size: data.size)
+         let destination = self.directory + "/" + file.fileName
+-        // Copy files directly; never load a multi-gigabyte video into a Data buffer.
++        // The native export streams plaintext, including an encrypted cache;
++        // never load a multi-gigabyte video into a Data buffer.
+         do {
+-            try FileManager.default.copyItem(atPath: data.path, toPath: destination)
++            guard data.export(to: destination),
++                  let attributes = try? FileManager.default.attributesOfItem(atPath: destination),
++                  attributes[.type] as? FileAttributeType == .typeRegular,
++                  (attributes[.size] as? NSNumber)?.int64Value == data.size else {
++                throw NSError(domain: "org.nagramix.archive", code: 2)
++            }
+             var updated = self.files.with { $0 }
+             let previous = updated[id]
+             updated[id] = file
+diff --git a/submodules/TelegramCore/Sources/Utils/NagramiXContentCopy.swift b/submodules/TelegramCore/Sources/Utils/NagramiXContentCopy.swift
+index 6b32ffc0e3a66c7d023f01360a6653e77c00f0b8..09a16e747906c4cf0e2c73a96d71a4b55658d66d 100644
+--- a/submodules/TelegramCore/Sources/Utils/NagramiXContentCopy.swift
++++ b/submodules/TelegramCore/Sources/Utils/NagramiXContentCopy.swift
+@@ -7,8 +7,10 @@ import NagramiXMediaSettings
+ /// option order or votes. A failed required attachment rejects the whole poll.
+ public extension Message {
+     func nagramiXAllowsOwnViewOnceCopy(accountPeerId: PeerId?) -> Bool {
+-        guard !nagramiXCanUseTemporaryMediaActions(self), let accountPeerId, !self.flags.contains(.CopyProtected),
+-              self.peers[self.id.peerId]?.isCopyProtectionEnabled == false,
++        // With retention enabled, outgoing recordings use the same full local
++        // copy path as incoming recordings, without a new consumed lifetime.
++        // Keep the restricted own-recording exception only for the OFF case.
++        guard !nagramiXCanUseTemporaryMediaActions(self), let accountPeerId,
+               self.author?.id == accountPeerId,
+               !self.flags.contains(.Incoming), !self.flags.isSending, !self.flags.contains(.Failed),
+               self.forwardInfo == nil,
+@@ -24,10 +26,10 @@ public extension Message {
+ 
+     func nagramiXHasLocalViewOnceRecording(mediaBox: MediaBox) -> Bool {
+         guard self.media.count == 1, let file = self.media.first as? TelegramMediaFile,
+-              let path = (file.resource as? LocalFileReferenceMediaResource)?.localFilePath ?? mediaBox.completedResourcePath(file.resource),
++              let path = (file.resource as? LocalFileReferenceMediaResource)?.localFilePath ?? mediaBox.completedResourceStoragePath(file.resource),
+               let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+               attributes[.type] as? FileAttributeType == .typeRegular,
+-              let size = (attributes[.size] as? NSNumber)?.int64Value else { return false }
++              let size = MediaBoxContent.contentSize(path: path) else { return false }
+         return size > 0 && (file.size == nil || file.size == size)
+     }
+ 
+@@ -59,12 +61,15 @@ public extension Message {
+             && (!self.containsSecretMedia || temporary)
+             && (self.minAutoremoveOrClearTimeout != viewOnceTimeout || temporary)
+             && !self.flags.isSending && !self.flags.contains(.Failed)
+-            && !self.media.contains { $0 is TelegramMediaExpiredContent || $0 is TelegramMediaPaidContent }
++            && !self.media.contains { $0 is TelegramMediaExpiredContent }
+     }
+ 
+     var nagramiXCopyNeedsLocalMedia: Bool {
+-        return self.nagramiXRequiresFreeContentCopy || nagramiXCanUseTemporaryMediaActions(self)
++        return self.media.contains { $0 is TelegramMediaPaidContent }
++            || self.nagramiXRequiresFreeContentCopy
++            || nagramiXCanUseTemporaryMediaActions(self)
+             || self.attributes.contains { $0 is NagramiXArchivedMessageAttribute }
++
+     }
+ }
+ 
+@@ -175,6 +180,17 @@ public func nagramiXPrepareCopyMedia(mediaBox: MediaBox, messages: [Message]) ->
+             guard page.isComplete else { return .single(.failed) }
+             media.append(contentsOf: page.rawMedia.values)
+         }
++        var expandedMedia: [Media] = []
++        for item in media {
++            if let paid = item as? TelegramMediaPaidContent {
++                let complete = paid.extendedMedia.compactMap { value -> Media? in
++                    if case let .full(media) = value { return media }
++                    return nil
++                }
++                guard complete.count == paid.extendedMedia.count else { return .single(.failed) }
++                expandedMedia.append(contentsOf: complete)
++            } else { expandedMedia.append(item) }
++        }
+         func collect(_ item: Media, depth: Int = 0) -> Bool {
+             guard depth <= 8 else { return false }
+             let resource: TelegramMediaResource
+@@ -191,7 +207,7 @@ public func nagramiXPrepareCopyMedia(mediaBox: MediaBox, messages: [Message]) ->
+             references[resource.id.stringRepresentation] = (message.id.peerId, AnyMediaReference.message(message: MessageReference(message), media: item).resourceReference(resource))
+             return true
+         }
+-        guard media.allSatisfy({ collect($0) }) else { return .single(.failed) }
++        guard expandedMedia.allSatisfy({ collect($0) }) else { return .single(.failed) }
+     }
+     return Signal { subscriber in
+         let lease = NagramiXCopyMediaLease()
+diff --git a/submodules/TelegramCore/Sources/Utils/NagramiXOutgoingCopy.swift b/submodules/TelegramCore/Sources/Utils/NagramiXOutgoingCopy.swift
+index 271054160cc884a62175541cd152424441ec68ae..164c200e62c5244fac9e49332afda026b6420183 100644
+--- a/submodules/TelegramCore/Sources/Utils/NagramiXOutgoingCopy.swift
++++ b/submodules/TelegramCore/Sources/Utils/NagramiXOutgoingCopy.swift
+@@ -126,7 +126,8 @@ private func nagramiXBuildCopiedMessages(_ messages: [EngineRawMessage], account
+     var copiedGroupingKeys: [Int64: Int64] = [:]
+     for message in messages {
+         let outputStart = result.count
+-        // Separate round captions can expand one input.
++        // Paid bundles and separate round captions can expand one input. The
++        // range is recorded at iteration exit, including the paid continue path.
+         defer { sourceRanges.append(outputStart ..< result.count) }
+         let ownViewOnce = message.nagramiXAllowsOwnViewOnceCopy(accountPeerId: accountPeerId)
+         guard message.nagramiXAllowsContentCopy || ownViewOnce else { return nil }
+@@ -134,6 +135,25 @@ private func nagramiXBuildCopiedMessages(_ messages: [EngineRawMessage], account
+             return nil
+         }
+ 
++        if let paid = message.media.first as? TelegramMediaPaidContent {
++            let complete = paid.extendedMedia.compactMap { item -> Media? in
++                if case let .full(media) = item { return media }
++                return nil
++            }
++            guard !complete.isEmpty, complete.count == paid.extendedMedia.count else { return nil }
++            var parts: [Message] = []
++            let sourceGroup = message.groupingKey ?? Int64.random(in: 1 ... Int64.max)
++            let groupingKey = copiedGroupingKeys[sourceGroup] ?? Int64.random(in: 1 ... Int64.max)
++            copiedGroupingKeys[sourceGroup] = groupingKey
++            for (index, medium) in complete.enumerated() {
++                var part = message.withUpdatedMedia([medium])
++                if index != 0 { part = part.withUpdatedText("").withUpdatedAttributes(part.attributes.filter { !($0 is TextEntitiesMessageAttribute) }) }
++                parts.append(part)
++            }
++            guard let copies = nagramiXCopyMessagesAsNew(parts, account: account, hideCaptions: hideCaptions, forceLocalMedia: true, accountPeerId: accountPeerId, mediaCopy: archivedMediaCopy) else { return nil }
++            result.append(contentsOf: copies.map { $0.withUpdatedGroupingKey { _ in groupingKey } })
++            continue
++        }
+ 
+         var attributes: [EngineMessage.Attribute] = []
+         let sourceInfo = message.attributes.first(where: { $0 is OutgoingContentInfoMessageAttribute }) as? OutgoingContentInfoMessageAttribute
+diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
+index 05e4e152393fc4d58fae60518a012ac8e58f8431..2e32ea21fc2dc7df0de7d6c48681df56ea8fa3ab 100644
+--- a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
++++ b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
+@@ -334,7 +334,7 @@ extension ChatControllerImpl {
+                 return []
+             }
+             let messages = chat.context.account.nagramiXMessageArchive.deletedMessages(peerId: peerId, threadId: threadId, minIndex: nil, maxIndex: nil, limit: Int.max)
+-            return Set(messages.filter { $0.author?.id == authorId && nagramiXCanProcessOrdinaryMessage($0) }.map { $0.id })
++            return Set(messages.filter { $0.author?.id == authorId }.map { $0.id })
+         }
+         let report: (String) -> Void = { text in
+             guard let chat = currentChat() else { return }
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXCopyDelivery.swift b/submodules/TelegramUI/Sources/Chat/NagramiXCopyDelivery.swift
+index 9b1215dec803481bf468668d598c09c2265154ae..737e9bd2ac3769fa822af53c1da6d31103931928 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXCopyDelivery.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXCopyDelivery.swift
+@@ -226,13 +226,13 @@ extension ChatControllerImpl {
+                     guard let story = item, story.music == nil, story.mediaAreas.isEmpty else {
+                         return nagramiXCopyCard(context: context, message: message, presentationData: data)
+                     }
+-                    guard !story.isForwardingDisabled else { return .single(nil) }
+                     let media = story.media._asMedia()
+                     let prefix = message.text.isEmpty ? "" : message.text + "\n\n"
+                     let offset = prefix.utf16.count
+                     let oldEntities = message.attributes.compactMap { $0 as? TextEntitiesMessageAttribute }.first?.entities ?? []
+                     let entities = oldEntities + story.entities.map { MessageTextEntity(range: ($0.range.lowerBound + offset) ..< ($0.range.upperBound + offset), type: $0.type) }
+-                    let result = message.withUpdatedMedia([media]).withUpdatedText(prefix + story.text).withUpdatedAttributes(message.attributes.filter { !($0 is TextEntitiesMessageAttribute) } + [TextEntitiesMessageAttribute(entities: entities)])
++                    var result = message.withUpdatedMedia([media]).withUpdatedText(prefix + story.text).withUpdatedAttributes(message.attributes.filter { !($0 is TextEntitiesMessageAttribute) } + [TextEntitiesMessageAttribute(entities: entities)])
++                    if story.isForwardingDisabled { result = result.withUpdatedFlags(result.flags.union(.CopyProtected)) }
+                     return .single(result)
+                 }
+             }
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXProtectedCopyPreparation.swift b/submodules/TelegramUI/Sources/Chat/NagramiXProtectedCopyPreparation.swift
+index f9efc57a5f6d0a025f044e5eb90243f34265aaec..62d95a4d9d53868ff7359b2bae8219b3305dbff4 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXProtectedCopyPreparation.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXProtectedCopyPreparation.swift
+@@ -10,6 +10,87 @@ import NagramiXCore
+ import SaveToCameraRoll
+ import LegacyMediaPickerUI
+ 
++private final class NagramiXProtectedExportLease {
++    private var cleanup: (() -> Void)?
++    init(_ cleanup: @escaping () -> Void) { self.cleanup = cleanup }
++    func dispose() { let cleanup = self.cleanup; self.cleanup = nil; cleanup?() }
++    deinit { self.dispose() }
++}
++
++private func nagramiXProtectedExportFileName(_ file: TelegramMediaFile) -> String {
++    if let name = file.fileName {
++        let component = (name as NSString).lastPathComponent.replacingOccurrences(of: "/", with: "_")
++        if !component.isEmpty && component != "." && component != ".." { return component }
++    }
++    switch file.mimeType.lowercased() {
++    case "video/mp4": return "Video.mp4"
++    case "video/quicktime": return "Video.mov"
++    case "application/pdf": return "Document.pdf"
++    case "audio/ogg": return "Audio.ogg"
++    default: return "File"
++    }
++}
++
++private func nagramiXProtectedSaveAlert(context: AccountContext) -> ViewController {
++    let strings = context.sharedContext.currentPresentationData.with { $0 }.strings
++    return textAlertController(context: context, title: nil, text: strings.nagramiXArchiveSaveFailed, actions: [TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: {})])
++}
++
++func nagramiXSaveCopiedMediaToFiles(context: AccountContext, fileReference: FileMediaReference, present: @escaping (ViewController, Any?) -> Void) -> Disposable {
++    if fileReference.media.isMusic {
++        return saveMediaToFiles(context: context, fileReference: fileReference, present: present)
++    }
++    // The native music exporter assumes an mp3 file. Other protected documents
++    // use the same native fetch/picker with a pinned, correctly named full file.
++    let cancelled = Atomic<Bool>(value: false)
++    let started = Atomic<Bool>(value: false)
++    let finished = Atomic<Bool>(value: false)
++    let disposable = MetaDisposable()
++    let progress = OverlayStatusController(theme: context.sharedContext.currentPresentationData.with { $0 }.theme, type: .loading(cancelled: {
++        _ = cancelled.swap(true)
++        disposable.set(nil)
++    }))
++    Queue.mainQueue().after(0.15) { [weak progress] in
++        guard !finished.with({ $0 }), let progress else { return }
++        present(progress, nil)
++    }
++    disposable.set((fetchMediaData(context: context, userLocation: .other, mediaReference: fileReference.abstract)
++    |> deliverOnMainQueue
++    |> afterDisposed { [progress] in
++        _ = finished.swap(true)
++        Queue.mainQueue().async { progress.dismiss() }
++    }).startStrict(next: { state, _ in
++        guard case let .data(data) = state, data.isComplete, !started.swap(true), !cancelled.with({ $0 }) else { return }
++        _ = finished.swap(true)
++        progress.dismiss()
++        Queue.concurrentDefaultQueue().async {
++            guard !cancelled.with({ $0 }) else { return }
++            let tempFile = EngineTempBox.shared.tempFile(fileName: nagramiXProtectedExportFileName(fileReference.media))
++            let lease = NagramiXProtectedExportLease { EngineTempBox.shared.dispose(tempFile) }
++            guard data.export(to: tempFile.path) else {
++                lease.dispose()
++                Queue.mainQueue().async {
++                    if !cancelled.with({ $0 }) { present(nagramiXProtectedSaveAlert(context: context), nil) }
++                }
++                return
++            }
++            Queue.mainQueue().async {
++                guard !cancelled.with({ $0 }) else { lease.dispose(); return }
++                let picker = legacyICloudFilePicker(theme: context.sharedContext.currentPresentationData.with { $0 }.theme, mode: .export, url: URL(fileURLWithPath: tempFile.path), documentTypes: [], forceDarkTheme: false, dismissed: { lease.dispose() }, completion: { _ in lease.dispose() })
++                present(picker, nil)
++            }
++        }
++    }, completed: {
++        if !started.with({ $0 }) && !cancelled.with({ $0 }) {
++            present(nagramiXProtectedSaveAlert(context: context), nil)
++        }
++    }))
++    return ActionDisposable {
++        _ = cancelled.swap(true)
++        disposable.dispose()
++    }
++}
++
+ extension ChatControllerImpl {
+     func nagramiXPrepareRichTextCopy(messages: [EngineRawMessage], completion: @escaping ([EngineRawMessage]) -> Void) {
+         guard messages.allSatisfy(\.nagramiXAllowsContentCopy) else {
+diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/TelegramUI/Sources/ChatController.swift
+index 01c195bfd3d53eff3e90d85c327abaff9b36f9ec..e9fffccf431d4f40844f7e5c3c92a0f8262e1060 100644
+--- a/submodules/TelegramUI/Sources/ChatController.swift
++++ b/submodules/TelegramUI/Sources/ChatController.swift
+@@ -5276,7 +5276,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+                 guard !message.attributes.contains(where: { ($0 as? NagramiXArchivedMessageAttribute)?.isTemporary == true }) || nagramiXCanUseTemporaryMediaActions(message) else { return }
+                 var file: TelegramMediaFile?
+                 for media in message.media {
+-                    if let mediaFile = media as? TelegramMediaFile, mediaFile.isMusic || nagramiXCanUseTemporaryMediaActions(message) || nagramiXAllowsProtectedContentExport(message) {
++                    if let mediaFile = media as? TelegramMediaFile, mediaFile.isMusic || nagramiXCanUseTemporaryMediaActions(message) || ((message.isCopyProtected() || (self.presentationInterfaceState.copyProtectionEnabled && message.id.peerId == self.chatLocation.peerId)) && nagramiXAllowsProtectedContentExport(message)) {
+                         file = mediaFile
+                     }
+                 }
+@@ -5292,9 +5292,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+                     self.saveMediaDisposable = disposable
+                 }
+                 disposable.set(
+-                    saveMediaToFiles(
++                    nagramiXSaveCopiedMediaToFiles(
+                         context: self.context,
+-                        fileReference: .message(message: MessageReference(message._asMessage()), media: file),
++                        fileReference: .message(message: MessageReference(message), media: file),
+                         present: { [weak self] c, a in
+                             guard let self else {
+                                 return
+@@ -8060,7 +8060,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+     }
+ 
+     func nagramiXUpdateMessageReactions(message: Message, reactions: [UpdateMessageReaction], isLarge: Bool, storeAsRecentlyUsed: Bool) {
+-        if self.nagramiXReadHistoryDisabled && nagramiXCanProcessOrdinaryMessage(message) {
++        if self.nagramiXReadHistoryDisabled {
+             self.context.account.nagramiXMessageArchive.deferredReactions.stage(
+                 message: message, threadId: self.chatLocation.threadId,
+                 sendAsPeerId: self.presentationInterfaceState.currentSendAsPeerId,
+@@ -8107,8 +8107,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+         let peerKey = PostboxViewKey.cachedPeerDataWithMessages(peerId: peerId)
+         self.nagramiXReactionView.set((account.postbox.combinedView(keys: [messageKey, peerKey])
+         |> mapToSignal { view -> Signal<(Set<MessageId>, PeerId?, [PeerId: String]), NoError> in
+-            let ids = Set((view.views[messageKey] as? MessagesView)?.messages.values
+-                .filter(nagramiXCanProcessOrdinaryMessage).map(\.id) ?? [])
++            let ids = Set((view.views[messageKey] as? MessagesView)?.messages.keys.map { $0 } ?? [])
+             let channel = (view.views[peerKey] as? CachedPeerDataView)?.cachedPeerData as? CachedChannelData
+             guard peerId.namespace != Namespaces.Peer.CloudChannel || channel != nil else {
+                 return .single((ids, nil, [:]))
+diff --git a/submodules/TelegramUI/Sources/ChatControllerAdminBanUsers.swift b/submodules/TelegramUI/Sources/ChatControllerAdminBanUsers.swift
+index ec20dc19feefce79298a0d94f9b7c4f0507f79b2..165411b161fd0330ad40da3e6782ef156e472554 100644
+--- a/submodules/TelegramUI/Sources/ChatControllerAdminBanUsers.swift
++++ b/submodules/TelegramUI/Sources/ChatControllerAdminBanUsers.swift
+@@ -691,6 +691,11 @@ extension ChatControllerImpl {
+             }
+             
+             var contextItems: [ContextMenuItem] = []
++            if self.nagramiXSelectedAuthorMessageIds == messageIds {
++                let warning = self.presentationData.strings.nagramiXSelectedDeletionWarning(messageIds.count)
++                contextItems.append(.action(ContextMenuActionItem(text: warning, textColor: .disabled, textLayout: .multiline, textFont: .small, icon: { _ in nil }, action: nil as ((ContextMenuActionItem.Action) -> Void)?)))
++                contextItems.append(.separator)
++            }
+             var canDisplayContextMenu = true
+ 
+             if options.contains(.cancelSending) {
+diff --git a/submodules/TelegramUI/Sources/ChatControllerForwardMessages.swift b/submodules/TelegramUI/Sources/ChatControllerForwardMessages.swift
+index 8326c73818ddab6f67689bb5d64ec4facae589d7..2a5ef4e654d6733528b49d575468bd668e81f5ee 100644
+--- a/submodules/TelegramUI/Sources/ChatControllerForwardMessages.swift
++++ b/submodules/TelegramUI/Sources/ChatControllerForwardMessages.swift
+@@ -42,7 +42,7 @@ enum NagramiXMessageTransferMode: Equatable {
+ /// Native forwarding must keep a live server identity. Copy preparation can
+ /// still prefer its retained resource; the two choices are separate intents.
+ func nagramiXNativeForwardSource(_ live: EngineRawMessage?) -> EngineRawMessage? {
+-    guard let live, nagramiXCanProcessOrdinaryMessage(live),
++    guard let live, live.id.namespace == Namespaces.Message.Cloud,
+           !live.flags.isSending, !live.flags.contains(.Failed),
+           !live.containsSecretMedia, !live.nagramiXRequiresFreeContentCopy,
+           !live.media.contains(where: { $0 is TelegramMediaExpiredContent }),
+diff --git a/submodules/TelegramUI/Sources/ChatControllerNode.swift b/submodules/TelegramUI/Sources/ChatControllerNode.swift
+index bca1b6786b901340c6823f5f484013ddaca062b6..157b7bec0131c808ef6482a037fc61a0542f99dc 100644
+--- a/submodules/TelegramUI/Sources/ChatControllerNode.swift
++++ b/submodules/TelegramUI/Sources/ChatControllerNode.swift
+@@ -5730,6 +5730,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+         }
+     }
+ 
++    private var nagramiXResolvingForwardSend = false
+     private var nagramiXResolvingTemporaryReplySend = false
+     private var nagramiXTemporaryReplyGeneration: UInt64 = 0
+     private var nagramiXPendingTemporaryReplySend: NagramiXTemporaryReplySend?
+@@ -5873,7 +5874,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+         }, ready: ready)
+     }
+ 
+-    func sendCurrentMessage(silentPosting: Bool? = nil, scheduleTime: Int32? = nil, repeatPeriod: Int32? = nil, postpone: Bool = false, messageEffect: ChatSendMessageEffect? = nil, sendWithoutFormatting: Bool = false, submittedContent: ChatInputContent? = nil, nagramiXResolvedTemporaryReply: NagramiXTemporaryReplyResolution? = nil, nagramiXResolvedTemporaryReplyObjects: [Message]? = nil, nagramiXExpectedTemporaryReply: Bool = false, nagramiXTemporaryReplyRetried: Bool = false, completion: @escaping () -> Void = {}) {
++    func sendCurrentMessage(silentPosting: Bool? = nil, scheduleTime: Int32? = nil, repeatPeriod: Int32? = nil, postpone: Bool = false, messageEffect: ChatSendMessageEffect? = nil, sendWithoutFormatting: Bool = false, submittedContent: ChatInputContent? = nil, nagramiXResolvedForwards: [MessageId: Message]? = nil, nagramiXResolvedTemporaryReply: NagramiXTemporaryReplyResolution? = nil, nagramiXResolvedTemporaryReplyObjects: [Message]? = nil, nagramiXExpectedTemporaryReply: Bool = false, nagramiXTemporaryReplyRetried: Bool = false, completion: @escaping () -> Void = {}) {
+         guard let textInputPanelNode = self.inputPanelNode as? ChatTextInputPanelNode else {
+             return
+         }
+@@ -5885,7 +5886,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+         }
+         
+         if self.nagramiXPrepareTemporaryReplySend(nagramiXResolvedTemporaryReply: nagramiXResolvedTemporaryReply, nagramiXResolvedTemporaryReplyObjects: nagramiXResolvedTemporaryReplyObjects, nagramiXExpectedTemporaryReply: nagramiXExpectedTemporaryReply, completion: { [weak self] resolution, objects, expectedTemporary in
+-            self?.sendCurrentMessage(silentPosting: silentPosting, scheduleTime: scheduleTime, repeatPeriod: repeatPeriod, postpone: postpone, messageEffect: messageEffect, sendWithoutFormatting: sendWithoutFormatting, submittedContent: submittedContent, nagramiXResolvedTemporaryReply: resolution, nagramiXResolvedTemporaryReplyObjects: objects, nagramiXExpectedTemporaryReply: expectedTemporary, nagramiXTemporaryReplyRetried: nagramiXTemporaryReplyRetried, completion: completion)
++            self?.sendCurrentMessage(silentPosting: silentPosting, scheduleTime: scheduleTime, repeatPeriod: repeatPeriod, postpone: postpone, messageEffect: messageEffect, sendWithoutFormatting: sendWithoutFormatting, submittedContent: submittedContent, nagramiXResolvedForwards: nagramiXResolvedForwards, nagramiXResolvedTemporaryReply: resolution, nagramiXResolvedTemporaryReplyObjects: objects, nagramiXExpectedTemporaryReply: expectedTemporary, nagramiXTemporaryReplyRetried: nagramiXTemporaryReplyRetried, completion: completion)
+         }) { return }
+         let nagramiXTemporaryReplySource: Message?
+         if case let .copy(source) = nagramiXResolvedTemporaryReply {
+@@ -5896,6 +5897,64 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+         let nagramiXReplySubject = nagramiXTemporaryReplySource == nil ? self.chatPresentationInterfaceState.interfaceState.replyMessageSubject?.subjectModel : nil
+         let nagramiXReplyGeneration = self.nagramiXTemporaryReplyGeneration
+ 
++        if nagramiXResolvedForwards == nil, let ids = self.chatPresentationInterfaceState.interfaceState.forwardMessageIds, !ids.isEmpty,
++           self.chatPresentationInterfaceState.interfaceState.editMessage == nil,
++           let destinationId = self.chatLocation.peerId {
++            guard !self.nagramiXResolvingForwardSend else { return }
++            self.nagramiXResolvingForwardSend = true
++            let draft = self.chatPresentationInterfaceState.interfaceState
++            let input = textInputPanelNode.inputTextState
++            let location = self.chatLocation
++            let _ = (self.context.engine.data.get(
++                EngineDataMap(ids.map(TelegramEngine.EngineData.Item.Messages.Message.init)),
++                TelegramEngine.EngineData.Item.Peer.Peer(id: destinationId),
++                TelegramEngine.EngineData.Item.Peer.SendPaidMessageStars(id: destinationId)
++            ) |> take(1) |> deliverOnMainQueue).startStandalone(next: { [weak self] resolved, peer, stars in
++                guard let self else { return }
++                self.nagramiXResolvingForwardSend = false
++                guard self.chatLocation == location,
++                      self.chatPresentationInterfaceState.interfaceState == draft,
++                      self.textInputPanelNode?.inputTextState == input else { return }
++                var messages: [MessageId: Message] = [:]
++                for id in ids {
++                    if let message = (resolved[id] ?? nil)?._asMessage() { messages[id] = message }
++                }
++                if messages.values.contains(where: { $0.nagramiXAllowsOwnViewOnceCopy(accountPeerId: self.context.account.peerId) }) {
++                    var scheduled = false
++                    if case .scheduledMessages = self.chatPresentationInterfaceState.subject { scheduled = true }
++                    guard let peer, scheduleTime == nil, repeatPeriod == nil, !postpone, !scheduled,
++                          nagramiXAllowsOwnViewOnceDestination(peer, accountPeerId: self.context.account.peerId, requiresPayment: stars != nil) else {
++                        self.interfaceInteraction?.presentController(nagramiXArchivedCopyAlert(context: self.context), nil)
++                        return
++                    }
++                }
++                let protectedMessages = messages.values.filter { (draft.forwardOptionsState?.hideNames == true || $0.isCopyProtected()) && !$0.nagramiXAllowsOwnViewOnceCopy(accountPeerId: self.context.account.peerId) }
++                if !protectedMessages.isEmpty {
++                    guard draft.forwardOptionsState?.hideNames == true,
++                          nagramiXCanCopyMessagesAsNew(protectedMessages, accountPeerId: self.context.account.peerId) else {
++                        self.interfaceInteraction?.presentController(nagramiXArchivedCopyAlert(context: self.context), nil)
++                        return
++                    }
++                    self.nagramiXResolvingForwardSend = true
++                    let _ = (nagramiXFetchContentCopyMedia(account: self.context.account, messages: protectedMessages, accountPeerId: self.context.account.peerId)
++                    |> take(1) |> deliverOnMainQueue).startStandalone(next: { [weak self] ready in
++                        guard let self else { return }
++                        self.nagramiXResolvingForwardSend = false
++                        guard self.chatLocation == location, self.chatPresentationInterfaceState.interfaceState == draft,
++                              self.textInputPanelNode?.inputTextState == input else { return }
++                        guard ready else {
++                            self.interfaceInteraction?.presentController(nagramiXArchivedCopyAlert(context: self.context), nil)
++                            return
++                        }
++                        self.sendCurrentMessage(silentPosting: silentPosting, scheduleTime: scheduleTime, repeatPeriod: repeatPeriod, postpone: postpone, messageEffect: messageEffect, sendWithoutFormatting: sendWithoutFormatting, submittedContent: submittedContent, nagramiXResolvedForwards: messages, nagramiXResolvedTemporaryReply: nagramiXResolvedTemporaryReply, nagramiXResolvedTemporaryReplyObjects: nagramiXResolvedTemporaryReplyObjects, nagramiXExpectedTemporaryReply: nagramiXExpectedTemporaryReply, nagramiXTemporaryReplyRetried: nagramiXTemporaryReplyRetried, completion: completion)
++                    })
++                    return
++                }
++                self.sendCurrentMessage(silentPosting: silentPosting, scheduleTime: scheduleTime, repeatPeriod: repeatPeriod, postpone: postpone, messageEffect: messageEffect, sendWithoutFormatting: sendWithoutFormatting, submittedContent: submittedContent, nagramiXResolvedForwards: messages, nagramiXResolvedTemporaryReply: nagramiXResolvedTemporaryReply, nagramiXResolvedTemporaryReplyObjects: nagramiXResolvedTemporaryReplyObjects, nagramiXExpectedTemporaryReply: nagramiXExpectedTemporaryReply, nagramiXTemporaryReplyRetried: nagramiXTemporaryReplyRetried, completion: completion)
++            })
++            return
++        }
++
+         var effectivePresentationInterfaceState = self.chatPresentationInterfaceState
+         
+         if submittedContent == nil, let textInputPanelNode = self.textInputPanelNode {
+@@ -6281,6 +6340,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+                     messages = copies.map { $0.withUpdatedThreadId(self.chatLocation.threadId).withUpdatedReplyToMessageId(nil) } + messages.map { $0.withUpdatedReplyToMessageId(nil) }
+                     nagramiXTemporaryReplyStaging = staging
+                 }
++                var nagramiXForwardCopyStaging: NagramiXArchivedMediaCopy?
+                 if let forwardMessageIds = self.chatPresentationInterfaceState.interfaceState.forwardMessageIds {
+                     var attributes: [MessageAttribute] = []
+                     attributes.append(ForwardOptionsMessageAttribute(hideNames: self.chatPresentationInterfaceState.interfaceState.forwardOptionsState?.hideNames == true, hideCaptions: self.chatPresentationInterfaceState.interfaceState.forwardOptionsState?.hideCaptions == true))
+@@ -6290,8 +6350,45 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+                         replyThreadId = replyThreadMessage.threadId
+                     }
+                     
+-                    for id in forwardMessageIds.sorted() {
+-                        messages.append(.forward(source: id, threadId: replyThreadId, grouping: .auto, attributes: attributes, correlationId: nil))
++                    let orderedForwardIds = forwardMessageIds.sorted()
++                    let archivedMessages = orderedForwardIds.compactMap { self.context.account.nagramiXMessageArchive.deletedMessage(id: $0) }
++                    let ownRecordings = orderedForwardIds.compactMap { nagramiXResolvedForwards?[$0] }.filter {
++                        $0.nagramiXAllowsOwnViewOnceCopy(accountPeerId: self.context.account.peerId)
++                    }
++                    let protectedMessages = orderedForwardIds.compactMap { nagramiXResolvedForwards?[$0] }.filter {
++                        (self.chatPresentationInterfaceState.interfaceState.forwardOptionsState?.hideNames == true || $0.isCopyProtected()) && !$0.nagramiXAllowsOwnViewOnceCopy(accountPeerId: self.context.account.peerId)
++                    }
++                    if !protectedMessages.isEmpty {
++                        guard self.chatPresentationInterfaceState.interfaceState.forwardOptionsState?.hideNames == true,
++                              nagramiXCanCopyMessagesAsNew(protectedMessages, accountPeerId: self.context.account.peerId) else {
++                            self.interfaceInteraction?.presentController(nagramiXArchivedCopyAlert(context: self.context), nil)
++                            return
++                        }
++                    }
++                    // Preserve the previous source precedence without preparing
++                    // the same message twice when the archive and live lookup overlap.
++                    var copySources: [MessageId: Message] = [:]
++                    for message in archivedMessages { copySources[message.id] = message }
++                    for message in ownRecordings { copySources[message.id] = message }
++                    for message in protectedMessages { copySources[message.id] = message }
++                    let messagesToCopy = orderedForwardIds.compactMap { copySources[$0] }
++                    var copiesBySource: [MessageId: [EnqueueMessage]] = [:]
++                    if !messagesToCopy.isEmpty {
++                        let staging = NagramiXArchivedMediaCopy(account: self.context.account)
++                        guard let copies = nagramiXCopyMessagesAsNewBySource(messagesToCopy, account: self.context.account, hideCaptions: self.chatPresentationInterfaceState.interfaceState.forwardOptionsState?.hideCaptions == true, forceLocalMedia: true, accountPeerId: self.context.account.peerId, mediaCopy: staging) else {
++                            self.interfaceInteraction?.presentController(nagramiXArchivedCopyAlert(context: self.context), nil)
++                            return
++                        }
++                        nagramiXForwardCopyStaging = staging
++                        copiesBySource = copies
++                    }
++                    for id in orderedForwardIds {
++                        if let copies = copiesBySource[id] {
++                            // Append every part before advancing to the next source.
++                            messages.append(contentsOf: copies.map { $0.withUpdatedThreadId(replyThreadId) })
++                        } else {
++                            messages.append(.forward(source: id, threadId: replyThreadId, grouping: .auto, attributes: attributes, correlationId: nil))
++                        }
+                     }
+                 }
+                 
+@@ -6375,12 +6472,14 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+                             messages[messages.count - 1] = messages[messages.count - 1].withUpdatedCorrelationId(marker)
+                         }
+                         self.nagramiXPendingTemporaryReplySend = self.nagramiXMakeTemporaryReplySend(marker: marker, replySubject: replySubject, nagramiXReplyGeneration: nagramiXReplyGeneration, nagramiXTemporaryReplySource: nagramiXTemporaryReplySource, nagramiXExpectedTemporaryReply: nagramiXExpectedTemporaryReply, nagramiXTemporaryReplyRetried: nagramiXTemporaryReplyRetried, mediaCopy: nagramiXTemporaryReplyStaging, retry: { [weak self] current in
+-                            self?.sendCurrentMessage(silentPosting: silentPosting, scheduleTime: scheduleTime, repeatPeriod: repeatPeriod, postpone: confirmedPostpone, messageEffect: messageEffect, sendWithoutFormatting: sendWithoutFormatting, submittedContent: submittedContent, nagramiXResolvedTemporaryReply: current, nagramiXExpectedTemporaryReply: true, nagramiXTemporaryReplyRetried: true, completion: completion)
++                            self?.sendCurrentMessage(silentPosting: silentPosting, scheduleTime: scheduleTime, repeatPeriod: repeatPeriod, postpone: confirmedPostpone, messageEffect: messageEffect, sendWithoutFormatting: sendWithoutFormatting, submittedContent: submittedContent, nagramiXResolvedForwards: nagramiXResolvedForwards, nagramiXResolvedTemporaryReply: current, nagramiXExpectedTemporaryReply: true, nagramiXTemporaryReplyRetried: true, completion: completion)
+                         }, ready: {
++                            nagramiXForwardCopyStaging?.commit()
+                             finishNativeSend()
+                             self.textInputPanelNode?.textMessageEnqueued()
+                         })
+                     } else {
++                        nagramiXForwardCopyStaging?.commit()
+                         finishNativeSend()
+                     }
+                     let textInputPanelNode = self.inputPanelNode as? ChatTextInputPanelNode
+diff --git a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+index d56dd86ba53bf53edb83601c2481e7bff6ea6256..a4e676fd16c059cf7be71d1d5c311e5ab9a27dd7 100644
+--- a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
++++ b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+@@ -1583,7 +1583,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+                 if let peerId = chatPresentationInterfaceState.chatLocation.peerId, peerId.namespace == Namespaces.Peer.SecretChat {
+                     canTranslate = false
+                 }
+-                if richTranslationPage == nil, !isCopyProtected, nagramiXCanProcessOrdinaryMessage(message) {
++                if richTranslationPage == nil {
+                     let translationConfiguration = NagramiXTranslationSettings.current
+                     let interface = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode
+                     let chatKey = nagramiXTranslationChatKey(context: context, peerId: message.id.peerId, threadId: message.threadId)
+@@ -2123,7 +2123,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+                     })))
+             }
+         }
+-        let canExportHistory = nagramiXCanProcessOrdinaryMessage(message) && !isCopyProtected
++        let canExportHistory = !isCopyProtected && !message.isCopyProtected() && !message.containsSecretMedia && message.id.peerId.namespace != Namespaces.Peer.SecretChat && !message.media.contains(where: { $0 is TelegramMediaPaidContent })
+         let editHistory = context.account.nagramiXMessageArchive.revisions(messageId: message.id)
+         if !editHistory.isEmpty {
+             actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.nagramiXEditHistory,
+@@ -2320,7 +2320,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+                     f(.custom(transition))
+                 })
+             })))
+-            if NagramiXTabSettings.current.showSelectByAuthor, nagramiXCanProcessOrdinaryMessage(message), let authorId = message.author?.id, let selectMessagesByAuthor = interfaceInteraction.selectMessagesByAuthor {
++            if NagramiXTabSettings.current.showSelectByAuthor, let authorId = message.author?.id, let selectMessagesByAuthor = interfaceInteraction.selectMessagesByAuthor {
+                 if !actions.isEmpty && !didAddSeparator {
+                     didAddSeparator = true
+                     actions.append(.separator)
+@@ -4378,7 +4378,7 @@ private func nagramiXContextTransferMessages(_ message: EngineRawMessage, messag
+ }
+ 
+ private func nagramiXWholePostMessages(_ message: EngineRawMessage, messages: [EngineRawMessage]) -> [EngineRawMessage] {
+-    guard (nagramiXCanProcessOrdinaryMessage(message) || nagramiXCanUseTemporaryMediaActions(message)), NagramiXTabSettings.current.showDeletedMessages, let key = message.groupingKey else { return [message] }
+-    let members = messages.filter { (nagramiXCanProcessOrdinaryMessage($0) || nagramiXCanUseTemporaryMediaActions($0)) && $0.id.peerId == message.id.peerId && $0.id.namespace == message.id.namespace && $0.threadId == message.threadId && $0.groupingKey == key }
++    guard NagramiXTabSettings.current.showDeletedMessages, let key = message.groupingKey else { return [message] }
++    let members = messages.filter { $0.id.peerId == message.id.peerId && $0.id.namespace == message.id.namespace && $0.threadId == message.threadId && $0.groupingKey == key }
+     return members.contains(where: { $0.id == message.id }) ? members : [message]
+ }

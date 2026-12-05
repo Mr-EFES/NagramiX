@@ -153,6 +153,8 @@ def argument_expression(chat, label):
 
 
 def reverse_arguments(source, env):
+    from full_244_parity import reverse_parity
+    reverse_parity(source, env, paths=[CHAT], already_reversed=True)
     port = Path(__file__).resolve().parents[1] / 'ios/upstream_13_5'
     plan = json.loads((port / (STAGE + '.json')).read_text())
     patch = port / (STAGE + '.patch')

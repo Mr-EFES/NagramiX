@@ -162,7 +162,8 @@ class PostboxEncoder { func encodeString(_ value: String, forKey: String) {}; fu
     from validate_temporary_media_actions import P
     base+=clean(block((source/P).read_text(),'public func nagramiXCanUseTemporaryMediaActions('))
     base+=clean((source/INFO).read_text())
-    return base
+    from media_cache_plaintext_boundary import adapt_boundary
+    return adapt_boundary(base, source)
 
 
 def payload_fixture(source):

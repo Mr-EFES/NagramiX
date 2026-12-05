@@ -4,8 +4,8 @@
   "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
   "reference_build": 244,
   "reference_source": "325957002f33f94213a0117b0462b09fe50d081f",
-  "native_candidate_tree": "ae7b8995d483f0e45688752752476f82c6135c52",
-  "native_changed_files": 45,
+  "native_candidate_tree": "78fc05c918dbf9bf588038ccb297c5443eee10b7",
+  "native_changed_files": 51,
   "languages": 71,
   "catalog_keys": 783,
   "sdk": "pending",
@@ -14,7 +14,7 @@
   "patch_sha256": "676756c79c1c9fc557718e7ccd2e62c61c7d12fa5640c952b8627059cc482305",
   "feature_count": 81,
   "checks": {
-    "swift_parse_files": 45,
+    "swift_parse_files": 50,
     "actual_custom_member_audit_swift_files": 8552,
     "localization_runtime_checks_per_mode": 55762,
     "temporary_archive_checks_per_mode": 495,
@@ -504,5 +504,197 @@
       "reply_negative_runs": 10,
       "profile_native_samples_per_mode": 6132
     }
+  },
+  "complete_244_port": {
+    "source_review": "passed",
+    "source_and_host_checks": "passed",
+    "reference_source": "325957002f33f94213a0117b0462b09fe50d081f",
+    "inherited_11_source": "3378ea4573adc5e8b8c30e26750113fb1d27b7d1",
+    "reference_features": 80,
+    "reference_controlled_paths": 1005,
+    "generated_icons": 106,
+    "exact_custom_function_bodies": 1272,
+    "reviewed_function_changes": 52,
+    "resolved_renamed_dead_test_methods": 30,
+    "unexplained_changes": 0,
+    "late_native_paths": 18,
+    "native_tree": "78fc05c918dbf9bf588038ccb297c5443eee10b7",
+    "source_suites": [
+      {
+        "name": "interface",
+        "returncode": 0,
+        "elapsed_seconds": 333.87,
+        "log": "/workspace/scratch/nagramix-complete-244-to-135/interface-plaintext-final.log"
+      },
+      {
+        "name": "sdk_compatibility",
+        "returncode": 0,
+        "elapsed_seconds": 35.11,
+        "log": "/workspace/scratch/nagramix-complete-244-to-135/sdk_compatibility-plaintext-final.log"
+      },
+      {
+        "name": "media",
+        "returncode": 0,
+        "elapsed_seconds": 60.94,
+        "log": "/workspace/scratch/nagramix-complete-244-to-135/media-plaintext-final.log"
+      },
+      {
+        "name": "editors",
+        "returncode": 0,
+        "elapsed_seconds": 77.29,
+        "log": "/workspace/scratch/nagramix-complete-244-to-135/editors-plaintext-final.log"
+      },
+      {
+        "name": "messages",
+        "returncode": 0,
+        "elapsed_seconds": 515.71,
+        "log": "/workspace/scratch/nagramix-complete-244-to-135/messages-plaintext-final.log"
+      },
+      {
+        "name": "camera",
+        "returncode": 0,
+        "elapsed_seconds": 2.22,
+        "log": "/workspace/scratch/nagramix-complete-244-to-135/camera-plaintext-final.log"
+      },
+      {
+        "name": "profile_expansion",
+        "returncode": 0,
+        "elapsed_seconds": 15.95,
+        "log": "/workspace/scratch/nagramix-complete-244-to-135/profile_expansion-plaintext-final.log"
+      },
+      {
+        "name": "archive",
+        "returncode": 0,
+        "elapsed_seconds": 88.69,
+        "log": "/workspace/scratch/nagramix-complete-244-to-135/archive-plaintext-final.log"
+      }
+    ],
+    "foundation": [
+      {
+        "name": "members",
+        "returncode": 0,
+        "elapsed_seconds": 30.71,
+        "log": "/workspace/scratch/nagramix-complete-244-to-135/members-full-parity-final.log"
+      },
+      {
+        "name": "native-strings",
+        "returncode": 0,
+        "elapsed_seconds": 18.9,
+        "log": "/workspace/scratch/nagramix-complete-244-to-135/native-strings-full-parity-final.log"
+      },
+      {
+        "name": "localization",
+        "returncode": 0,
+        "elapsed_seconds": 69.44,
+        "log": "/workspace/scratch/nagramix-complete-244-to-135/localization-full-parity-final.log"
+      },
+      {
+        "name": "cold",
+        "returncode": 0,
+        "elapsed_seconds": 0.18,
+        "log": "/workspace/scratch/nagramix-complete-244-to-135/cold-full-parity-final.log"
+      },
+      {
+        "name": "workflow",
+        "returncode": 0,
+        "elapsed_seconds": 1.77,
+        "log": "/workspace/scratch/nagramix-complete-244-to-135/workflow-full-parity-final.log"
+      },
+      {
+        "name": "postbox",
+        "returncode": 0,
+        "elapsed_seconds": 2.89,
+        "log": "/workspace/scratch/nagramix-complete-244-to-135/postbox-full-parity-final.log"
+      },
+      {
+        "name": "tooling",
+        "returncode": 0,
+        "elapsed_seconds": 120.88,
+        "log": "/workspace/scratch/nagramix-complete-244-to-135/tooling-full-parity-final.log"
+      }
+    ],
+    "swift_parse_files": 51,
+    "guard_checks": {
+      "repeat_apply_passes": 2,
+      "refusals_before_source_writes": [
+        {
+          "kind": "input",
+          "error": "Complete 244 parity input changed: submodules/TelegramUI/Sources/ChatController.swift"
+        },
+        {
+          "kind": "output",
+          "error": "Complete 244 parity output changed: submodules/TelegramUI/Sources/ChatController.swift"
+        },
+        {
+          "kind": "patch",
+          "error": "Invalid complete 244 parity checkpoint"
+        }
+      ],
+      "native_tree": "78fc05c918dbf9bf588038ccb297c5443eee10b7",
+      "source_unchanged": true
+    },
+    "full_file_export_checks_per_mode": 13,
+    "copy_recovery_checks_per_mode": 55,
+    "paid_payload_checks_per_mode": 11,
+    "whole_settings_checks_per_mode": 90,
+    "pip_policy_checks_per_mode": 84,
+    "source_coverage_contract": "ios/upstream_13_5/reference-244-source-coverage.json",
+    "full_audit": "docs/RELEASE_12_FULL_PORT_AUDIT.json",
+    "boundary": "Actual production bodies/signatures/codecs and source/settings/resource review, bounded IO adapters; full SDK/IPA/iPhone pending.",
+    "plaintext_export_regression": "actual resource export signature; decoded output IO; raw-cache-copy negative rejected debug/optimized",
+    "plaintext_cache_checks_per_mode": 17,
+    "plaintext_cache_negative_variants_per_mode": 2,
+    "plaintext_cache_adaptation": {
+      "apis": [
+        "MediaResourceData.export(to:)",
+        "MediaBoxContent.contentSize(path:)",
+        "MediaBoxContent.export(path:to:)"
+      ],
+      "preserved": [
+        "all plaintext bytes",
+        "plaintext size",
+        "rollback and cleanup",
+        "previous archive on failure",
+        "archive hardlink ownership",
+        "retained-upload cache identity"
+      ],
+      "boundary": "Actual API signatures and production bodies; encryption/key provider is an IO model, full SDK/iPhone pending."
+    },
+    "foundation_after_plaintext_adaptation": [
+      {
+        "name": "members",
+        "returncode": 0,
+        "elapsed_seconds": 37.8,
+        "log": "/workspace/scratch/nagramix-complete-244-to-135/members-plaintext-final.log"
+      },
+      {
+        "name": "cold",
+        "returncode": 0,
+        "elapsed_seconds": 0.26,
+        "log": "/workspace/scratch/nagramix-complete-244-to-135/cold-plaintext-final.log"
+      },
+      {
+        "name": "workflow",
+        "returncode": 0,
+        "elapsed_seconds": 2.31,
+        "log": "/workspace/scratch/nagramix-complete-244-to-135/workflow-plaintext-final.log"
+      },
+      {
+        "name": "tooling",
+        "returncode": 0,
+        "elapsed_seconds": 108.4,
+        "log": "/workspace/scratch/nagramix-complete-244-to-135/tooling-plaintext-final.log"
+      }
+    ],
+    "checks_scope": "All eight source suites rerun after final cache IO edits; affected member/tooling/cold/workflow rerun; unchanged localization/native strings/Postbox full checks retained. No full SDK/IPA/device claim."
+  },
+  "sdk_failure_266": {
+    "run_id": 47504107189,
+    "source": "5af33f08759e0aea8d76aa411c2ea666e5286c21",
+    "job_id": 145640183443,
+    "diagnostic": "ChatController.swift:5297:83 EngineRawMessage (Message) has no member _asMessage",
+    "log_bytes": 3574923,
+    "log_sha256": "e74da27f616342f3633d1e2996dfc9c97d1ff2c7bc232c7f90b18fa12be72e2f",
+    "ipa_exists": false
   }
 }

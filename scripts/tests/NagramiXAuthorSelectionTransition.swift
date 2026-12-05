@@ -192,10 +192,10 @@ extension Context {
         let messages: Messages
         struct Messages {
             let postbox: Postbox
+            struct AccountBoundary { let postbox: Postbox }
+            var account: AccountBoundary { AccountBoundary(postbox: self.postbox) }
             func nagramiXLocalMessages(_ ids: [Int]) -> Signal<[Message]> {
-                postbox.transaction { box in
-                    ids.compactMap(box.getMessage).filter(nagramiXCanProcessOrdinaryMessage)
-                }
+                // ACTUAL_LOCAL_MESSAGES_BODY
             }
         }
     }
@@ -297,7 +297,7 @@ private func check(_ condition: @autoclosure () -> Bool, _ message: String) {
             chat.context.account.nagramiXMessageArchive.messages = [Message(id: 3, author: author, ordinary: false)]
             chat.context.account.lookup.result?([1, 2])
             Queue.mainQueue().advance(0.5)
-            check(chat.nagramiXSelectedAuthorMessageIds == Set([1]), "only eligible live and archived rows enter author selection")
+            check(chat.nagramiXSelectedAuthorMessageIds == Set([1, 2, 3]), "244 author selection includes protected live and archived rows")
         }
         #endif
         do {

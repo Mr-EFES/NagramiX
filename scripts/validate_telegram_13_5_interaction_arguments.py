@@ -20,6 +20,7 @@ from chat_interaction_arguments import (CHAT, INTERACTION, STAGE, CALL, PREFIX,
 from validate_local_copy_delivery import execute
 from validate_quick_format import block
 from validate_telegram_13_5_chat_messages import check_lifetime_weak_storage
+from full_244_parity import reverse_parity
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -211,12 +212,16 @@ func require(_ condition: Bool, _ message: String) { if !condition { print(messa
 def validate(source, swiftc):
     source = source.resolve(strict=True)
     chat = (source / CHAT).read_text()
+    final_chat = chat
     interaction = (source / INTERACTION).read_text()
     with tempfile.TemporaryDirectory(prefix='interaction-arguments-') as tmp:
         folder = Path(tmp)
         env = dict(os.environ, GIT_INDEX_FILE=str(folder / 'index'))
         tree = subprocess.check_output(['git', 'write-tree'], cwd=source).decode().strip()
         subprocess.run(['git', 'read-tree', tree], cwd=source, env=env, check=True)
+        # Preserve the exact whole-file proof of the earlier typing transform.
+        # Final parity changes are separately frozen and tested at their boundary.
+        chat = reverse_parity(source, env, paths=[CHAT])[CHAT].decode()
         previous = reverse_arguments(source, env)
         assert transform(previous, interaction) == chat, 'Unexpected changed expression/body/type/capture/order'
         labels = [label for label, _ in call_arguments(previous)[2]]
@@ -224,7 +229,7 @@ def validate(source, swiftc):
         for label, expression in call_arguments(previous)[2]:
             assert argument_expression(chat, label) == expression, label
         imports = import_contract(source, chat, interaction)
-        parsed = parser_contract(swiftc, folder, chat, labels)
+        parsed = parser_contract(swiftc, folder, final_chat, labels)
         signature = signature_fixture(interaction, labels)
         signature_runs = execute(swiftc, folder, 'InteractionSignature', signature)
         wrong_wiring = signature.replace('shareAccountContact: ' + binding_name('shareAccountContact'), 'shareAccountContact: SWAPPED_CALLBACK')
@@ -237,7 +242,7 @@ def validate(source, swiftc):
         wrong_order = signature.replace(first + '\n' + second, second + '\n' + first)
         assert wrong_order != signature
         signature_runs += execute(swiftc, folder, 'WrongEvaluationOrder', wrong_order, 'argument evaluation order preserved')
-        peer = peer_fixture(source, chat)
+        peer = peer_fixture(source, final_chat)
         weak_fields = check_lifetime_weak_storage(peer)
         peer_runs = execute(swiftc, folder, 'PeerRoute', peer)
         for name, before, after, diagnostic in [

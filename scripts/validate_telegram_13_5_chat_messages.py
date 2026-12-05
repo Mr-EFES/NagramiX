@@ -21,6 +21,7 @@ from validate_local_copy_delivery import execute
 from validate_quick_format import block
 from swift_member_code import code_view
 from chat_interaction_arguments import reverse_arguments
+from full_244_parity import reverse_parity, checked_plan as parity_plan
 
 ROOT = Path(__file__).resolve().parents[1]
 COPY = 'submodules/TelegramCore/Sources/Utils/NagramiXContentCopy.swift'
@@ -134,6 +135,7 @@ def reset_and_capture_fixture(source, plan):
         env = dict(os.environ, GIT_INDEX_FILE=str(Path(tmp) / 'index'))
         tree = subprocess.check_output(['git', 'write-tree'], cwd=source).decode().strip()
         run(['git', 'read-tree', tree], cwd=source, env=env)
+        reverse_parity(source, env, paths=set(plan['inputs']) & parity_plan()['inputs'].keys())
         reverse_arguments(source, env)
         reverse_selection(source, env)
         run(['git', 'apply', '--cached', '--reverse', '--whitespace=nowarn',
@@ -410,6 +412,7 @@ def validate(source, swiftc):
     for path, digest in plan['outputs'].items():
         digest = selection_plan['outputs'].get(path, digest)
         digest = interaction_plan['outputs'].get(path, digest)
+        digest = parity_plan()['outputs'].get(path, digest)
         assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
     with tempfile.TemporaryDirectory(prefix='chat-sdk-compatibility-') as tmp:
         folder = Path(tmp)

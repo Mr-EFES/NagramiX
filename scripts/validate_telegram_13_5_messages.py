@@ -22,6 +22,8 @@ from validate_telegram_13_5_consume_operation import validate as validate_consum
 from validate_telegram_13_5_chat_messages import validate as validate_chat_messages
 from chat_interaction_arguments import reverse_arguments
 from validate_telegram_13_5_interaction_arguments import validate as validate_interaction_arguments
+from full_244_parity import source_contract as parity_source_contract, reverse_parity
+from validate_telegram_13_5_full_parity import validate as validate_full_parity
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = 'submodules/TelegramCore/Sources/'
@@ -40,6 +42,7 @@ def previous_message_sources(source):
                                            env=env if private else None, input=data)
         tree = git('write-tree', private=False).decode().strip()
         git('read-tree', tree)
+        reverse_parity(source, env)
         reverse_arguments(source, env)
         clipboard_plan = json.loads((port / 'clipboard-post-restoration.json').read_text())
         git('apply', '--cached', '--reverse', '--whitespace=nowarn', str(port / 'clipboard-post-restoration.patch'))
@@ -203,6 +206,7 @@ MIGRATION_TESTS = r'''
 
 
 def source_contract(source):
+    parity_plan = parity_source_contract(source)
     plan = json.loads((ROOT / 'ios/upstream_13_5/message-functions-restoration.json').read_text())
     chat_plan = json.loads((ROOT / 'ios/upstream_13_5/sdk-chat-message-compatibility.json').read_text())
     selection_plan = json.loads((ROOT / 'ios/upstream_13_5/sdk-text-selection-typing.json').read_text())
@@ -223,6 +227,7 @@ def source_contract(source):
         expected = selection_plan['outputs'].get(path, expected)
         expected = clipboard_plan['outputs'].get(path, expected)
         expected = interaction_plan['outputs'].get(path, expected)
+        expected = parity_plan['outputs'].get(path, expected)
         assert hashlib.sha256((source / path).read_bytes()).hexdigest() == expected, path
     assert plan['reference_build'] == 244 and plan['reference_source'] == '325957002f33f94213a0117b0462b09fe50d081f'
     settings = (source / 'submodules/NagramiXCore/Sources/NagramiXTabSettings.swift').read_text()
@@ -378,6 +383,7 @@ def validate(source, swiftc):
     validate_consume_operation(source, swiftc)
     validate_chat_messages(source, swiftc)
     validate_interaction_arguments(source, swiftc)
+    validate_full_parity(source, swiftc)
     texts = {getattr(send_tests, name): (source / getattr(send_tests, name)).read_text() for name in (
         'NODE', 'LOAD', 'HELPER', 'CORE', 'ENQUEUE', 'COPY', 'RESOURCE', 'OBJECTS',
         'PAGE', 'ENGINE_MEDIA', 'RICH_ATTRIBUTE', 'TEXT_ATTRIBUTE', 'POSTBOX_MESSAGE', 'ENGINE_ALIAS', 'RICH_TEXT')}

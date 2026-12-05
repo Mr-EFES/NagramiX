@@ -106,6 +106,19 @@ def apply(source):
             or interaction_plan['inputs'].keys() != interaction_plan['outputs'].keys()
             or interaction_plan['inputs'][selection_path] != selection_plan['outputs'][selection_path]):
         raise ValueError('Invalid interaction argument typing checkpoint')
+    parity_plan = json.loads((PORT / 'full-244-functional-parity.json').read_text())
+    parity_patch = PORT / 'full-244-functional-parity.patch'
+    if (hashlib.sha256(parity_patch.read_bytes()).hexdigest() != parity_plan['patch_sha256']
+            or parity_plan['upstream_pin'] != plan['target_pin']
+            or parity_plan['reference_source'] != '325957002f33f94213a0117b0462b09fe50d081f'
+            or parity_plan['reference_build'] != 244
+            or not parity_plan['inputs']
+            or parity_plan['inputs'].keys() != parity_plan['outputs'].keys()):
+        raise ValueError('Invalid complete 244 parity checkpoint')
+    for name in parity_plan['inputs']:
+        dest = Path(name)
+        if dest.is_absolute() or '..' in dest.parts or '.git' in dest.parts or dest.as_posix() != name:
+            raise ValueError(f'Invalid parity destination {name}')
 
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
@@ -199,6 +212,13 @@ def apply(source):
         for name, expected in interaction_plan['outputs'].items():
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
                 raise ValueError(f'Interaction argument output changed: {name}')
+        for name, expected in parity_plan['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Complete 244 parity input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(parity_patch), env=env)
+        for name, expected in parity_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Complete 244 parity output changed: {name}')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to

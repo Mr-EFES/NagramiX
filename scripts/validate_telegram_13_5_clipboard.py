@@ -17,6 +17,7 @@ import named_link_preview_runtime as previews
 from validate_local_copy_delivery import execute, run
 from validate_quick_format import block
 from validate_telegram_13_5_chat_messages import check_lifetime_weak_storage
+from full_244_parity import source_contract as parity_source_contract
 
 ROOT = Path(__file__).resolve().parents[1]
 MENU = 'submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift'
@@ -28,7 +29,9 @@ def source_contract(source):
     plan = json.loads((port / 'clipboard-post-restoration.json').read_text())
     assert hashlib.sha256((port / 'clipboard-post-restoration.patch').read_bytes()).hexdigest() == plan['patch_sha256']
     menu = (source / MENU).read_text()
-    assert hashlib.sha256(menu.encode()).hexdigest() == plan['outputs'][MENU]
+    parity = parity_source_contract(source)
+    assert parity['inputs'][MENU] == plan['outputs'][MENU]
+    assert hashlib.sha256(menu.encode()).hexdigest() == parity['outputs'][MENU]
     assert menu.count('storeChatMessageTextInPasteboard(') == plan['menu_copy_calls'] == 14
     assert 'storeMessageTextInPasteboard(' not in menu
     assert 'import ChatRichTextEditorComposer' in menu.splitlines()
