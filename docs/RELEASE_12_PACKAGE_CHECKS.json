@@ -1,0 +1,135 @@
+{
+  "version": "1.2",
+  "build_number": 267,
+  "status": "native_compile_passed/package_verified/device_pending",
+  "source_commit": "81951d29b54fa821a3aa00ce378380413d5d4219",
+  "native_tree": "78fc05c918dbf9bf588038ccb297c5443eee10b7",
+  "telegram_ios": {
+    "version": "13.5",
+    "commit": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f"
+  },
+  "workflow_run_id": 47549127496,
+  "workflow_url": "https://github.com/Mr-EFES/NagramiX/actions/runs/47549127496",
+  "run_attempt": 1,
+  "jobs": [
+    {
+      "id": 145764524603,
+      "name": "source_checks (recording_start_recovery)",
+      "conclusion": "success"
+    },
+    {
+      "id": 145764524778,
+      "name": "source_checks (wide_channel_post_consistency)",
+      "conclusion": "success"
+    },
+    {
+      "id": 145764524827,
+      "name": "source_checks (foundation)",
+      "conclusion": "success"
+    },
+    {
+      "id": 145764524860,
+      "name": "preflight",
+      "conclusion": "success"
+    },
+    {
+      "id": 145764524912,
+      "name": "source_checks (file_caption_wire_spacing)",
+      "conclusion": "success"
+    },
+    {
+      "id": 145782908916,
+      "name": "build",
+      "conclusion": "success"
+    },
+    {
+      "id": 145830038462,
+      "name": "Проверить IPA для публикации Mr_EFES",
+      "conclusion": "success"
+    }
+  ],
+  "native_sdk": {
+    "id": 145782908916,
+    "started_at": "2026-12-05T18:38:53Z",
+    "completed_at": "2026-12-05T21:12:56Z",
+    "conclusion": "success",
+    "steps": [
+      {
+        "name": "Проверить итоговые исходники SDK",
+        "started_at": "2026-12-05T18:41:35Z",
+        "completed_at": "2026-12-05T18:53:03Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "Подтвердить холодную основу релизной сборки",
+        "started_at": "2026-12-05T18:53:03Z",
+        "completed_at": "2026-12-05T18:53:03Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "Собрать нативное ARM64-приложение NagramiX без профилей",
+        "started_at": "2026-12-05T18:53:04Z",
+        "completed_at": "2026-12-05T21:12:27Z",
+        "conclusion": "success"
+      }
+    ]
+  },
+  "actions_artifact": {
+    "id": 15953815626,
+    "name": "NagramiX-1.2-unsigned-arm64",
+    "size_in_bytes": 106117079,
+    "digest": "sha256:cb02338c4ab9e7d0fc4b5a0222e869ab0f9342c1f1c1e229868c914a37f6e843",
+    "created_at": "2026-12-05T21:12:51Z",
+    "expires_at": "2026-12-19T21:12:47Z",
+    "expired": false,
+    "url": "https://github.com/Mr-EFES/NagramiX/actions/runs/47549127496/artifacts/15953815626"
+  },
+  "package_files": {
+    "NagramiX-1.2-unsigned.ipa": {
+      "size": 106505954,
+      "digest": "sha256:6d415d1167caddbbf5d62f13bcd95edd21826bef74b9fcc339550daa5024e138"
+    },
+    "BUILD-PROVENANCE.txt": {
+      "size": 217,
+      "digest": "sha256:d470315e03becb1cf7db0c11bb9c8ec22448c698945476f33c94c7b5dde39181"
+    },
+    "SHA256SUMS": {
+      "size": 92,
+      "digest": "sha256:dadc03d986e347e780c6bc783cdb05aa369f9c0d276e8fc832dabdc616131d8c"
+    }
+  },
+  "build_provenance": [
+    "NagramiX version: 1.2",
+    "NagramiX commit: 81951d29b54fa821a3aa00ce378380413d5d4219",
+    "Telegram-iOS commit: 4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+    "Workflow run: https://github.com/Mr-EFES/NagramiX/actions/runs/47549127496"
+  ],
+  "sha256sums": [
+    "6d415d1167caddbbf5d62f13bcd95edd21826bef74b9fcc339550daa5024e138  NagramiX-1.2-unsigned.ipa"
+  ],
+  "ipa": {
+    "bundle_id": "com.nagramix.ios",
+    "version": "1.2",
+    "build": "267",
+    "minimum_ios": "15.0",
+    "architecture": "arm64",
+    "platform": "iPhoneOS",
+    "unsigned": true,
+    "embedded_provisioning_profiles": 0,
+    "executables_checked": 7,
+    "languages": 71,
+    "settings_and_debug_keys_per_language": 783,
+    "ringtones": 31,
+    "app_icons": 8
+  },
+  "publication": {
+    "status": "owner_decision_pending",
+    "public_release_created": false
+  },
+  "delivery": {
+    "status": "delivered_in_chat",
+    "artifact_url": "https://github.com/Mr-EFES/NagramiX/actions/runs/47549127496/artifacts/15953815626",
+    "checked_at_utc": "2026-12-05T21:27:27.213225+00:00"
+  },
+  "device": "device_pending"
+}

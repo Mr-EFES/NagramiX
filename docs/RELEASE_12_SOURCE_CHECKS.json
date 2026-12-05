@@ -1,6 +1,6 @@
 {
   "version": "1.2",
-  "status": "source_checked",
+  "status": "native_compile_passed/package_verified/device_pending",
   "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
   "reference_build": 244,
   "reference_source": "325957002f33f94213a0117b0462b09fe50d081f",
@@ -8,7 +8,7 @@
   "native_changed_files": 51,
   "languages": 71,
   "catalog_keys": 783,
-  "sdk": "pending",
+  "sdk": "compile_passed",
   "device": "device_pending",
   "public_release": "requires_separate_owner_decision",
   "patch_sha256": "676756c79c1c9fc557718e7ccd2e62c61c7d12fa5640c952b8627059cc482305",
@@ -108,7 +108,7 @@
       "sdk_compatibility",
       "media"
     ],
-    "sdk": "pending",
+    "sdk": "compile_passed",
     "device": "device_pending",
     "foundation_checks": [
       "members",
@@ -123,7 +123,13 @@
     "localization_checks_per_mode": 55762,
     "upstream": "CURRENT",
     "postbox_imports": "passed",
-    "source_checks": "passed; full SDK compilation awaits clean retry"
+    "source_checks": "passed; full SDK compilation awaits clean retry",
+    "sdk_evidence": {
+      "run": 47549127496,
+      "source": "81951d29b54fa821a3aa00ce378380413d5d4219",
+      "build": 267,
+      "device": "device_pending"
+    }
   },
   "sdk_chat_messages": {
     "failed_run_id": 47329517946,
@@ -178,7 +184,7 @@
       "sdk_compatibility",
       "media"
     ],
-    "sdk": "pending",
+    "sdk": "compile_passed",
     "device": "device_pending",
     "fresh_index_without_intermediate_tree": "passed: verified inputs reconstructed by reverse patch in a private index; no uncommitted prefix-tree dependency",
     "foundation_checks": [
@@ -192,11 +198,17 @@
       "45 Swift parse"
     ],
     "upstream": "CURRENT",
-    "whole_UIKit_and_SDK": "pending",
+    "whole_UIKit_and_SDK": "compile_passed",
     "source_checks": "passed; final message suite rerun includes fresh CI index proof",
     "tooling_tests": 99,
     "swift_parse_files": 45,
-    "localization_checks_per_mode": 55762
+    "localization_checks_per_mode": 55762,
+    "sdk_evidence": {
+      "run": 47549127496,
+      "source": "81951d29b54fa821a3aa00ce378380413d5d4219",
+      "build": 267,
+      "device": "device_pending"
+    }
   },
   "sdk_selection_typing": {
     "failed_run_id": 47382794556,
@@ -223,7 +235,7 @@
     "extracted_body_lines": 116,
     "body_and_weak_ownership": "preserved; exact whole-file reconstruction checked",
     "sdk_timeout_reproduced_on_linux": false,
-    "full_UIKit_SDK": "pending",
+    "full_UIKit_SDK": "compile_passed",
     "source_checks": "passed",
     "device": "device_pending",
     "guard_checks": {
@@ -257,7 +269,7 @@
       "clearReply closure and actual call",
       "both updateChatPresentationInterfaceState overloads"
     ],
-    "scope": "Whole native action body unchanged, checked by exact reconstruction; bounded UIKit/Message state adapters for caller/route execution; complete Apple initializer still pending",
+    "scope": "Whole native action body unchanged and exact reconstruction checked; host caller/route adapters are bounded. Complete native UIKit SDK passed in build267; iPhone remains pending.",
     "foundation_checks": [
       "members",
       "native-strings",
@@ -293,7 +305,13 @@
       "reply_negative_runs": 10,
       "profile_native_samples_per_mode": 6132
     },
-    "profile_check_mode": "--native-13-5; 13.2-mode harness invocation rejected and corrected without changing validator"
+    "profile_check_mode": "--native-13-5; 13.2-mode harness invocation rejected and corrected without changing validator",
+    "sdk_evidence": {
+      "run": 47549127496,
+      "source": "81951d29b54fa821a3aa00ce378380413d5d4219",
+      "build": 267,
+      "device": "device_pending"
+    }
   },
   "apple_fixture_weak_storage": {
     "failed_run_id": 47438459809,
@@ -320,10 +338,16 @@
       "local_weak_variables": 0
     },
     "source_checks": "passed",
-    "SDK": "pending",
+    "SDK": "compile_passed",
     "device": "device_pending",
     "tooling_tests": 103,
-    "Apple_source_checks_265": "passed"
+    "Apple_source_checks_265": "passed",
+    "sdk_evidence": {
+      "run": 47549127496,
+      "source": "81951d29b54fa821a3aa00ce378380413d5d4219",
+      "build": 267,
+      "device": "device_pending"
+    }
   },
   "post_clipboard_restoration": {
     "owner_requirement": "Preserve all post formatting through copy/paste; named group links do not expand to a preview card; complete fixes/tests before another build",
@@ -367,14 +391,14 @@
       "source_unchanged": true
     },
     "clipboard_and_named_link_tests": "passed",
-    "SDK": "pending",
+    "SDK": "compile_passed",
     "device": "device_pending",
     "clipboard_checks_per_mode": 60,
     "named_link_checks_per_mode": 89,
     "semantic_negative_variants": 4,
     "semantic_negative_runs": 8,
     "public_helper_import": "passed in debug/optimized through a separate Swift module",
-    "whole_UI_SDK": "pending",
+    "whole_UI_SDK": "compile_passed",
     "fixtures": "Actual codecs and policy; clipboard/UI/server/media storage adapters. Article-media lookup is bounded to false for non-article preview cases; real13.5 edit closure retained.",
     "source_checks": "passed",
     "production_source_suites": [
@@ -402,7 +426,13 @@
     "localization_checks_per_mode": 55762,
     "upstream": "CURRENT",
     "previous_11_reconstruction": "passed;43 original input blobs matched after reversing clipboard/selection/chat/main",
-    "Apple_source_checks_265": "passed, full UIKit SDK still failed elsewhere"
+    "Apple_source_checks_265": "passed, full UIKit SDK still failed elsewhere",
+    "sdk_evidence": {
+      "run": 47549127496,
+      "source": "81951d29b54fa821a3aa00ce378380413d5d4219",
+      "build": 267,
+      "device": "device_pending"
+    }
   },
   "sdk_interaction_arguments": {
     "failed_run_id": 47475964760,
@@ -454,7 +484,7 @@
       "source_unchanged": true
     },
     "source_checks": "passed",
-    "full_UIKit_SDK": "pending",
+    "full_UIKit_SDK": "compile_passed",
     "device": "device_pending",
     "public_release": "separate owner decision required",
     "boundary": "Complete actual initializer signature and generated call typechecked against bounded nominal UIKit/domain IO; actual peer callback/enum/callee signature executed against bounded adapters; all actual expressions parsed and preserved. Whole production UIKit bodies, Apple solver timeout and device acceptance remain separate checks.",
@@ -503,6 +533,12 @@
       "reply_checks_per_mode": 64,
       "reply_negative_runs": 10,
       "profile_native_samples_per_mode": 6132
+    },
+    "sdk_evidence": {
+      "run": 47549127496,
+      "source": "81951d29b54fa821a3aa00ce378380413d5d4219",
+      "build": 267,
+      "device": "device_pending"
     }
   },
   "complete_244_port": {
@@ -640,7 +676,7 @@
     "pip_policy_checks_per_mode": 84,
     "source_coverage_contract": "ios/upstream_13_5/reference-244-source-coverage.json",
     "full_audit": "docs/RELEASE_12_FULL_PORT_AUDIT.json",
-    "boundary": "Actual production bodies/signatures/codecs and source/settings/resource review, bounded IO adapters; full SDK/IPA/iPhone pending.",
+    "boundary": "Actual production bodies/signatures/codecs and full source/settings/resource review; bounded host IO adapters. Complete native SDK and original IPA passed for source81951d2/build267; iPhone acceptance pending.",
     "plaintext_export_regression": "actual resource export signature; decoded output IO; raw-cache-copy negative rejected debug/optimized",
     "plaintext_cache_checks_per_mode": 17,
     "plaintext_cache_negative_variants_per_mode": 2,
@@ -658,7 +694,7 @@
         "archive hardlink ownership",
         "retained-upload cache identity"
       ],
-      "boundary": "Actual API signatures and production bodies; encryption/key provider is an IO model, full SDK/iPhone pending."
+      "boundary": "Actual API signatures and production bodies; host encryption/key provider is an IO model. Complete native SDK passed in267, device runtime acceptance pending."
     },
     "foundation_after_plaintext_adaptation": [
       {
@@ -696,5 +732,17 @@
     "log_bytes": 3574923,
     "log_sha256": "e74da27f616342f3633d1e2996dfc9c97d1ff2c7bc232c7f90b18fa12be72e2f",
     "ipa_exists": false
+  },
+  "compiled_source": "81951d29b54fa821a3aa00ce378380413d5d4219",
+  "package_checks": "docs/RELEASE_12_PACKAGE_CHECKS.json",
+  "verified_package": {
+    "source_commit": "81951d29b54fa821a3aa00ce378380413d5d4219",
+    "run": 47549127496,
+    "build": 267,
+    "artifact_id": 15953815626,
+    "artifact_url": "https://github.com/Mr-EFES/NagramiX/actions/runs/47549127496/artifacts/15953815626",
+    "zip_sha256": "sha256:cb02338c4ab9e7d0fc4b5a0222e869ab0f9342c1f1c1e229868c914a37f6e843",
+    "ipa_sha256": "sha256:6d415d1167caddbbf5d62f13bcd95edd21826bef74b9fcc339550daa5024e138",
+    "device": "device_pending"
   }
 }
