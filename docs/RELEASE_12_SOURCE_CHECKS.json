@@ -4,7 +4,7 @@
   "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
   "reference_build": 244,
   "reference_source": "325957002f33f94213a0117b0462b09fe50d081f",
-  "native_candidate_tree": "37ea700a644117889dff355aa670275ec746bc40",
+  "native_candidate_tree": "d7f72fc7f164bba0466ae3ff9064466e052e44c2",
   "native_changed_files": 45,
   "languages": 71,
   "catalog_keys": 783,
@@ -36,7 +36,7 @@
     ],
     "postbox_import_check": "passed",
     "native_string_references": "passed; Apple Objective-C header import awaits SDK",
-    "tooling_tests": 99,
+    "tooling_tests": 103,
     "ipa_localization_contract_tests": 64,
     "workflow_validation": "passed",
     "upstream": "CURRENT",
@@ -294,5 +294,112 @@
       "profile_native_samples_per_mode": 6132
     },
     "profile_check_mode": "--native-13-5; 13.2-mode harness invocation rejected and corrected without changing validator"
+  },
+  "apple_fixture_weak_storage": {
+    "failed_run_id": 47438459809,
+    "failed_run_number": 264,
+    "failed_source": "d2473f03b39e76351d4b814c866e190cf6743277",
+    "failed_job_id": 145441196573,
+    "all_five_preliminary_jobs": "passed",
+    "failure_stage": "mandatory final source checker before SDK",
+    "native_compilation_started": false,
+    "diagnosis": "SelectionBoundary.swift:87:12 local weakOwner never mutated; Apple Swift WeakMutability warning promoted by warnings-as-errors",
+    "full_job_log_bytes": 78098,
+    "full_job_log_sha256": "5f21b923376a02a11e948277359e2c0ffb7739dfd13147b3d5282ea3324e4628",
+    "fix": "Store weak probe in SelectionOwnerHolder.value; preserve weak ownership test; prohibit local weak variables in both generated lifetime fixtures before Swift",
+    "warnings_as_errors": "preserved",
+    "native_tree_unchanged": "37ea700a644117889dff355aa670275ec746bc40",
+    "native_files_changed": 0,
+    "unit_regressions": 4,
+    "chat_checks_per_mode": 55,
+    "state_capture_checks_per_mode": 76,
+    "semantic_negative_variants": 5,
+    "fixture_weak_storage": {
+      "state_fields": 1,
+      "selection_fields": 1,
+      "local_weak_variables": 0
+    },
+    "source_checks": "passed",
+    "SDK": "pending",
+    "device": "device_pending",
+    "tooling_tests": 103
+  },
+  "post_clipboard_restoration": {
+    "owner_requirement": "Preserve all post formatting through copy/paste; named group links do not expand to a preview card; complete fixes/tests before another build",
+    "reference_build": 244,
+    "reference_source": "325957002f33f94213a0117b0462b09fe50d081f",
+    "previous_native_tree": "37ea700a644117889dff355aa670275ec746bc40",
+    "native_tree": "d7f72fc7f164bba0466ae3ff9064466e052e44c2",
+    "native_files_changed": 1,
+    "patch_sha256": "a0f8d83b8e890a7501d9f47afc472a09e7ccf3b205c3dbb92fd71f5e146e555e",
+    "inputs": {
+      "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift": "a29c3ec70836ce0d7535f77890e7c2acc54a873316ae27965a3d8d935eb54cd4"
+    },
+    "outputs": {
+      "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift": "04e0a4a106e67079accfa52d15ac393164869bec8769fb49ca056b8a84c49030"
+    },
+    "menu_copy_calls": 14,
+    "reference_edit_initializer_sha256": "d7727e25eb6e2cd4aef9342458485bee7fd3ad62c51a0095c9dea273adcd2a16",
+    "reference_clipboard_functions": {
+      "public func storeChatMessageTextInPasteboard(": "fef9bef1eb590293dd726c61c1222bc8144356d211b58f2725fe666c156225a6",
+      "public func pasteFragmentDocument(": "2c3d33620f854ad6b235cfd9b05995d0c2bc969ce6ac1ef7dfcc8ef1400032da"
+    },
+    "copy_helper": "existing public storeChatMessageTextInPasteboard, exact244 body; real module and BUILD import present",
+    "old_44_path_manifest_and_SDK_layers": "preserved byte-for-byte",
+    "guard_checks": {
+      "repeat_apply_passes": 2,
+      "refusals_before_source_writes": [
+        {
+          "kind": "input",
+          "error": "Invalid post clipboard restoration checkpoint"
+        },
+        {
+          "kind": "output",
+          "error": "Post clipboard output changed: submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift"
+        },
+        {
+          "kind": "patch",
+          "error": "Invalid post clipboard restoration checkpoint"
+        }
+      ],
+      "native_tree": "d7f72fc7f164bba0466ae3ff9064466e052e44c2",
+      "source_unchanged": true
+    },
+    "clipboard_and_named_link_tests": "passed",
+    "SDK": "pending",
+    "device": "device_pending",
+    "clipboard_checks_per_mode": 60,
+    "named_link_checks_per_mode": 89,
+    "semantic_negative_variants": 4,
+    "semantic_negative_runs": 8,
+    "public_helper_import": "passed in debug/optimized through a separate Swift module",
+    "whole_UI_SDK": "pending",
+    "fixtures": "Actual codecs and policy; clipboard/UI/server/media storage adapters. Article-media lookup is bounded to false for non-article preview cases; real13.5 edit closure retained.",
+    "source_checks": "passed",
+    "production_source_suites": [
+      "messages",
+      "sdk_compatibility",
+      "media",
+      "interface",
+      "editors",
+      "camera",
+      "profile_expansion",
+      "archive"
+    ],
+    "foundation_checks": [
+      "members",
+      "native-strings",
+      "localization",
+      "cold",
+      "workflow",
+      "postbox",
+      "tooling"
+    ],
+    "tooling_tests": 103,
+    "swift_parse_files": 45,
+    "member_audit_files": 8552,
+    "localization_checks_per_mode": 55762,
+    "upstream": "CURRENT",
+    "previous_11_reconstruction": "passed;43 original input blobs matched after reversing clipboard/selection/chat/main"
   }
 }

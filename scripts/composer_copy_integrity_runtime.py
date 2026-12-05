@@ -25,7 +25,7 @@ def dependencies(source):
     ]
 
 
-def fixture(source):
+def fixture(source, clipboard_only=False):
     boundary=(ROOT/'scripts/tests/NagramiXComposerFilesBoundary.swift').read_text().split('// The attributed-text and Markdown boundary')[0]
     boundary=boundary.replace('public struct MessageTextEntity: Equatable { public var marker: String }','')
     parts=[boundary,(ROOT/'scripts/tests/NagramiXComposerCopyBoundary.swift').read_text()]
@@ -62,6 +62,8 @@ def fixture(source):
     for marker in ['struct AppSpecificPasteboardString:', 'private func appSpecificStringWithAppliedEntities(', 'public func chatInputStateStringFromAppSpecificString(', 'public func messageTextPasteboardItem(']:
         parts.append(block(paste,marker))
     parts.append(block(clip,'public func storeChatMessageTextInPasteboard('))
+    if clipboard_only:
+        return '\n'.join(parts)
     parts.append(block((source/RICH).read_text(),'private func nagramiXLeadingAttachmentDocument('))
     parts.append(block((source/(TEXT+'GenerateTextEntities.swift')).read_text(),'public func generateChatInputTextEntities('))
     parts.append(without_imports((source/'submodules/TextFormat/Sources/ChatComposerSendPlan.swift').read_text()))

@@ -89,6 +89,15 @@ def apply(source):
             or selection_plan['inputs'].keys() != selection_plan['outputs'].keys()
             or selection_plan['inputs'][selection_path] != chat_plan['outputs'][selection_path]):
         raise ValueError('Invalid text selection typing checkpoint')
+    clipboard_plan = json.loads((PORT / 'clipboard-post-restoration.json').read_text())
+    clipboard_patch = PORT / 'clipboard-post-restoration.patch'
+    clipboard_path = 'submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift'
+    if (hashlib.sha256(clipboard_patch.read_bytes()).hexdigest() != clipboard_plan['patch_sha256']
+            or clipboard_plan['upstream_pin'] != plan['target_pin']
+            or set(clipboard_plan['inputs']) != {clipboard_path}
+            or clipboard_plan['inputs'].keys() != clipboard_plan['outputs'].keys()
+            or clipboard_plan['inputs'][clipboard_path] != message_plan['outputs'][clipboard_path]):
+        raise ValueError('Invalid post clipboard restoration checkpoint')
 
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
@@ -168,6 +177,13 @@ def apply(source):
         for name, expected in selection_plan['outputs'].items():
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
                 raise ValueError(f'Text selection output changed: {name}')
+        for name, expected in clipboard_plan['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Post clipboard input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(clipboard_patch), env=env)
+        for name, expected in clipboard_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Post clipboard output changed: {name}')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to

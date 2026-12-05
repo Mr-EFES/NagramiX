@@ -1,0 +1,19 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "reference_source": "325957002f33f94213a0117b0462b09fe50d081f",
+  "reference_build": 244,
+  "previous_native_tree": "37ea700a644117889dff355aa670275ec746bc40",
+  "patch_sha256": "a0f8d83b8e890a7501d9f47afc472a09e7ccf3b205c3dbb92fd71f5e146e555e",
+  "inputs": {
+    "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift": "a29c3ec70836ce0d7535f77890e7c2acc54a873316ae27965a3d8d935eb54cd4"
+  },
+  "outputs": {
+    "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift": "04e0a4a106e67079accfa52d15ac393164869bec8769fb49ca056b8a84c49030"
+  },
+  "menu_copy_calls": 14,
+  "reference_edit_initializer_sha256": "d7727e25eb6e2cd4aef9342458485bee7fd3ad62c51a0095c9dea273adcd2a16",
+  "reference_clipboard_functions": {
+    "public func storeChatMessageTextInPasteboard(": "fef9bef1eb590293dd726c61c1222bc8144356d211b58f2725fe666c156225a6",
+    "public func pasteFragmentDocument(": "2c3d33620f854ad6b235cfd9b05995d0c2bc969ce6ac1ef7dfcc8ef1400032da"
+  }
+}

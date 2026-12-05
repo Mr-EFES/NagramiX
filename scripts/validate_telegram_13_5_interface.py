@@ -9,6 +9,7 @@ from validate_local_copy_delivery import execute, run
 from validate_gallery_header_layout import check_geometry
 from validate_youtube_pip_readiness import youtube_controller_host
 from validate_quick_format import block
+from validate_telegram_13_5_clipboard import validate as validate_post_clipboard
 
 
 def compact_chat_list_test(source):
@@ -179,6 +180,7 @@ def youtube_watch_checks(source, swiftc, work):
 
 
 def validate(source, swiftc):
+    validate_post_clipboard(source, swiftc)
     filter_source = source / 'submodules/AccountContext/Sources/PeerSelectionController.swift'
     pasteboard = source / 'submodules/Pasteboard/Sources/Pasteboard.swift'
     fixtures = Path(__file__).with_name('tests') / 'NagramiXInterfaceUpgrade.swift'

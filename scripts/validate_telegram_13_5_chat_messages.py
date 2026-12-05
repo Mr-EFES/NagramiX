@@ -19,6 +19,7 @@ import textwrap
 
 from validate_local_copy_delivery import execute
 from validate_quick_format import block
+from swift_member_code import code_view
 
 ROOT = Path(__file__).resolve().parents[1]
 COPY = 'submodules/TelegramCore/Sources/Utils/NagramiXContentCopy.swift'
@@ -42,6 +43,30 @@ def run(command, **kwargs):
     result = subprocess.run(list(map(str, command)), capture_output=True, text=True, **kwargs)
     assert result.returncode == 0, result.stdout + result.stderr
     return result
+
+
+def check_lifetime_weak_storage(code):
+    """Keep probe weak references in stored properties, as required on Apple Swift.
+
+    This is a narrow fixture contract, not a general Swift parser or SDK check.
+    A local weak variable can acquire a new warnings-as-errors diagnostic even
+    while the older Linux compiler accepts it.
+    """
+    view = code_view(code)
+    types = {match.end() - 1 for match in re.finditer(r'\b(?:class|struct|enum)\s+(?!func\b)\w+[^{}]*\{', view)}
+    scope = []
+    fields = 0
+    for token in re.finditer(r'[{}]|\bweak\s+(?:var|let)\s+\w+', view):
+        value = token.group()
+        if value == '{': scope.append(token.start())
+        elif value == '}':
+            assert scope, 'Unbalanced lifetime fixture'
+            scope.pop()
+        else:
+            assert scope and scope[-1] in types, 'Local weak lifetime probe must use an object stored property: ' + value
+            fields += 1
+    assert not scope, 'Unbalanced lifetime fixture'
+    return fields
 
 
 def export_checks(source, swiftc, folder):
@@ -234,6 +259,7 @@ struct ChatPresentationInterfaceState: Equatable {
  }
 }
 typealias SelectionCallback = // CALLBACK_TYPE
+final class SelectionOwnerHolder { weak var value: SelectionOwner? }
 final class SelectionOwner {
  var record: SelectionCallback = { _,_,_,_,_ in }
  var state=ChatPresentationInterfaceState(interfaceState:ChatInterfaceState(replyMessageSubject:1,sendMessageEffect:2,postSuggestionState:3,preservedDraft:77),preservedThread:88)
@@ -261,7 +287,7 @@ func check(_ value:@autoclosure()->Bool,_ label:String){checks += 1;if !value(){
 @main struct SelectionBoundaryTests {
  static func main() {
   var owner:SelectionOwner?=SelectionOwner()
-  weak var weakOwner=owner
+  let holder=SelectionOwnerHolder();holder.value=owner
   let handler=owner!.makeHandler()
   var calls=0
   for message in [EngineRawMessage?.none,EngineRawMessage(id:42)] {for canCopy in [false,true] {for entities in [[MessageTextEntity]?.none,[MessageTextEntity(id:9)]] {
@@ -285,7 +311,7 @@ func check(_ value:@autoclosure()->Bool,_ label:String){checks += 1;if !value(){
   check(state.interfaceState.preservedDraft==77 && state.preservedThread==88,"clear caller preserves draft and thread")
   check(completionCalls==1,"context completion delivered once")
   owner=nil
-  check(weakOwner==nil,"stored text selection callback keeps weak ownership")
+  check(holder.value==nil,"stored text selection callback keeps weak ownership")
   handler(nil,true,NSAttributedString(string:"late"),nil,.copy)
   check(calls==48,"late selection after release has no effect")
   print("text selection caller/route checks: \(checks)")
@@ -402,6 +428,7 @@ def validate(source, swiftc):
         absent = subprocess.run(['git', 'cat-file', '-e', plan['previous_native_tree']], cwd=minimal, capture_output=True)
         assert absent.returncode != 0, 'Fixture unexpectedly contains the intermediate tree'
         assert reset_and_capture_fixture(minimal, plan) == code
+        state_weak_fields = check_lifetime_weak_storage(code)
         runs = execute(swiftc, folder, 'ChatStateCapture', code)
         reset_lost = code.replace('withoutReply.withUpdatedSendMessageEffect(nil)', 'withoutReply')
         assert reset_lost != code
@@ -412,6 +439,7 @@ def validate(source, swiftc):
         runs += execute(swiftc, folder, 'LostPendingOwner', owner_lost, 'pending ready callback retains owner')
         selection = selection_fixture(source)
         assert selection_fixture(minimal) == selection
+        selection_weak_fields = check_lifetime_weak_storage(selection)
         selection_runs = execute(swiftc, folder, 'SelectionBoundary', selection)
         for label, old, new, diagnostic in (
             ('LostCanCopy', 'canCopy: canCopy, text: text', 'canCopy: true, text: text', 'all five action arguments preserved'),
@@ -423,6 +451,7 @@ def validate(source, swiftc):
             selection_runs += execute(swiftc, folder, label, rejected, diagnostic)
     report = {'exports': exports, 'state_and_ownership': runs,
               'text_selection_caller_and_route': selection_runs,
+              'lifetime_weak_storage': {'state_fields': state_weak_fields, 'selection_fields': selection_weak_fields, 'local_weak_variables': 0},
               'extracted_selection_body': 'all 116 source lines unchanged except indentation; whole-file reconstruction checked',
               'fresh_index_without_intermediate_tree': 'passed; verified input blobs reconstructed privately',
               'double_tap_parameter': 'EngineRawMessage -> Bool; actual declaration checked',

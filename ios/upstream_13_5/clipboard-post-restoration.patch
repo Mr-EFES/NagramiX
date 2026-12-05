@@ -1,0 +1,97 @@
+diff --git a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+--- a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
++++ b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+@@ -358,8 +358,9 @@
+ }
+ 
+ func updatedChatEditInterfaceMessageState(context: AccountContext, state: ChatPresentationInterfaceState, message: EngineRawMessage) -> (ChatPresentationInterfaceState, (UrlPreviewState?, Disposable)?) {
+-    var updated = state
+-    for media in message.media {
++    var updated = state.updatedEditingUrlPreview(nil)
++    let nagramiXSuppressPreview = nagramiXHasNamedLink(state.interfaceState.editMessage?.inputState.inputText) || nagramiXHasNamedLinkEntities(message.textEntitiesAttribute?.entities ?? [])
++    for media in message.media where !nagramiXSuppressPreview {
+         if let webpage = media as? TelegramMediaWebpage, case let .Loaded(content) = webpage.content {
+             let attribute = message.attributes.first(where: { $0 is WebpagePreviewMessageAttribute }) as? WebpagePreviewMessageAttribute
+             var positionBelowText = true
+@@ -464,9 +465,9 @@
+                     } else {
+                         let entities = (message.attributes.first(where: { $0 is TextEntitiesMessageAttribute }) as? TextEntitiesMessageAttribute)?.entities
+                         if let restricted = message.attributes.first(where: { $0 is RestrictedContentMessageAttribute }) as? RestrictedContentMessageAttribute, let restrictedText = restricted.platformText(platform: "ios", contentSettings: context.currentContentSettings.with { $0 }) {
+-                            storeMessageTextInPasteboard(restrictedText, entities: nil)
++                            storeChatMessageTextInPasteboard(restrictedText, entities: nil)
+                         } else {
+-                            storeMessageTextInPasteboard(message.text, entities: entities)
++                            storeChatMessageTextInPasteboard(message.text, entities: entities)
+                         }
+                     }
+                     Queue.mainQueue().after(0.2, {
+@@ -703,18 +704,18 @@
+                     }
+                     
+                     if let restrictedText = restrictedText {
+-                        storeMessageTextInPasteboard(restrictedText, entities: nil)
++                        storeChatMessageTextInPasteboard(restrictedText, entities: nil)
+                     } else {
+                         var translateToLang: String?
+                         if let translationState = chatPresentationInterfaceState.translationState, translationState.isEnabled {
+                             translateToLang = translationState.toLang
+                         }
+                         if controllerInteraction.summarizedMessageIds.contains(message.id), let attribute = message.attributes.first(where: { $0 is SummarizationMessageAttribute }) as? SummarizationMessageAttribute, let summary = attribute.summaryForLang(translateToLang) {
+-                            storeMessageTextInPasteboard(summary.text, entities: summary.entities)
++                            storeChatMessageTextInPasteboard(summary.text, entities: summary.entities)
+                         } else if let translateToLang, let translation = message.attributes.first(where: { ($0 as? TranslationMessageAttribute)?.toLang == translateToLang }) as? TranslationMessageAttribute, !translation.text.isEmpty {
+-                            storeMessageTextInPasteboard(translation.text, entities: translation.entities)
++                            storeChatMessageTextInPasteboard(translation.text, entities: translation.entities)
+                         } else {
+-                            storeMessageTextInPasteboard(message.text, entities: messageEntities)
++                            storeChatMessageTextInPasteboard(message.text, entities: messageEntities)
+                         }
+                     }
+                     
+@@ -1490,18 +1491,18 @@
+                                     }
+                                     
+                                     if let restrictedText = restrictedText {
+-                                        storeMessageTextInPasteboard(restrictedText, entities: nil)
++                                        storeChatMessageTextInPasteboard(restrictedText, entities: nil)
+                                     } else {
+                                         var translateToLang: String?
+                                         if let translationState = chatPresentationInterfaceState.translationState, translationState.isEnabled {
+                                             translateToLang = translationState.toLang
+                                         }
+                                         if controllerInteraction.summarizedMessageIds.contains(message.id), let attribute = message.attributes.first(where: { $0 is SummarizationMessageAttribute }) as? SummarizationMessageAttribute, let summary = attribute.summaryForLang(translateToLang) {
+-                                            storeMessageTextInPasteboard(summary.text, entities: summary.entities)
++                                            storeChatMessageTextInPasteboard(summary.text, entities: summary.entities)
+                                         } else if let translateToLang, let translation = message.attributes.first(where: { ($0 as? TranslationMessageAttribute)?.toLang == translateToLang }) as? TranslationMessageAttribute, !translation.text.isEmpty {
+-                                            storeMessageTextInPasteboard(translation.text, entities: translation.entities)
++                                            storeChatMessageTextInPasteboard(translation.text, entities: translation.entities)
+                                         } else {
+-                                            storeMessageTextInPasteboard(messageText, entities: messageEntities)
++                                            storeChatMessageTextInPasteboard(messageText, entities: messageEntities)
+                                         }
+                                     }
+                                     
+@@ -2598,19 +2599,19 @@
+                         }
+                         
+                         if let restrictedText = restrictedText {
+-                            storeMessageTextInPasteboard(restrictedText, entities: nil)
++                            storeChatMessageTextInPasteboard(restrictedText, entities: nil)
+                         } else {
+                             var translateToLang: String?
+                             if let translationState = chatPresentationInterfaceState.translationState, translationState.isEnabled {
+                                 translateToLang = translationState.toLang
+                             }
+                             if controllerInteraction.summarizedMessageIds.contains(message.id), let attribute = message.attributes.first(where: { $0 is SummarizationMessageAttribute }) as? SummarizationMessageAttribute, let summary = attribute.summaryForLang(translateToLang) {
+-                                storeMessageTextInPasteboard(summary.text, entities: summary.entities)
++                                storeChatMessageTextInPasteboard(summary.text, entities: summary.entities)
+                             } else if let translateToLang, let translation = message.attributes.first(where: { ($0 as? TranslationMessageAttribute)?.toLang == translateToLang }) as? TranslationMessageAttribute, !translation.text.isEmpty {
+-                                storeMessageTextInPasteboard(translation.text, entities: translation.entities)
++                                storeChatMessageTextInPasteboard(translation.text, entities: translation.entities)
+                             } else {
+-                                storeMessageTextInPasteboard(message.text, entities: messageEntities)
++                                storeChatMessageTextInPasteboard(message.text, entities: messageEntities)
+                             }
+                         }
+                         
+                         Queue.mainQueue().after(0.2, {

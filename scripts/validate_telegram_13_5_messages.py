@@ -38,6 +38,10 @@ def previous_message_sources(source):
                                            env=env if private else None, input=data)
         tree = git('write-tree', private=False).decode().strip()
         git('read-tree', tree)
+        clipboard_plan = json.loads((port / 'clipboard-post-restoration.json').read_text())
+        git('apply', '--cached', '--reverse', '--whitespace=nowarn', str(port / 'clipboard-post-restoration.patch'))
+        for path, expected in clipboard_plan['inputs'].items():
+            assert hashlib.sha256(git('show', ':' + path)).hexdigest() == expected, path
         selection_plan = json.loads((port / 'sdk-text-selection-typing.json').read_text())
         git('apply', '--cached', '--reverse', '--whitespace=nowarn', str(port / 'sdk-text-selection-typing.patch'))
         for path, expected in selection_plan['inputs'].items():
@@ -199,6 +203,9 @@ def source_contract(source):
     plan = json.loads((ROOT / 'ios/upstream_13_5/message-functions-restoration.json').read_text())
     chat_plan = json.loads((ROOT / 'ios/upstream_13_5/sdk-chat-message-compatibility.json').read_text())
     selection_plan = json.loads((ROOT / 'ios/upstream_13_5/sdk-text-selection-typing.json').read_text())
+    clipboard_plan = json.loads((ROOT / 'ios/upstream_13_5/clipboard-post-restoration.json').read_text())
+    assert clipboard_plan['inputs'] == {path: plan['outputs'][path] for path in clipboard_plan['inputs']}
+    assert hashlib.sha256((ROOT / 'ios/upstream_13_5/clipboard-post-restoration.patch').read_bytes()).hexdigest() == clipboard_plan['patch_sha256']
     assert chat_plan['inputs'] == {path: plan['outputs'][path] for path in chat_plan['inputs']}
     assert selection_plan['inputs'] == {path: chat_plan['outputs'][path] for path in selection_plan['inputs']}
     assert hashlib.sha256((ROOT / 'ios/upstream_13_5/sdk-text-selection-typing.patch').read_bytes()).hexdigest() == selection_plan['patch_sha256']
@@ -208,6 +215,7 @@ def source_contract(source):
     for path, expected in plan['outputs'].items():
         expected = chat_plan['outputs'].get(path, expected)
         expected = selection_plan['outputs'].get(path, expected)
+        expected = clipboard_plan['outputs'].get(path, expected)
         assert hashlib.sha256((source / path).read_bytes()).hexdigest() == expected, path
     assert plan['reference_build'] == 244 and plan['reference_source'] == '325957002f33f94213a0117b0462b09fe50d081f'
     settings = (source / 'submodules/NagramiXCore/Sources/NagramiXTabSettings.swift').read_text()

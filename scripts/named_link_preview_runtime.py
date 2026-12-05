@@ -17,7 +17,7 @@ ENTITIES = 'submodules/TelegramCore/Sources/SyncCore/SyncCore_TextEntitiesMessag
 ATTRS = 'submodules/TextFormat/Sources/ChatTextInputAttributes.swift'
 
 
-def ui_fixture(source):
+def ui_fixture(source, send_preview_name='nagramiXDisableNamedLinkPreview', bound_article_lookup=False):
     query, update, menu, node, save, edit = [(source / n).read_text() for n in [QUERY, UPDATE, MENU, NODE, SAVE, EDIT]]
     entities = (source / ENTITIES).read_text()
     entity = block(entities, 'public struct MessageTextEntity:').replace('PostboxCoding, ', '', 1)
@@ -44,18 +44,26 @@ def ui_fixture(source):
     parts.append(block(menu, 'func updatedChatEditInterfaceMessageState('))
     # Exact send attribute branches in a small wrapper; peer/payment/enqueue UI
     # and the actual network are outside this focused decision regression.
-    rich = block(node, '                    if !composeContent.allMedia.isEmpty || nagramiXDisableNamedLinkPreview {')
-    plain = block(node, '                            if nagramiXDisableNamedLinkPreview || nagramiXHasNamedLinkEntities(entities) {')
+    rich = block(node, '                    if !composeContent.allMedia.isEmpty || ' + send_preview_name + ' {')
+    plain = block(node, '                            if ' + send_preview_name + ' || nagramiXHasNamedLinkEntities(entities) {')
     parts.append('final class SendAdapter {\nlet chatPresentationInterfaceState: ChatPresentationInterfaceState\ninit(_ state: ChatPresentationInterfaceState){chatPresentationInterfaceState=state}\nfunc attributes(_ input: NSAttributedString, entities: [MessageTextEntity], rich: Bool, attached: Bool) -> [MessageAttribute] {\nlet nagramiXDisableNamedLinkPreview=nagramiXHasNamedLink(input)\nlet composeContent=Content(allMedia:attached ? [1]:[])\nvar attributes:[MessageAttribute]=[]\nif rich {\n' + rich + '\n} else {\n' + plain + '\n}\nreturn attributes\n}\n}')
     start = save.index('                var disableUrlPreview = nagramiXHasNamedLink(')
     end = save.index('                var invertedMediaAttribute:', start)
     parts.append('final class SaveAdapter {\nlet presentationInterfaceState:ChatPresentationInterfaceState\ninit(_ s:ChatPresentationInterfaceState){presentationInterfaceState=s}\nfunc preview(_ editMessage: EditMessage) -> (Bool,TelegramMediaWebpage?,WebpagePreviewMessageAttribute?) {\nlet strongSelf=self\n' + save[start:end] + '\nreturn(disableUrlPreview,webpage,webpagePreviewAttribute)\n}\n}')
     start = edit.index('    let disableUrlPreview = disableUrlPreview || nagramiXHasNamedLinkEntities(')
     end = edit.index('    let uploadedMedia:', start)
+    edit_policy = edit[start:end]
+    if bound_article_lookup:
+        article_start = edit_policy.index('    let replacementInArticle: Bool')
+        article_end = edit_policy.index('    let nagramiXEditMedia:', article_start)
+        assert 'richText?.instantPage.rawMedia[id] != nil' in edit_policy[article_start:article_end]
+        # These policy cases contain only non-article file/webpage media. The
+        # native article resource lookup is an IO edge, not a preview decision.
+        edit_policy = edit_policy[:article_start] + '    let replacementInArticle = false\n' + edit_policy[article_end:]
     api_flag = block(edit, '                if disableUrlPreview {')
-    parts.append('func normalizedEdit(media:RequestEditMessageMedia,entities:TextEntitiesMessageAttribute?,webpagePreviewAttribute:WebpagePreviewMessageAttribute?,disableUrlPreview:Bool) -> (Bool,RequestEditMessageMedia,WebpagePreviewMessageAttribute?,Int32) {\n' + edit[start:end] + '\nvar flags:Int32=0\n' + api_flag + '\nreturn(disableUrlPreview,nagramiXEditMedia,webpagePreviewAttribute,flags)\n}')
+    parts.append('func normalizedEdit(media:RequestEditMessageMedia,entities:TextEntitiesMessageAttribute?,webpagePreviewAttribute:WebpagePreviewMessageAttribute?,disableUrlPreview:Bool) -> (Bool,RequestEditMessageMedia,WebpagePreviewMessageAttribute?,Int32) {\n' + edit_policy + '\nvar flags:Int32=0\n' + api_flag + '\nreturn(disableUrlPreview,nagramiXEditMedia,webpagePreviewAttribute,flags)\n}')
     parts.append((ROOT / 'scripts/tests/NagramiXNamedLinkTests.swift').read_text())
-    return '\n'.join(parts)
+    return '\n'.join(parts).replace('nagramiXDisableNamedLinkPreview', send_preview_name)
 
 
 def copy_fixture(source):
