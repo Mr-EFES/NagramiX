@@ -20,6 +20,7 @@ import textwrap
 from validate_local_copy_delivery import execute
 from validate_quick_format import block
 from swift_member_code import code_view
+from chat_interaction_arguments import reverse_arguments
 
 ROOT = Path(__file__).resolve().parents[1]
 COPY = 'submodules/TelegramCore/Sources/Utils/NagramiXContentCopy.swift'
@@ -133,6 +134,7 @@ def reset_and_capture_fixture(source, plan):
         env = dict(os.environ, GIT_INDEX_FILE=str(Path(tmp) / 'index'))
         tree = subprocess.check_output(['git', 'write-tree'], cwd=source).decode().strip()
         run(['git', 'read-tree', tree], cwd=source, env=env)
+        reverse_arguments(source, env)
         reverse_selection(source, env)
         run(['git', 'apply', '--cached', '--reverse', '--whitespace=nowarn',
              ROOT / 'ios/upstream_13_5/sdk-chat-message-compatibility.patch'], cwd=source, env=env)
@@ -171,6 +173,7 @@ def selection_fixture(source):
         env = dict(os.environ, GIT_INDEX_FILE=str(Path(tmp) / 'index'))
         tree = subprocess.check_output(['git', 'write-tree'], cwd=source).decode().strip()
         run(['git', 'read-tree', tree], cwd=source, env=env)
+        chat = reverse_arguments(source, env)
         previous = reverse_selection(source, env)
     marker = 'performTextSelectionAction: { [weak self] message, canCopy, text, entities, action in'
     old = block(previous, marker)
@@ -401,10 +404,12 @@ def validate(source, swiftc):
     port = ROOT / 'ios/upstream_13_5'
     plan = json.loads((port / 'sdk-chat-message-compatibility.json').read_text())
     selection_plan = json.loads((port / (SELECTION + '.json')).read_text())
+    interaction_plan = json.loads((port / 'sdk-interaction-arguments-typing.json').read_text())
     assert hashlib.sha256((port / 'sdk-chat-message-compatibility.patch').read_bytes()).hexdigest() == plan['patch_sha256']
     assert selection_plan['inputs'] == {path: plan['outputs'][path] for path in selection_plan['inputs']}
     for path, digest in plan['outputs'].items():
         digest = selection_plan['outputs'].get(path, digest)
+        digest = interaction_plan['outputs'].get(path, digest)
         assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
     with tempfile.TemporaryDirectory(prefix='chat-sdk-compatibility-') as tmp:
         folder = Path(tmp)

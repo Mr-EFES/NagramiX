@@ -4,7 +4,7 @@
   "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
   "reference_build": 244,
   "reference_source": "325957002f33f94213a0117b0462b09fe50d081f",
-  "native_candidate_tree": "d7f72fc7f164bba0466ae3ff9064466e052e44c2",
+  "native_candidate_tree": "ae7b8995d483f0e45688752752476f82c6135c52",
   "native_changed_files": 45,
   "languages": 71,
   "catalog_keys": 783,
@@ -322,7 +322,8 @@
     "source_checks": "passed",
     "SDK": "pending",
     "device": "device_pending",
-    "tooling_tests": 103
+    "tooling_tests": 103,
+    "Apple_source_checks_265": "passed"
   },
   "post_clipboard_restoration": {
     "owner_requirement": "Preserve all post formatting through copy/paste; named group links do not expand to a preview card; complete fixes/tests before another build",
@@ -400,6 +401,108 @@
     "member_audit_files": 8552,
     "localization_checks_per_mode": 55762,
     "upstream": "CURRENT",
-    "previous_11_reconstruction": "passed;43 original input blobs matched after reversing clipboard/selection/chat/main"
+    "previous_11_reconstruction": "passed;43 original input blobs matched after reversing clipboard/selection/chat/main",
+    "Apple_source_checks_265": "passed, full UIKit SDK still failed elsewhere"
+  },
+  "sdk_interaction_arguments": {
+    "failed_run_id": 47475964760,
+    "failed_run_number": 265,
+    "failed_source": "784f4214e130858c2ca0157e371b949fd33fee17",
+    "failed_job_id": 145554274122,
+    "all_five_preliminary_jobs": "passed",
+    "Apple_source_checks": "passed, including weak storage correction and full clipboard/named-link checks",
+    "diagnostics": [
+      "ChatController.swift:1998:13 type-check timeout at unmodified upstream openPeer callback inside the same huge interaction initializer"
+    ],
+    "full_job_log_bytes": 3765047,
+    "full_job_log_sha256": "49ab56cc5cac16955575a83f2edc53da4637cdf001a05e8df3df7e03eee14fe1",
+    "native_files_changed_from_265": 1,
+    "previous_native_tree": "d7f72fc7f164bba0466ae3ff9064466e052e44c2",
+    "native_tree": "ae7b8995d483f0e45688752752476f82c6135c52",
+    "patch_sha256": "4a9df5dc45231533f64a844fbfa22b5374a1a4f8a0d96ae1cf7bd1e11d02bbed",
+    "inputs": {
+      "submodules/TelegramUI/Sources/ChatController.swift": "0453214431312d9cc3c9595bea00e1cc17fd7aaf4213fed349c414f18cbc695f"
+    },
+    "outputs": {
+      "submodules/TelegramUI/Sources/ChatController.swift": "17c13dde508d2316307f571f6f38e7895eb52b3b456fc3479d56eade8990d138"
+    },
+    "argument_count": 134,
+    "callback_count": 130,
+    "transformation": "All provided expressions into exact typed local bindings; original order, bodies, captures and labels preserved; constructor uses bindings only; whole-file reconstruction",
+    "actual_types": "Real public initializer; outer escaping removed including no-space spelling; nested escaping retained; five nested scopes qualified; original signature defaults retained",
+    "import_contract": "All signature type imports present; real declarations of implementation-only AnimationCache and MultiAnimationRenderer contain no parameter types",
+    "old_44_SHA_and_previous_stages": "unchanged",
+    "reverse_to_11": "interaction -> clipboard -> selection -> SDK-chat -> main restoration, each input checked",
+    "previous_layer_checks": "Exact selection boundary reconstructed privately before original whole-file/body check; existing reset/capture checks retained; fresh-index check requires no previous tree",
+    "guard_checks": {
+      "repeat_apply_passes": 2,
+      "refusals_before_source_writes": [
+        {
+          "kind": "input",
+          "error": "Invalid interaction argument typing checkpoint"
+        },
+        {
+          "kind": "output",
+          "error": "Interaction argument output changed: submodules/TelegramUI/Sources/ChatController.swift"
+        },
+        {
+          "kind": "patch",
+          "error": "Invalid interaction argument typing checkpoint"
+        }
+      ],
+      "native_tree": "ae7b8995d483f0e45688752752476f82c6135c52",
+      "source_unchanged": true
+    },
+    "source_checks": "passed",
+    "full_UIKit_SDK": "pending",
+    "device": "device_pending",
+    "public_release": "separate owner decision required",
+    "boundary": "Complete actual initializer signature and generated call typechecked against bounded nominal UIKit/domain IO; actual peer callback/enum/callee signature executed against bounded adapters; all actual expressions parsed and preserved. Whole production UIKit bodies, Apple solver timeout and device acceptance remain separate checks.",
+    "signature_and_evaluation_contract": "passed in debug/optimized; actual 134-label initializer declaration and direct/separated calls with 130 distinct callback positions",
+    "peer_checks_per_mode": 50,
+    "semantic_negative_variants": 4,
+    "semantic_negative_runs": 8,
+    "parser_unit_tests": 8,
+    "tooling_tests": 111,
+    "swift_parse_files": 45,
+    "swift_parser": {
+      "swift_parser_declarations_in_order": 134,
+      "syntax_only": true
+    },
+    "lifetime_probe": "Object weak storage; no local weak variables; non-inlined closure factory and explicit callback lifetime prevent optimizer from eliminating the ownership observation",
+    "upstream": "CURRENT",
+    "localization_checks_per_mode": 55762,
+    "foundation_checks": [
+      "members",
+      "native-strings",
+      "localization",
+      "cold",
+      "workflow",
+      "postbox",
+      "tooling"
+    ],
+    "production_source_suites": [
+      "messages",
+      "sdk_compatibility",
+      "interface",
+      "media",
+      "editors",
+      "camera",
+      "profile_expansion",
+      "archive"
+    ],
+    "sdk_timeout_reproduced_on_linux": false,
+    "checks_report": {
+      "production_source_suites": 8,
+      "foundation_suites": 7,
+      "swift_parse_files": 45,
+      "tooling_tests": 111,
+      "localization_checks_per_mode": 55762,
+      "custom_member_audit_files": 8552,
+      "archive_checks_per_mode": 495,
+      "reply_checks_per_mode": 64,
+      "reply_negative_runs": 10,
+      "profile_native_samples_per_mode": 6132
+    }
   }
 }

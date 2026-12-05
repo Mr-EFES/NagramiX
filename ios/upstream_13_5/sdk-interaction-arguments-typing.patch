@@ -1,0 +1,1349 @@
+--- a/submodules/TelegramUI/Sources/ChatController.swift
++++ b/submodules/TelegramUI/Sources/ChatController.swift
+@@ -980,9 +980,9 @@
+             
+             return true
+         }
+         
+-        let controllerInteraction: ChatControllerInteraction = ChatControllerInteraction(openMessage: { [weak self] message, params in
++        let nagramiXInteractionOpenMessage: (EngineRawMessage, OpenMessageParams) -> Bool = { [weak self] message, params in
+             guard let self, self.isNodeLoaded, let message = self.chatDisplayNode.historyNode.messageInCurrentHistoryView(message.id)?._asMessage() else {
+                 return false
+             }
+             if let request = walletTonConnectRequestRoute(message: EngineMessage(message), accountPeerId: self.context.account.peerId) {
+@@ -1980,9 +1980,10 @@
+             if !opened {
+                 begun?.drop()
+             }
+             return opened
+-        }, openPeer: { [weak self] peer, navigation, fromMessage, source in
++        }
++        let nagramiXInteractionOpenPeer: (EnginePeer, ChatControllerInteractionNavigateToPeer, MessageReference?, ChatControllerInteraction.OpenPeerSource) -> Void = { [weak self] peer, navigation, fromMessage, source in
+             var expandAvatar = false
+             if case let .groupParticipant(storyStats, avatarHeaderNode) = source {
+                 if let storyStats, storyStats.totalCount != 0, let avatarHeaderNode = avatarHeaderNode as? ChatMessageAvatarHeaderNodeImpl {
+                     self?.openStories(peerId: peer.id, avatarHeaderNode: avatarHeaderNode, avatarNode: nil)
+@@ -1995,22 +1996,26 @@
+             if case .reaction = source {
+                 fromReactionMessageId = fromMessage?.id
+             }
+             self?.openPeer(peer: peer, navigation: navigation, fromMessage: fromMessage, fromReactionMessageId: fromReactionMessageId, expandAvatar: expandAvatar)
+-        }, openPeerMention: { [weak self] name, progress in
++        }
++        let nagramiXInteractionOpenPeerMention: (String, Promise<Bool>?) -> Void = { [weak self] name, progress in
+             self?.openPeerMention(name, progress: progress)
+-        }, openMessageContextMenu: { [weak self] message, selectAll, node, frame, anyRecognizer, location in
++        }
++        let nagramiXInteractionOpenMessageContextMenu: (EngineRawMessage, Bool, ASDisplayNode, CGRect, UIGestureRecognizer?, CGPoint?) -> Void = { [weak self] message, selectAll, node, frame, anyRecognizer, location in
+             guard let self, self.isNodeLoaded else {
+                 return
+             }
+             self.openMessageContextMenu(message: EngineMessage(message), selectAll: selectAll, node: node, frame: frame, anyRecognizer: anyRecognizer, location: location)
+-        }, openMessageReactionContextMenu: { [weak self] message, sourceView, gesture, value in
++        }
++        let nagramiXInteractionOpenMessageReactionContextMenu: (EngineRawMessage, ContextExtractedContentContainingView, ContextGesture?, MessageReaction.Reaction) -> Void = { [weak self] message, sourceView, gesture, value in
+             guard let self else {
+                 return
+             }
+             
+             self.openMessageReactionContextMenu(message: EngineMessage(message), sourceView: sourceView, gesture: gesture, value: value)
+-        }, updateMessageReaction: { [weak self] initialMessage, reaction, force, sourceView in
++        }
++        let nagramiXInteractionUpdateMessageReaction: (EngineRawMessage, ChatControllerInteractionReaction, Bool, ContextExtractedContentContainingView?) -> Void = { [weak self] initialMessage, reaction, force, sourceView in
+             guard let strongSelf = self else {
+                 return
+             }
+             guard !strongSelf.presentAccountFrozenInfoIfNeeded() else {
+@@ -2492,9 +2497,10 @@
+                         let _ = updateMessageReactionsInteractively(account: strongSelf.context.account, messageIds: [message.id], reactions: mappedUpdatedReactions, isLarge: false, storeAsRecentlyUsed: false).startStandalone()
+                     }
+                 }
+             })
+-        }, activateMessagePinch: { [weak self] sourceNode in
++        }
++        let nagramiXInteractionActivateMessagePinch: (PinchSourceContainerNode) -> Void = { [weak self] sourceNode in
+             guard let strongSelf = self else {
+                 return
+             }
+ 
+@@ -2519,25 +2525,31 @@
+             nagramiXSetLayerDisableScreenshots(pinchController.displayNode.layer, isSecret, allowsBypass: strongSelf.chatLocation.peerId?.isVerificationCodes != true)
+             strongSelf.currentPinchController = pinchController
+             strongSelf.currentPinchSourceItemNode = sourceItemNode
+             strongSelf.window?.presentInGlobalOverlay(pinchController)
+-        }, openMessageContextActions: { message, node, rect, gesture in
++        }
++        let nagramiXInteractionOpenMessageContextActions: (EngineRawMessage, ASDisplayNode, CGRect, ContextGesture?) -> Void = { message, node, rect, gesture in
+             gesture?.cancel()
+-        }, navigateToMessage: { [weak self] fromId, id, params in
++        }
++        let nagramiXInteractionNavigateToMessage: (EngineMessage.Id, EngineMessage.Id, NavigateToMessageParams) -> Void = { [weak self] fromId, id, params in
+             guard let self else {
+                 return
+             }
+             self.navigateToMessage(fromId: fromId, id: id, params: params)
+-        }, navigateToMessageStandalone: { [weak self] id in
++        }
++        let nagramiXInteractionNavigateToMessageStandalone: (EngineMessage.Id) -> Void = { [weak self] id in
+             self?.navigateToMessage(from: nil, to: .id(id, NavigateToMessageParams(timestamp: nil, quote: nil)), forceInCurrentChat: false)
+-        }, navigateToThreadMessage: { [weak self] peerId, threadId, messageId in
++        }
++        let nagramiXInteractionNavigateToThreadMessage: (EnginePeer.Id, Int64, EngineMessage.Id?) -> Void = { [weak self] peerId, threadId, messageId in
+             if let context = self?.context, let navigationController = self?.effectiveNavigationController {
+                 let _ = context.sharedContext.navigateToForumThread(context: context, peerId: peerId, threadId: threadId, messageId: messageId, navigationController: navigationController, activateInput: nil, scrollToEndIfExists: false, keepStack: .always, animated: true).startStandalone()
+             }
+-        }, tapMessage: nil,
+-        clickThroughMessage: { [weak self] view, location in
++        }
++        let nagramiXInteractionTapMessage: ((EngineRawMessage) -> Void)? = nil
++        let nagramiXInteractionClickThroughMessage: (UIView?, CGPoint?) -> Void = { [weak self] view, location in
+             self?.chatDisplayNode.dismissInput(view: view, location: location)
+-        }, toggleMessagesSelection: { [weak self] ids, value in
++        }
++        let nagramiXInteractionToggleMessagesSelection: ([EngineMessage.Id], Bool) -> Void = { [weak self] ids, value in
+             guard let strongSelf = self, strongSelf.isNodeLoaded else {
+                 return
+             }
+             
+@@ -2557,9 +2569,10 @@
+                 DispatchQueue.main.asyncAfter(deadline: DispatchTime.now() + 0.1, execute: {
+                     UIAccessibility.post(notification: UIAccessibility.Notification.announcement, argument: text as NSString)
+                 })
+             }
+-        }, sendCurrentMessage: { [weak self] silentPosting, messageEffect in
++        }
++        let nagramiXInteractionSendCurrentMessage: (Bool, ChatSendMessageEffect?) -> Void = { [weak self] silentPosting, messageEffect in
+             if let self {
+                 if let _ = self.presentationInterfaceState.interfaceState.mediaDraftState {
+                     self.sendMediaRecording(silentPosting: silentPosting, messageEffect: messageEffect)
+                 } else {
+@@ -2574,9 +2587,10 @@
+                         })
+                     })
+                 }
+             }
+-        }, sendMessage: { [weak self] text, sourceMessageId in
++        }
++        let nagramiXInteractionSendMessage: (String, EngineMessage.Id?) -> Void = { [weak self] text, sourceMessageId in
+             guard let strongSelf = self, canSendMessagesToChat(strongSelf.presentationInterfaceState) else {
+                 return
+             }
+             
+@@ -2612,9 +2626,10 @@
+                 strongSelf.sendMessages([.message(text: "", attributes: [], inlineStickers: [:], mediaReference: AnyMediaReference.standalone(media: TelegramMediaDice(emoji: text)), threadId: strongSelf.chatLocation.threadId, replyToMessageId: replyMessageSubject, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])])
+             } else {
+                 strongSelf.sendMessages([.message(text: text, attributes: attributes, inlineStickers: [:], mediaReference: nil, threadId: strongSelf.chatLocation.threadId, replyToMessageId: replyMessageSubject, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])])
+             }
+-        }, sendSticker: { [weak self] fileReference, silentPosting, schedule, query, clearInput, sourceView, sourceRect, sourceLayer, bubbleUpEmojiOrStickersets in
++        }
++        let nagramiXInteractionSendSticker: (FileMediaReference, Bool, Bool, String?, Bool, UIView?, CGRect?, CALayer?, [EngineItemCollectionId]) -> Bool = { [weak self] fileReference, silentPosting, schedule, query, clearInput, sourceView, sourceRect, sourceLayer, bubbleUpEmojiOrStickersets in
+             guard let strongSelf = self else {
+                 return false
+             }
+             
+@@ -2852,9 +2867,10 @@
+                     }
+                 }
+             })
+             return true
+-        }, sendEmoji: { [weak self] text, attribute, immediately in
++        }
++        let nagramiXInteractionSendEmoji: (String, ChatTextInputTextCustomEmojiAttribute, Bool) -> Void = { [weak self] text, attribute, immediately in
+             if let strongSelf = self {
+                 if immediately {
+                     if let file = attribute.file {
+                         var bubbleUpEmojiOrStickersets: [ItemCollectionId] = []
+@@ -2890,9 +2906,10 @@
+                         }
+                     })
+                 }
+             }
+-        }, sendGif: { [weak self] fileReference, sourceView, sourceRect, silentPosting, schedule in
++        }
++        let nagramiXInteractionSendGif: (FileMediaReference, UIView, CGRect, Bool, Bool) -> Bool = { [weak self] fileReference, sourceView, sourceRect, silentPosting, schedule in
+             if let strongSelf = self {
+                 if let _ = strongSelf.presentationInterfaceState.slowmodeState, strongSelf.presentationInterfaceState.subject != .scheduledMessages {
+                     strongSelf.interfaceInteraction?.displaySlowmodeTooltip(sourceView, sourceRect)
+                     return false
+@@ -2941,9 +2958,10 @@
+                     }
+                 })
+             }
+             return true
+-        }, sendBotContextResultAsGif: { [weak self] collection, result, sourceView, sourceRect, silentPosting, resetTextInputState in
++        }
++        let nagramiXInteractionSendBotContextResultAsGif: (ChatContextResultCollection, ChatContextResult, UIView, CGRect, Bool, Bool) -> Bool = { [weak self] collection, result, sourceView, sourceRect, silentPosting, resetTextInputState in
+             guard let strongSelf = self else {
+                 return false
+             }
+             if case .pinnedMessages = strongSelf.presentationInterfaceState.subject {
+@@ -2963,14 +2981,16 @@
+             
+             strongSelf.enqueueChatContextResult(collection, result, hideVia: true, closeMediaInput: true, silentPosting: silentPosting, resetTextInputState: resetTextInputState)
+             
+             return true
+-        }, editGif: { [weak self] file, addCaption in
++        }
++        let nagramiXInteractionEditGif: (FileMediaReference, Bool) -> Void = { [weak self] file, addCaption in
+             guard let self else {
+                 return
+             }
+             self.openGifEditing(file: file, addCaption: addCaption)
+-        }, requestMessageActionCallback: { [weak self] message, data, isGame, requiresPassword, progress in
++        }
++        let nagramiXInteractionRequestMessageActionCallback: (EngineRawMessage, EngineMemoryBuffer?, Bool, Bool, Promise<Bool>?) -> Void = { [weak self] message, data, isGame, requiresPassword, progress in
+             guard let strongSelf = self else {
+                 return
+             }
+             
+@@ -3420,9 +3440,10 @@
+                         proceedWithResult(result)
+                     }))
+                 }
+             })
+-        }, requestMessageActionUrlAuth: { [weak self] defaultUrl, subject in
++        }
++        let nagramiXInteractionRequestMessageActionUrlAuth: (String, MessageActionUrlSubject) -> Void = { [weak self] defaultUrl, subject in
+             if let strongSelf = self {
+                 guard strongSelf.presentationInterfaceState.subject != .scheduledMessages else {
+                     strongSelf.present(textAlertController(context: strongSelf.context, updatedPresentationData: strongSelf.updatedPresentationData, title: nil, text: strongSelf.presentationData.strings.ScheduledMessages_BotActionUnavailable, actions: [TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Common_OK, action: {})]), in: .window(.root))
+                     return
+@@ -3549,9 +3570,10 @@
+                         }
+                     }
+                 }))
+             }
+-        }, activateSwitchInline: { [weak self] peerId, inputString, peerTypes in
++        }
++        let nagramiXInteractionActivateSwitchInline: (EnginePeer.Id?, String, ReplyMarkupButtonAction.PeerTypes?) -> Void = { [weak self] peerId, inputString, peerTypes in
+             guard let strongSelf = self else {
+                 return
+             }
+             guard strongSelf.presentationInterfaceState.subject != .scheduledMessages else {
+@@ -3598,9 +3620,10 @@
+                 } else {
+                     strongSelf.openPeer(peer: nil, navigation: .chat(textInputState: ChatTextInputState(inputText: NSAttributedString(string: inputString)), subject: nil, peekData: nil), fromMessage: nil, peerTypes: peerTypes)
+                 }
+             }
+-        }, openUrl: { [weak self] urlData in
++        }
++        let nagramiXInteractionOpenUrl: (ChatControllerInteraction.OpenUrl) -> Void = { [weak self] urlData in
+             guard let strongSelf = self else {
+                 return
+             }
+             let url = urlData.url
+@@ -3629,9 +3652,10 @@
+                 if !urlData.forceConcealed { confirmed?(); performOpenURL(message, url, progress) } // a link that must be confirmed (a widget's) gets no preview fetched here
+             } else {
+                 strongSelf.openUrl(url, concealed: concealed, forceConcealed: urlData.forceConcealed, forceExternal: forceExternal, skipConcealedAlert: skipConcealedAlert, message: message, allowInlineWebpageResolution: urlData.allowInlineWebpageResolution, progress: progress, fullUrl: urlData.fullUrl, alertDisplayUpdated: urlData.alertDisplayUpdated, confirmed: confirmed)
+             }
+-        }, openExternalInstantPage: { [weak self] instantPage in
++        }
++        let nagramiXInteractionOpenExternalInstantPage: (ChatControllerInteraction.OpenInstantPage) -> Void = { [weak self] instantPage in
+             guard let self else {
+                 return
+             }
+             let _ = (webpagePreviewWithProgress(account: self.context.account, urls: [instantPage.url], webpageId: instantPage.webpageId)
+@@ -3689,9 +3713,10 @@
+                         instantPage.progress?.set(.single(true))
+                     }
+                 }
+             })
+-        }, shareCurrentLocation: { [weak self] sourceMessageId in
++        }
++        let nagramiXInteractionShareCurrentLocation: (EngineMessage.Id?) -> Void = { [weak self] sourceMessageId in
+             if let strongSelf = self {
+                 if case .pinnedMessages = strongSelf.presentationInterfaceState.subject {
+                     return
+                 }
+@@ -3716,9 +3741,10 @@
+                         })
+                     }
+                 })]), in: .window(.root))
+             }
+-        }, shareAccountContact: { [weak self] sourceMessageId in
++        }
++        let nagramiXInteractionShareAccountContact: (EngineMessage.Id?) -> Void = { [weak self] sourceMessageId in
+             if let strongSelf = self {
+                 if case .pinnedMessages = strongSelf.presentationInterfaceState.subject {
+                     return
+                 }
+@@ -3747,9 +3773,10 @@
+                         })
+                     }
+                 })]), in: .window(.root))
+             }
+-        }, sendBotCommand: { [weak self] messageId, command in
++        }
++        let nagramiXInteractionSendBotCommand: (EngineMessage.Id?, String) -> Void = { [weak self] messageId, command in
+             if let strongSelf = self, canSendMessagesToChat(strongSelf.presentationInterfaceState) {
+                 if let messageId, Namespaces.Message.allEphemeral.contains(messageId.namespace) {
+                     return
+                 }
+@@ -3794,9 +3821,10 @@
+                     replyToMessageId = EngineMessageReplySubject(messageId: messageId, quote: nil, innerSubject: nil)
+                 }
+                 strongSelf.sendMessages([.message(text: command, attributes: attributes, inlineStickers: [:], mediaReference: nil, threadId: strongSelf.chatLocation.threadId, replyToMessageId: replyToMessageId, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])])
+             }
+-        }, openInstantPage: { [weak self] message, associatedData in
++        }
++        let nagramiXInteractionOpenInstantPage: (EngineRawMessage, ChatMessageItemAssociatedData?) -> Void = { [weak self] message, associatedData in
+             if let strongSelf = self, strongSelf.isNodeLoaded, let navigationController = strongSelf.effectiveNavigationController, let message = strongSelf.chatDisplayNode.historyNode.messageInCurrentHistoryView(message.id) {
+                 strongSelf.chatDisplayNode.historyNode.beginFeedVisitAction(.openInstantView, messageId: message.id)
+                 let _ = strongSelf.presentVoiceMessageDiscardAlert(action: {
+                     strongSelf.chatDisplayNode.dismissInput()
+@@ -3807,18 +3835,20 @@
+                         strongSelf.chatDisplayNode.dismissAsOverlay()
+                     }
+                 })
+             }
+-        }, openWallpaper: { [weak self] message in
++        }
++        let nagramiXInteractionOpenWallpaper: (EngineRawMessage) -> Void = { [weak self] message in
+             if let strongSelf = self, strongSelf.isNodeLoaded, let message = strongSelf.chatDisplayNode.historyNode.messageInCurrentHistoryView(message.id) {
+                 let _ = strongSelf.presentVoiceMessageDiscardAlert(action: {
+                     strongSelf.chatDisplayNode.dismissInput()
+                     strongSelf.context.sharedContext.openChatWallpaper(context: strongSelf.context, message: message, present: { [weak self] c, a in
+                         self?.push(c)
+                     })
+                 })
+             }
+-        }, openTheme: { [weak self] message in
++        }
++        let nagramiXInteractionOpenTheme: (EngineRawMessage) -> Void = { [weak self] message in
+             if let strongSelf = self, strongSelf.isNodeLoaded, let message = strongSelf.chatDisplayNode.historyNode.messageInCurrentHistoryView(message.id) {
+                 let _ = strongSelf.presentVoiceMessageDiscardAlert(action: {
+                     strongSelf.chatDisplayNode.dismissInput()
+                     openChatTheme(context: strongSelf.context, message: message, pushController: { [weak self] c in
+@@ -3827,14 +3857,16 @@
+                         self?.present(c, in: .window(.root), with: a, blockInteraction: true)
+                     })
+                 })
+             }
+-        }, openHashtag: { [weak self] peerName, hashtag in
++        }
++        let nagramiXInteractionOpenHashtag: (String?, String) -> Void = { [weak self] peerName, hashtag in
+             guard let strongSelf = self else {
+                 return
+             }
+             strongSelf.openHashtag(hashtag, peerName: peerName)
+-        }, updateInputState: { [weak self] f in
++        }
++        let nagramiXInteractionUpdateInputState: ((ChatTextInputState) -> ChatTextInputState) -> Void = { [weak self] f in
+             if let strongSelf = self {
+                 strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: true, {
+                     return $0.updatedInterfaceState {
+                         let updatedState: ChatTextInputState
+@@ -3846,33 +3878,42 @@
+                         return $0.withUpdatedEffectiveInputState(updatedState)
+                     }
+                 })
+             }
+-        }, updateInputMode: { [weak self] f in
++        }
++        let nagramiXInteractionUpdateInputMode: ((ChatInputMode) -> ChatInputMode) -> Void = { [weak self] f in
+             self?.updateChatPresentationInterfaceState(animated: true, interactive: true, {
+                 return $0.updatedInputMode(f)
+             })
+-        }, updatePresentationState: { [weak self] f in
++        }
++        let nagramiXInteractionUpdatePresentationState: ((ChatPresentationInterfaceState) -> ChatPresentationInterfaceState) -> Void = { [weak self] f in
+             self?.updateChatPresentationInterfaceState(animated: true, interactive: true, f)
+-        }, openMessageShareMenu: { [weak self] id in
++        }
++        let nagramiXInteractionOpenMessageShareMenu: (EngineMessage.Id) -> Void = { [weak self] id in
+             guard let self else {
+                 return
+             }
+             self.openMessageShareMenu(id: id)
+-        }, presentController: { [weak self] controller, arguments in
++        }
++        let nagramiXInteractionPresentController: (ViewController, Any?) -> Void = { [weak self] controller, arguments in
+             self?.present(controller, in: .window(.root), with: arguments)
+-        }, presentControllerInCurrent: { [weak self] controller, arguments in
++        }
++        let nagramiXInteractionPresentControllerInCurrent: (ViewController, Any?) -> Void = { [weak self] controller, arguments in
+             if controller is UndoOverlayController {
+                 self?.dismissAllTooltips()
+             }
+             self?.present(controller, in: .current, with: arguments)
+-        }, navigationController: { [weak self] in
++        }
++        let nagramiXInteractionNavigationController: () -> NavigationController? = { [weak self] in
+             return self?.navigationController as? NavigationController
+-        }, chatControllerNode: { [weak self] in
++        }
++        let nagramiXInteractionChatControllerNode: () -> ASDisplayNode? = { [weak self] in
+             return self?.chatDisplayNode
+-        }, presentGlobalOverlayController: { [weak self] controller, arguments in
++        }
++        let nagramiXInteractionPresentGlobalOverlayController: (ViewController, Any?) -> Void = { [weak self] controller, arguments in
+             self?.presentInGlobalOverlay(controller, with: arguments)
+-        }, callPeer: { [weak self] peerId, isVideo in
++        }
++        let nagramiXInteractionCallPeer: (EnginePeer.Id, Bool) -> Void = { [weak self] peerId, isVideo in
+             if let strongSelf = self {
+                 let _ = strongSelf.presentVoiceMessageDiscardAlert(action: {
+                     strongSelf.commitPurposefulAction()
+                     
+@@ -3898,29 +3939,34 @@
+                         context.requestCall(peerId: peer.id, isVideo: isVideo, completion: {})
+                     })
+                 })
+             }
+-        }, openConferenceCall: { [weak self] message in
++        }
++        let nagramiXInteractionOpenConferenceCall: (EngineRawMessage) -> Void = { [weak self] message in
+             guard let self else {
+                 return
+             }
+             self.joinConferenceCall(message: EngineMessage(message))
+-        }, longTap: { [weak self] action, params in
++        }
++        let nagramiXInteractionLongTap: (ChatControllerInteractionLongTapAction, ChatControllerInteraction.LongTapParams?) -> Void = { [weak self] action, params in
+             guard let self else {
+                 return
+             }
+             self.openLinkLongTap(action, params: params)
+-        }, todoItemLongTap: { [weak self] todoItemId, params in
++        }
++        let nagramiXInteractionTodoItemLongTap: (Int32, ChatControllerInteraction.LongTapParams?) -> Void = { [weak self] todoItemId, params in
+             guard let self, let params else {
+                 return
+             }
+             self.openTodoItemContextMenu(todoItemId: todoItemId, params: params)
+-        }, pollOptionLongTap: { [weak self] optionId, params in
++        }
++        let nagramiXInteractionPollOptionLongTap: (Data, ChatControllerInteraction.LongTapParams?) -> Void = { [weak self] optionId, params in
+             guard let self, let params else {
+                 return
+             }
+             self.openPollOptionContextMenu(optionId: optionId, params: params)
+-        }, openCheckoutOrReceipt: { [weak self] messageId, params in
++        }
++        let nagramiXInteractionOpenCheckoutOrReceipt: (EngineMessage.Id, OpenMessageParams?) -> Void = { [weak self] messageId, params in
+             guard let strongSelf = self else {
+                 return
+             }
+             strongSelf.commitPurposefulAction()
+@@ -4048,12 +4094,15 @@
+                         }
+                     }
+                 }
+             })
+-        }, openSearch: {
+-        }, setupReply: { [weak self] messageId in
++        }
++        let nagramiXInteractionOpenSearch: () -> Void = {
++        }
++        let nagramiXInteractionSetupReply: (EngineMessage.Id) -> Void = { [weak self] messageId in
+             self?.interfaceInteraction?.setupReplyMessage(messageId, nil, { _, f in f() })
+-        }, canSetupReply: { [weak self] message in
++        }
++        let nagramiXInteractionCanSetupReply: (EngineRawMessage) -> ChatControllerInteractionSwipeAction = { [weak self] message in
+             if Namespaces.Message.allEphemeral.contains(message.id.namespace) {
+                 if !message.flags.contains(.Incoming) {
+                     return .none
+                 }
+@@ -4103,14 +4152,16 @@
+                 } else if let channel = message.peers[message.id.peerId] as? TelegramChannel, case .broadcast = channel.info {
+                 }
+             }
+             return .none
+-        }, canSendMessages: { [weak self] in
++        }
++        let nagramiXInteractionCanSendMessages: () -> Bool = { [weak self] in
+             guard let self else {
+                 return false
+             }
+             return canSendMessagesToChat(self.presentationInterfaceState)
+-        }, navigateToFirstDateMessage: { [weak self] timestamp, alreadyThere in
++        }
++        let nagramiXInteractionNavigateToFirstDateMessage: (Int32, Bool) ->Void = { [weak self] timestamp, alreadyThere in
+             guard let strongSelf = self else {
+                 return
+             }
+             switch strongSelf.chatLocation {
+@@ -4125,9 +4176,10 @@
+                 strongSelf.navigateToMessage(from: nil, to: .index(MessageIndex(id: MessageId(peerId: peerId, namespace: 0, id: 0), timestamp: timestamp - Int32(NSTimeZone.local.secondsFromGMT()))), scrollPosition: .bottom(0.0), rememberInStack: false, forceInCurrentChat: true, animated: true, completion: nil)
+             case .customChatContents:
+                 break
+             }
+-        }, requestRedeliveryOfFailedMessages: { [weak self] id in
++        }
++        let nagramiXInteractionRequestRedeliveryOfFailedMessages: (EngineMessage.Id) -> Void = { [weak self] id in
+             guard let strongSelf = self else {
+                 return
+             }
+             if id.namespace == Namespaces.Message.EphemeralLocal || id.namespace == Namespaces.Message.WelcomeMessageLocal {
+@@ -4310,9 +4362,10 @@
+                     })
+                     strongSelf.window?.presentInGlobalOverlay(controller)
+                 })
+             }
+-        }, addContact: { [weak self] phoneNumber in
++        }
++        let nagramiXInteractionAddContact: (String) -> Void = { [weak self] phoneNumber in
+             if let strongSelf = self {
+                 let _ = strongSelf.presentVoiceMessageDiscardAlert(action: {
+                     strongSelf.context.sharedContext.openAddContact(context: strongSelf.context, peer: nil, firstName: "", lastName: "", phoneNumber: phoneNumber, label: defaultContactLabel, present: { [weak self] controller, arguments in
+                         self?.present(controller, in: .window(.root), with: arguments)
+@@ -4322,9 +4375,10 @@
+                         }
+                     }, completed: {})
+                 })
+             }
+-        }, rateCall: { [weak self] message, callId, isVideo in
++        }
++        let nagramiXInteractionRateCall: (EngineRawMessage, CallId, Bool) -> Void = { [weak self] message, callId, isVideo in
+             if let strongSelf = self {
+                 let controller = callRatingController(sharedContext: strongSelf.context.sharedContext, account: strongSelf.context.account, callId: callId, userInitiated: true, isVideo: isVideo, present: { [weak self] c, a in
+                     if let strongSelf = self {
+                         strongSelf.present(c, in: .window(.root), with: a)
+@@ -4336,9 +4390,10 @@
+                 })
+                 strongSelf.chatDisplayNode.dismissInput()
+                 strongSelf.present(controller, in: .window(.root))
+             }
+-        }, requestSelectMessagePollOptions: { [weak self] id, opaqueIdentifiers in
++        }
++        let nagramiXInteractionRequestSelectMessagePollOptions: (EngineMessage.Id, [Data]) -> Void = { [weak self] id, opaqueIdentifiers in
+             guard let strongSelf = self, let controllerInteraction = strongSelf.controllerInteraction else {
+                 return
+             }
+             
+@@ -4469,9 +4524,10 @@
+                         })
+                     }
+                 }), forKey: id)
+             }
+-        }, requestAddMessagePollOption: { [weak self] id, text, entities, opaqueIdentifier, mediaReference in
++        }
++        let nagramiXInteractionRequestAddMessagePollOption: (EngineMessage.Id, String, [MessageTextEntity], Data, AnyMediaReference?) -> Void = { [weak self] id, text, entities, opaqueIdentifier, mediaReference in
+             guard let strongSelf = self, let controllerInteraction = strongSelf.controllerInteraction else {
+                 return
+             }
+ 
+@@ -4514,9 +4570,10 @@
+                         })
+                     }
+                 }), forKey: id)
+             }
+-        }, requestOpenMessagePollResults: { [weak self] messageId, pollId in
++        }
++        let nagramiXInteractionRequestOpenMessagePollResults: (EngineMessage.Id, EngineMedia.Id) -> Void = { [weak self] messageId, pollId in
+             guard let strongSelf = self, pollId.namespace == Namespaces.Media.CloudPoll else {
+                 return
+             }
+             let _ = strongSelf.presentVoiceMessageDiscardAlert(action: {
+@@ -4532,13 +4589,15 @@
+                         }
+                     }
+                 })
+             }, delay: true)
+-        }, openAppStorePage: { [weak self] in
++        }
++        let nagramiXInteractionOpenAppStorePage: () -> Void = { [weak self] in
+             if let strongSelf = self {
+                 strongSelf.context.sharedContext.applicationBindings.openAppStorePage()
+             }
+-        }, displayMessageTooltip: { [weak self] messageId, text, isFactCheck, node, nodeRect in
++        }
++        let nagramiXInteractionDisplayMessageTooltip: (EngineMessage.Id, String, Bool, ASDisplayNode?, CGRect?) -> Void = { [weak self] messageId, text, isFactCheck, node, nodeRect in
+             if let strongSelf = self {
+                 if let node = node {
+                     strongSelf.messageTooltipController?.dismiss()
+                     
+@@ -4579,9 +4638,10 @@
+                         return nil
+                     }))
+                 }
+             }
+-        }, seekToTimecode: { [weak self] message, timestamp, forceOpen in
++        }
++        let nagramiXInteractionSeekToTimecode: (EngineRawMessage, Double, Bool) -> Void = { [weak self] message, timestamp, forceOpen in
+             if let strongSelf = self {
+                 var found = false
+                 if !forceOpen {
+                     strongSelf.chatDisplayNode.historyNode.forEachVisibleItemNode { itemNode in
+@@ -4606,9 +4666,10 @@
+                         strongSelf.navigateToMessage(messageLocation: .id(messageId, NavigateToMessageParams(timestamp: Double(timestamp), quote: nil)), animated: true, forceInCurrentChat: true)
+                     }
+                 }
+             }
+-        }, scheduleCurrentMessage: { [weak self] params in
++        }
++        let nagramiXInteractionScheduleCurrentMessage: (ChatSendMessageActionSheetController.SendParameters?) -> Void = { [weak self] params in
+             guard let self else {
+                 return
+             }
+             guard !self.presentAccountFrozenInfoIfNeeded(delay: true) else {
+@@ -4636,9 +4697,10 @@
+                         }
+                     }
+                 }
+             })
+-        }, sendScheduledMessagesNow: { [weak self] messageIds in
++        }
++        let nagramiXInteractionSendScheduledMessagesNow: ([EngineMessage.Id]) -> Void = { [weak self] messageIds in
+             guard let self else {
+                 return
+             }
+             guard !self.presentAccountFrozenInfoIfNeeded(delay: true) else {
+@@ -4652,9 +4714,10 @@
+                 return
+             } else {
+                 let _ = self.context.engine.messages.sendScheduledMessageNowInteractively(messageId: messageIds.first!).startStandalone()
+             }
+-        }, editScheduledMessagesTime: { [weak self] messageIds in
++        }
++        let nagramiXInteractionEditScheduledMessagesTime: ([EngineMessage.Id]) -> Void = { [weak self] messageIds in
+             if let strongSelf = self, let messageId = messageIds.first {
+                 let _ = strongSelf.presentVoiceMessageDiscardAlert(action: {
+                     let _ = (strongSelf.context.engine.data.get(TelegramEngine.EngineData.Item.Messages.Message(id: messageId))
+                     |> deliverOnMainQueue).startStandalone(next: { [weak self] message in
+@@ -4679,11 +4742,13 @@
+                         })
+                     })
+                 }, delay: true)
+             }
+-        }, performTextSelectionAction: { [weak self] message, canCopy, text, entities, action in
++        }
++        let nagramiXInteractionPerformTextSelectionAction: (EngineRawMessage?, Bool, NSAttributedString, [MessageTextEntity]?, TextSelectionAction) -> Void = { [weak self] message, canCopy, text, entities, action in
+             self?.nagramiXPerformTextSelectionAction(message: message, canCopy: canCopy, text: text, entities: entities, action: action)
+-        }, displayImportedMessageTooltip: { [weak self] _ in
++        }
++        let nagramiXInteractionDisplayImportedMessageTooltip: (ASDisplayNode) -> Void = { [weak self] _ in
+             guard let strongSelf = self else {
+                 return
+             }
+             if let _ = strongSelf.currentImportMessageTooltip {
+@@ -4691,13 +4756,15 @@
+                 let controller = UndoOverlayController(presentationData: strongSelf.presentationData, content: .importedMessage(text: strongSelf.presentationData.strings.Conversation_ImportedMessageHint), elevatedLayout: false, action: { _ in return false })
+                 strongSelf.currentImportMessageTooltip = controller
+                 strongSelf.present(controller, in: .current)
+             }
+-        }, displaySwipeToReplyHint: {  [weak self] in
++        }
++        let nagramiXInteractionDisplaySwipeToReplyHint: () -> Void = {  [weak self] in
+             if let strongSelf = self, let validLayout = strongSelf.validLayout, min(validLayout.size.width, validLayout.size.height) > 320.0 {
+                 strongSelf.present(UndoOverlayController(presentationData: strongSelf.presentationData, content: .swipeToReply(title: strongSelf.presentationData.strings.Conversation_SwipeToReplyHintTitle, text: strongSelf.presentationData.strings.Conversation_SwipeToReplyHintText), elevatedLayout: false, position: .top, action: { _ in return false }), in: .current)
+             }
+-        }, dismissReplyMarkupMessage: { [weak self] message in
++        }
++        let nagramiXInteractionDismissReplyMarkupMessage: (EngineRawMessage) -> Void = { [weak self] message in
+             guard let strongSelf = self, strongSelf.presentationInterfaceState.keyboardButtonsMessage?.id == message.id else {
+                 return
+             }
+             strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: true, {
+@@ -4709,9 +4776,10 @@
+                         return value
+                     })
+                 })
+             })
+-        }, openMessagePollResults: { [weak self] messageId, optionOpaqueIdentifier in
++        }
++        let nagramiXInteractionOpenMessagePollResults: (EngineMessage.Id, Data) -> Void = { [weak self] messageId, optionOpaqueIdentifier in
+             guard let strongSelf = self else {
+                 return
+             }
+             let _ = strongSelf.presentVoiceMessageDiscardAlert(action: {
+@@ -4727,9 +4795,10 @@
+                         }
+                     }
+                 })
+             })
+-        }, openPollCreation: { [weak self] sourceMessageId, isQuiz in
++        }
++        let nagramiXInteractionOpenPollCreation: (EngineMessage.Id?, Bool?) -> Void = { [weak self] sourceMessageId, isQuiz in
+             guard let self else {
+                 return
+             }
+             let _ = self.presentVoiceMessageDiscardAlert(action: {
+@@ -4737,14 +4806,16 @@
+                     controller.navigationPresentation = .modal
+                     self.effectiveNavigationController?.pushViewController(controller)
+                 }
+             })
+-        }, openPollMedia: { [weak self] message, subject in
++        }
++        let nagramiXInteractionOpenPollMedia: (EngineRawMessage, ChatControllerInteraction.PollMediaSubject) -> Void = { [weak self] message, subject in
+             guard let self else {
+                 return
+             }
+             self.openPollMedia(message: EngineMessage(message), subject: subject)
+-        }, displayPollSolution: { [weak self] solution, sourceNode in
++        }
++        let nagramiXInteractionDisplayPollSolution: (TelegramMediaPollResults.Solution?, ASDisplayNode?) -> Void = { [weak self] solution, sourceNode in
+             guard let self else {
+                 return
+             }
+             if let solution, let sourceNode {
+@@ -4752,13 +4823,16 @@
+             } else if let messageId = self.controllerInteraction?.currentPollMessageWithTooltip {
+                 self.controllerInteraction?.currentPollMessageWithTooltip = nil
+                 self.controllerInteraction?.requestMessageUpdate(messageId, false, nil)
+             }
+-        }, displayPsa: { [weak self] type, sourceNode in
++        }
++        let nagramiXInteractionDisplayPsa: (String, ASDisplayNode) -> Void = { [weak self] type, sourceNode in
+             self?.displayPsa(type: type, sourceNode: sourceNode, isAutomatic: false)
+-        }, displayDiceTooltip: { [weak self] dice in
++        }
++        let nagramiXInteractionDisplayDiceTooltip: (TelegramMediaDice) -> Void = { [weak self] dice in
+             self?.displayDiceTooltip(dice: dice)
+-        }, animateDiceSuccess: { [weak self] haptic, confetti in
++        }
++        let nagramiXInteractionAnimateDiceSuccess: (Bool, Bool) -> Void = { [weak self] haptic, confetti in
+             guard let strongSelf = self, strongSelf.isNodeLoaded else {
+                 return
+             }
+             if strongSelf.selectPollOptionFeedback == nil {
+@@ -4769,13 +4843,16 @@
+             }
+             if confetti {
+                 strongSelf.chatDisplayNode.playConfettiAnimation()
+             }
+-        }, displayPremiumStickerTooltip: { [weak self] file, message in
++        }
++        let nagramiXInteractionDisplayPremiumStickerTooltip: (TelegramMediaFile, EngineRawMessage) -> Void = { [weak self] file, message in
+             self?.displayPremiumStickerTooltip(file: file, message: message)
+-        }, displayEmojiPackTooltip: { [weak self] file, message in
++        }
++        let nagramiXInteractionDisplayEmojiPackTooltip: (TelegramMediaFile, EngineRawMessage) -> Void = { [weak self] file, message in
+             self?.displayEmojiPackTooltip(file: file, message: message)
+-        }, openPeerContextMenu: { [weak self] peer, messageId, node, rect, gesture in
++        }
++        let nagramiXInteractionOpenPeerContextMenu: (EngineRawPeer, EngineMessage.Id?, ASDisplayNode, CGRect, ContextGesture?) -> Void = { [weak self] peer, messageId, node, rect, gesture in
+             guard let strongSelf = self else {
+                 return
+             }
+             
+@@ -4876,15 +4953,17 @@
+                     self?.canReadHistory.set(true)
+                 }
+                 strongSelf.presentInGlobalOverlay(contextController)
+             })
+-        }, openMessageReplies: { [weak self] messageId, isChannelPost, displayModalProgress in
++        }
++        let nagramiXInteractionOpenMessageReplies: (EngineMessage.Id, Bool, Bool) -> Void = { [weak self] messageId, isChannelPost, displayModalProgress in
+             guard let strongSelf = self else {
+                 return
+             }
+             
+             strongSelf.openMessageReplies(messageId: messageId, displayProgressInMessage: displayModalProgress ? nil : messageId, isChannelPost: isChannelPost, atMessage: nil, displayModalProgress: displayModalProgress)
+-        }, openReplyThreadOriginalMessage: { [weak self] message in
++        }
++        let nagramiXInteractionOpenReplyThreadOriginalMessage: (EngineRawMessage) -> Void = { [weak self] message in
+             guard let strongSelf = self else {
+                 return
+             }
+             var threadMessageId: MessageId?
+@@ -4905,9 +4984,10 @@
+                     }
+                     break
+                 }
+             }
+-        }, openMessageStats: { [weak self] id in
++        }
++        let nagramiXInteractionOpenMessageStats: (EngineMessage.Id) -> Void = { [weak self] id in
+             guard let strongSelf = self else {
+                 return
+             }
+             
+@@ -4926,9 +5006,10 @@
+                     }
+                     strongSelf.push(messageStatsController(context: context, subject: .message(id: messageId)))
+                 })
+             }, delay: true)
+-        }, editMessageMedia: { [weak self] messageId, draw in
++        }
++        let nagramiXInteractionEditMessageMedia: (EngineMessage.Id, Bool) -> Void = { [weak self] messageId, draw in
+             guard let strongSelf = self else {
+                 return
+             }
+             
+@@ -4985,9 +5066,10 @@
+                     self?.interfaceInteraction?.setupEditMessage(messageId, { _ in })
+                     self?.editMessageMediaWithLegacySignals(signals)
+                 })
+             }
+-        }, copyText: { [weak self] text in
++        }
++        let nagramiXInteractionCopyText: (String) -> Void = { [weak self] text in
+             if let strongSelf = self {
+                 if strongSelf.nagramiXCommitReadOnlyPreview(completion: { active in active.controllerInteraction?.copyText(text) }) { return }
+                 storeMessageTextInPasteboard(text, entities: nil)
+                 
+@@ -5000,9 +5082,10 @@
+                 strongSelf.present(UndoOverlayController(presentationData: presentationData, content: .copy(text: infoText), elevatedLayout: false, animateInAsReplacement: false, action: { _ in
+                         return true
+                 }), in: .current)
+             }
+-        }, displayUndo: { [weak self] content in
++        }
++        let nagramiXInteractionDisplayUndo: (UndoOverlayContent) -> Void = { [weak self] content in
+             if let strongSelf = self {
+                 let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                 
+                 strongSelf.window?.forEachController({ controller in
+@@ -5020,23 +5103,27 @@
+                 strongSelf.present(UndoOverlayController(presentationData: presentationData, content: content, elevatedLayout: false, animateInAsReplacement: false, action: { _ in
+                         return true
+                 }), in: .current)
+             }
+-        }, isAnimatingMessage: { [weak self] stableId in
++        }
++        let nagramiXInteractionIsAnimatingMessage: (UInt32) -> Bool = { [weak self] stableId in
+             guard let strongSelf = self else {
+                 return false
+             }
+             return strongSelf.chatDisplayNode.messageTransitionNode.isAnimatingMessage(stableId: stableId)
+-        }, getMessageTransitionNode: { [weak self] in
++        }
++        let nagramiXInteractionGetMessageTransitionNode: () -> ChatMessageTransitionProtocol? = { [weak self] in
+             guard let strongSelf = self else {
+                 return nil
+             }
+             return strongSelf.chatDisplayNode.messageTransitionNode
+-        }, updateChoosingSticker: { [weak self] value in
++        }
++        let nagramiXInteractionUpdateChoosingSticker: (Bool) -> Void = { [weak self] value in
+             if let strongSelf = self {
+                 strongSelf.choosingStickerActivityPromise.set(value)
+             }
+-        }, commitEmojiInteraction: { [weak self] messageId, emoji, interaction, file in
++        }
++        let nagramiXInteractionCommitEmojiInteraction: (EngineMessage.Id, String, EmojiInteraction, TelegramMediaFile) -> Void = { [weak self] messageId, emoji, interaction, file in
+             guard let strongSelf = self, let peer = strongSelf.presentationInterfaceState.renderedPeer?.chatMainPeer, peer.id != strongSelf.context.account.peerId else {
+                 return
+             }
+             
+@@ -5072,9 +5159,10 @@
+                         })
+                     )
+                 }
+             })
+-        }, openLargeEmojiInfo: { [weak self] _, fitz, file in
++        }
++        let nagramiXInteractionOpenLargeEmojiInfo: (String, String?, TelegramMediaFile) -> Void = { [weak self] _, fitz, file in
+             guard let strongSelf = self else {
+                 return
+             }
+             let alertScreen = largeEmojiAlertScreen(
+@@ -5094,19 +5182,22 @@
+                 }
+             )
+             strongSelf.chatDisplayNode.dismissInput()
+             strongSelf.present(alertScreen, in: .window(.root))
+-        }, openJoinLink: { [weak self] joinHash in
++        }
++        let nagramiXInteractionOpenJoinLink: (String) -> Void = { [weak self] joinHash in
+             guard let strongSelf = self else {
+                 return
+             }
+             strongSelf.openResolved(result: .join(joinHash), sourceMessageId: nil)
+-        }, openWebView: { [weak self] buttonText, url, simple, source, progress in
++        }
++        let nagramiXInteractionOpenWebView: (String, String, Bool, ChatOpenWebViewSource, Promise<Bool>?) -> Void = { [weak self] buttonText, url, simple, source, progress in
+             guard let self else {
+                 return
+             }
+             self.openWebApp(buttonText: buttonText, url: url, simple: simple, source: source, progress: progress)
+-        }, activateAdAction: { [weak self] messageId, progress, media, fullscreen in
++        }
++        let nagramiXInteractionActivateAdAction: (EngineMessage.Id, Promise<Bool>?, Bool, Bool) -> Void = { [weak self] messageId, progress, media, fullscreen in
+             guard let self else {
+                 return
+             }
+             
+@@ -5131,9 +5222,10 @@
+             }
+             
+             self.chatDisplayNode.adMessagesContext?.markAction(opaqueId: adAttribute.opaqueId, media: media, fullscreen: fullscreen)
+             self.controllerInteraction?.openUrl(ChatControllerInteraction.OpenUrl(url: adAttribute.url, concealed: false, external: true, progress: progress))
+-        }, adContextAction: { [weak self] message, sourceNode, gesture in
++        }
++        let nagramiXInteractionAdContextAction: (EngineRawMessage, ASDisplayNode, ContextGesture?) -> Void = { [weak self] message, sourceNode, gesture in
+             guard let self else {
+                 return
+             }
+             var isBot = false
+@@ -5148,14 +5240,16 @@
+             controller.removeAd = { [weak self] opaqueId in
+                 self?.removeAd(opaqueId: opaqueId)
+             }
+             self.effectiveNavigationController?.pushViewController(controller)
+-        }, removeAd: { [weak self] opaqueId in
++        }
++        let nagramiXInteractionRemoveAd: (Data) -> Void = { [weak self] opaqueId in
+             guard let self else {
+                 return
+             }
+             self.removeAd(opaqueId: opaqueId)
+-        }, openRequestedPeerSelection: { [weak self] messageId, peerType, buttonId, maxQuantity in
++        }
++        let nagramiXInteractionOpenRequestedPeerSelection: (EngineMessage.Id, ReplyMarkupButtonRequestPeerType, Int32, Int32) -> Void = { [weak self] messageId, peerType, buttonId, maxQuantity in
+             guard let self else {
+                 return
+             }
+             let botName = self.presentationInterfaceState.renderedPeer?.peer.flatMap { EnginePeer($0) }?.compactDisplayTitle ?? ""
+@@ -5171,9 +5265,10 @@
+                     return
+                 }
+                 let _ = context.engine.peers.sendBotRequestedPeer(messageId: messageId, buttonId: buttonId, requestedPeerIds: peerIds).startStandalone()
+             })
+-        }, saveMediaToFiles: { [weak self] messageId in
++        }
++        let nagramiXInteractionSaveMediaToFiles: (EngineMessage.Id) -> Void = { [weak self] messageId in
+             let _ = (context.engine.messages.nagramiXTranscriptionMessages([messageId])
+             |> deliverOnMainQueue).startStandalone(next: { messages in
+                 guard let self, let message = messages.first else {
+                     return
+@@ -5208,9 +5303,10 @@
+                         }
+                     )
+                 )
+             })
+-        }, openNoAdsDemo: { [weak self] in
++        }
++        let nagramiXInteractionOpenNoAdsDemo: () -> Void = { [weak self] in
+             guard let self else {
+                 return
+             }
+             if self.context.isPremium {
+@@ -5242,14 +5338,16 @@
+                     controller?.replace(with: c)
+                 }
+                 self.push(controller)
+             }
+-        }, openAdsInfo: { [weak self] in
++        }
++        let nagramiXInteractionOpenAdsInfo: () -> Void = { [weak self] in
+             guard let self else {
+                 return
+             }
+             self.push(AdsInfoScreen(context: self.context, mode: .channel))
+-        }, displayGiveawayParticipationStatus: { [weak self] messageId in
++        }
++        let nagramiXInteractionDisplayGiveawayParticipationStatus: (EngineMessage.Id) -> Void = { [weak self] messageId in
+             guard let self else {
+                 return
+             }
+             let disposable: MetaDisposable
+@@ -5289,9 +5387,10 @@
+                 })
+                 self.present(controller, in: .current)
+                 
+             }))
+-        }, openPremiumStatusInfo: { [weak self] peerId, sourceView, peerStatus, nameColor in
++        }
++        let nagramiXInteractionOpenPremiumStatusInfo: (EnginePeer.Id, UIView, Int64?, PeerColor) -> Void = { [weak self] peerId, sourceView, peerStatus, nameColor in
+             guard let self else {
+                 return
+             }
+             
+@@ -5335,9 +5434,10 @@
+                 controller.animationColor = animationColor
+                 self.push(controller)
+             })
+             
+-        }, openRecommendedChannelContextMenu: { [weak self] peer, sourceView, gesture in
++        }
++        let nagramiXInteractionOpenRecommendedChannelContextMenu: (EnginePeer, UIView, ContextGesture?) -> Void = { [weak self] peer, sourceView, gesture in
+             guard let self else {
+                 return
+             }
+             
+@@ -5399,9 +5499,10 @@
+             contextController.dismissed = { [weak self] in
+                 self?.canReadHistory.set(true)
+             }
+             self.presentInGlobalOverlay(contextController)
+-        }, openGroupBoostInfo: { [weak self] userId, count in
++        }
++        let nagramiXInteractionOpenGroupBoostInfo: (EnginePeer.Id?, Int) -> Void = { [weak self] userId, count in
+             guard let self, let peerId = self.chatLocation.peerId else {
+                 return
+             }
+             let _ = combineLatest(queue: Queue.mainQueue(),
+@@ -5419,14 +5520,16 @@
+                     myBoostStatus: myBoostStatus
+                 )
+                 self.push(boostController)
+             })
+-        }, openStickerEditor: { [weak self] in
++        }
++        let nagramiXInteractionOpenStickerEditor: () -> Void = { [weak self] in
+             guard let self else {
+                 return
+             }
+             self.openStickerEditor()
+-        }, openAgeRestrictedMessageMedia: { [weak self] message, reveal in
++        }
++        let nagramiXInteractionOpenAgeRestrictedMessageMedia: (EngineRawMessage, @escaping () -> Void) -> Void = { [weak self] message, reveal in
+             guard let self else {
+                 return
+             }
+             if requireAgeVerification(context: context) {
+@@ -5442,19 +5545,22 @@
+                     reveal()
+                 })
+                 self.present(controller, in: .window(.root))
+             }
+-        }, playMessageEffect: { [weak self] message in
++        }
++        let nagramiXInteractionPlayMessageEffect: (EngineRawMessage) -> Void = { [weak self] message in
+             guard let self else {
+                 return
+             }
+             self.playMessageEffect(message: EngineMessage(message))
+-        }, editMessageFactCheck: { [weak self] messageId in
++        }
++        let nagramiXInteractionEditMessageFactCheck: (EngineMessage.Id) -> Void = { [weak self] messageId in
+             guard let self else {
+                 return
+             }
+             self.openEditMessageFactCheck(messageId: messageId)
+-        }, sendGift: { [weak self] peerId in
++        }
++        let nagramiXInteractionSendGift: (EnginePeer.Id) -> Void = { [weak self] peerId in
+             guard let self else {
+                 return
+             }
+             let _ = (self.context.engine.payments.premiumGiftCodeOptions(peerId: nil, onlyCached: true)
+@@ -5471,14 +5577,16 @@
+                 }
+                 let controller = self.context.sharedContext.makeGiftOptionsController(context: context, peerId: peerId, premiumOptions: premiumOptions, hasBirthday: hasBirthday, completion: nil)
+                 self.push(controller)
+             })
+-        }, openUniqueGift: { [weak self] slug in
++        }
++        let nagramiXInteractionOpenUniqueGift: (String) -> Void = { [weak self] slug in
+             guard let self else {
+                 return
+             }
+             self.openUrl("https://t.me/nft/\(slug)", concealed: false)
+-        }, openMessageFeeException: { [weak self] in
++        }
++        let nagramiXInteractionOpenMessageFeeException: () -> Void = { [weak self] in
+             guard let self, let peer = self.presentationInterfaceState.renderedPeer?.peer.flatMap(EnginePeer.init) else {
+                 return
+             }
+             
+@@ -5533,22 +5641,27 @@
+                     )
+                     self.present(controller, in: .window(.root))
+                 })
+             }
+-        }, requestMessageUpdate: { [weak self] id, scroll, customTransition in
++        }
++        let nagramiXInteractionRequestMessageUpdate: (EngineMessage.Id, Bool, ControlledTransition?) -> Void = { [weak self] id, scroll, customTransition in
+             if let self {
+                 self.chatDisplayNode.historyNode.requestMessageUpdate(id, andScrollToItem: scroll, customTransition: customTransition)
+             }
+-        }, cancelInteractiveKeyboardGestures: { [weak self] in
++        }
++        let nagramiXInteractionCancelInteractiveKeyboardGestures: () -> Void = { [weak self] in
+             if let self {
+                 (self.view.window as? WindowHost)?.cancelInteractiveKeyboardGestures()
+                 self.chatDisplayNode.cancelInteractiveKeyboardGestures()
+             }
+-        }, dismissTextInput: { [weak self] in
++        }
++        let nagramiXInteractionDismissTextInput: () -> Void = { [weak self] in
+             self?.chatDisplayNode.dismissTextInput()
+-        }, scrollToMessageId: { [weak self] index, offset in
++        }
++        let nagramiXInteractionScrollToMessageId: (EngineMessage.Index, CGFloat) -> Void = { [weak self] index, offset in
+             self?.chatDisplayNode.historyNode.scrollToMessage(index: index, offset: offset)
+-        }, scrollToMessageIdWithAnchor: { [weak self] index, anchor in
++        }
++        let nagramiXInteractionScrollToMessageIdWithAnchor: (EngineMessage.Index, String) -> Void = { [weak self] index, anchor in
+             guard let self else {
+                 return
+             }
+             // Find the bubble for this message (it must be at least partially
+@@ -5576,9 +5689,10 @@
+                 )
+             } else {
+                 self.chatDisplayNode.historyNode.scrollToMessage(index: index)
+             }
+-        }, navigateToStory: { [weak self] message, storyId in
++        }
++        let nagramiXInteractionNavigateToStory: (EngineRawMessage, EngineStoryId) -> Void = { [weak self] message, storyId in
+             guard let self else {
+                 return
+             }
+             if let story = message.associatedStories[storyId], story.data.isEmpty {
+@@ -5680,9 +5794,10 @@
+                     }
+                 )
+                 self.push(storyContainerScreen)
+             })
+-        }, attemptedNavigationToPrivateQuote: { [weak self] peer in
++        }
++        let nagramiXInteractionAttemptedNavigationToPrivateQuote: (EngineRawPeer?) -> Void = { [weak self] peer in
+             guard let self else {
+                 return
+             }
+             let text: String
+@@ -5697,32 +5812,37 @@
+             } else {
+                 text = self.presentationData.strings.Chat_ToastQuoteChatUnavailbalePrivateChat
+             }
+             self.controllerInteraction?.displayUndo(.info(title: nil, text: text, timeout: nil, customUndoText: nil))
+-        }, forceUpdateWarpContents: { [weak self] in
++        }
++        let nagramiXInteractionForceUpdateWarpContents: () -> Void = { [weak self] in
+             guard let self else {
+                 return
+             }
+             self.chatDisplayNode.forceUpdateWarpContents()
+-        }, playShakeAnimation: { [weak self] in
++        }
++        let nagramiXInteractionPlayShakeAnimation: () -> Void = { [weak self] in
+             guard let self else {
+                 return
+             }
+             self.playShakeAnimation()
+-        }, displayQuickShare: { [weak self] messageId, node, gesture in
++        }
++        let nagramiXInteractionDisplayQuickShare: (EngineMessage.Id, ASDisplayNode, ContextGesture) -> Void = { [weak self] messageId, node, gesture in
+             guard let self else {
+                 return
+             }
+             self.displayQuickShare(id: messageId, node: node, gesture: gesture)
+-        }, updateChatLocationThread: { [weak self] threadId, animationDirection in
++        }
++        let nagramiXInteractionUpdateChatLocationThread: (Int64?, ChatControllerAnimateInnerChatSwitchDirection?) -> Void = { [weak self] threadId, animationDirection in
+             guard let self else {
+                 return
+             }
+             let defaultDirection: ChatControllerAnimateInnerChatSwitchDirection? = self.chatDisplayNode.chatLocationTabSwitchDirection(from: self.chatLocation.threadId, to: threadId).flatMap { direction -> ChatControllerAnimateInnerChatSwitchDirection in
+                 return direction ? .right : .left
+             }
+             self.updateChatLocationThread(threadId: threadId, animationDirection: animationDirection ?? defaultDirection)
+-        }, requestToggleTodoMessageItem: { [weak self] messageId, itemId, value in
++        }
++        let nagramiXInteractionRequestToggleTodoMessageItem: (EngineMessage.Id, Int32, Bool) -> Void = { [weak self] messageId, itemId, value in
+             guard let self else {
+                 return
+             }
+ 
+@@ -5756,9 +5876,10 @@
+                
+             }, error: { _ in
+ 
+             }), forKey: messageId)
+-        }, displayTodoToggleUnavailable: { [weak self] messageId in
++        }
++        let nagramiXInteractionDisplayTodoToggleUnavailable: (EngineMessage.Id) -> Void = { [weak self] messageId in
+             guard let self else {
+                 return
+             }
+             self.dismissAllTooltips()
+@@ -5808,14 +5929,16 @@
+                     }
+                 )
+                 self.present(controller, in: .current)
+             }
+-        }, canEditMessageRichText: { [weak self] message in
++        }
++        let nagramiXInteractionCanEditMessageRichText: (EngineRawMessage) -> Bool = { [weak self] message in
+             guard let self else {
+                 return false
+             }
+             return canEditMessage(context: self.context, limitsConfiguration: self.context.currentLimitsConfiguration.with { EngineConfiguration.Limits($0) }, message: message)
+-        }, toggleMessageRichTextCheckbox: { [weak self] messageId, path, value in
++        }
++        let nagramiXInteractionToggleMessageRichTextCheckbox: (EngineMessage.Id, [Int], Bool) -> Void = { [weak self] messageId, path, value in
+             guard let self else {
+                 return
+             }
+             guard let message = self.chatDisplayNode.historyNode.messageInCurrentHistoryView(messageId)?._asMessage() else {
+@@ -5851,13 +5974,16 @@
+                 self?.flushRichTextCheckboxEdit(messageId: messageId)
+             }, queue: .mainQueue())
+             self.richTextCheckboxDebounceTimers[messageId] = timer
+             timer.start()
+-        }, translateRichMessage: { [weak self] messageId, instantPage, canCopy in
++        }
++        let nagramiXInteractionTranslateRichMessage: (EngineMessage.Id, InstantPage, Bool) -> Void = { [weak self] messageId, instantPage, canCopy in
+             self?.openTranslateScreen(inputText: .rich(instantPage: instantPage), canCopy: canCopy, richMessageId: messageId)
+-        }, openStarsPurchase: { [weak self] amount in
++        }
++        let nagramiXInteractionOpenStarsPurchase: (Int64?) -> Void = { [weak self] amount in
+             self?.interfaceInteraction?.openStarsPurchase(amount)
+-        }, openRankInfo: { [weak self] peer, role, rank in
++        }
++        let nagramiXInteractionOpenRankInfo: (EnginePeer, ChatRankInfoScreenRole, String) -> Void = { [weak self] peer, role, rank in
+             guard let self, let chatPeer = self.presentationInterfaceState.renderedPeer?.peer else {
+                 return
+             }
+             var canChange = false
+@@ -5950,19 +6076,161 @@
+                     }
+                 )
+                 self.push(controller)
+             }
+-        }, openSetPeerAvatar: { [weak self] in
++        }
++        let nagramiXInteractionOpenSetPeerAvatar: () -> Void = { [weak self] in
+             guard let self else {
+                 return
+             }
+             self.interfaceInteraction?.openSetPeerAvatar()
+-        }, displayPollRestrictedToast: { [weak self] messageId in
++        }
++        let nagramiXInteractionDisplayPollRestrictedToast: (EngineMessage.Id) -> Void = { [weak self] messageId in
+             guard let self else {
+                 return
+             }
+             self.displayPollRestrictedToast(messageId: messageId)
+-        }, automaticMediaDownloadSettings: self.automaticMediaDownloadSettings, pollActionState: ChatInterfacePollActionState(), stickerSettings: self.stickerSettings, presentationContext: ChatPresentationContext(context: context, backgroundNode: self.chatBackgroundNode))
++        }
++        let nagramiXInteractionAutomaticMediaDownloadSettings: MediaAutoDownloadSettings = self.automaticMediaDownloadSettings
++        let nagramiXInteractionPollActionState: ChatInterfacePollActionState = ChatInterfacePollActionState()
++        let nagramiXInteractionStickerSettings: ChatInterfaceStickerSettings = self.stickerSettings
++        let nagramiXInteractionPresentationContext: ChatPresentationContext = ChatPresentationContext(context: context, backgroundNode: self.chatBackgroundNode)
++        let controllerInteraction: ChatControllerInteraction = ChatControllerInteraction(
++            openMessage: nagramiXInteractionOpenMessage,
++            openPeer: nagramiXInteractionOpenPeer,
++            openPeerMention: nagramiXInteractionOpenPeerMention,
++            openMessageContextMenu: nagramiXInteractionOpenMessageContextMenu,
++            openMessageReactionContextMenu: nagramiXInteractionOpenMessageReactionContextMenu,
++            updateMessageReaction: nagramiXInteractionUpdateMessageReaction,
++            activateMessagePinch: nagramiXInteractionActivateMessagePinch,
++            openMessageContextActions: nagramiXInteractionOpenMessageContextActions,
++            navigateToMessage: nagramiXInteractionNavigateToMessage,
++            navigateToMessageStandalone: nagramiXInteractionNavigateToMessageStandalone,
++            navigateToThreadMessage: nagramiXInteractionNavigateToThreadMessage,
++            tapMessage: nagramiXInteractionTapMessage,
++            clickThroughMessage: nagramiXInteractionClickThroughMessage,
++            toggleMessagesSelection: nagramiXInteractionToggleMessagesSelection,
++            sendCurrentMessage: nagramiXInteractionSendCurrentMessage,
++            sendMessage: nagramiXInteractionSendMessage,
++            sendSticker: nagramiXInteractionSendSticker,
++            sendEmoji: nagramiXInteractionSendEmoji,
++            sendGif: nagramiXInteractionSendGif,
++            sendBotContextResultAsGif: nagramiXInteractionSendBotContextResultAsGif,
++            editGif: nagramiXInteractionEditGif,
++            requestMessageActionCallback: nagramiXInteractionRequestMessageActionCallback,
++            requestMessageActionUrlAuth: nagramiXInteractionRequestMessageActionUrlAuth,
++            activateSwitchInline: nagramiXInteractionActivateSwitchInline,
++            openUrl: nagramiXInteractionOpenUrl,
++            openExternalInstantPage: nagramiXInteractionOpenExternalInstantPage,
++            shareCurrentLocation: nagramiXInteractionShareCurrentLocation,
++            shareAccountContact: nagramiXInteractionShareAccountContact,
++            sendBotCommand: nagramiXInteractionSendBotCommand,
++            openInstantPage: nagramiXInteractionOpenInstantPage,
++            openWallpaper: nagramiXInteractionOpenWallpaper,
++            openTheme: nagramiXInteractionOpenTheme,
++            openHashtag: nagramiXInteractionOpenHashtag,
++            updateInputState: nagramiXInteractionUpdateInputState,
++            updateInputMode: nagramiXInteractionUpdateInputMode,
++            updatePresentationState: nagramiXInteractionUpdatePresentationState,
++            openMessageShareMenu: nagramiXInteractionOpenMessageShareMenu,
++            presentController: nagramiXInteractionPresentController,
++            presentControllerInCurrent: nagramiXInteractionPresentControllerInCurrent,
++            navigationController: nagramiXInteractionNavigationController,
++            chatControllerNode: nagramiXInteractionChatControllerNode,
++            presentGlobalOverlayController: nagramiXInteractionPresentGlobalOverlayController,
++            callPeer: nagramiXInteractionCallPeer,
++            openConferenceCall: nagramiXInteractionOpenConferenceCall,
++            longTap: nagramiXInteractionLongTap,
++            todoItemLongTap: nagramiXInteractionTodoItemLongTap,
++            pollOptionLongTap: nagramiXInteractionPollOptionLongTap,
++            openCheckoutOrReceipt: nagramiXInteractionOpenCheckoutOrReceipt,
++            openSearch: nagramiXInteractionOpenSearch,
++            setupReply: nagramiXInteractionSetupReply,
++            canSetupReply: nagramiXInteractionCanSetupReply,
++            canSendMessages: nagramiXInteractionCanSendMessages,
++            navigateToFirstDateMessage: nagramiXInteractionNavigateToFirstDateMessage,
++            requestRedeliveryOfFailedMessages: nagramiXInteractionRequestRedeliveryOfFailedMessages,
++            addContact: nagramiXInteractionAddContact,
++            rateCall: nagramiXInteractionRateCall,
++            requestSelectMessagePollOptions: nagramiXInteractionRequestSelectMessagePollOptions,
++            requestAddMessagePollOption: nagramiXInteractionRequestAddMessagePollOption,
++            requestOpenMessagePollResults: nagramiXInteractionRequestOpenMessagePollResults,
++            openAppStorePage: nagramiXInteractionOpenAppStorePage,
++            displayMessageTooltip: nagramiXInteractionDisplayMessageTooltip,
++            seekToTimecode: nagramiXInteractionSeekToTimecode,
++            scheduleCurrentMessage: nagramiXInteractionScheduleCurrentMessage,
++            sendScheduledMessagesNow: nagramiXInteractionSendScheduledMessagesNow,
++            editScheduledMessagesTime: nagramiXInteractionEditScheduledMessagesTime,
++            performTextSelectionAction: nagramiXInteractionPerformTextSelectionAction,
++            displayImportedMessageTooltip: nagramiXInteractionDisplayImportedMessageTooltip,
++            displaySwipeToReplyHint: nagramiXInteractionDisplaySwipeToReplyHint,
++            dismissReplyMarkupMessage: nagramiXInteractionDismissReplyMarkupMessage,
++            openMessagePollResults: nagramiXInteractionOpenMessagePollResults,
++            openPollCreation: nagramiXInteractionOpenPollCreation,
++            openPollMedia: nagramiXInteractionOpenPollMedia,
++            displayPollSolution: nagramiXInteractionDisplayPollSolution,
++            displayPsa: nagramiXInteractionDisplayPsa,
++            displayDiceTooltip: nagramiXInteractionDisplayDiceTooltip,
++            animateDiceSuccess: nagramiXInteractionAnimateDiceSuccess,
++            displayPremiumStickerTooltip: nagramiXInteractionDisplayPremiumStickerTooltip,
++            displayEmojiPackTooltip: nagramiXInteractionDisplayEmojiPackTooltip,
++            openPeerContextMenu: nagramiXInteractionOpenPeerContextMenu,
++            openMessageReplies: nagramiXInteractionOpenMessageReplies,
++            openReplyThreadOriginalMessage: nagramiXInteractionOpenReplyThreadOriginalMessage,
++            openMessageStats: nagramiXInteractionOpenMessageStats,
++            editMessageMedia: nagramiXInteractionEditMessageMedia,
++            copyText: nagramiXInteractionCopyText,
++            displayUndo: nagramiXInteractionDisplayUndo,
++            isAnimatingMessage: nagramiXInteractionIsAnimatingMessage,
++            getMessageTransitionNode: nagramiXInteractionGetMessageTransitionNode,
++            updateChoosingSticker: nagramiXInteractionUpdateChoosingSticker,
++            commitEmojiInteraction: nagramiXInteractionCommitEmojiInteraction,
++            openLargeEmojiInfo: nagramiXInteractionOpenLargeEmojiInfo,
++            openJoinLink: nagramiXInteractionOpenJoinLink,
++            openWebView: nagramiXInteractionOpenWebView,
++            activateAdAction: nagramiXInteractionActivateAdAction,
++            adContextAction: nagramiXInteractionAdContextAction,
++            removeAd: nagramiXInteractionRemoveAd,
++            openRequestedPeerSelection: nagramiXInteractionOpenRequestedPeerSelection,
++            saveMediaToFiles: nagramiXInteractionSaveMediaToFiles,
++            openNoAdsDemo: nagramiXInteractionOpenNoAdsDemo,
++            openAdsInfo: nagramiXInteractionOpenAdsInfo,
++            displayGiveawayParticipationStatus: nagramiXInteractionDisplayGiveawayParticipationStatus,
++            openPremiumStatusInfo: nagramiXInteractionOpenPremiumStatusInfo,
++            openRecommendedChannelContextMenu: nagramiXInteractionOpenRecommendedChannelContextMenu,
++            openGroupBoostInfo: nagramiXInteractionOpenGroupBoostInfo,
++            openStickerEditor: nagramiXInteractionOpenStickerEditor,
++            openAgeRestrictedMessageMedia: nagramiXInteractionOpenAgeRestrictedMessageMedia,
++            playMessageEffect: nagramiXInteractionPlayMessageEffect,
++            editMessageFactCheck: nagramiXInteractionEditMessageFactCheck,
++            sendGift: nagramiXInteractionSendGift,
++            openUniqueGift: nagramiXInteractionOpenUniqueGift,
++            openMessageFeeException: nagramiXInteractionOpenMessageFeeException,
++            requestMessageUpdate: nagramiXInteractionRequestMessageUpdate,
++            cancelInteractiveKeyboardGestures: nagramiXInteractionCancelInteractiveKeyboardGestures,
++            dismissTextInput: nagramiXInteractionDismissTextInput,
++            scrollToMessageId: nagramiXInteractionScrollToMessageId,
++            scrollToMessageIdWithAnchor: nagramiXInteractionScrollToMessageIdWithAnchor,
++            navigateToStory: nagramiXInteractionNavigateToStory,
++            attemptedNavigationToPrivateQuote: nagramiXInteractionAttemptedNavigationToPrivateQuote,
++            forceUpdateWarpContents: nagramiXInteractionForceUpdateWarpContents,
++            playShakeAnimation: nagramiXInteractionPlayShakeAnimation,
++            displayQuickShare: nagramiXInteractionDisplayQuickShare,
++            updateChatLocationThread: nagramiXInteractionUpdateChatLocationThread,
++            requestToggleTodoMessageItem: nagramiXInteractionRequestToggleTodoMessageItem,
++            displayTodoToggleUnavailable: nagramiXInteractionDisplayTodoToggleUnavailable,
++            canEditMessageRichText: nagramiXInteractionCanEditMessageRichText,
++            toggleMessageRichTextCheckbox: nagramiXInteractionToggleMessageRichTextCheckbox,
++            translateRichMessage: nagramiXInteractionTranslateRichMessage,
++            openStarsPurchase: nagramiXInteractionOpenStarsPurchase,
++            openRankInfo: nagramiXInteractionOpenRankInfo,
++            openSetPeerAvatar: nagramiXInteractionOpenSetPeerAvatar,
++            displayPollRestrictedToast: nagramiXInteractionDisplayPollRestrictedToast,
++            automaticMediaDownloadSettings: nagramiXInteractionAutomaticMediaDownloadSettings,
++            pollActionState: nagramiXInteractionPollActionState,
++            stickerSettings: nagramiXInteractionStickerSettings,
++            presentationContext: nagramiXInteractionPresentationContext
++        )
+         controllerInteraction.enableFullTranslucency = context.sharedContext.energyUsageSettings.fullTranslucency
+         
+         self.controllerInteraction = controllerInteraction
+         controllerInteraction.nagramiXEditMessageOnDoubleTap = { [weak self] (message: EngineRawMessage) -> Bool in
