@@ -270,6 +270,20 @@ def apply(source):
             or other_plan['inputs'].keys() != other_plan['outputs'].keys()):
         raise ValueError('Invalid Other runtime checkpoint')
 
+    crash_plan = json.loads((PORT / 'postbox-single-value-crash.json').read_text())
+    crash_patch = PORT / 'postbox-single-value-crash.patch'
+    crash_paths = {
+        'submodules/Postbox/Sources/Utils/Encoder/AdaptedPostboxEncoder.swift',
+        'submodules/Postbox/Sources/Utils/Encoder/AdaptedPostboxSingleValueEncodingContainer.swift',
+        'submodules/Postbox/Sources/Utils/Decoder/AdaptedPostboxDecoder.swift',
+        'submodules/Postbox/Sources/Utils/Decoder/AdaptedPostboxSingleValueDecodingContainer.swift',
+    }
+    if (hashlib.sha256(crash_patch.read_bytes()).hexdigest() != crash_plan['patch_sha256']
+            or crash_plan['upstream_pin'] != plan['target_pin']
+            or set(crash_plan['inputs']) != crash_paths
+            or crash_plan['inputs'].keys() != crash_plan['outputs'].keys()):
+        raise ValueError('Invalid Postbox single value checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -446,6 +460,13 @@ def apply(source):
         for name, expected in other_plan['outputs'].items():
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
                 raise ValueError(f'Other runtime output changed: {name}')
+        for name, expected in crash_plan['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Postbox single value input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(crash_patch), env=env)
+        for name, expected in crash_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Postbox single value output changed: {name}')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to

@@ -1,0 +1,19 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "previous_native_tree": "3b3d6662a6d843f0163d31dca4546cf72821ffba",
+  "native_tree": "5c2b2c8a03ec84463f0afac1c9620e65f899a868",
+  "inputs": {
+    "submodules/Postbox/Sources/Utils/Encoder/AdaptedPostboxEncoder.swift": "d1b20346e192def5fbc8361c560f89f0008d1e87ce95b8cbab95d078d4e26f96",
+    "submodules/Postbox/Sources/Utils/Encoder/AdaptedPostboxSingleValueEncodingContainer.swift": "2563434f8f9487857f8f35130afcdbecb406c12414ccd4cf149dae1b78b13495",
+    "submodules/Postbox/Sources/Utils/Decoder/AdaptedPostboxDecoder.swift": "3637581981fcb5806e1faaa61943736a5c3cfefa9c2c00161b7d786ad3dcb63a",
+    "submodules/Postbox/Sources/Utils/Decoder/AdaptedPostboxSingleValueDecodingContainer.swift": "fb1abc3589147d5a401a4891c619a709acfba6b9964de296042af84694e1fe48"
+  },
+  "outputs": {
+    "submodules/Postbox/Sources/Utils/Encoder/AdaptedPostboxEncoder.swift": "f908dc1130e3aa2fe882e8316974820458212b698bae3be806e87a462c845eb9",
+    "submodules/Postbox/Sources/Utils/Encoder/AdaptedPostboxSingleValueEncodingContainer.swift": "f0e0e2590eb0fc3f0ca728541a87bbd7e5f518703662f77d0bd73c8fff68ef55",
+    "submodules/Postbox/Sources/Utils/Decoder/AdaptedPostboxDecoder.swift": "a03d67b39ab0c9124ac8be0ba56a6f09142c6e5a27358726274e78ca56522d28",
+    "submodules/Postbox/Sources/Utils/Decoder/AdaptedPostboxSingleValueDecodingContainer.swift": "01820d74cc4a04f9c3abc5b0469faac3fbb6098035932ca1c7e76c1eb0dc7160"
+  },
+  "patch_sha256": "25681338930a26451c073376eaaed7cdba02958af143c2af28443a06a4cc4e29",
+  "scope": "Fix UUID-confirmed SingleValueContainer trap shared by two user crash reports. Add paired Postbox scalar object encoding/decoding; preserve existing keyed/array bytes and read-only scalar-to-keyed decode fallback."
+}

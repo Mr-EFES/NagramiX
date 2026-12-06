@@ -1,0 +1,271 @@
+{
+  "version": "1.2",
+  "telegram_version": "13.5",
+  "checked_at_utc": "2026-12-06T18:34:37.124485+00:00",
+  "previous_root_source": "d487943e7b41fe6a671c2d75cd935c73d711866b",
+  "status": "confirmed_postbox_source_fixed/two_other_groups_unresolved/compile_pending/device_pending",
+  "reports": [
+    {
+      "label": "88fccc",
+      "archive_sha256": "72f8cfbc1cd5cf7815860ffb3a89681f2db3a7801d752e4c0fe4bd389d2bae5f",
+      "archive_bytes": 16028,
+      "app_version": "1.0.7",
+      "build": 240,
+      "version_evidence": "Exporter metadata and diagnosticMetaData agree",
+      "group": "camera",
+      "signal": "SIGABRT",
+      "attributed_thread": 7,
+      "exception_reason_present": false,
+      "app_frame_offsets": [
+        "0x2c8c5b8",
+        "0x2c977e0",
+        "0x2c99ce4",
+        "0x2c98c84",
+        "0x2c981f0",
+        "0x2c97f8c",
+        "0x2c9c680"
+      ],
+      "status": "unresolved_missing_matching_ui_symbols_and_exception_reason",
+      "reproduction_description": "not_available_confirmed_by_owner"
+    },
+    {
+      "label": "918ab1",
+      "archive_sha256": "8729479920bfe0c0e1783c71dcb928e64623aa05d86b6b8e163b378c56bd7a8a",
+      "archive_bytes": 6406,
+      "app_version": "1.0.7",
+      "build": 240,
+      "version_evidence": "Exporter metadata and diagnosticMetaData agree",
+      "group": "postbox_single_value",
+      "signal": "SIGTRAP",
+      "attributed_thread": 13,
+      "status": "source_fixed/compile_pending/device_pending"
+    },
+    {
+      "label": "4a3cb1",
+      "archive_sha256": "407af3bc736c96af914afe7a2df8292bbc650a222b0c4195b771e7cd93796daa",
+      "archive_bytes": 7158,
+      "app_version": "1.0.7",
+      "build": 240,
+      "version_evidence": "Exporter metadata and diagnosticMetaData agree",
+      "group": "sharesheet_watchdog",
+      "os": "iOS15.8.8",
+      "signal": "SIGKILL",
+      "watchdog": "0x8BADF00D",
+      "wall_clock_allowance_seconds": 10,
+      "app_caller_at_blocking_point": false,
+      "status": "unresolved_system_stack_without_reproduction",
+      "reproduction_description": "not_available_confirmed_by_owner"
+    },
+    {
+      "label": "d2063",
+      "archive_sha256": "9b880487fdfe308fff990df884c624006a4f15fb5d5cbd43ef013651ae5ea790",
+      "archive_bytes": 5745,
+      "app_version": "1.0.7",
+      "build": 240,
+      "version_evidence": "Exporter metadata and diagnosticMetaData agree",
+      "group": "postbox_single_value",
+      "os": "iOS15.8.8",
+      "signal": "SIGTRAP",
+      "attributed_thread": null,
+      "matching_signature_thread": 11,
+      "status": "same_exact_postbox_signature/source_fixed/compile_pending/device_pending",
+      "offset_normalization": "Older report field is image load base; address minus base matches exact module text range and report918ab1 normalized app stack"
+    }
+  ],
+  "symbolication": {
+    "matched_postbox_uuid": "8C84D3CE-5101-3EBB-A7C4-E0D04A9AFE11",
+    "artifact_build": 244,
+    "artifact_id": 15464186729,
+    "artifact_run": 46577187316,
+    "artifact_bytes": 203956152,
+    "artifact_sha256": "570f266d223658540c84bd6c5abfb17e47abb747d45aba1bd1b7a0735efd1074",
+    "module_matches": [
+      {
+        "module": "TelegramCoreFramework",
+        "artifact_build": 244,
+        "uuid": "14F223BF-E9C4-3B44-A46F-C0E3564A2084",
+        "crash_uuid": "3AA3CA25-A76D-3868-BF35-A1BF357CFABE",
+        "matches": false,
+        "size": 70739123
+      },
+      {
+        "module": "Telegram",
+        "artifact_build": 244,
+        "uuid": "4AD768ED-7670-3507-8726-8E4EDC2BC619",
+        "crash_uuid": "4AD768ED-7670-3507-8726-8E4EDC2BC619",
+        "matches": true,
+        "size": 21493
+      },
+      {
+        "module": "PostboxFramework",
+        "artifact_build": 244,
+        "uuid": "8C84D3CE-5101-3EBB-A7C4-E0D04A9AFE11",
+        "crash_uuid": "8C84D3CE-5101-3EBB-A7C4-E0D04A9AFE11",
+        "matches": true,
+        "size": 17914189
+      },
+      {
+        "module": "TelegramUIFramework",
+        "artifact_build": 244,
+        "uuid": "FBCE09B5-2200-3080-8D95-785DE46BFB67",
+        "crash_uuid": "68B9EF04-A492-373E-8033-4ABDD57A0A60",
+        "matches": false,
+        "size": 706809848
+      }
+    ],
+    "matching_modules_only": true,
+    "postbox_fault_offset": "0x31a988",
+    "postbox_fault_symbol": "_AdaptedPostboxEncoder.singleValueContainer()",
+    "caller_offset": "0x1da890",
+    "caller_file": "submodules/Postbox/Sources/Utils/Encoder/AdaptedPostboxKeyedEncodingContainer.swift:51",
+    "transaction_callers": [
+      "PostboxEncoder.encode<T>",
+      "PreferencesEntry.init<T>"
+    ],
+    "old_run_240": 46091394984,
+    "old_run_240_api": "HTTP404 via confirmed owner profile and GitHub connector",
+    "unknown_original_payload_type": true
+  },
+  "stage": "ios/upstream_13_5/postbox-single-value-crash.json",
+  "previous_native_tree": "3b3d6662a6d843f0163d31dca4546cf72821ffba",
+  "native_tree": "5c2b2c8a03ec84463f0afac1c9620e65f899a868",
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "native_paths": [
+    "submodules/Postbox/Sources/Utils/Encoder/AdaptedPostboxEncoder.swift",
+    "submodules/Postbox/Sources/Utils/Encoder/AdaptedPostboxSingleValueEncodingContainer.swift",
+    "submodules/Postbox/Sources/Utils/Decoder/AdaptedPostboxDecoder.swift",
+    "submodules/Postbox/Sources/Utils/Decoder/AdaptedPostboxSingleValueDecodingContainer.swift"
+  ],
+  "patch_sha256": "25681338930a26451c073376eaaed7cdba02958af143c2af28443a06a4cc4e29",
+  "checks": {
+    "codec": {
+      "before_reproducer": "Foundation Date inside Codable; original user payload type unknown",
+      "before": [
+        {
+          "kind": "before",
+          "mode": "debug",
+          "returncode": -4,
+          "output": "DATE_SINGLE_VALUE_REPRO"
+        },
+        {
+          "kind": "before",
+          "mode": "optimized",
+          "returncode": -4,
+          "output": "DATE_SINGLE_VALUE_REPRO"
+        }
+      ],
+      "after_assertions_per_mode": 106,
+      "modes": [
+        "debug",
+        "optimized"
+      ],
+      "legacy_keyed_array_hex": "016f059750dfed4d000000016e00f4ffffff016201ffffffffffffff7f0474657874040c000000d0bfd180d0b8d0b2d0b5d182026f6b020104646174610a0300000001020305617272617906020000000400000007000000",
+      "legacy_keyed_array_bytes_unchanged": true,
+      "legacy_decode_before_and_after": true,
+      "scalar_to_keyed_fallback": "passed; initial draft was rejected by the new regression and corrected before commit",
+      "non_object_container": "DecodingError",
+      "native_sources": "Full actual Coding.swift and separate Encoder/Decoder Swift files",
+      "host_boundary": "Actual MurMurHash32 C source; unused NSData bridge excluded. Only Linux NSMutableString description initializer/append API adapted; actual serialization, logging and memory comparator preserved.",
+      "final_fixture_sha256": "be75ccd2f8df94158211e1af7e62b01a2dba99b3c50907cf6e6ff493f6e67f1b"
+    },
+    "guard": {
+      "native_tree": "5c2b2c8a03ec84463f0afac1c9620e65f899a868",
+      "repeat_apply_passes": 2,
+      "refusals_before_source_writes": [
+        {
+          "kind": "input",
+          "error": "Postbox single value input changed: submodules/Postbox/Sources/Utils/Encoder/AdaptedPostboxEncoder.swift"
+        },
+        {
+          "kind": "output",
+          "error": "Postbox single value output changed: submodules/Postbox/Sources/Utils/Encoder/AdaptedPostboxEncoder.swift"
+        },
+        {
+          "kind": "patch",
+          "error": "Invalid Postbox single value checkpoint"
+        }
+      ],
+      "source_unchanged": true
+    },
+    "boundaries": {
+      "native_tree": "5c2b2c8a03ec84463f0afac1c9620e65f899a868",
+      "reference": {
+        "controlled_paths": 1005,
+        "generated_icons": 106,
+        "reviewed_features": 80,
+        "exact_custom_function_bodies": 1272,
+        "reviewed_function_changes": 52,
+        "inherited_11_patches_preserved": true,
+        "active_v2_bot_delete_without_block": true
+      },
+      "original_message_input_paths": 43,
+      "new_native_paths": 4,
+      "swift_parse": "passed"
+    },
+    "suites": [
+      {
+        "name": "sdk_compatibility",
+        "returncode": 0,
+        "seconds": 73.19
+      },
+      {
+        "name": "camera",
+        "returncode": 0,
+        "scope": "existing valid/unavailable/mismatched camera formats and photo-to-video reset, debug/O; not a reproduction or closure of report88fccc"
+      }
+    ],
+    "member_references": {
+      "swift_files": 8552,
+      "string_accesses": 1027,
+      "distinct_string_members": 232,
+      "actual_string_declarations": 251,
+      "custom_declarations": 1328,
+      "full_custom_name_audit": true,
+      "literal_parser_contract": {
+        "accepted_literals_and_comments": 8,
+        "missing_real_members_rejected": 7,
+        "unterminated_literal_rejected": true,
+        "interpolations_preserved": true
+      }
+    },
+    "tooling": "111 passed",
+    "cold": {
+      "version": "1.2",
+      "workflow_scripts": 365,
+      "python_syntax_files": 1035,
+      "late_stages": 170,
+      "sdk_plans": 176,
+      "submodules": 14,
+      "manual_only": true,
+      "existing_unsigned_signing_contract": "preserved",
+      "native_environment": "not_run"
+    },
+    "logs_sha256": {
+      "codec-final.log": "fe7922afe9c9fdada563b0fdca6405a0fc3a553c61df34bfa86f765f2e93c0e7",
+      "sdk_compatibility-checks.log": "e4be75990776d433807afbd70fca9a68a5694752933b17048d8db3c2a64f6a69",
+      "camera-checks.log": "1741cdaf0b3cf1c61626f5b03320ef5c33107cfb2d10e57388447edde9d5cdbd",
+      "guard.log": "eb2cb46991e1a5b2847167e7d84884de1bb6fafe1d5d51728f1333e8c2444773",
+      "tooling-final.log": "181cd1253f6b9e8bedc2d285d3f7135aefbc0ee5e90dbbe8eddbcc6aaf71e1dd",
+      "cold-final.log": "4a8556d8adbd7c10aecd02a5ba4a46d62cab317e718c2e10f374d8d4bb06e6f1",
+      "members-final.log": "a085d6cafd0a933201ab4d4d23d2e1fbdb0f2cf040a5a1af53afcd1d130f3b3a"
+    }
+  },
+  "registry": {
+    "compile_passed": 66,
+    "compile_pending": 15,
+    "device_pending": 81
+  },
+  "registry_unchanged": true,
+  "cross_cutting_codec_fix": "compile_pending/device_pending",
+  "sdk": "compile_pending",
+  "device": "device_pending",
+  "new_build_dispatched": false,
+  "included_in_package_267": false,
+  "public_release": "not_authorized",
+  "raw_user_reports_committed": false,
+  "remaining": [
+    "Camera abort needs exact TelegramUI240 symbols/exception reason or a reproducible scenario; current camera checks do not prove this abort fixed.",
+    "ShareSheet watchdog needs a reproduction and main-thread caller diagnostics; system-only blocking stack cannot establish an app correction.",
+    "Full Apple SDK and real device validation of new Postbox scalar encoding/decoding await a separately authorized build."
+  ]
+}

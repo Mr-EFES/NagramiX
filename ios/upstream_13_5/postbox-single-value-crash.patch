@@ -1,0 +1,305 @@
+--- a/submodules/Postbox/Sources/Utils/Encoder/AdaptedPostboxEncoder.swift
++++ b/submodules/Postbox/Sources/Utils/Encoder/AdaptedPostboxEncoder.swift
+@@ -90,9 +90,12 @@
+         return container
+     }
+     
+     func singleValueContainer() -> SingleValueEncodingContainer {
+-        preconditionFailure()
++        self.assertCanCreateContainer()
++        let container = SingleValueContainer(codingPath: self.codingPath, userInfo: self.userInfo, typeHash: self.typeHash)
++        self.container = container
++        return container
+     }
+ }
+ 
+ protocol AdaptedPostboxEncodingContainer: AnyObject {
+--- a/submodules/Postbox/Sources/Utils/Encoder/AdaptedPostboxSingleValueEncodingContainer.swift
++++ b/submodules/Postbox/Sources/Utils/Encoder/AdaptedPostboxSingleValueEncodingContainer.swift
+@@ -1,85 +1,93 @@
+ import Foundation
++
++// A scalar occupies its own ordinary Postbox object. Existing keyed/array bytes
++// stay unchanged; the private field is only used by previously unsupported values.
++enum _AdaptedPostboxSingleValueKey: String, CodingKey {
++    case value = "v"
++}
+ 
+ extension _AdaptedPostboxEncoder {
+     final class SingleValueContainer {
+         var codingPath: [CodingKey]
+         var userInfo: [CodingUserInfoKey: Any]
+-        
+-        init(codingPath: [CodingKey], userInfo: [CodingUserInfoKey : Any]) {
++        let container: KeyedContainer<_AdaptedPostboxSingleValueKey>
++
++        init(codingPath: [CodingKey], userInfo: [CodingUserInfoKey: Any], typeHash: Int32) {
+             self.codingPath = codingPath
+             self.userInfo = userInfo
++            self.container = KeyedContainer(codingPath: codingPath, userInfo: userInfo, typeHash: typeHash)
+         }
+     }
+ }
+ 
+ extension _AdaptedPostboxEncoder.SingleValueContainer: SingleValueEncodingContainer {
+     func encodeNil() throws {
+-        preconditionFailure()
++        try self.container.encodeNil(forKey: .value)
+     }
+-    
++
+     func encode(_ value: Bool) throws {
+-        preconditionFailure()
++        try self.container.encode(value, forKey: .value)
+     }
+-    
++
+     func encode(_ value: String) throws {
+-        preconditionFailure()
++        try self.container.encode(value, forKey: .value)
+     }
+-    
++
+     func encode(_ value: Double) throws {
+-        preconditionFailure()
++        try self.container.encode(value, forKey: .value)
+     }
+-    
++
+     func encode(_ value: Float) throws {
+-        preconditionFailure()
++        try self.container.encode(Double(value), forKey: .value)
+     }
+-    
++
+     func encode(_ value: Int) throws {
+-        preconditionFailure()
++        try self.container.encode(Int64(value), forKey: .value)
+     }
+-    
++
+     func encode(_ value: Int8) throws {
+-        preconditionFailure()
++        try self.container.encode(Int64(value), forKey: .value)
+     }
+-    
++
+     func encode(_ value: Int16) throws {
+-        preconditionFailure()
++        try self.container.encode(Int64(value), forKey: .value)
+     }
+-    
++
+     func encode(_ value: Int32) throws {
+-        preconditionFailure()
++        try self.container.encode(Int64(value), forKey: .value)
+     }
+-    
++
+     func encode(_ value: Int64) throws {
+-        preconditionFailure()
++        try self.container.encode(value, forKey: .value)
+     }
+-    
++
+     func encode(_ value: UInt) throws {
+-        preconditionFailure()
++        try self.container.encode(Int64(bitPattern: UInt64(value)), forKey: .value)
+     }
+-    
++
+     func encode(_ value: UInt8) throws {
+-        preconditionFailure()
++        try self.container.encode(Int64(value), forKey: .value)
+     }
+-    
++
+     func encode(_ value: UInt16) throws {
+-        preconditionFailure()
++        try self.container.encode(Int64(value), forKey: .value)
+     }
+-    
++
+     func encode(_ value: UInt32) throws {
+-        preconditionFailure()
++        try self.container.encode(Int64(value), forKey: .value)
+     }
+-    
++
+     func encode(_ value: UInt64) throws {
+-        preconditionFailure()
++        try self.container.encode(Int64(bitPattern: value), forKey: .value)
+     }
+-    
+-    func encode<T>(_ value: T) throws where T : Encodable {
+-        preconditionFailure()
++
++    func encode<T>(_ value: T) throws where T: Encodable {
++        try self.container.encode(value, forKey: .value)
+     }
+ }
+ 
+ extension _AdaptedPostboxEncoder.SingleValueContainer: AdaptedPostboxEncodingContainer {
+     func makeData(addHeader: Bool, isDictionary: Bool) -> (Data, ValueType) {
+-        preconditionFailure()
++        return self.container.makeData(addHeader: addHeader, isDictionary: isDictionary)
+     }
+ }
+--- a/submodules/Postbox/Sources/Utils/Decoder/AdaptedPostboxDecoder.swift
++++ b/submodules/Postbox/Sources/Utils/Decoder/AdaptedPostboxDecoder.swift
+@@ -176,10 +176,15 @@
+             preconditionFailure()
+         }
+     }
+     
+-    func singleValueContainer() -> SingleValueDecodingContainer {
+-        preconditionFailure()
++    func singleValueContainer() throws -> SingleValueDecodingContainer {
++        guard case .object = self.contentType else {
++            throw DecodingError.typeMismatch(SingleValueContainer.self, DecodingError.Context(codingPath: self.codingPath, debugDescription: "Expected a Postbox scalar object"))
++        }
++        // A scalar probe is read-only. Decodable may fall back to keyed data
++        // after a failed scalar decode (for example across Foundation formats).
++        return SingleValueContainer(data: self.data, codingPath: self.codingPath, userInfo: self.userInfo)
+     }
+ }
+ 
+ protocol AdaptedPostboxDecodingContainer: AnyObject {
+--- a/submodules/Postbox/Sources/Utils/Decoder/AdaptedPostboxSingleValueDecodingContainer.swift
++++ b/submodules/Postbox/Sources/Utils/Decoder/AdaptedPostboxSingleValueDecodingContainer.swift
+@@ -3,80 +3,102 @@
+ extension _AdaptedPostboxDecoder {
+     final class SingleValueContainer {
+         var codingPath: [CodingKey]
+         var userInfo: [CodingUserInfoKey: Any]
+-    
++        let container: KeyedContainer<_AdaptedPostboxSingleValueKey>
+ 
+-        init(codingPath: [CodingKey], userInfo: [CodingUserInfoKey : Any]) {
++        init(data: Data, codingPath: [CodingKey], userInfo: [CodingUserInfoKey: Any]) {
+             self.codingPath = codingPath
+             self.userInfo = userInfo
++            self.container = KeyedContainer(data: data, codingPath: codingPath, userInfo: userInfo)
++        }
++
++        private func signed<T: FixedWidthInteger>(_ type: T.Type) throws -> T {
++            let value = try self.container.decode(Int64.self, forKey: .value)
++            guard let result = T(exactly: value) else {
++                throw DecodingError.typeMismatch(type, DecodingError.Context(codingPath: self.codingPath, debugDescription: "Postbox scalar integer is out of range"))
++            }
++            return result
++        }
++
++        private func unsigned<T: FixedWidthInteger & UnsignedInteger>(_ type: T.Type) throws -> T {
++            let value = UInt64(bitPattern: try self.container.decode(Int64.self, forKey: .value))
++            guard let result = T(exactly: value) else {
++                throw DecodingError.typeMismatch(type, DecodingError.Context(codingPath: self.codingPath, debugDescription: "Postbox scalar unsigned integer is out of range"))
++            }
++            return result
+         }
+     }
+ }
+ 
+-extension _AdaptedPostboxDecoder.SingleValueContainer: SingleValueDecodingContainer {    
++extension _AdaptedPostboxDecoder.SingleValueContainer: SingleValueDecodingContainer {
+     func decodeNil() -> Bool {
+-        preconditionFailure()
++        return self.container.decoder.decodeNilForKey(_AdaptedPostboxSingleValueKey.value.rawValue)
+     }
+-    
++
+     func decode(_ type: Bool.Type) throws -> Bool {
+-        preconditionFailure()
++        return try self.container.decode(Bool.self, forKey: .value)
+     }
+-    
++
+     func decode(_ type: String.Type) throws -> String {
+-        preconditionFailure()
++        return try self.container.decode(String.self, forKey: .value)
+     }
+-    
++
+     func decode(_ type: Double.Type) throws -> Double {
+-        preconditionFailure()
++        return try self.container.decode(Double.self, forKey: .value)
+     }
+-    
+-    func decode(_ type: Float.Type) throws -> Float {
+-        preconditionFailure()
+-    }
+-    
++
+     func decode(_ type: Int.Type) throws -> Int {
+-        preconditionFailure()
++        return try self.signed(Int.self)
+     }
+ 
+     func decode(_ type: Int8.Type) throws -> Int8 {
+-        preconditionFailure()
++        return try self.signed(Int8.self)
+     }
+ 
+     func decode(_ type: Int16.Type) throws -> Int16 {
+-        preconditionFailure()
++        return try self.signed(Int16.self)
+     }
+ 
+     func decode(_ type: Int32.Type) throws -> Int32 {
+-        preconditionFailure()
++        return try self.signed(Int32.self)
+     }
+ 
+     func decode(_ type: Int64.Type) throws -> Int64 {
+-        preconditionFailure()
++        return try self.signed(Int64.self)
+     }
+-    
++
+     func decode(_ type: UInt.Type) throws -> UInt {
+-        preconditionFailure()
++        return try self.unsigned(UInt.self)
+     }
+-    
++
+     func decode(_ type: UInt8.Type) throws -> UInt8 {
+-        preconditionFailure()
++        return try self.unsigned(UInt8.self)
+     }
+-    
++
+     func decode(_ type: UInt16.Type) throws -> UInt16 {
+-        preconditionFailure()
++        return try self.unsigned(UInt16.self)
+     }
+-    
++
+     func decode(_ type: UInt32.Type) throws -> UInt32 {
+-        preconditionFailure()
++        return try self.unsigned(UInt32.self)
+     }
+-    
++
+     func decode(_ type: UInt64.Type) throws -> UInt64 {
+-        preconditionFailure()
++        return try self.unsigned(UInt64.self)
+     }
+-  
+-    func decode<T>(_ type: T.Type) throws -> T where T : Decodable {
+-        preconditionFailure()
++
++    func decode(_ type: Float.Type) throws -> Float {
++        let value = try self.container.decode(Double.self, forKey: .value)
++        let result = Float(value)
++        guard !value.isFinite || result.isFinite else {
++            throw DecodingError.typeMismatch(type, DecodingError.Context(codingPath: self.codingPath, debugDescription: "Postbox scalar float is out of range"))
++        }
++        return result
++    }
++
++    func decode<T>(_ type: T.Type) throws -> T where T: Decodable {
++        return try self.container.decode(type, forKey: .value)
+     }
+ }
+ 
+ extension _AdaptedPostboxDecoder.SingleValueContainer: AdaptedPostboxDecodingContainer {}
