@@ -430,29 +430,38 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(expected_nagramix_catalogs('1.0.5', source_commit='d00aee310a1a4043fdc774374eb2ca80e459ae65'), self.history_catalogs)
 
     def test_135_requires_news_tab_labels_alongside_debug_and_settings(self):
+        version = json.loads((ROOT / 'product/features/registry.json').read_text())['release']
         expected = {code: {key: value for key, value in values.items() if key not in RETIRED_135_SETTINGS}
                     for code, values in self.bulk_catalogs.items()}
         port = ROOT / 'ios/upstream_13_5'
         for label, translations in json.loads((port / 'debug-localization.json').read_text()).items():
             for code, value in translations.items():
                 expected[code]['NagramiX.Debug.' + label] = value
-        for filename in ('news-tab-localization.json', 'message-preview-localization.json'):
+        for filename in ('news-tab-localization.json', 'message-preview-localization.json',
+                         'voice-file-export-localization.json'):
             for key, translations in json.loads((port / filename).read_text()).items():
                 for code, value in translations.items():
                     expected[code][key] = value
         self.assertEqual(expected['ru']['NagramiX.Settings.Tabs.HideNews'], 'Скрывать «Новости»')
         self.assertEqual(expected['ru']['NagramiX.Tabs.HideNewsAction'], 'Скрыть вкладку Новости')
         self.assertEqual(expected['ru']['NagramiX.Settings.Messages.Preview'], 'Предпросмотр сообщений')
+        self.assertEqual(expected['ru']['NagramiX.Archive.SaveFile'], 'Сохранить файл')
         self.assertIn('NagramiX.Settings.Messages.Temporary', expected['ru'])
         self.assertIn('NagramiX.Settings.Messages.TemporaryInfo', expected['ru'])
-        self.assertTrue(all(len(values) == 783 for values in expected.values()))
+        self.assertTrue(all(len(values) == 784 for values in expected.values()))
         with self.archive(expected) as archive:
-            self.assertEqual(validate_settings_localizations(archive, PREFIX, '1.0.8', upstream_pin=PIN_135), 71)
-        del expected['ru']['NagramiX.Tabs.HideNewsAction']
-        with self.archive(expected) as archive, self.assertRaises(SystemExit):
-            validate_settings_localizations(archive, PREFIX, '1.0.8', upstream_pin=PIN_135)
+            self.assertEqual(validate_settings_localizations(archive, PREFIX, version, upstream_pin=PIN_135), 71)
+        for missing_key in ('NagramiX.Tabs.HideNewsAction', 'NagramiX.Archive.SaveFile'):
+            with self.subTest(missing_key=missing_key):
+                def omit_key(code, values):
+                    if code == 'ru':
+                        del values[missing_key]
+                    return True
+
+                with self.archive(expected, omit_key) as archive, self.assertRaises(SystemExit):
+                    validate_settings_localizations(archive, PREFIX, version, upstream_pin=PIN_135)
         with self.archive(self.bulk_catalogs) as archive, self.assertRaises(SystemExit):
-            validate_settings_localizations(archive, PREFIX, '1.0.8', upstream_pin=PIN_135)
+            validate_settings_localizations(archive, PREFIX, version, upstream_pin=PIN_135)
 
     def test_11_ipa_keeps_the_catalogs_from_its_own_source(self):
         expected = expected_nagramix_catalogs('1.1', source_commit='3378ea4573adc5e8b8c30e26750113fb1d27b7d1', upstream_pin=PIN_135)
