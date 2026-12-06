@@ -52,9 +52,11 @@ NSString *sessionVersion(NSString *versionString) { NSString *_appVersion;
         # Mach-O uses Apple's runtime. On Linux, ARC needs a modern ELF runtime.
         runtime_flags=['-fobjc-runtime=gnustep-2.0'] if sys.platform.startswith('linux') else []
         for ios in [0,1]:
-            args=[clang,'-x','objective-c',*runtime_flags,'-fobjc-arc','-Werror','-fsyntax-only','-DTARGET_OS_IPHONE='+str(ios),objc]
+            # Apple Clang can predefine this macro for the host target.
+            platform_flags=['-UTARGET_OS_IPHONE',f'-DTARGET_OS_IPHONE={ios}']
+            args=[clang,'-x','objective-c',*runtime_flags,'-fobjc-arc','-Werror','-fsyntax-only',*platform_flags,objc]
             run(args);syntax.append({'TARGET_OS_IPHONE':ios,'objc_branch_syntax':'passed'})
-            active[ios]=run([clang,'-x','objective-c','-E','-P','-DTARGET_OS_IPHONE='+str(ios),objc]).stdout
+            active[ios]=run([clang,'-x','objective-c','-Werror','-E','-P',*platform_flags,objc]).stdout
         assert '@"iOS %@"' in active[1] and '@"iOS %@"' not in active[0]
         code='''import Foundation
 extension String {\n'''+trim+'''\n}

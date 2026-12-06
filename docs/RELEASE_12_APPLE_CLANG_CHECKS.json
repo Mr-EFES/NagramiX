@@ -177,5 +177,69 @@
   },
   "latest_exact_source_apple_check": "pending",
   "full_ios_sdk_compile": "pending",
-  "device": "pending"
+  "device": "pending",
+  "target_macro_follow_up": {
+    "checked_at_utc": "2026-12-06T23:06:15.334714+00:00",
+    "version": "1.2",
+    "telegram_version": "13.5",
+    "native_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+    "native_tree": "5c2b2c8a03ec84463f0afac1c9620e65f899a868",
+    "failed_source": "d6d574a75c3a52cb367ee46cedd1937c2dcaacbd",
+    "check_only_run": 47712254054,
+    "check_only_number": 271,
+    "check_only_job": 146280428389,
+    "job_log_bytes": 138092,
+    "job_log_sha256": "950d16b664942af4e2c06764932a5e3a18535a54a36732fb98f74280591a8f35",
+    "apple_command_passes": [
+      "scripts/validate_custom_member_references.py",
+      "scripts/validate_native_string_references.py",
+      "scripts/validate_localization_standard.py",
+      "scripts/validate_telegram_13_5_editors.py",
+      "scripts/validate_telegram_13_5_interface.py",
+      "scripts/validate_telegram_13_5_archive.py",
+      "scripts/validate_telegram_13_5_messages.py",
+      "scripts/validate_telegram_13_5_camera.py",
+      "scripts/validate_telegram_13_5_media.py",
+      "scripts/validate_profile_expansion_labels.py",
+      "Telegram-iOS/build-system/Make/PostboxImportCheck.py"
+    ],
+    "failed_script": "scripts/validate_telegram_13_5_sdk_compatibility.py",
+    "failure": "Apple Clang already defines TARGET_OS_IPHONE for the macOS host. The fixture tried to redefine it to 1.",
+    "fix": "Undefine the compiler builtin before explicitly selecting each fixture branch, for strict ARC syntax checking and preprocessing.",
+    "objc_compiler_checks": {
+      "arm64-apple-macos13.0": {
+        "predefined_value": 0,
+        "both_strict_syntax_branches": "passed",
+        "both_preprocessed_branches": "passed",
+        "old_diagnostic_reproduced": true
+      },
+      "arm64-apple-ios15.0": {
+        "predefined_value": 1,
+        "both_strict_syntax_branches": "passed",
+        "both_preprocessed_branches": "passed",
+        "old_diagnostic_reproduced": true
+      },
+      "x86_64-unknown-linux-gnu": {
+        "predefined_value": 0,
+        "both_strict_syntax_branches": "passed",
+        "both_preprocessed_branches": "passed",
+        "old_diagnostic_reproduced": true
+      }
+    },
+    "host_sdk_compatibility_with_relative_source": "passed",
+    "host_sdk_compatibility_log_sha256": "e4be75990776d433807afbd70fca9a68a5694752933b17048d8db3c2a64f6a69",
+    "changed_paths": [
+      "scripts/validate_telegram_13_5_session_platform.py"
+    ],
+    "apple_workflow_mode": {
+      "input": "sdk_checks_only",
+      "job": "apple_sdk_checks",
+      "shared_checks": 12,
+      "compiles_app": false,
+      "publishes": false
+    },
+    "latest_exact_source_apple_check": "pending",
+    "full_ios_sdk_compile": "pending",
+    "device": "pending"
+  }
 }
