@@ -1,5 +1,10 @@
 # Контекст разработки NagramiX 1.2
 
+## Подпись iOS-сеанса в устройствах
+
+По прямому запросу владельца подпись собственного iOS-сеанса должна быть «NagramiX iOS <текущая версия>» под настоящей моделью устройства, например iPhone 17 Pro Max. Новый guarded `session-ios-platform.patch/json` после features-runtime-fixes меняет только `MtProtoKit/Sources/MTApiEnvironment.m`: для TARGET_OS_IPHONE версия протокола получает префикс `iOS `, исходные CFBundleShortVersionString/build сохраняются динамическими. Имя API-приложения остаётся NagramiX; обычный Devices formatter объединяет server appName + appVersion. Model/system/API id/auth key не меняются, raw NetworkInitializationArguments.appVersion и macOS SOURCE suffix прежние. MtProtoKit и Rust читают одно apiEnvironment.appVersion; все пять copy/update методов сохраняют его. [Проверки](RELEASE_12_SESSION_PLATFORM_CHECKS.json). Native tree `31d3f052256303f92094b9f92ad98033c0c00ac8`, база13.5/версия1.2. Старые patches/data/SHA и функциональные исправления не переписывать. Проверка обязательна через sdk_compatibility suite. Правка после №267, compile_pending/device_pending; серверная карточка обновится при инициализации соединения исправленной версией. SDK/IPA/публикация не запускались и требуют отдельной команды.
+
+
 ## Исправление трёх ошибок аудита «Функции»
 
 По прямой команде владельца исправлены все три пункта аудита «Функции»: FEAT-01 (живой выключатель свайпа камеры в ChatListV2), FEAT-02 (очередь/повтор/сверка/commit приватных прочтений opt-in Lean Sync Core) и SCOPE-01 (Siri/INStartCallIntent через общее подтверждение AccountContext после разблокировки). База Telegram 13.5, версия1.2. Новый guarded `features-runtime-fixes.patch/json` после interface-settings-v2 меняет пять native путей; tree `4788004634f2ca52f80057ed186ed65f641a4512`. [Проверки](RELEASE_12_FEATURES_FIXES_CHECKS.json). Frozen patches/data/SHA и все fixes1.1 сохранять; снимать новый слой первым в private index перед прежними whole-file guards.

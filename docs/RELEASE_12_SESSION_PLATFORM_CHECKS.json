@@ -1,0 +1,153 @@
+{
+  "version": "1.2",
+  "checked_at_utc": "2026-12-06T16:37:43.353725+00:00",
+  "previous_root_source": "6ffcc34db0ed63dd67532c2e471032a2b84549b3",
+  "status": "source_and_host_checked/compile_pending/device_pending",
+  "owner_request": "Show the real device model and NagramiX iOS followed by the current application version in Devices/session details; prepare for platform distinction. Push checked changes to main, no build.",
+  "expected_display": [
+    "iPhone 17 Pro Max",
+    "NagramiX iOS 1.2"
+  ],
+  "version_source": "CFBundleShortVersionString; never the upstream Telegram version or iOS system version",
+  "build_source": "CFBundleVersion retained on wire; native Devices formatter removes the parenthesized build",
+  "baseline_package": 267,
+  "baseline_package_source": "81951d29b54fa821a3aa00ce378380413d5d4219",
+  "included_in_package_267": false,
+  "stage": "ios/upstream_13_5/session-ios-platform.json",
+  "native_tree": "31d3f052256303f92094b9f92ad98033c0c00ac8",
+  "previous_native_tree": "4788004634f2ca52f80057ed186ed65f641a4512",
+  "native_paths": [
+    "submodules/MtProtoKit/Sources/MTApiEnvironment.m"
+  ],
+  "patch_sha256": "1c1826d5d60b29431e842f8242096b41bc4cadf54119a75b7c2a27875517b095",
+  "implementation": {
+    "scope": "TARGET_OS_IPHONE MTApiEnvironment.appVersion becomes iOS <bundle-version> (<bundle-build>); macOS keeps original SOURCE suffix and version format",
+    "server": "API appName remains NagramiX; initConnection transmits platform-labelled appVersion through native and Rust engines. Existing server/session decoder and Devices formatter stay unmodified.",
+    "identity": "Real device model, system version, apiId, auth keys, account/session flags, location, last active and icons unchanged",
+    "other_consumers": "Raw NetworkInitializationArguments.appVersion, telemetry/build parser and persisted application-version migration values unchanged",
+    "environment_copies": "All five existing environment copy/update variants retain the prefixed version",
+    "release_version": "1.2 retained; no SDK/IPA dispatch"
+  },
+  "checks": {
+    "runtime": {
+      "native_tree": "31d3f052256303f92094b9f92ad98033c0c00ac8",
+      "objc_syntax": [
+        {
+          "TARGET_OS_IPHONE": 0,
+          "objc_branch_syntax": "passed"
+        },
+        {
+          "TARGET_OS_IPHONE": 1,
+          "objc_branch_syntax": "passed"
+        }
+      ],
+      "display_cases": [
+        {
+          "devices": "NagramiX iOS 1.2",
+          "version": "1.2",
+          "wire": "iOS 1.2 (267) "
+        },
+        {
+          "devices": "NagramiX iOS 1.2.1",
+          "version": "1.2.1",
+          "wire": "iOS 1.2.1 (268) "
+        },
+        {
+          "devices": "NagramiX iOS 2.0",
+          "version": "2.0",
+          "wire": "iOS 2.0 (1000) "
+        }
+      ],
+      "unchanged_outside_platform_assignment": true,
+      "environment_copy_variants": 5,
+      "transport_consumers": [
+        "MtProtoKit initConnection",
+        "MTProtoRustEngine makeEnvironment"
+      ],
+      "real_device_model_and_system_preserved": true,
+      "raw_network_arguments_version_preserved": true,
+      "new_visible_catalog_keys": 0,
+      "sdk": "compile_pending",
+      "device": "device_pending",
+      "boundary": "Clang checks the actual appVersion branch against a bounded NSString declaration for both platform macros; Swift Foundation executes the exact native Devices formatter and Emoji trimming body. Apple Foundation/UIKit, server receipt and physical device require the next separately authorized build."
+    },
+    "source_suites": [
+      {
+        "name": "sdk_compatibility",
+        "returncode": 0,
+        "seconds": 36.35
+      }
+    ],
+    "foundation": {
+      "custom_members": "passed",
+      "native_strings": "passed",
+      "tooling": "111 passed",
+      "cold": {
+        "version": "1.2",
+        "workflow_scripts": 365,
+        "python_syntax_files": 1030,
+        "late_stages": 170,
+        "sdk_plans": 176,
+        "submodules": 14,
+        "manual_only": true,
+        "existing_unsigned_signing_contract": "preserved",
+        "native_environment": "not_run"
+      }
+    },
+    "guards": {
+      "native_tree": "31d3f052256303f92094b9f92ad98033c0c00ac8",
+      "repeat_apply_passes": 2,
+      "refusals_before_source_writes": [
+        {
+          "kind": "input",
+          "error": "iOS session platform input changed: submodules/MtProtoKit/Sources/MTApiEnvironment.m"
+        },
+        {
+          "kind": "output",
+          "error": "iOS session platform output changed: submodules/MtProtoKit/Sources/MTApiEnvironment.m"
+        },
+        {
+          "kind": "patch",
+          "error": "Invalid iOS session platform checkpoint"
+        }
+      ],
+      "source_unchanged": true
+    },
+    "original_source_boundaries": {
+      "message_outputs": 44,
+      "checked_original_inputs": 43,
+      "reference": {
+        "controlled_paths": 1005,
+        "generated_icons": 106,
+        "reviewed_features": 80,
+        "exact_custom_function_bodies": 1272,
+        "reviewed_function_changes": 52,
+        "inherited_11_patches_preserved": true,
+        "active_v2_bot_delete_without_block": true
+      }
+    },
+    "log_sha256": {
+      "member-checks.log": "da5e0cc9cc6390f86e36f763a0f410fc5b15b61acc07ecc66cfc6531ffd50270",
+      "native-strings.log": "6ebc80f9f4700bff5f48f5874a0b07e7ca6e8c0585676634199db857fda3aac3",
+      "tooling-checks.log": "6516cf2cdf29ad575a7d9d4a8e5b4cc2cf7599ed2db954287d7621177cc22fbb",
+      "runtime-checks.log": "a74c337486cc9b49432fc904d6489122cb806a90474291f645ffeef59eec1a15",
+      "sdk_compatibility-checks.log": "9a46df4e1a68d0fbd212fad7b74a75d5c62530635e4281721009f66fde171d3c",
+      "guard-checks.log": "251756fcb6154512608e0ce3647a6b57391f78528d184ad97e3dad30f8f81fbe"
+    }
+  },
+  "inherited_11_fixes_preserved": true,
+  "previous_post_267_fixes_preserved": true,
+  "frozen_patch_data_hashes_preserved": true,
+  "localization": "No new catalog key. iOS is the canonical platform identifier in shared protocol metadata, independent of display language.",
+  "sdk": "compile_pending",
+  "device": "device_pending",
+  "new_build_dispatched": false,
+  "new_build_requires_separate_owner_command": true,
+  "public_release": "not_authorized",
+  "pending_device_checks": [
+    "Install the next separately authorized build; reconnect to send its initConnection metadata.",
+    "Check this session on iPhone and from another Telegram client; expect actual model and NagramiX iOS <installed app version>.",
+    "Verify existing session details, icons, app version/build and account switching remain native."
+  ],
+  "boundaries": "Clang checks the actual appVersion branch against a bounded NSString declaration for both platform macros; Swift Foundation executes the exact native Devices formatter and Emoji trimming body. Apple Foundation/UIKit, server receipt and physical device require the next separately authorized build."
+}

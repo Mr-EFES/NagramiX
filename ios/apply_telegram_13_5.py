@@ -249,6 +249,14 @@ def apply(source):
             or features_plan['inputs'].keys() != features_plan['outputs'].keys()):
         raise ValueError('Invalid Features runtime checkpoint')
 
+    session_plan = json.loads((PORT / 'session-ios-platform.json').read_text())
+    session_patch = PORT / 'session-ios-platform.patch'
+    if (hashlib.sha256(session_patch.read_bytes()).hexdigest() != session_plan['patch_sha256']
+            or session_plan['upstream_pin'] != plan['target_pin']
+            or set(session_plan['inputs']) != {'submodules/MtProtoKit/Sources/MTApiEnvironment.m'}
+            or session_plan['inputs'].keys() != session_plan['outputs'].keys()):
+        raise ValueError('Invalid iOS session platform checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -411,6 +419,13 @@ def apply(source):
         for name, expected in features_plan['outputs'].items():
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
                 raise ValueError(f'Features runtime output changed: {name}')
+        for name, expected in session_plan['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'iOS session platform input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(session_patch), env=env)
+        for name, expected in session_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'iOS session platform output changed: {name}')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to

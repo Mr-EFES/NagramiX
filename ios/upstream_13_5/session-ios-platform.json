@@ -1,0 +1,13 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "previous_native_tree": "4788004634f2ca52f80057ed186ed65f641a4512",
+  "native_tree": "31d3f052256303f92094b9f92ad98033c0c00ac8",
+  "inputs": {
+    "submodules/MtProtoKit/Sources/MTApiEnvironment.m": "5a794880a5007159ca97a2ec1d707693352a10fba8cda5328469d0de62ab2044"
+  },
+  "outputs": {
+    "submodules/MtProtoKit/Sources/MTApiEnvironment.m": "1de2d94056caae38fda3cb0a8dfc4ed955cb2dbf55014a94b5f6662c1f6527bb"
+  },
+  "patch_sha256": "1c1826d5d60b29431e842f8242096b41bc4cadf54119a75b7c2a27875517b095",
+  "scope": "Add canonical iOS platform prefix only to MTApiEnvironment appVersion for iPhone/iPad and extensions. Preserve dynamic bundle version/build, original device model/system metadata, API application name, macOS suffix and raw NetworkInitializationArguments version. Both native and Rust MTProto consumers retain the same environment."
+}

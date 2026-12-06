@@ -1,0 +1,18 @@
+diff --git a/submodules/MtProtoKit/Sources/MTApiEnvironment.m b/submodules/MtProtoKit/Sources/MTApiEnvironment.m
+index 0da5002c..b77746db 100644
+--- a/submodules/MtProtoKit/Sources/MTApiEnvironment.m
++++ b/submodules/MtProtoKit/Sources/MTApiEnvironment.m
+@@ -402,9 +402,13 @@ NSString *suffix = @"";
+ #endif
+         
+         //SOURCE
+         NSString *versionString = [[NSString alloc] initWithFormat:@"%@ (%@) %@", [[[NSBundle mainBundle] infoDictionary] objectForKey:@"CFBundleShortVersionString"], [[[NSBundle mainBundle] infoDictionary] objectForKey:@"CFBundleVersion"], suffix];
++#if TARGET_OS_IPHONE
++        _appVersion = [NSString stringWithFormat:@"iOS %@", versionString];
++#else
+         _appVersion = versionString;
++#endif
+         
+         _systemLangCode = [[NSLocale preferredLanguages] objectAtIndex:0];
+     #if TARGET_OS_OSX
+         _langPack = @"macos";
