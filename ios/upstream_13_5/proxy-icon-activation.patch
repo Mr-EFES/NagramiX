@@ -1,0 +1,53 @@
+diff --git a/submodules/TelegramUI/Sources/SharedAccountContext.swift b/submodules/TelegramUI/Sources/SharedAccountContext.swift
+index 2682692c2ed2e8942eb6c87ce026bb64d9610394..1b10b482d5783d7a5d0494b219cce065ef9751c9 100644
+--- a/submodules/TelegramUI/Sources/SharedAccountContext.swift
++++ b/submodules/TelegramUI/Sources/SharedAccountContext.swift
+@@ -142,6 +142,24 @@ import EntityKeyboard
+ import PeerInfoCommon
+ import ProfileScreen
+ 
++import NagramiXCore
++
++private func nagramiXObserveProxyIconActivation(accountManager: AccountManager<TelegramAccountManagerTypes>) -> Disposable {
++    let previousEnabled = Atomic<Bool?>(value: nil)
++    return (accountManager.sharedData(keys: [SharedDataKeys.proxySettings])
++    |> map { sharedData -> Bool in
++        return sharedData.entries[SharedDataKeys.proxySettings]?.get(ProxySettings.self)?.enabled ?? false
++    }
++    |> distinctUntilChanged
++    |> deliverOnMainQueue).start(next: { enabled in
++        let previous = previousEnabled.swap(enabled)
++        // The first value is a baseline: a saved manual hide survives reopening
++        // the app. A new OFF -> ON activation restores the icon once.
++        guard previous == false, enabled, !NagramiXTabSettings.current.showProxyButton else { return }
++        NagramiXTabSettings.update { $0.showProxyButton = true }
++    })
++}
++
+ private final class AccountUserInterfaceInUseContext {
+     let subscribers = Bag<(Bool) -> Void>()
+     let tokens = Bag<Void>()
+@@ -359,6 +377,7 @@ public final class SharedAccountContextImpl: SharedAccountContext {
+         return self.immediateExperimentalUISettingsValue.with { $0 }
+     }
+     private var experimentalUISettingsDisposable: Disposable?
++    private var nagramiXProxyIconActivationDisposable: Disposable?
+     
+     public var presentGlobalController: (ViewController, Any?) -> Void = { _, _ in }
+     public var presentCrossfadeController: () -> Void = {}
+@@ -1275,6 +1294,7 @@ public final class SharedAccountContextImpl: SharedAccountContext {
+         
+         if applicationBindings.isMainApp {
+             self.removeStaleCallUnlockVideoNotifications()
++            self.nagramiXProxyIconActivationDisposable = nagramiXObserveProxyIconActivation(accountManager: accountManager)
+         }
+         
+         /*if #available(iOS 13.0, *) {
+@@ -1296,6 +1316,7 @@ public final class SharedAccountContextImpl: SharedAccountContext {
+         self.presentationDataDisposable.dispose()
+         self.automaticMediaDownloadSettingsDisposable.dispose()
+         self.currentAutodownloadSettingsDisposable.dispose()
++        self.nagramiXProxyIconActivationDisposable?.dispose()
+         self.inAppNotificationSettingsDisposable?.dispose()
+         self.mediaInputSettingsDisposable?.dispose()
+         self.mediaDisplaySettingsDisposable?.dispose()

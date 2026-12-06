@@ -1,0 +1,198 @@
+{
+  "version": "1.2",
+  "baseline_package": 267,
+  "baseline_package_source": "81951d29b54fa821a3aa00ce378380413d5d4219",
+  "previous_root_source": "de7251b299b16ade4c06551aa805f6fec23199e9",
+  "status": "source_and_host_checked/compile_pending/device_pending",
+  "checked_at_utc": "2026-12-06T13:46:10.577928+00:00",
+  "owner_rule": "Checkbox changes icon only. New proxy OFF->ON automatically saves checkbox ON and shows icon. Manual hiding while enabled holds until next activation. Disabling proxy preserves icon preference.",
+  "stage": "ios/upstream_13_5/proxy-icon-activation.json",
+  "native_tree": "cf6627d76c7e81fe108832acc52a1196eaf956a6",
+  "previous_native_tree": "9faaa21060e4e0e4afb4185215d8cb65c5114078",
+  "native_paths": [
+    "submodules/TelegramUI/Sources/SharedAccountContext.swift"
+  ],
+  "patch_sha256": "99de80c13b0b88494f48e26b5ccbdd30c2573df0aa406d51d97ad209ab57d0a5",
+  "implementation": {
+    "owner": "one main SharedAccountContextImpl subscription, owned Disposable, deinit disposal",
+    "source": "committed accountManager sharedData proxySettings enabled bool, distinct, delivered on main queue",
+    "write": "NagramiXTabSettings.update sets only showProxyButton=true on false->true when currently hidden",
+    "initial_snapshot": "baseline; saved manual OFF with already-enabled proxy preserved on context recreation/relaunch",
+    "suppressed_triggers": "network reconnect/status, enabled=true server changes, header reconstruction and unrelated settings notifications",
+    "no_backend_writes": "helper has no ProxySettings transaction/update; icon checkbox still changes no connection",
+    "lifecycle": "main-app-only registration; no UI-preference observer in non-main context"
+  },
+  "settings": {
+    "existing_key": "nagramix.interface.showProxyButton",
+    "stable_id": 4,
+    "fresh_default": "ON",
+    "new_settings_or_visible_keys": 0,
+    "catalogs": "71 x 784 unchanged"
+  },
+  "checks": {
+    "activation_runtime": {
+      "native_tree": "cf6627d76c7e81fe108832acc52a1196eaf956a6",
+      "runs": [
+        {
+          "name": "ProxyIconActivation",
+          "mode": "debug",
+          "exit_code": 0,
+          "output": "proxy icon activation checks: 24"
+        },
+        {
+          "name": "ProxyIconActivation",
+          "mode": "optimized",
+          "exit_code": 0,
+          "output": "proxy icon activation checks: 24"
+        }
+      ],
+      "semantic_negatives": [
+        {
+          "name": "ForceInitialActive",
+          "mode": "debug",
+          "exit_code": 91,
+          "output": "FAIL proxy activation: initial active snapshot preserves saved manual hide"
+        },
+        {
+          "name": "ForceInitialActive",
+          "mode": "optimized",
+          "exit_code": 91,
+          "output": "FAIL proxy activation: initial active snapshot preserves saved manual hide"
+        },
+        {
+          "name": "LostActivation",
+          "mode": "debug",
+          "exit_code": 91,
+          "output": "FAIL proxy activation: new proxy activation checks switch and shows icon"
+        },
+        {
+          "name": "LostActivation",
+          "mode": "optimized",
+          "exit_code": 91,
+          "output": "FAIL proxy activation: new proxy activation checks switch and shows icon"
+        },
+        {
+          "name": "HideOnDisconnect",
+          "mode": "debug",
+          "exit_code": 91,
+          "output": "FAIL proxy activation: disabling proxy keeps checkbox and icon ON"
+        },
+        {
+          "name": "HideOnDisconnect",
+          "mode": "optimized",
+          "exit_code": 91,
+          "output": "FAIL proxy activation: disabling proxy keeps checkbox and icon ON"
+        }
+      ],
+      "trigger": "committed ProxySettings.enabled false -> true",
+      "initial_snapshot": "baseline; saved manual OFF with already-enabled proxy preserved",
+      "manual_checkbox": "icon only; no proxy settings write",
+      "proxy_disabled": "preference and icon unchanged",
+      "reconnect_server_and_header_updates": "manual hide retained",
+      "owner": "one main SharedAccountContext subscription, disposal included",
+      "new_visible_keys": 0,
+      "sdk": "compile_pending",
+      "device": "device_pending",
+      "boundary": "Actual application observer, init/deinit hookup, production SwiftSignalKit, real Foundation settings and actual V2 header signal/render/action bodies. AccountManager/peer/UI DTOs bounded; full SDK and iPhone pending."
+    },
+    "source_suites": [
+      {
+        "name": "interface",
+        "returncode": 0,
+        "seconds": 300.41
+      }
+    ],
+    "foundation": [
+      {
+        "name": "members",
+        "returncode": 0,
+        "seconds": 13.87
+      },
+      {
+        "name": "native-strings",
+        "returncode": 0,
+        "seconds": 8.62
+      },
+      {
+        "name": "tooling",
+        "returncode": 0,
+        "seconds": 48.34
+      },
+      {
+        "name": "cold",
+        "returncode": 0,
+        "seconds": 5.03
+      }
+    ],
+    "tooling_tests": 111,
+    "source_boundary": {
+      "native_tree": "cf6627d76c7e81fe108832acc52a1196eaf956a6",
+      "message_outputs": 44,
+      "previous_input_blobs": 43,
+      "reference": {
+        "controlled_paths": 1005,
+        "generated_icons": 106,
+        "reviewed_features": 80,
+        "exact_custom_function_bodies": 1272,
+        "reviewed_function_changes": 52,
+        "inherited_11_patches_preserved": true,
+        "active_v2_bot_delete_without_block": true
+      }
+    },
+    "cold": {
+      "version": "1.2",
+      "workflow_scripts": 365,
+      "python_syntax_files": 1024,
+      "late_stages": 170,
+      "sdk_plans": 176,
+      "submodules": 14,
+      "manual_only": true,
+      "existing_unsigned_signing_contract": "preserved",
+      "native_environment": "not_run"
+    },
+    "guards": {
+      "native_tree": "cf6627d76c7e81fe108832acc52a1196eaf956a6",
+      "repeat_apply_passes": 2,
+      "refusals_before_source_writes": [
+        {
+          "kind": "input",
+          "error": "Proxy activation icon input changed: submodules/TelegramUI/Sources/SharedAccountContext.swift"
+        },
+        {
+          "kind": "output",
+          "error": "Proxy activation icon output changed: submodules/TelegramUI/Sources/SharedAccountContext.swift"
+        },
+        {
+          "kind": "patch",
+          "error": "Invalid proxy activation icon checkpoint"
+        }
+      ],
+      "source_unchanged": true
+    },
+    "swift_parse_changed_files": 1,
+    "release_metadata": {
+      "returncode": 0,
+      "published_check": false
+    }
+  },
+  "prior_proxy_matrix": "production interface suite also reruns V2 389 checks/debug+O and 10 cold processes; same native rendering/navigation/VoiceOver",
+  "frozen_patch_data_hashes_preserved": true,
+  "previous_post_267_fixes_preserved": true,
+  "old_hash_proofs": "New single-file activation layer peeled in private index before checking frozen #244 coverage; older checkpoints unchanged.",
+  "included_in_package_267": false,
+  "new_build_dispatched": false,
+  "new_build_requires_separate_owner_command": true,
+  "before_future_build": "Check latest Telegram and ask owner which base to select; current fixed pin is Telegram 13.5.",
+  "public_release": "not_authorized",
+  "sdk": "compile_pending",
+  "device": "device_pending",
+  "limits": "Actual application observer/init/deinit, production SwiftSignalKit, real Foundation persisted settings and actual header bodies checked with bounded AccountManager/peer/UI DTOs. Full SDK and physical iPhone pending.",
+  "pending_device_checks": [
+    "Hide icon with proxy OFF, enable native proxy: icon and checkbox become ON.",
+    "Hide icon while proxy active: connection remains active, icon stays hidden during reconnect/server/header updates.",
+    "Turn proxy OFF then ON: icon/checkbox restore.",
+    "Disable proxy with visible icon: checkbox and icon remain ON.",
+    "Manually show icon with proxy OFF: connection remains OFF.",
+    "Saved manual hide with already-enabled proxy survives app/context restart until a new activation."
+  ]
+}

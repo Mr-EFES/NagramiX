@@ -212,6 +212,14 @@ def apply(source):
             or proxy_plan['inputs'].keys() != proxy_plan['outputs'].keys()):
         raise ValueError('Invalid V2 proxy button checkpoint')
 
+    activation_plan = json.loads((PORT / 'proxy-icon-activation.json').read_text())
+    activation_patch = PORT / 'proxy-icon-activation.patch'
+    if (hashlib.sha256(activation_patch.read_bytes()).hexdigest() != activation_plan['patch_sha256']
+            or activation_plan['upstream_pin'] != plan['target_pin']
+            or set(activation_plan['inputs']) != {'submodules/TelegramUI/Sources/SharedAccountContext.swift'}
+            or activation_plan['inputs'].keys() != activation_plan['outputs'].keys()):
+        raise ValueError('Invalid proxy activation icon checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -353,6 +361,13 @@ def apply(source):
         for name, expected in proxy_plan['outputs'].items():
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
                 raise ValueError(f'V2 proxy button output changed: {name}')
+        for name, expected in activation_plan['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Proxy activation icon input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(activation_patch), env=env)
+        for name, expected in activation_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Proxy activation icon output changed: {name}')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to

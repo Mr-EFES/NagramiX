@@ -1,0 +1,13 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "previous_native_tree": "9faaa21060e4e0e4afb4185215d8cb65c5114078",
+  "native_tree": "cf6627d76c7e81fe108832acc52a1196eaf956a6",
+  "inputs": {
+    "submodules/TelegramUI/Sources/SharedAccountContext.swift": "2c8bec69dc63ffb282da9d6377820f2e90700f4424259bb47ed47786abbda90f"
+  },
+  "outputs": {
+    "submodules/TelegramUI/Sources/SharedAccountContext.swift": "87ebf428dcc2fe7564d82263c1061c634e006dbf9382d34d773d2c5c7cc2fc77"
+  },
+  "patch_sha256": "99de80c13b0b88494f48e26b5ccbdd30c2573df0aa406d51d97ad209ab57d0a5",
+  "scope": "Application-owned proxy-enabled OFF->ON observer restores showProxyButton once. Manual hiding changes no connection and persists through unrelated updates/reconnects/header recreation/relaunch. Disabling proxy leaves the icon preference unchanged. Initial snapshot is baseline; subscription is disposed with shared main-app context."
+}
