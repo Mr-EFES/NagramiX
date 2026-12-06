@@ -2372,5 +2372,14 @@
     "Resolve owner-selected confirmed defects on pinned Telegram13.5; preserve all 1.1 and post267 fixes.",
     "Check ON/OFF and stored OFF on cold launch; ordinary/V2/Lean contexts and actual eligible/ineligible messages.",
     "Physical camera/audio/Photos/Files/playback and server receipts require separately authorized IPA and iPhone acceptance."
-  ]
+  ],
+  "subsequent_owner_authorized_fixes": {
+    "finding_ids": [
+      "FEAT-01",
+      "FEAT-02",
+      "SCOPE-01"
+    ],
+    "receipt": "docs/RELEASE_12_FEATURES_FIXES_CHECKS.json",
+    "note": "Original audit evidence above describes its exact pre-fix source; current fixes have separate checked late-stage evidence."
+  }
 }

@@ -1,0 +1,268 @@
+{
+  "version": "1.2",
+  "checked_at_utc": "2026-12-06T16:25:39.331547+00:00",
+  "previous_root_source": "ceaf1fa084b4b632af7e1ba9f5f331ad7b438d33",
+  "status": "source_and_host_checked/compile_pending/device_pending",
+  "owner_request": "Fix all three Features audit findings FEAT-01, FEAT-02 and SCOPE-01 on pinned Telegram 13.5. Push checked fixes immediately to main. No SDK/IPA build.",
+  "baseline_package": 267,
+  "baseline_package_source": "81951d29b54fa821a3aa00ce378380413d5d4219",
+  "included_in_package_267": false,
+  "stage": "ios/upstream_13_5/features-runtime-fixes.json",
+  "native_tree": "4788004634f2ca52f80057ed186ed65f641a4512",
+  "previous_native_tree": "16ab7a626d8491280f6f2d765c83506ec3884e23",
+  "native_paths": [
+    "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenComponent.swift",
+    "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenStories.swift",
+    "submodules/TelegramUI/Sources/ApplicationContext.swift",
+    "submodules/TelegramCore/Sources/NagramiXGhostReadActions.swift",
+    "submodules/TelegramCore/Sources/State/Core/SyncCoreReadStateExecutors.swift"
+  ],
+  "patch_sha256": "f3f61888d081ef860686f8dcc4eb5c3bc486dc07adf2986e7d50061768c050ad",
+  "fixes": {
+    "FEAT-01": {
+      "setting": "nagramix.stories.disableCameraSwipe",
+      "ui_setting": "storyCameraSwipeEnabled (inverse)",
+      "fresh_checkbox": false,
+      "stable_id": 26,
+      "behavior": "Active V2 recognizer directions, gesture eligibility and coordinator creation honor the live getter. A started transition may finish/cancel after toggle. Explicit camera buttons and native folder gestures retained."
+    },
+    "FEAT-02": {
+      "setting": "Existing account-scoped private read ledger and privacy/read-mode controls",
+      "scope": "Opt-in Lean Sync Core peer/secret/thread push, retry, server validation and commit. Legacy native sender body unchanged.",
+      "queued_example": "Local bulk3→9 sends at most previous authorized3, never private9. Zero/no-prefix/individual private/thread reads settle locally. New private boundaries extend the ledger atomically; toggling privacy off does not flush a prior private boundary.",
+      "validation": "Comparison snapshot may remain private, while answer content retains actual server state. Commit preserves local incoming/count/unread, merges outgoing/top, acknowledges only actual server receipt and settles instead of requeueing private marks. Epoch/concurrent-local guards remain.",
+      "preserved": [
+        "explicit action acknowledgement",
+        "explicit server bulk acknowledgement",
+        "normal visible read past private watermark",
+        "account/peer/thread scope",
+        "pts updates",
+        "secret date boundary",
+        "manual unread badge",
+        "thenSync validation",
+        "fetched draft",
+        "discussion and saved-history targets",
+        "newer queued mark"
+      ]
+    },
+    "SCOPE-01": {
+      "setting": "nagramix.calls.confirmOutgoing",
+      "fresh_default": true,
+      "stable_id": 51,
+      "behavior": "System INStartCallIntent/Siri retains account/unlock/main-queue/lifetime gates and calls the existing public AccountContext.requestCall. ON waits for confirmation, cancel sends no call, accept sends once; OFF uses native route."
+    }
+  },
+  "checks": {
+    "runtime": {
+      "native_tree": "4788004634f2ca52f80057ed186ed65f641a4512",
+      "runs": [
+        {
+          "name": "FeaturesCore",
+          "mode": "debug",
+          "exit_code": 0,
+          "output": "Features Core production-path checks: 41"
+        },
+        {
+          "name": "FeaturesCore",
+          "mode": "optimized",
+          "exit_code": 0,
+          "output": "Features Core production-path checks: 41"
+        },
+        {
+          "name": "FeaturesUI",
+          "mode": "debug",
+          "exit_code": 0,
+          "output": "Features UI production-path checks: 53"
+        },
+        {
+          "name": "FeaturesUI",
+          "mode": "optimized",
+          "exit_code": 0,
+          "output": "Features UI production-path checks: 53"
+        }
+      ],
+      "semantic_negatives": [
+        {
+          "name": "RawPrivatePush",
+          "mode": "debug",
+          "exit_code": 91,
+          "output": "queued peer push sends previous authorized prefix"
+        },
+        {
+          "name": "RawPrivatePush",
+          "mode": "optimized",
+          "exit_code": 91,
+          "output": "queued peer push sends previous authorized prefix"
+        },
+        {
+          "name": "PrivateValidationLoop",
+          "mode": "debug",
+          "exit_code": 91,
+          "output": "validation compares private snapshot without scheduling a raw push"
+        },
+        {
+          "name": "PrivateValidationLoop",
+          "mode": "optimized",
+          "exit_code": 91,
+          "output": "validation compares private snapshot without scheduling a raw push"
+        },
+        {
+          "name": "ThreadPrivacyBypass",
+          "mode": "debug",
+          "exit_code": 91,
+          "output": "private thread does not leak through discussion or saved history"
+        },
+        {
+          "name": "ThreadPrivacyBypass",
+          "mode": "optimized",
+          "exit_code": 91,
+          "output": "private thread does not leak through discussion or saved history"
+        },
+        {
+          "name": "SwipeCheckboxIgnored",
+          "mode": "debug",
+          "exit_code": 91,
+          "output": "V2 gesture uses live swipe checkbox"
+        },
+        {
+          "name": "SwipeCheckboxIgnored",
+          "mode": "optimized",
+          "exit_code": 91,
+          "output": "V2 gesture uses live swipe checkbox"
+        },
+        {
+          "name": "SystemConfirmationBypass",
+          "mode": "debug",
+          "exit_code": 91,
+          "output": "system call waits for confirmation after unlock"
+        },
+        {
+          "name": "SystemConfirmationBypass",
+          "mode": "optimized",
+          "exit_code": 91,
+          "output": "system call waits for confirmation after unlock"
+        }
+      ],
+      "legacy_native_push_unchanged": true,
+      "telegram_base": "13.5",
+      "sdk": "compile_pending",
+      "device": "device_pending",
+      "boundaries": "Actual preference models, Core peer/thread sender, validation, full commit transaction, read comparison/merge helpers, V2 swipe gates and coordinator bodies, system unlock route and shared confirmation branch. Postbox/RPC/Core DTOs and UIKit are bounded adapters. No server, full Apple SDK or physical iPhone run."
+    },
+    "source_suites": [
+      {
+        "name": "interface",
+        "returncode": 0,
+        "seconds": 612.99
+      },
+      {
+        "name": "sdk_compatibility",
+        "returncode": 0,
+        "seconds": 37.72
+      },
+      {
+        "name": "messages",
+        "returncode": 0,
+        "seconds": 718.88
+      },
+      {
+        "name": "camera",
+        "returncode": 0,
+        "seconds": 3.56
+      }
+    ],
+    "foundation": [
+      {
+        "name": "custom_members",
+        "returncode": 0,
+        "log_sha256": "da5e0cc9cc6390f86e36f763a0f410fc5b15b61acc07ecc66cfc6531ffd50270"
+      },
+      {
+        "name": "native_strings",
+        "returncode": 0,
+        "log_sha256": "1ea66ba9856f27a5d11496b5dd21ab3f6fc044f292cc33c369e152b18ef35fef"
+      },
+      {
+        "name": "tooling_111",
+        "returncode": 0,
+        "log_sha256": "da803ef81c1da2d690735c91705515e9f995b37c437ca13532041c5ce9747b81"
+      },
+      {
+        "name": "cold",
+        "returncode": 0,
+        "log_sha256": "28c46518a478efc309d4b65b5b046f8a08addd2075819967dbf87560f1680901"
+      }
+    ],
+    "cold": {
+      "version": "1.2",
+      "workflow_scripts": 365,
+      "python_syntax_files": 1029,
+      "late_stages": 170,
+      "sdk_plans": 176,
+      "submodules": 14,
+      "manual_only": true,
+      "existing_unsigned_signing_contract": "preserved",
+      "native_environment": "not_run"
+    },
+    "guards": {
+      "native_tree": "4788004634f2ca52f80057ed186ed65f641a4512",
+      "repeat_apply_passes": 2,
+      "refusals_before_source_writes": [
+        {
+          "kind": "input",
+          "error": "Features runtime input changed: submodules/TelegramCore/Sources/NagramiXGhostReadActions.swift"
+        },
+        {
+          "kind": "output",
+          "error": "Features runtime output changed: submodules/TelegramCore/Sources/NagramiXGhostReadActions.swift"
+        },
+        {
+          "kind": "patch",
+          "error": "Invalid Features runtime checkpoint"
+        }
+      ],
+      "source_unchanged": true
+    },
+    "importing_module_client": {
+      "actual_media_settings_module": "compiled",
+      "separate_core_importing_client": "typechecked",
+      "native_core_import": "present",
+      "native_build_dependency": "present"
+    },
+    "original_source_boundaries": {
+      "message_outputs": 44,
+      "checked_original_inputs": 43,
+      "reference": {
+        "controlled_paths": 1005,
+        "generated_icons": 106,
+        "reviewed_features": 80,
+        "exact_custom_function_bodies": 1272,
+        "reviewed_function_changes": 52,
+        "inherited_11_patches_preserved": true,
+        "active_v2_bot_delete_without_block": true
+      }
+    },
+    "swift_parse_changed_files": 5
+  },
+  "inherited_11_fixes_preserved": true,
+  "previous_post_267_fixes_preserved": true,
+  "frozen_patch_data_hashes_preserved": true,
+  "new_visible_keys": 0,
+  "localization": "No new strings/catalog changes. Existing settings/keys/defaults/stable IDs retained.",
+  "registry": {
+    "compile_pending": 14,
+    "compile_passed": 67,
+    "device_pending": 81
+  },
+  "sdk": "compile_pending",
+  "device": "device_pending",
+  "new_build_dispatched": false,
+  "new_build_requires_separate_owner_command": true,
+  "public_release": "not_authorized",
+  "boundaries": "Actual preference models, Core peer/thread sender, validation, full commit transaction, read comparison/merge helpers, V2 swipe gates and coordinator bodies, system unlock route and shared confirmation branch. Postbox/RPC/Core DTOs and UIKit are bounded adapters. No server, full Apple SDK or physical iPhone run.",
+  "pending_device_checks": [
+    "V2 camera swipe OFF/ON warm toggle, cold relaunch, native folder gestures and cancellation during an in-flight transition.",
+    "Core flag ON: queued/failed peer and topic reads followed by local/action/server commands; validate server receipts from another account.",
+    "Siri/Recents voice/video intent with locked/unlocked app, cancel/confirm, active call and account switch."
+  ]
+}

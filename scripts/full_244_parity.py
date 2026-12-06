@@ -31,6 +31,9 @@ def source_contract(source):
     from interface_settings_v2 import previous_sources as before_settings_sources
     for path, data in before_settings_sources(source).items():
         before_deleted.setdefault(path, data)
+    from features_runtime_fixes import previous_sources as before_features_sources
+    for path, data in before_features_sources(source).items():
+        before_deleted.setdefault(path, data)
     for path, digest in plan['outputs'].items():
         assert hashlib.sha256(before_deleted.get(path, (source / path).read_bytes())).hexdigest() == digest, path
     return plan
@@ -66,6 +69,9 @@ def reference_coverage(source):
     before_startup.update(before_activation_sources(source))
     from interface_settings_v2 import previous_sources as before_settings_sources
     for path, data in before_settings_sources(source).items():
+        before_startup.setdefault(path, data)
+    from features_runtime_fixes import previous_sources as before_features_sources
+    for path, data in before_features_sources(source).items():
         before_startup.setdefault(path, data)
     # #244 predates ChatListV2: the old path ledger alone cannot prove that the
     # new 13.5 entry point still exposes its separate delete-without-block action.
@@ -105,6 +111,8 @@ def reverse_parity(source, env, *, paths=None, already_reversed=False):
     assert selected and set(selected) <= plan['inputs'].keys()
     def git(*args):
         return subprocess.check_output(['git', *map(str, args)], cwd=source, env=env)
+    from features_runtime_fixes import peel_current_features
+    peel_current_features(source, env, selected)
     from interface_settings_v2 import peel_current_settings
     peel_current_settings(source, env, selected)
     current = {path: git('show', ':' + path) for path in selected}

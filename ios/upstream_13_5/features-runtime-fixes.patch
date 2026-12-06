@@ -1,0 +1,295 @@
+diff --git a/submodules/TelegramCore/Sources/NagramiXGhostReadActions.swift b/submodules/TelegramCore/Sources/NagramiXGhostReadActions.swift
+index be5b7931..a109e357 100644
+--- a/submodules/TelegramCore/Sources/NagramiXGhostReadActions.swift
++++ b/submodules/TelegramCore/Sources/NagramiXGhostReadActions.swift
+@@ -239,8 +239,49 @@ func nagramiXNativePushState(transaction: Transaction, peerId: PeerId, state: Pe
+         return .indexBased(maxIncomingReadIndex: allowed, maxOutgoingReadIndex: outgoing, count: count, markedUnread: marked)
+     }
+ }
+ 
++// Core may execute an older queued push after a private read. Its wire boundary
++// is independent of the local snapshot used to settle that queued operation.
++func nagramiXCoreNativePushState(transaction: Transaction, peerId: PeerId, state: PeerReadState, threadId: Int64? = nil) -> PeerReadState? {
++    if nagramiXShouldSuppressTemporarySecretHistory(peerId: peerId) { return nil }
++    let index: MessageIndex
++    switch state {
++    case let .idBased(incoming, _, _, _, _):
++        guard incoming > 0 else { return nil }
++        index = MessageIndex(id: MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: incoming), timestamp: 0)
++    case let .indexBased(incoming, _, _, _):
++        guard incoming.timestamp > 0 else { return nil }
++        index = incoming
++    }
++    // Record a newer private boundary atomically with the sender's snapshot;
++    // a later toggle must not flush reads that were made privately.
++    _ = nagramiXRecordPrivateRead(transaction: transaction, index: index, threadId: threadId)
++    let key = nagramiXGhostReadKey(peerId, threadId: threadId)
++    guard let marker = transaction.getPreferencesEntry(key: key)?.get(NagramiXGhostReadMarker.self) else { return state }
++    let incoming = peerId.namespace == Namespaces.Peer.SecretChat ? index.timestamp : index.id.id
++    guard incoming <= marker.maxId else { return state }
++    guard let previous = marker.previousRead, previous > 0 else { return nil }
++    switch state {
++    case let .idBased(_, outgoing, known, count, marked):
++        return .idBased(maxIncomingReadId: min(incoming, previous), maxOutgoingReadId: outgoing, maxKnownId: known, count: count, markedUnread: marked)
++    case let .indexBased(index, outgoing, count, marked):
++        return .indexBased(maxIncomingReadIndex: MessageIndex(id: index.id, timestamp: min(incoming, previous)), maxOutgoingReadIndex: outgoing, count: count, markedUnread: marked)
++    }
++}
++
++// A server validation can be behind a deliberately private local boundary.
++// Compare Core's operation against this local snapshot without reporting it as
++// a server receipt. Only the commit may reconcile the actual server receipt.
++func nagramiXCorePrivateValidationState(transaction: Transaction, peerId: PeerId, server: PeerReadState) -> PeerReadState? {
++    guard let marker = transaction.getPreferencesEntry(key: nagramiXGhostReadKey(peerId, threadId: nil))?.get(NagramiXGhostReadMarker.self),
++          let local = transaction.getPeerReadStates(peerId)?.first(where: { $0.0 == Namespaces.Message.Cloud })?.1,
++          case let .idBased(localIncoming, localOutgoing, localKnown, localCount, localMarked) = local,
++          case let .idBased(serverIncoming, serverOutgoing, serverKnown, _, _) = server,
++          NagramiXGhostSettings.preservesPrivateRead(privateMaxId: marker.maxId, localMaxId: localIncoming, serverMaxId: serverIncoming) else { return nil }
++    return .idBased(maxIncomingReadId: localIncoming, maxOutgoingReadId: max(localOutgoing, serverOutgoing), maxKnownId: max(localKnown, serverKnown), count: localCount, markedUnread: localMarked)
++}
++
+ private func bulkIsMarkedUnread(transaction: Transaction, peerId: PeerId, threadId: Int64?) -> Bool {
+     if let threadId {
+         return transaction.getMessageHistoryThreadInfo(peerId: peerId, threadId: threadId)?.data.get(MessageHistoryThreadData.self)?.isMarkedUnread == true
+     }
+diff --git a/submodules/TelegramCore/Sources/State/Core/SyncCoreReadStateExecutors.swift b/submodules/TelegramCore/Sources/State/Core/SyncCoreReadStateExecutors.swift
+index d7e5500a..ae7ebd41 100644
+--- a/submodules/TelegramCore/Sources/State/Core/SyncCoreReadStateExecutors.swift
++++ b/submodules/TelegramCore/Sources/State/Core/SyncCoreReadStateExecutors.swift
+@@ -1,5 +1,6 @@
+ import Foundation
++import NagramiXMediaSettings
+ import Postbox
+ import SwiftSignalKit
+ internal import TelegramApi
+ import MtProtoKit
+@@ -93,13 +94,14 @@ final class SyncCoreReadStateAnswerBox {
+     enum Content {
+         /// Nothing to send or to write (a chat that keeps no read state or has none, a secret chat's validation, no
+         /// dialog on the server): the commit settles the stored operation.
+         case nothing
+-        /// The chat's local read state, which the server now has.
++        /// The local snapshot covered by the queued push. Private marks are kept
++        /// locally; only their previously authorized prefix may have been sent.
+         case pushed(namespace: MessageId.Namespace, state: PeerReadState)
+         /// The server's read state (`getPeerDialogs`), read after `resetEpoch` account resets.
+         case server(state: PeerReadState, resetEpoch: Int)
+-        /// A thread read up to `maxId`, which the server now has.
++        /// The thread snapshot settled by this push (its private suffix stays local).
+         case threadPushed(maxId: Int32)
+     }
+ 
+     let content: Content
+@@ -127,20 +129,35 @@ private func syncCoreReadStateAnswer(_ signal: Signal<SyncCoreReadStateAnswer, S
+ private let syncCoreReadStatePeerNotStored = SyncCoreRequestError.definite(code: 0, description: "the peer is not stored")
+ 
+ /// A chat's push: its local read state, read now, sent once.
+ private func syncCorePeerReadPush(postbox: Postbox, network: Network, peerId: PeerId, addUpdateGroups: @escaping ([UpdateGroup]) -> Void) -> Signal<SyncCoreReadStateAnswer, NoError> {
+-    return postbox.transaction { transaction -> (Peer?, (MessageId.Namespace, PeerReadState)?) in
+-        return (transaction.getPeer(peerId), syncCoreLocalReadState(transaction: transaction, peerId: peerId))
++    return postbox.transaction { transaction -> (Peer?, (MessageId.Namespace, PeerReadState)?, PeerReadState?) in
++        let peer = transaction.getPeer(peerId)
++        let local = syncCoreLocalReadState(transaction: transaction, peerId: peerId)
++        let allowed: PeerReadState?
++        if peerKeepsReadState(peer), let (_, state) = local {
++            allowed = nagramiXCoreNativePushState(transaction: transaction, peerId: peerId, state: state)
++        } else {
++            allowed = nil
++        }
++        return (peer, local, allowed)
+     }
+-    |> mapToSignal { peer, local -> Signal<SyncCoreReadStateAnswer, NoError> in
++    |> mapToSignal { peer, local, allowed -> Signal<SyncCoreReadStateAnswer, NoError> in
+         guard let peer else {
+             return .single(.failed(error: syncCoreReadStatePeerNotStored))
+         }
+         guard peerKeepsReadState(peer), let (namespace, readState) = local else {
+             return .single(.pushed(content: SyncCoreReadStateAnswerBox(.nothing)))
+         }
+         let pushed = SyncCoreReadStateAnswerBox(.pushed(namespace: namespace, state: readState))
+-        if nagramiXShouldSuppressTemporarySecretHistory(peerId: peerId) {
++        guard let readState = allowed else {
++            // An unread badge is independent of the incoming read position.
++            // Match the native/legacy path without leaking a private read id.
++            if !NagramiXGhostSettings.current.hidesMessageReads, !nagramiXShouldSuppressTemporarySecretHistory(peerId: peerId), peerId.namespace != Namespaces.Peer.SecretChat,
++               case let .idBased(_, _, _, _, markedUnread) = readState, markedUnread, let inputPeer = apiInputPeer(peer) {
++                return syncCoreReadStateAnswer(syncCoreReadStateRequest(network.request(Api.functions.messages.markDialogUnread(flags: 1 << 0, parentPeer: nil, peer: .inputDialogPeer(.init(peer: inputPeer)))))
++                |> map { _ -> SyncCoreReadStateAnswer in .pushed(content: pushed) })
++            }
+             return .single(.pushed(content: pushed))
+         }
+         let sent: Signal<Void, SyncCoreRequestError>
+         if peerId.namespace == Namespaces.Peer.SecretChat {
+@@ -250,19 +267,17 @@ private func syncCorePeerReadValidation(postbox: Postbox, network: Network, acco
+                     }
+                     switch dialog {
+                     case let .dialog(dialogData):
+                         let state: PeerReadState = .idBased(maxIncomingReadId: dialogData.readInboxMaxId, maxOutgoingReadId: dialogData.readOutboxMaxId, maxKnownId: dialogData.topMessage, count: dialogData.unreadCount, markedUnread: (dialogData.flags & (1 << 3)) != 0)
+-                        let answer: SyncCoreReadStateAnswer = .state(mark: syncCoreReadMark(dialogData.readInboxMaxId), content: SyncCoreReadStateAnswerBox(.server(state: state, resetEpoch: resetEpoch)))
+                         // The dialog's draft, non-empty and newer than the local one (finding A; owner, 2026-11-05: "Apply
+                         // it (Recommended)"), as the old path's validation applies it.
+                         let draft = dialogData.draft
+-                        return postbox.transaction { transaction -> Void in
++                        return postbox.transaction { transaction -> SyncCoreReadStateAnswer in
+                             _internal_applyFetchedDialogDraft(transaction: transaction, accountPeerId: accountPeerId, peerId: peerId, threadId: nil, draft: draft)
++                            let comparisonState = nagramiXCorePrivateValidationState(transaction: transaction, peerId: peerId, server: state) ?? state
++                            return .state(mark: syncCoreReadMark(comparisonState), content: SyncCoreReadStateAnswerBox(.server(state: state, resetEpoch: resetEpoch)))
+                         }
+                         |> castError(SyncCoreRequestError.self)
+-                        |> map { _ -> SyncCoreReadStateAnswer in
+-                            return answer
+-                        }
+                     case .dialogCommunity:
+                         return .single(nothing)
+                     case .dialogFolder:
+                         return .fail(.transient)
+@@ -273,10 +288,11 @@ private func syncCorePeerReadValidation(postbox: Postbox, network: Network, acco
+     }
+ }
+ 
+ private enum SyncCoreThreadReadRequest {
+-    case discussion(Api.InputPeer)
+-    case savedHistory(Api.InputPeer, Api.InputPeer)
++    case suppressed
++    case discussion(Api.InputPeer, Int32, Int32)
++    case savedHistory(Api.InputPeer, Api.InputPeer, Int32)
+ }
+ 
+ /// A thread's push of `maxId`, sent once: `messages.readSavedHistory` for a monoforum (the thread is the sub-peer),
+ /// `messages.readDiscussion` otherwise (`PendingThreadReads.swift`). A chat or sub-peer that is not stored or cannot be
+@@ -285,28 +301,34 @@ private func syncCoreThreadReadPush(postbox: Postbox, network: Network, peerId:
+     return postbox.transaction { transaction -> SyncCoreThreadReadRequest? in
+         guard let peer = transaction.getPeer(peerId), let inputPeer = apiInputPeer(peer) else {
+             return nil
+         }
++        let snapshot = PeerReadState.idBased(maxIncomingReadId: maxId, maxOutgoingReadId: 0, maxKnownId: maxId, count: 0, markedUnread: false)
++        guard let allowed = nagramiXCoreNativePushState(transaction: transaction, peerId: peerId, state: snapshot, threadId: threadId),
++              case let .idBased(allowedMaxId, _, _, _, _) = allowed else { return .suppressed }
+         if peer.isMonoForum {
+             guard let subPeer = transaction.getPeer(PeerId(threadId)).flatMap(apiInputPeer) else {
+                 return nil
+             }
+-            return .savedHistory(inputPeer, subPeer)
++            return .savedHistory(inputPeer, subPeer, allowedMaxId)
+         }
+-        return .discussion(inputPeer)
++        guard let discussionId = Int32(exactly: threadId) else { return nil }
++        return .discussion(inputPeer, discussionId, allowedMaxId)
+     }
+     |> mapToSignal { request -> Signal<SyncCoreReadStateAnswer, NoError> in
+         let sent: Signal<Void, SyncCoreRequestError>
+         switch request {
+         case nil:
+             return .single(.failed(error: .definite(code: 0, description: "the chat or its sub-peer is not stored or cannot be named")))
+-        case let .discussion(inputPeer)?:
+-            sent = syncCoreReadStateRequest(network.request(Api.functions.messages.readDiscussion(peer: inputPeer, msgId: Int32(clamping: threadId), readMaxId: maxId)))
++        case .suppressed?:
++            return .single(.pushed(content: SyncCoreReadStateAnswerBox(.threadPushed(maxId: maxId))))
++        case let .discussion(inputPeer, discussionId, allowedMaxId)?:
++            sent = syncCoreReadStateRequest(network.request(Api.functions.messages.readDiscussion(peer: inputPeer, msgId: discussionId, readMaxId: allowedMaxId)))
+             |> map { _ -> Void in
+                 return Void()
+             }
+-        case let .savedHistory(inputPeer, subPeer)?:
+-            sent = syncCoreReadStateRequest(network.request(Api.functions.messages.readSavedHistory(parentPeer: inputPeer, peer: subPeer, maxId: maxId)))
++        case let .savedHistory(inputPeer, subPeer, allowedMaxId)?:
++            sent = syncCoreReadStateRequest(network.request(Api.functions.messages.readSavedHistory(parentPeer: inputPeer, peer: subPeer, maxId: allowedMaxId)))
+             |> map { _ -> Void in
+                 return Void()
+             }
+         }
+@@ -446,17 +468,29 @@ extension AccountStateManager.Impl {
+             case let .server(readState, resetEpoch):
+                 if chatListResetEpoch.with({ $0 }) != resetEpoch {
+                     return superseded("an account reset committed since the validation was sent")
+                 }
++                if let keptPrivate = nagramiXCorePrivateValidationState(transaction: transaction, peerId: peerId, server: readState) {
++                    if case let .idBased(serverIncoming, _, _, _, serverMarked) = readState {
++                        nagramiXAcknowledgePrivateRead(transaction: transaction, peerId: peerId, maxId: serverIncoming)
++                        _ = nagramiXLocalUnreadMark(transaction: transaction, peerId: peerId, threadId: nil, serverValue: serverMarked)
++                    }
++                    transaction.setLocalReadState(peerId: peerId, namespace: Namespaces.Message.Cloud, state: keptPrivate)
++                    transaction.confirmSynchronizedIncomingReadState(peerId)
++                    return (.applied, nil)
++                }
++                if case let .idBased(incoming, _, _, _, _) = readState {
++                    nagramiXAcknowledgePrivateRead(transaction: transaction, peerId: peerId, maxId: incoming)
++                }
+                 // As `validatePeerReadState` writes: the server's state over the stored outgoing mark, a local mark
+                 // ahead of the server's kept with its push (R-2, R-3).
+                 var updatedReadState = readState
+                 if case let .idBased(updatedMaxIncomingReadId, updatedMaxOutgoingReadId, updatedMaxKnownId, updatedCount, updatedMarkedUnread) = readState, let readStates = transaction.getPeerReadStates(peerId) {
+                     for (namespace, state) in readStates {
+                         if namespace == Namespaces.Message.Cloud {
+                             switch state {
+                             case let .idBased(_, maxOutgoingReadId, _, _, _):
+-                                updatedReadState = .idBased(maxIncomingReadId: updatedMaxIncomingReadId, maxOutgoingReadId: max(updatedMaxOutgoingReadId, maxOutgoingReadId), maxKnownId: updatedMaxKnownId, count: updatedCount, markedUnread: updatedMarkedUnread)
++                                updatedReadState = .idBased(maxIncomingReadId: updatedMaxIncomingReadId, maxOutgoingReadId: max(updatedMaxOutgoingReadId, maxOutgoingReadId), maxKnownId: updatedMaxKnownId, count: updatedCount, markedUnread: nagramiXLocalUnreadMark(transaction: transaction, peerId: peerId, threadId: nil, serverValue: updatedMarkedUnread))
+                             case .indexBased:
+                                 break
+                             }
+                             break
+diff --git a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenComponent.swift b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenComponent.swift
+index 82143a7f..8553530d 100644
+--- a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenComponent.swift
++++ b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenComponent.swift
+@@ -989,9 +989,9 @@ final class ChatListV2ScreenComponent: Component {
+                 isRoot = false
+             }
+             let directions = chatListV2PagerDirections(
+                 folderCount: order.count,
+-                storyPostingAvailable: (self.environment?.controller() as? ChatListV2Screen)?.isStoryPostingAvailable ?? false,
++                storyPostingAvailable: !NagramiXTabSettings.current.disableStoryCameraSwipe && ((self.environment?.controller() as? ChatListV2Screen)?.isStoryPostingAvailable ?? false),
+                 hasActiveCall: component.context.sharedContext.callManager?.hasActiveCall ?? false,
+                 isRoot: isRoot,
+                 offset: page.listView.offset,
+                 storiesInset: page.listView.storiesInset,
+@@ -1078,15 +1078,15 @@ final class ChatListV2ScreenComponent: Component {
+             guard let selectedIndex = order.firstIndex(of: component.shared.selectedFolder) else {
+                 return
+             }
+             let maxIndex = folders?.maxIndex ?? 0
+-            let canOpenStoryCamera = chatListV2PagerOpensStoryCamera(
++            let canOpenStoryCamera = screen.hasStoryCameraTransition || (!NagramiXTabSettings.current.disableStoryCameraSwipe && chatListV2PagerOpensStoryCamera(
+                 isCompact: self.environment?.metrics.widthClass == .compact,
+                 firstFolderSelected: order.first == component.shared.selectedFolder,
+                 allowsRightward: !recognizer.currentAllowedDirections.intersection(.right).isEmpty,
+                 storyPostingAvailable: screen.isStoryPostingAvailable,
+                 hasActiveCall: component.context.sharedContext.callManager?.hasActiveCall ?? false
+-            )
++            ))
+             let hasLiveStream = canOpenStoryCamera && screen.chatListHeaderView()?.storyPeerListView()?.isLiveStreaming == true
+             switch recognizer.state {
+             case .began:
+                 screen.dismissAllUndoControllers()
+diff --git a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenStories.swift b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenStories.swift
+index b6951859..b0b8db66 100644
+--- a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenStories.swift
++++ b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenStories.swift
+@@ -753,8 +753,11 @@ extension ChatListV2Screen {
+         let coordinator: StoryCameraTransitionInCoordinator?
+         if let current = self.storyCameraTransitionInCoordinator {
+             coordinator = current
+         } else {
++            // A settings change stops new swipe entries, but an existing transition
++            // must still follow the finger and finish or cancel normally.
++            guard !NagramiXTabSettings.current.disableStoryCameraSwipe else { return }
+             coordinator = rootController.openStoryCamera(mode: .photo, customTarget: nil, resumeLiveStream: false, transitionIn: nil, transitionedIn: {}, transitionOut: self.storyCameraTransitionOut())
+             self.storyCameraTransitionInCoordinator = coordinator
+         }
+         coordinator?.updateTransitionProgress(transitionFraction)
+diff --git a/submodules/TelegramUI/Sources/ApplicationContext.swift b/submodules/TelegramUI/Sources/ApplicationContext.swift
+index d53c0a6b..fde78dc9 100644
+--- a/submodules/TelegramUI/Sources/ApplicationContext.swift
++++ b/submodules/TelegramUI/Sources/ApplicationContext.swift
+@@ -922,9 +922,9 @@ final class AuthorizedApplicationContext {
+         |> deliverOnMainQueue).start(next: { [weak self] _ in
+             guard let strongSelf = self else {
+                 return
+             }
+-            let _ = strongSelf.context.sharedContext.callManager?.requestCall(context: strongSelf.context, peerId: peerId, isVideo: isVideo, endCurrentIfAny: false)
++            strongSelf.context.requestCall(peerId: peerId, isVideo: isVideo, completion: {})
+         }))
+     }
+     
+     /// `completion` gets the controller the open put on the navigation stack (the chat, which may be the one already on

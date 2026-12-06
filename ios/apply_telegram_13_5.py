@@ -234,6 +234,21 @@ def apply(source):
             or interface_plan['inputs'].keys() != interface_plan['outputs'].keys()):
         raise ValueError('Invalid V2 interface settings checkpoint')
 
+    features_plan = json.loads((PORT / 'features-runtime-fixes.json').read_text())
+    features_patch = PORT / 'features-runtime-fixes.patch'
+    features_paths = {
+        'submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenComponent.swift',
+        'submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenStories.swift',
+        'submodules/TelegramUI/Sources/ApplicationContext.swift',
+        'submodules/TelegramCore/Sources/NagramiXGhostReadActions.swift',
+        'submodules/TelegramCore/Sources/State/Core/SyncCoreReadStateExecutors.swift',
+    }
+    if (hashlib.sha256(features_patch.read_bytes()).hexdigest() != features_plan['patch_sha256']
+            or features_plan['upstream_pin'] != plan['target_pin']
+            or set(features_plan['inputs']) != features_paths
+            or features_plan['inputs'].keys() != features_plan['outputs'].keys()):
+        raise ValueError('Invalid Features runtime checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -389,6 +404,13 @@ def apply(source):
         for name, expected in interface_plan['outputs'].items():
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
                 raise ValueError(f'V2 interface settings output changed: {name}')
+        for name, expected in features_plan['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Features runtime input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(features_patch), env=env)
+        for name, expected in features_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Features runtime output changed: {name}')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to

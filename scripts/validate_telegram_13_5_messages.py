@@ -49,6 +49,8 @@ def previous_message_sources(source):
                                            env=env if private else None, input=data)
         tree = git('write-tree', private=False).decode().strip()
         git('read-tree', tree)
+        from features_runtime_fixes import reverse_features
+        reverse_features(source, env)
         from interface_settings_v2 import reverse_settings
         reverse_settings(source, env)
         reverse_proxy(source, env)
@@ -226,6 +228,9 @@ def source_contract(source):
     before_avatar.update(before_proxy_sources(source))
     from interface_settings_v2 import previous_sources as before_settings_sources
     for path, data in before_settings_sources(source).items():
+        before_avatar.setdefault(path, data)
+    from features_runtime_fixes import previous_sources as before_features_sources
+    for path, data in before_features_sources(source).items():
         before_avatar.setdefault(path, data)
     plan = json.loads((ROOT / 'ios/upstream_13_5/message-functions-restoration.json').read_text())
     chat_plan = json.loads((ROOT / 'ios/upstream_13_5/sdk-chat-message-compatibility.json').read_text())
@@ -407,6 +412,8 @@ def validate(source, swiftc):
     validate_consume_operation(source, swiftc)
     validate_chat_messages(source, swiftc)
     validate_interaction_arguments(source, swiftc)
+    from validate_telegram_13_5_features_runtime import validate as validate_features_runtime
+    validate_features_runtime(source, swiftc)
     validate_full_parity(source, swiftc)
     texts = {getattr(send_tests, name): (source / getattr(send_tests, name)).read_text() for name in (
         'NODE', 'LOAD', 'HELPER', 'CORE', 'ENQUEUE', 'COPY', 'RESOURCE', 'OBJECTS',

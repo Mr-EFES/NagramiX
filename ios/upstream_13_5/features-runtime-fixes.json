@@ -1,0 +1,21 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "previous_native_tree": "16ab7a626d8491280f6f2d765c83506ec3884e23",
+  "native_tree": "4788004634f2ca52f80057ed186ed65f641a4512",
+  "inputs": {
+    "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenComponent.swift": "33adb67d115c3e4f1ac0dcf01e7ce70e94e701ac2e62b518a462a6fc8b53eac0",
+    "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenStories.swift": "aba37fb2339aeb42d8c325279d3b91d99fe4c0a7f73857b910d20ae8e83889e3",
+    "submodules/TelegramUI/Sources/ApplicationContext.swift": "9dbdb8948a7d566aa18537e7c67db9e533c3ddb669fb5a1e1e20701606e817f7",
+    "submodules/TelegramCore/Sources/NagramiXGhostReadActions.swift": "b867f03820de113bc51bb9b83993b899c983f48c37a0039b6f5ab3fcfb2429bd",
+    "submodules/TelegramCore/Sources/State/Core/SyncCoreReadStateExecutors.swift": "8423be309525c60aa614c1e87b90a33a01c720e1e7447e3ae5c7ca041bc28ac9"
+  },
+  "outputs": {
+    "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenComponent.swift": "6bb2f81f50662b0ca968f88501131c4b1dd761081e60b17dfa7847d5829f206f",
+    "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenStories.swift": "093ce6089d83e08dba5efd942395d8fb26de72134bbba12eab99b2e51069d3d7",
+    "submodules/TelegramUI/Sources/ApplicationContext.swift": "cb52c9a3539933789e87b4f76686f3ce60355b64a5738e5fb492e45e560c659b",
+    "submodules/TelegramCore/Sources/NagramiXGhostReadActions.swift": "880a22674487e7f3481204e0662ab39c84db3fb9ce490b2a946edca5c420af40",
+    "submodules/TelegramCore/Sources/State/Core/SyncCoreReadStateExecutors.swift": "93a811ed08823d9825edd0d8f85a3a3d448f5af3df2ed4937e7aff849dea4cd2"
+  },
+  "patch_sha256": "f3f61888d081ef860686f8dcc4eb5c3bc486dc07adf2986e7d50061768c050ad",
+  "scope": "Features audit FEAT-01, FEAT-02 and SCOPE-01: live V2 camera swipe gate, queued Core private read send/validation/commit boundaries, system-call confirmation through AccountContext. Telegram 13.5 only; no IPA dispatch."
+}
