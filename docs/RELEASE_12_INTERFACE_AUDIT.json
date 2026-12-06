@@ -1,0 +1,1252 @@
+{
+  "schema": 1,
+  "created_utc": "2026-12-06T14:32:01.422148+00:00",
+  "kind": "read_only_source_host_interface_audit",
+  "release": "1.2",
+  "telegram_version": "13.5",
+  "telegram_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "audited_source_commit": "bd8787585139cafb2a90f05607bb945e68360c19",
+  "audited_native_tree": "cf6627d76c7e81fe108832acc52a1196eaf956a6",
+  "delivered_package": {
+    "build": 267,
+    "source": "81951d29b54fa821a3aa00ce378380413d5d4219",
+    "post_267_fixes_included": false
+  },
+  "scope": "Все 26 switch-пунктов категории Интерфейс. Другие категории/все 81 функции этим отчётом не объявляются проверенными на устройстве.",
+  "counts": {
+    "broken_in_v2": 1,
+    "connected": 23,
+    "connected_with_refresh_risk": 1,
+    "partial_rich_branch_bypass": 1
+  },
+  "settings": [
+    {
+      "id": "wideTabBar",
+      "label": "Широкая панель",
+      "fresh_default": true,
+      "persistence_key": "nagramix.tabs.wideBar",
+      "stable_id": 165,
+      "assessment": "connected",
+      "behavior": "Меняет ширину нижней панели и панели вложений. Учитывает число вкладок, боковое/компактное размещение и штатную кнопку поиска; OFF не гарантирует узкую панель в каждой системной компоновке.",
+      "refresh": "Root перестраивает вкладки; современный TabBarComponent наблюдает изменение настроек.",
+      "evidence": [
+        {
+          "path": "submodules/TabBarUI/Sources/TabBarContollerNode.swift",
+          "sha256": "e2479083f7d07eb2c9c9d88f66ad5b2bca43bdbc85243085e1713dd54f1d57c5",
+          "token": "wideTabBar",
+          "matches": [
+            {
+              "line": 14,
+              "text": "private func nagramiXTabBarFillsAvailableWidth(itemCount: Int, hasSidePlacement: Bool, isCompact: Bool, isWide: Bool, wideTabBar: Bool) -> Bool {"
+            },
+            {
+              "line": 15,
+              "text": "return wideTabBar && itemCount >= 2 && !hasSidePlacement && !isCompact && !isWide"
+            },
+            {
+              "line": 218,
+              "text": "let params = Params(layout: layout, toolbar: toolbar, isTabBarHidden: self.tabBarHidden, currentControllerSearchState: self.currentController?.tabBarSearchState, nagramiXWideTabBar: NagramiXTabSettings.current.wideTabBar, itemCount: self.tabBarItems.count)"
+            },
+            {
+              "line": 354,
+              "text": "fillsAvailableWidth: nagramiXTabBarFillsAvailableWidth(itemCount: params.itemCount, hasSidePlacement: sidePlacement != nil, isCompact: isCompact, isWide: isWide, wideTabBar: params.nagramiXWideTabBar)"
+            }
+          ]
+        },
+        {
+          "path": "submodules/TelegramUI/Components/TabBarComponent/Sources/TabBarComponent.swift",
+          "sha256": "791f44566ae551623eda5e2c1118b3be9bfaf089580fe3208d7a473087694eb8",
+          "token": "fillsAvailableWidth",
+          "matches": [
+            {
+              "line": 532,
+              "text": "public let fillsAvailableWidth: Bool"
+            },
+            {
+              "line": 547,
+              "text": "fillsAvailableWidth: Bool = false"
+            },
+            {
+              "line": 560,
+              "text": "self.fillsAvailableWidth = fillsAvailableWidth"
+            },
+            {
+              "line": 598,
+              "text": "if lhs.fillsAvailableWidth != rhs.fillsAvailableWidth {"
+            },
+            {
+              "line": 936,
+              "text": "|| previous.fillsAvailableWidth != component.fillsAvailableWidth"
+            },
+            {
+              "line": 1028,
+              "text": "itemsLayout = tabBarSystemItemsLayout(fittedItemWidths: titleWidths, availableLength: availableLength, hasAccessory: search != nil || component.fillsAvailableWidth || (NagramiXTabSettings.wideTabBarEnabled && component.items.count > 1))"
+            }
+          ]
+        }
+      ],
+      "physical_device_status": "device_pending"
+    },
+    {
+      "id": "hideContacts",
+      "label": "Скрывать «Контакты»",
+      "fresh_default": true,
+      "persistence_key": "nagramix.tabs.hideContacts",
+      "stable_id": 1,
+      "assessment": "connected",
+      "behavior": "Исключает вкладку контактов из настоящего набора контроллеров. Контакты из адресной книги не удаляет.",
+      "refresh": "Общий observer вызывает applyNagramiXTabSettings; при скрытии выбранной вкладки возвращает в Чаты.",
+      "evidence": [
+        {
+          "path": "submodules/TelegramUI/Sources/TelegramRootController.swift",
+          "sha256": "d91ef8f4fe1110bc3267f27a1a1cea2c1376039ed38714b341840cd11342f5b0",
+          "token": "settings.hideContacts",
+          "matches": [
+            {
+              "line": 240,
+              "text": "if !settings.hideContacts, let contactsController = self.contactsController {"
+            },
+            {
+              "line": 281,
+              "text": "settings.hideContacts = true"
+            }
+          ]
+        }
+      ],
+      "physical_device_status": "device_pending"
+    },
+    {
+      "id": "hideCalls",
+      "label": "Скрывать «Звонки»",
+      "fresh_default": true,
+      "persistence_key": "nagramix.tabs.hideCalls",
+      "stable_id": 2,
+      "assessment": "connected",
+      "behavior": "Меняет штатный CallListSettings.showTab и видимость вкладки, а не только локальный Bool.",
+      "refresh": "Настройка Telegram синхронизируется с собственным переключателем и составом root-вкладок.",
+      "evidence": [
+        {
+          "path": "submodules/TelegramUI/Sources/TelegramRootController.swift",
+          "sha256": "d91ef8f4fe1110bc3267f27a1a1cea2c1376039ed38714b341840cd11342f5b0",
+          "token": "settings.hideCalls",
+          "matches": [
+            {
+              "line": 243,
+              "text": "if !settings.hideCalls, let callListController = self.callListController {"
+            }
+          ]
+        },
+        {
+          "path": "submodules/SettingsUI/Sources/NagramiXSettingsController.swift",
+          "sha256": "e938651418c599acd26d3059224421b506402e9665ec28b746ee5540b7e9eec5",
+          "token": "withUpdatedShowTab(!hidden)",
+          "matches": [
+            {
+              "line": 1507,
+              "text": "$0.withUpdatedShowTab(!hidden)"
+            }
+          ]
+        }
+      ],
+      "physical_device_status": "device_pending"
+    },
+    {
+      "id": "hideNews",
+      "label": "Скрывать «Новости»",
+      "fresh_default": true,
+      "persistence_key": "nagramix.tabs.hideNews",
+      "stable_id": 166,
+      "assessment": "connected",
+      "behavior": "Скрывает вкладку Новостей. При OFF она появляется только если доступна по штатным условиям Telegram (nagramiXShowNewsTab).",
+      "refresh": "Пересборка root-вкладок по общему уведомлению.",
+      "evidence": [
+        {
+          "path": "submodules/TelegramUI/Sources/TelegramRootController.swift",
+          "sha256": "d91ef8f4fe1110bc3267f27a1a1cea2c1376039ed38714b341840cd11342f5b0",
+          "token": "!settings.hideNews",
+          "matches": [
+            {
+              "line": 249,
+              "text": "if self.nagramiXShowNewsTab, !settings.hideNews, let newsController = self.newsController {"
+            }
+          ]
+        }
+      ],
+      "physical_device_status": "device_pending"
+    },
+    {
+      "id": "showProxyButton",
+      "label": "Показывать «Прокси»",
+      "fresh_default": true,
+      "persistence_key": "nagramix.interface.showProxyButton",
+      "stable_id": 4,
+      "assessment": "connected",
+      "behavior": "ON показывает иконку независимо от подключения; OFF скрывает. Новое включение прокси OFF→ON автоматически сохраняет ON. Ручное скрытие не отключает соединение и действует до следующего OFF→ON; relaunch/reconnect/смена сервера не сбрасывают выбор.",
+      "refresh": "Сигнал V2 header, legacy observer и единственный app-owned observer committed ProxySettings. Исправлено после №267; в выданном IPA этих правок нет.",
+      "evidence": [
+        {
+          "path": "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2HeaderModel.swift",
+          "sha256": "444c8c23a0b5aed584f9c660dee54e36a7d8a36cfbf5be66cffa1149e673f9dd",
+          "token": "let showProxyButton = Signal",
+          "matches": [
+            {
+              "line": 81,
+              "text": "let showProxyButton = Signal<Bool, NoError> { subscriber in"
+            }
+          ]
+        },
+        {
+          "path": "submodules/TelegramUI/Sources/SharedAccountContext.swift",
+          "sha256": "87ebf428dcc2fe7564d82263c1061c634e006dbf9382d34d773d2c5c7cc2fc77",
+          "token": "nagramiXProxyIconActivation",
+          "matches": [
+            {
+              "line": 380,
+              "text": "private var nagramiXProxyIconActivationDisposable: Disposable?"
+            },
+            {
+              "line": 1297,
+              "text": "self.nagramiXProxyIconActivationDisposable = nagramiXObserveProxyIconActivation(accountManager: accountManager)"
+            },
+            {
+              "line": 1319,
+              "text": "self.nagramiXProxyIconActivationDisposable?.dispose()"
+            }
+          ]
+        }
+      ],
+      "physical_device_status": "device_pending"
+    },
+    {
+      "id": "showAdvertising",
+      "label": "Показывать рекламу",
+      "fresh_default": false,
+      "persistence_key": "nagramix.interface.hideProxySponsorChannel (inverse; legacy showProxySponsorChannel)",
+      "stable_id": 5,
+      "assessment": "connected_with_refresh_risk",
+      "behavior": "Реальные guards для рекламных сообщений, рекламного поиска и строки спонсора прокси. ON только разрешает показывать то, что вернул сервер.",
+      "refresh": "Сообщения/поиск подписаны и отменяют/сбрасывают рекламу. Для уже показанной строки прокси-спонсора V2 нет отдельной подписки: немедленное исчезновение без нового события списка требует проверки.",
+      "evidence": [
+        {
+          "path": "submodules/TelegramCore/Sources/TelegramEngine/Messages/AdMessages.swift",
+          "sha256": "6d0826d75a139c92a139d8fb24e8a96a73a2771859bb8b6930672b219f6ae61d",
+          "token": "nagramiXAdvertisingEnabledSignal",
+          "matches": [
+            {
+              "line": 7,
+              "text": "public func nagramiXAdvertisingEnabledSignal() -> Signal<Bool, NoError> {"
+            },
+            {
+              "line": 188,
+              "text": "self.nagramiXAdvertisingDisposable.set((nagramiXAdvertisingEnabledSignal()"
+            }
+          ]
+        },
+        {
+          "path": "submodules/TelegramCore/Sources/TelegramEngine/Peers/AdPeers.swift",
+          "sha256": "d18ef79b7ca166097297d1a65eb14d9ecf92805687184aa23ed7575c45276e5a",
+          "token": "nagramiXAdvertisingEnabledSignal",
+          "matches": [
+            {
+              "line": 43,
+              "text": "return nagramiXAdvertisingEnabledSignal()"
+            }
+          ]
+        },
+        {
+          "path": "submodules/ChatListUI/Sources/Node/ChatListNodeEntries.swift",
+          "sha256": "2f0e4abc4ad3bb21e9c8df3e5921f20e1ad8487283c8fb212eb38ecb6d053e9d",
+          "token": "hideProxySponsorChannel",
+          "matches": [
+            {
+              "line": 963,
+              "text": "if case .proxy = item.promoInfo.content, NagramiXTabSettings.current.hideProxySponsorChannel {"
+            }
+          ]
+        }
+      ],
+      "physical_device_status": "device_pending"
+    },
+    {
+      "id": "wideChannelPosts",
+      "label": "Широкие посты в каналах",
+      "fresh_default": true,
+      "persistence_key": "nagramix.interface.wideChannelPosts",
+      "stable_id": 7,
+      "assessment": "connected",
+      "behavior": "Меняет геометрию обычных постов broadcast-канала, включая общий путь медиа. Группы, рекламные сообщения и preview не подменяет.",
+      "refresh": "Уведомление обновляет видимые bubbles.",
+      "evidence": [
+        {
+          "path": "submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift",
+          "sha256": "1ac0d6902918d63ac7d413cca46f3deed18ba3ec06cf6671e8fbebfba8a28479",
+          "token": "wideChannelPosts",
+          "matches": [
+            {
+              "line": 1968,
+              "text": "if NagramiXTabSettings.current.wideChannelPosts,"
+            }
+          ]
+        },
+        {
+          "path": "submodules/TelegramUI/Sources/ChatControllerNode.swift",
+          "sha256": "de490ae0f07eb1a14a35ccb016326a36695a46e1733ef8fc82131b8d86f3a6ce",
+          "token": "wideChannelPostsChangedNotification",
+          "matches": [
+            {
+              "line": 1406,
+              "text": "for name in [NagramiXTabSettings.wideChannelPostsChangedNotification, NagramiXMediaSettings.displayChangedNotification, NagramiXTabSettings.deletedMessageLabelChangedNotification, NagramiXTabSettings.hideReactionsChangedNotification] {"
+            }
+          ]
+        }
+      ],
+      "physical_device_status": "device_pending"
+    },
+    {
+      "id": "showChannelBottomPanel",
+      "label": "Показывать нижнюю панель",
+      "fresh_default": false,
+      "persistence_key": "nagramix.interface.showChannelBottomPanel",
+      "stable_id": 111,
+      "assessment": "connected",
+      "behavior": "Скрывает/возвращает нижнюю панель чтения подписанного broadcast-канала. Поле автора/редактора и кнопка вступления сохраняются.",
+      "refresh": "Немедленный updateInputPanels по уведомлению.",
+      "evidence": [
+        {
+          "path": "submodules/TelegramUI/Sources/ChatInterfaceStateInputPanels.swift",
+          "sha256": "bebc4948dfdf9a84d6b4c7cdcd17c99796248100027d78a1439ea992323652ce",
+          "token": "channelBottomPanelEnabled",
+          "matches": [
+            {
+              "line": 384,
+              "text": "if isMember, case .peer = chatPresentationInterfaceState.chatLocation, !NagramiXTabSettings.channelBottomPanelEnabled {"
+            }
+          ]
+        },
+        {
+          "path": "submodules/TelegramUI/Sources/ChatControllerNode.swift",
+          "sha256": "de490ae0f07eb1a14a35ccb016326a36695a46e1733ef8fc82131b8d86f3a6ce",
+          "token": "channelBottomPanelChangedNotification",
+          "matches": [
+            {
+              "line": 1401,
+              "text": "for name in [NagramiXTabSettings.channelBottomPanelChangedNotification, NagramiXTranslationSettings.changed] {"
+            }
+          ]
+        }
+      ],
+      "physical_device_status": "device_pending"
+    },
+    {
+      "id": "hideReactions",
+      "label": "Скрывать реакции сообщений",
+      "fresh_default": false,
+      "persistence_key": "nagramix.interface.hideReactions",
+      "stable_id": 115,
+      "assessment": "connected",
+      "behavior": "Скрывает встроенные и отдельные ряды реакций: bubbles, sticker/animated sticker, round video/date-status. Серверные реакции и возможность реакции через меню не удаляет.",
+      "refresh": "Видимые сообщения перерисовываются по уведомлению.",
+      "evidence": [
+        {
+          "path": "submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift",
+          "sha256": "1ac0d6902918d63ac7d413cca46f3deed18ba3ec06cf6671e8fbebfba8a28479",
+          "token": "hideReactions",
+          "matches": [
+            {
+              "line": 574,
+              "text": "if !NagramiXTabSettings.hideReactionsEnabled && !reactionsAreInline && !hideAllAdditionalInfo, let reactionsAttribute = mergedMessageReactions(attributes: firstMessage.attributes, isTags: firstMessage.areReactionsTags(accountPeerId: item.context.account.peerId)), !reactionsAttribute.reactions.isEmpty {"
+            },
+            {
+              "line": 2784,
+              "text": "if !NagramiXTabSettings.hideReactionsEnabled && (needReactions || forceReactionsOutside) {"
+            }
+          ]
+        },
+        {
+          "path": "submodules/TelegramUI/Sources/ChatControllerNode.swift",
+          "sha256": "de490ae0f07eb1a14a35ccb016326a36695a46e1733ef8fc82131b8d86f3a6ce",
+          "token": "hideReactionsChangedNotification",
+          "matches": [
+            {
+              "line": 1406,
+              "text": "for name in [NagramiXTabSettings.wideChannelPostsChangedNotification, NagramiXMediaSettings.displayChangedNotification, NagramiXTabSettings.deletedMessageLabelChangedNotification, NagramiXTabSettings.hideReactionsChangedNotification] {"
+            }
+          ]
+        }
+      ],
+      "physical_device_status": "device_pending"
+    },
+    {
+      "id": "hideGreetingSticker",
+      "label": "Скрывать приветствия в чатах",
+      "fresh_default": true,
+      "persistence_key": "nagramix.interface.hideGreetingSticker",
+      "stable_id": 126,
+      "assessment": "connected",
+      "behavior": "Скрывает greeting-стикер пустого личного чата и прекращает его предзагрузку; остаётся обычное пустое состояние. Не скрывает все business intro/системные экраны.",
+      "refresh": "ChatEmptyNode и PrefetchManager наблюдают настройку, учитываются поздние результаты.",
+      "evidence": [
+        {
+          "path": "submodules/TelegramUI/Components/Chat/ChatEmptyNode/Sources/ChatEmptyNode.swift",
+          "sha256": "18f5b4fccec07a2e498dd15ca9cd6af022a23558c5500d3d15371e7b8c31983e",
+          "token": "nagramiX",
+          "matches": [
+            {
+              "line": 1586,
+              "text": "private var nagramiXSettingsObserver: NSObjectProtocol?"
+            },
+            {
+              "line": 1587,
+              "text": "private var nagramiXRefreshGreeting: (() -> Void)?"
+            },
+            {
+              "line": 1600,
+              "text": "self.nagramiXSettingsObserver = NotificationCenter.default.addObserver(forName: NagramiXTabSettings.changedNotification, object: nil, queue: .main, using: { [weak self] _ in"
+            },
+            {
+              "line": 1601,
+              "text": "self?.nagramiXRefreshGreeting?()"
+            },
+            {
+              "line": 1606,
+              "text": "if let observer = self.nagramiXSettingsObserver { NotificationCenter.default.removeObserver(observer) }"
+            },
+            {
+              "line": 1649,
+              "text": "self.nagramiXRefreshGreeting = { [weak self, weak backgroundNode] in"
+            }
+          ]
+        },
+        {
+          "path": "submodules/TelegramUI/Sources/PrefetchManager.swift",
+          "sha256": "6a32ffffa10279f5b60476f7540fe03eb26c0986e0b14bd7a2990b42e2fcb22f",
+          "token": "hideGreetingSticker",
+          "matches": [
+            {
+              "line": 39,
+              "text": "private var hideGreetingSticker = NagramiXTabSettings.hideGreetingStickerEnabled"
+            },
+            {
+              "line": 256,
+              "text": "let hidden = NagramiXTabSettings.hideGreetingStickerEnabled"
+            },
+            {
+              "line": 257,
+              "text": "guard hidden != self.hideGreetingSticker else { return }"
+            },
+            {
+              "line": 258,
+              "text": "self.hideGreetingSticker = hidden"
+            },
+            {
+              "line": 268,
+              "text": "guard !NagramiXTabSettings.hideGreetingStickerEnabled else {"
+            },
+            {
+              "line": 283,
+              "text": "if let sticker = sticker, !NagramiXTabSettings.hideGreetingStickerEnabled {"
+            }
+          ]
+        }
+      ],
+      "physical_device_status": "device_pending"
+    },
+    {
+      "id": "hidePremiumOffers",
+      "label": "Скрывать рекламу Premium",
+      "fresh_default": true,
+      "persistence_key": "nagramix.interface.hidePremiumOffers",
+      "stable_id": 5031,
+      "assessment": "connected",
+      "behavior": "Фильтрует предложения upgrade/annual/restore/xmas/grace Premium и birthday-подсказку в панелях списка чатов. Пункт Premium в Настройках, подарки и все paywall приложения не скрывает. Это унаследованный объём №244.",
+      "refresh": "Живой сигнал GlobalControlPanelsContext используется ChatListV2.",
+      "evidence": [
+        {
+          "path": "submodules/TelegramUI/Components/GlobalControlPanelsContext/Sources/GlobalControlPanelsContext.swift",
+          "sha256": "d6f166a2278cf2dba3ebc896b38c60f8a90ada3c969eac45be8229b291878cfa",
+          "token": "nagramiXChatListSuggestions",
+          "matches": [
+            {
+              "line": 26,
+              "text": "private func nagramiXChatListSuggestions(_ suggestions: [ServerProvidedSuggestion], hidePremiumOffers: Bool) -> [ServerProvidedSuggestion] {"
+            },
+            {
+              "line": 382,
+              "text": "let suggestions = nagramiXChatListSuggestions(suggestions, hidePremiumOffers: hidePremiumOffers)"
+            }
+          ]
+        },
+        {
+          "path": "submodules/TelegramUI/Components/GlobalControlPanelsContext/Sources/GlobalControlPanelsContext.swift",
+          "sha256": "d6f166a2278cf2dba3ebc896b38c60f8a90ada3c969eac45be8229b291878cfa",
+          "token": "NagramiXPremiumOfferSettings",
+          "matches": [
+            {
+              "line": 15,
+              "text": "let observer = NotificationCenter.default.addObserver(forName: NagramiXPremiumOfferSettings.changedNotification, object: nil, queue: .main) { _ in"
+            },
+            {
+              "line": 16,
+              "text": "subscriber.putNext(NagramiXPremiumOfferSettings.isHidden())"
+            },
+            {
+              "line": 18,
+              "text": "subscriber.putNext(NagramiXPremiumOfferSettings.isHidden())"
+            }
+          ]
+        }
+      ],
+      "physical_device_status": "device_pending"
+    },
+    {
+      "id": "chatActionsOnHold",
+      "label": "Меню чата по удержанию",
+      "fresh_default": true,
+      "persistence_key": "nagramix.interface.chatActionsOnHold",
+      "stable_id": 8,
+      "assessment": "connected",
+      "behavior": "Удержание строки передаёт location и открывает меню действий; OFF возвращает штатный preview/reveal. Аватарка отдельно обрабатывается настройкой предпросмотра сообщений.",
+      "refresh": "Общий ChatListItemNode наблюдает настройку и передаёт location через V2 host. Отсутствие прямого чтения Bool в V2 не означает разрыв.",
+      "evidence": [
+        {
+          "path": "submodules/ChatListUI/Sources/Node/ChatListItem.swift",
+          "sha256": "7893c2d0b76ee82cbcd73502f0556b84abed5e464a442ff695f364f265504ac6",
+          "token": "chatActionsOnHold",
+          "matches": [
+            {
+              "line": 1614,
+              "text": "self.nagramiXLastActionsOnHold = NagramiXTabSettings.current.chatActionsOnHold"
+            },
+            {
+              "line": 1626,
+              "text": "let actionsOnHold = NagramiXTabSettings.current.chatActionsOnHold"
+            },
+            {
+              "line": 1641,
+              "text": "if NagramiXTabSettings.current.chatActionsOnHold {"
+            },
+            {
+              "line": 1656,
+              "text": "if NagramiXTabSettings.current.chatActionsOnHold {"
+            },
+            {
+              "line": 1667,
+              "text": "if gestureRecognizer is ItemListRevealOptionsGestureRecognizer && NagramiXTabSettings.current.chatActionsOnHold {"
+            },
+            {
+              "line": 2181,
+              "text": "if NagramiXTabSettings.current.chatActionsOnHold && !strongSelf.nagramiXHoldBeganOnAvatar {"
+            }
+          ]
+        },
+        {
+          "path": "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2PageInteractionHost.swift",
+          "sha256": "37be0057f130592181e122adc5d82a6f3aaadd239acd842ac8a00c19bd320e3e",
+          "token": "activateChatPreview",
+          "matches": [
+            {
+              "line": 64,
+              "text": "var activateChatPreview: ((ChatListItem, Int64?, ASDisplayNode, ContextGesture?, CGPoint?) -> Void)?"
+            },
+            {
+              "line": 584,
+              "text": "}, activateChatPreview: { [weak self] item, threadId, node, gesture, location in"
+            },
+            {
+              "line": 588,
+              "text": "if let activateChatPreview = strongSelf.activateChatPreview {"
+            },
+            {
+              "line": 589,
+              "text": "activateChatPreview(item, threadId, node, gesture, location)"
+            }
+          ]
+        },
+        {
+          "path": "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenRowActions.swift",
+          "sha256": "dc5182e30d9bc7c27ece68aade6f444a2695444fe7caee354551c5374554a4f1",
+          "token": "if let location",
+          "matches": [
+            {
+              "line": 390,
+              "text": "if let location = location {"
+            },
+            {
+              "line": 409,
+              "text": "} else if let location = location {"
+            }
+          ]
+        }
+      ],
+      "physical_device_status": "device_pending"
+    },
+    {
+      "id": "disableNextSwipe",
+      "label": "Без перехода свайпом",
+      "fresh_default": true,
+      "persistence_key": "nagramix.chats.disableNextChannelSwipe",
+      "stable_id": 163,
+      "assessment": "connected",
+      "behavior": "ON блокирует переход к следующему непрочитанному каналу/теме при вертикальном overscroll и его подсказку. OFF возвращает штатную возможность; горизонтальный Назад не отключается.",
+      "refresh": "Актуальное значение читается при жесте/построении подсказки.",
+      "evidence": [
+        {
+          "path": "submodules/TelegramUI/Sources/ChatHistoryListNode.swift",
+          "sha256": "6b1b79aa0a5995c805beeb85db928f89df247c39390d87425bc9ecec97d62178",
+          "token": "NagramiXNextSwipeSettings.isDisabled()",
+          "matches": [
+            {
+              "line": 1492,
+              "text": "let firesOverscrollAction = strongSelf.offerNextChannelToRead && !NagramiXNextSwipeSettings.isDisabled() && overscrollActionDrag?.firesOnRelease(expandProgress: expandProgress) == true"
+            },
+            {
+              "line": 3161,
+              "text": "if !self.currentPresentationData.chatBubbleCorners.bubbleMode, let offset = offset, offset < -0.1, self.offerNextChannelToRead, !NagramiXNextSwipeSettings.isDisabled(), let chatControllerNode = self.controllerInteraction.chatControllerNode() as? ChatControllerNode, chatControllerNode.shouldAllowOverscrollActions, let inputPanelNode = chatControllerNode.inputPanelNode, self.updateOverscrollIsland(offset: offset, inputPanelNode: inputPanelNode) {"
+            },
+            {
+              "line": 3177,
+              "text": "if let offset = offset, offset < -0.1, self.offerNextChannelToRead, !NagramiXNextSwipeSettings.isDisabled(), let chatControllerNode = self.controllerInteraction.chatControllerNode() as? ChatControllerNode, chatControllerNode.shouldAllowOverscrollActions {"
+            }
+          ]
+        }
+      ],
+      "physical_device_status": "device_pending"
+    },
+    {
+      "id": "deletionEffect",
+      "label": "Эффект удаления",
+      "fresh_default": true,
+      "persistence_key": "nagramix.chats.deletionEffectEnabled",
+      "stable_id": 164,
+      "assessment": "connected",
+      "behavior": "Управляет dust-анимацией удаления, включая путь извлечённого контекстного сообщения. Не управляет хранением архива; штатные ограничения анимации/устройства сохраняются.",
+      "refresh": "Читается при очередном удалении; уже завершённую анимацию не переигрывает.",
+      "evidence": [
+        {
+          "path": "submodules/TelegramUI/Sources/ChatHistoryListNode.swift",
+          "sha256": "6b1b79aa0a5995c805beeb85db928f89df247c39390d87425bc9ecec97d62178",
+          "token": "NagramiXDeletionEffectSettings",
+          "matches": [
+            {
+              "line": 4792,
+              "text": "let deletionEffectEnabled = NagramiXDeletionEffectSettings.isEnabled()"
+            }
+          ]
+        },
+        {
+          "path": "submodules/TelegramUI/Sources/ChatMessageContextControllerContentSource.swift",
+          "sha256": "cd4d0203dba09d2ea0a730ad56fc9563d47d626077060c0411eaf5d5e8abdd06",
+          "token": "NagramiXDeletionEffectSettings",
+          "matches": [
+            {
+              "line": 418,
+              "text": "if !NagramiXDeletionEffectSettings.isEnabled() {"
+            }
+          ]
+        }
+      ],
+      "physical_device_status": "device_pending"
+    },
+    {
+      "id": "unreadChatsFirst",
+      "label": "Непрочитанные чаты сверху",
+      "fresh_default": true,
+      "persistence_key": "nagramix.interface.unreadChatsFirst",
+      "stable_id": 139,
+      "assessment": "broken_in_v2",
+      "behavior": "ОШИБКА: настройка сохраняется, но ChatListV2 не выбирает специальный unread-view, не подписан на Bool и не вызывает ранжирование. Legacy-список подключён. Нативный фильтр unreadOnly не заменяет сортировку.",
+      "refresh": "Ни холодное чтение, ни живое переключение не подключены к активной V2 pipeline. Подробности F1.",
+      "evidence": [
+        {
+          "path": "submodules/ChatListUI/Sources/Node/ChatListNode.swift",
+          "sha256": "719343bdbf8ee960d28bd99189265b61952e7bd8bc33fc13b408dfbb9773ad1f",
+          "token": "nagramiXSortUnreadChatListEntries",
+          "matches": [
+            {
+              "line": 2921,
+              "text": "nagramiXSortUnreadChatListEntries(&entries)"
+            }
+          ]
+        },
+        {
+          "path": "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2PageData.swift",
+          "sha256": "eab5a9af300f237462ba3e2e45afcef1e0e77321025afa5c9bbc3597c8c74896",
+          "token": "let view = chatListViewForLocation",
+          "matches": [
+            {
+              "line": 228,
+              "text": "let view = chatListViewForLocation(chatListLocation: location, location: request.location, account: account, shouldLoadCanMessagePeer: false, unreadOnly: request.unreadOnly, navigationCount: navigationCount)"
+            }
+          ]
+        },
+        {
+          "path": "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2PageData.swift",
+          "sha256": "eab5a9af300f237462ba3e2e45afcef1e0e77321025afa5c9bbc3597c8c74896",
+          "token": "let displayEntries = Array(entries.reversed())",
+          "matches": [
+            {
+              "line": 389,
+              "text": "let displayEntries = Array(entries.reversed())"
+            }
+          ]
+        }
+      ],
+      "physical_device_status": "device_pending"
+    },
+    {
+      "id": "compactChatList",
+      "label": "Компактный список чатов",
+      "fresh_default": false,
+      "persistence_key": "nagramix.interface.compactChatList",
+      "stable_id": 101,
+      "assessment": "connected",
+      "behavior": "Меняет высоту/компоновку строк. V2 включает флаг в refreshRevision, поэтому обновляются и уже загруженные/cached строки.",
+      "refresh": "Живая подписка V2 и legacy; actual production fixture passed на текущем tree.",
+      "evidence": [
+        {
+          "path": "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2PageData.swift",
+          "sha256": "eab5a9af300f237462ba3e2e45afcef1e0e77321025afa5c9bbc3597c8c74896",
+          "token": "nagramiXCompactChatListSignal",
+          "matches": [
+            {
+              "line": 18,
+              "text": "private func nagramiXCompactChatListSignal() -> Signal<Bool, NoError> {"
+            },
+            {
+              "line": 368,
+              "text": "self.disposable = (combineLatest(queue: self.queue, views, hideArchivedFolderByDefault, interactionHost.statePromise.get(), self.sideInsets.get(), chatListFilters, accountIsPremium, extras, nagramiXCompactChatListSignal())"
+            }
+          ]
+        },
+        {
+          "path": "submodules/ChatListUI/Sources/Node/ChatListItem.swift",
+          "sha256": "7893c2d0b76ee82cbcd73502f0556b84abed5e464a442ff695f364f265504ac6",
+          "token": "compactChatList",
+          "matches": [
+            {
+              "line": 559,
+              "text": "guard NagramiXTabSettings.compactChatListEnabled, !self.interaction.isInlineMode, !self.useCommunityViewLayout else {"
+            }
+          ]
+        }
+      ],
+      "physical_device_status": "device_pending"
+    },
+    {
+      "id": "numberRounding",
+      "label": "Округление чисел",
+      "fresh_default": false,
+      "persistence_key": "nagramix.interface.roundNumbers",
+      "stable_id": 156,
+      "assessment": "connected",
+      "behavior": "ON использует сокращения K/M/B/T для счётчиков, OFF полные цифры с региональным разделителем. Работает через общий formatter/локализованные counter strings; это не преобразование ID, дат и каждого числа в приложении.",
+      "refresh": "Уведомление пересоздаёт PresentationStrings и обновляет presentation data.",
+      "evidence": [
+        {
+          "path": "submodules/TelegramPresentationData/Sources/NumericFormat.swift",
+          "sha256": "365e7477bc094672368e11f99defe3629e223e5f8095e8818f3ac9ff49ee8294",
+          "token": "nagramiXDisplayCount",
+          "matches": [
+            {
+              "line": 10,
+              "text": "func nagramiXDisplayCount(_ count: Int64, decimalSeparator: String, showDecimalPart: Bool = true, forceDecimal: Bool = false) -> String {"
+            },
+            {
+              "line": 32,
+              "text": "return nagramiXDisplayCount(Int64(count), decimalSeparator: decimalSeparator, showDecimalPart: showDecimalPart)"
+            }
+          ]
+        },
+        {
+          "path": "submodules/TelegramPresentationData/Sources/PresentationData.swift",
+          "sha256": "7404921a74fa5e129dd203909b897049e371902ecfeed22b9a38071d0677a193",
+          "token": "nagramiXNumberRoundingSignal",
+          "matches": [
+            {
+              "line": 765,
+              "text": "private func nagramiXNumberRoundingSignal() -> Signal<Bool, NoError> {"
+            },
+            {
+              "line": 777,
+              "text": "return combineLatest(accountManager.sharedData(keys: [SharedDataKeys.localizationSettings, ApplicationSpecificSharedDataKeys.presentationThemeSettings, ApplicationSpecificSharedDataKeys.contactSynchronizationSettings]), systemUserInterfaceStyle, nagramiXNumberRoundingSignal(), NagramiXFontManager.settingsSignal())"
+            }
+          ]
+        }
+      ],
+      "physical_device_status": "device_pending"
+    },
+    {
+      "id": "showExactLastSeen",
+      "label": "Точное время в сети",
+      "fresh_default": false,
+      "persistence_key": "nagramix.profiles.showExactLastSeen",
+      "stable_id": 134,
+      "assessment": "connected",
+      "behavior": "Добавляет HH:mm:ss к доступному last-seen timestamp в заголовке/профиле, в том числе через ProfileV2 snapshot. Не раскрывает скрытый timestamp для недавно/давно/ботов.",
+      "refresh": "ChatTitleView и status signal PeerInfoData наблюдают изменение и обновляют текущий статус.",
+      "evidence": [
+        {
+          "path": "submodules/TelegramStringFormatting/Sources/PresenceStrings.swift",
+          "sha256": "bfa048732573a880d091c2f50333285bef28fbf1c85cda110df85819e42978ca",
+          "token": "nagramix.profiles.showExactLastSeen",
+          "matches": [
+            {
+              "line": 576,
+              "text": "guard UserDefaults.standard.object(forKey: \"nagramix.profiles.showExactLastSeen\") as? Bool ?? false,"
+            }
+          ]
+        },
+        {
+          "path": "submodules/TelegramUI/Components/PeerInfo/PeerInfoData/Sources/PeerInfoData.swift",
+          "sha256": "56c1b7cae4e111d9cba3f706aa0500d2b1b82aa57d72b9a14c12746586bf609e",
+          "token": "nagramiXExactLastSeen",
+          "matches": [
+            {
+              "line": 1256,
+              "text": "var nagramiXExactLastSeen = UserDefaults.standard.object(forKey: \"nagramix.profiles.showExactLastSeen\") as? Bool ?? false"
+            },
+            {
+              "line": 1282,
+              "text": "guard manager.nagramiXExactLastSeen != enabled else { return false }"
+            },
+            {
+              "line": 1283,
+              "text": "manager.nagramiXExactLastSeen = enabled"
+            }
+          ]
+        }
+      ],
+      "physical_device_status": "device_pending"
+    },
+    {
+      "id": "showProfileIds",
+      "label": "Идентификатор профиля",
+      "fresh_default": true,
+      "persistence_key": "nagramix.profiles.showIds",
+      "stable_id": 31,
+      "assessment": "connected",
+      "behavior": "Добавляет ID в профиль пользователя/канала/группы и реальное копирование по нажатию. Media-only pages исключены.",
+      "refresh": "ProfileScreen observer пересобирает snapshot; flags входят в equality; legacy также подключён.",
+      "evidence": [
+        {
+          "path": "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileSnapshotAdapter.swift",
+          "sha256": "231ea44ec8f72cd13939b62ac4ab76fea0e1080f1d3eb66b8fe849718c7dd3b0",
+          "token": "self.showId",
+          "matches": [
+            {
+              "line": 34,
+              "text": "self.showId = settings.showProfileIds"
+            },
+            {
+              "line": 48,
+              "text": "if self.showId {"
+            },
+            {
+              "line": 56,
+              "text": "return self.showId ? [.nagramiXProfileId(id)] : []"
+            }
+          ]
+        },
+        {
+          "path": "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileSharingHandler.swift",
+          "sha256": "30dc4e081063d56517473c6d13de52299073662a697f9e05b50a9147062c4300",
+          "token": "nagramiXCopyProfileId",
+          "matches": [
+            {
+              "line": 52,
+              "text": "case let .nagramiXCopyProfileId(id):"
+            }
+          ]
+        }
+      ],
+      "physical_device_status": "device_pending"
+    },
+    {
+      "id": "showRegistrationDate",
+      "label": "Регистрация аккаунта",
+      "fresh_default": true,
+      "persistence_key": "nagramix.profiles.showRegistrationDate",
+      "stable_id": 32,
+      "assessment": "connected",
+      "behavior": "Показывает приблизительный год регистрации пользователя по диапазону ID. Это эвристика, а не точная дата из Telegram API. Для групп/каналов эта строка не создаётся.",
+      "refresh": "Общий живой observer профиля и snapshot equality.",
+      "evidence": [
+        {
+          "path": "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileSnapshotAdapter.swift",
+          "sha256": "231ea44ec8f72cd13939b62ac4ab76fea0e1080f1d3eb66b8fe849718c7dd3b0",
+          "token": "self.showRegistration",
+          "matches": [
+            {
+              "line": 35,
+              "text": "self.showRegistration = settings.showRegistrationDate"
+            },
+            {
+              "line": 51,
+              "text": "if self.showRegistration {"
+            }
+          ]
+        },
+        {
+          "path": "submodules/NagramiXCore/Sources/NagramiXPeerMetadata.swift",
+          "sha256": "10fa7052b836b5fd8d319f5cd3836c60d997716748ef66f81decdfabb14d91f1",
+          "token": "approximateRegistrationYear",
+          "matches": [
+            {
+              "line": 8,
+              "text": "public static func approximateRegistrationYear(peerId: Int64) -> Int {"
+            }
+          ]
+        }
+      ],
+      "physical_device_status": "device_pending"
+    },
+    {
+      "id": "showMutualContactIcon",
+      "label": "Значок взаимного контакта",
+      "fresh_default": true,
+      "persistence_key": "nagramix.profiles.showMutualContactIcon",
+      "stable_id": 33,
+      "assessment": "connected",
+      "behavior": "Показывает признак ⇄ взаимного контакта по реальному флагу mutualContact в профиле/контактах. Не ставит признак всем контактам, себе и ботам. Фразы «значок вместо контакта» и «значок взаимного контакта» в запросе относятся к одному существующему switch.",
+      "refresh": "Живые observers профиля и ContactsPeerItem.",
+      "evidence": [
+        {
+          "path": "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileSnapshotAdapter.swift",
+          "sha256": "231ea44ec8f72cd13939b62ac4ab76fea0e1080f1d3eb66b8fe849718c7dd3b0",
+          "token": "self.showMutualContact",
+          "matches": [
+            {
+              "line": 33,
+              "text": "self.showMutualContact = settings.showMutualContactIcon"
+            },
+            {
+              "line": 44,
+              "text": "if self.showMutualContact, user.id != accountPeerId, user.botInfo == nil,"
+            }
+          ]
+        },
+        {
+          "path": "submodules/ContactsPeerItem/Sources/ContactsPeerItem.swift",
+          "sha256": "fc1bf90969d4a2e6ee1be86364715030a0457605bf0bb13c377e16bba943187c",
+          "token": "showMutualContactIcon",
+          "matches": [
+            {
+              "line": 595,
+              "text": "private var nagramiXLastMutualEnabled = NagramiXTabSettings.current.showMutualContactIcon"
+            },
+            {
+              "line": 720,
+              "text": "let enabled = NagramiXTabSettings.current.showMutualContactIcon"
+            },
+            {
+              "line": 1316,
+              "text": "if NagramiXTabSettings.current.showMutualContactIcon,"
+            }
+          ]
+        }
+      ],
+      "physical_device_status": "device_pending"
+    },
+    {
+      "id": "showForwardWithoutAuthor",
+      "label": "Пересылать без автора",
+      "fresh_default": true,
+      "persistence_key": "nagramix.contextMenu.showForwardWithoutAuthor",
+      "stable_id": 81,
+      "assessment": "connected",
+      "behavior": "Меню и панель выбора подключены к реальному forwardWithoutSource/copyToSingleRecipient. Для локального архива/допустимых медиа выбирается копирование; есть ограничения типа сообщения и прав.",
+      "refresh": "Меню читает настройку при открытии; обработчики панели повторно проверяют актуальный флаг перед действием.",
+      "evidence": [
+        {
+          "path": "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift",
+          "sha256": "2093fc9c3790886c3410fcee0b64e1d25ccdace6f62647ae50900725f169a73a",
+          "token": "NagramiXTabSettings.current.showForwardWithoutAuthor",
+          "matches": [
+            {
+              "line": 2106,
+              "text": "if NagramiXTabSettings.current.showForwardWithoutAuthor {"
+            },
+            {
+              "line": 2752,
+              "text": "if NagramiXTabSettings.current.showForwardWithoutAuthor, nagramiXCanCopyMessagesAsNew(selectAll ? messages : [message], accountPeerId: context.account.peerId), let forwardMessagesWithoutSource = interfaceInteraction.forwardMessagesWithoutSource {"
+            }
+          ]
+        },
+        {
+          "path": "submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift",
+          "sha256": "ffe8aad815e427e95735f564dde4dec49d0b3cd5d03a20017e60c9a845727aef",
+          "token": "forwardMessagesWithoutSource:",
+          "matches": [
+            {
+              "line": 2553,
+              "text": "}, forwardMessagesWithoutSource: { [weak self] messages in"
+            }
+          ]
+        }
+      ],
+      "physical_device_status": "device_pending"
+    },
+    {
+      "id": "showBroadcastMessages",
+      "label": "Возможность рассылки",
+      "fresh_default": true,
+      "persistence_key": "nagramix.contextMenu.showBroadcastMessages",
+      "stable_id": 121,
+      "assessment": "connected",
+      "behavior": "Открывает выбор получателей и отправку copyAsNew с независимыми payload/album/file identities. Не является пустой кнопкой; доставка сервером и paid-confirmation требуют штатного исполнения.",
+      "refresh": "Меню/selection panel читают актуальное значение, action имеет повторный guard.",
+      "evidence": [
+        {
+          "path": "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift",
+          "sha256": "2093fc9c3790886c3410fcee0b64e1d25ccdace6f62647ae50900725f169a73a",
+          "token": "NagramiXTabSettings.current.showBroadcastMessages",
+          "matches": [
+            {
+              "line": 2115,
+              "text": "if NagramiXTabSettings.current.showBroadcastMessages {"
+            },
+            {
+              "line": 2760,
+              "text": "if NagramiXTabSettings.current.showBroadcastMessages, nagramiXCanCopyMessagesAsNew(selectAll ? messages : [message], accountPeerId: context.account.peerId), let copyMessagesWithoutSource = interfaceInteraction.copyMessagesWithoutSource {"
+            }
+          ]
+        },
+        {
+          "path": "submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift",
+          "sha256": "ffe8aad815e427e95735f564dde4dec49d0b3cd5d03a20017e60c9a845727aef",
+          "token": "copyMessagesWithoutSource:",
+          "matches": [
+            {
+              "line": 2556,
+              "text": "}, copyMessagesWithoutSource: { [weak self] messages in"
+            }
+          ]
+        }
+      ],
+      "physical_device_status": "device_pending"
+    },
+    {
+      "id": "showSelectByAuthor",
+      "label": "Выбор сообщений по автору",
+      "fresh_default": true,
+      "persistence_key": "nagramix.contextMenu.showSelectByAuthor",
+      "stable_id": 83,
+      "assessment": "connected",
+      "behavior": "Вызывает реальный nagramiXSelectMessagesByAuthor, поиск по истории/локальному архиву и режим выбора. Нужен автор и допустимый контекст; не просто декоративная строка меню.",
+      "refresh": "Флаг проверяется при построении меню; есть scoped поиск, отмена и предупреждение для большого выбора.",
+      "evidence": [
+        {
+          "path": "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift",
+          "sha256": "2093fc9c3790886c3410fcee0b64e1d25ccdace6f62647ae50900725f169a73a",
+          "token": "NagramiXTabSettings.current.showSelectByAuthor",
+          "matches": [
+            {
+              "line": 2326,
+              "text": "if NagramiXTabSettings.current.showSelectByAuthor, let authorId = message.author?.id, let selectMessagesByAuthor = interfaceInteraction.selectMessagesByAuthor {"
+            },
+            {
+              "line": 2784,
+              "text": "if NagramiXTabSettings.current.showSelectByAuthor, let authorId = message.author?.id, let selectMessagesByAuthor = interfaceInteraction.selectMessagesByAuthor {"
+            }
+          ]
+        },
+        {
+          "path": "submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift",
+          "sha256": "ffe8aad815e427e95735f564dde4dec49d0b3cd5d03a20017e60c9a845727aef",
+          "token": "self.nagramiXSelectMessagesByAuthor",
+          "matches": [
+            {
+              "line": 2566,
+              "text": "self.nagramiXSelectMessagesByAuthor(authorId, action: action)"
+            }
+          ]
+        }
+      ],
+      "physical_device_status": "device_pending"
+    },
+    {
+      "id": "contextTranscribe",
+      "label": "Расшифровать",
+      "fresh_default": true,
+      "persistence_key": "nagramix.context.transcribe",
+      "stable_id": 161,
+      "assessment": "connected",
+      "behavior": "Переключает пункт контекстного меню; запускает реальную расшифровку текущим выбранным провайдером, в том числе архивного audio. Настройки движка/модели/языка независимы; Telegram-провайдер требует доступного Premium, локальные модели — установленной модели.",
+      "refresh": "Читается при открытии меню. Кнопка A/готовый текст имеют отдельный путь и не обязаны исчезать при выключении пункта меню.",
+      "evidence": [
+        {
+          "path": "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift",
+          "sha256": "2093fc9c3790886c3410fcee0b64e1d25ccdace6f62647ae50900725f169a73a",
+          "token": "let showTranscribe =",
+          "matches": [
+            {
+              "line": 1125,
+              "text": "let showTranscribe = UserDefaults.standard.object(forKey: \"nagramix.context.transcribe\") as? Bool ?? true"
+            }
+          ]
+        },
+        {
+          "path": "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift",
+          "sha256": "2093fc9c3790886c3410fcee0b64e1d25ccdace6f62647ae50900725f169a73a",
+          "token": "NagramiXTranscriptionRuntime.startContext",
+          "matches": [
+            {
+              "line": 1134,
+              "text": "NagramiXTranscriptionRuntime.startContext(context: context, messageId: message.id) { result in"
+            }
+          ]
+        }
+      ],
+      "physical_device_status": "device_pending"
+    },
+    {
+      "id": "contextTranslate",
+      "label": "Перевести",
+      "fresh_default": true,
+      "persistence_key": "nagramix.context.translate",
+      "stable_id": 162,
+      "assessment": "partial_rich_branch_bypass",
+      "behavior": "ЧАСТИЧНАЯ ОШИБКА: обычный inline Translate учитывает OFF, rich/InstantPage branch его обходит. «Показать оригинал» для уже переведённого текста при OFF намеренно сохраняется. В восстановленном архивном меню отдельного Translate нет; это унаследованная граница, не новая регрессия.",
+      "refresh": "Читается при открытии меню, но guard отсутствует в rich branch. Подробности F2 и L1.",
+      "evidence": [
+        {
+          "path": "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift",
+          "sha256": "2093fc9c3790886c3410fcee0b64e1d25ccdace6f62647ae50900725f169a73a",
+          "token": "nagramix.context.translate",
+          "matches": [
+            {
+              "line": 1593,
+              "text": "if ((UserDefaults.standard.object(forKey: \"nagramix.context.translate\") as? Bool ?? true) && canTranslate) || (inlineTranslation != nil && inlineTranslation?.nagramiXInlineHidden == false) {"
+            }
+          ]
+        },
+        {
+          "path": "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift",
+          "sha256": "2093fc9c3790886c3410fcee0b64e1d25ccdace6f62647ae50900725f169a73a",
+          "token": "} else if canTranslate {",
+          "matches": [
+            {
+              "line": 1605,
+              "text": "} else if canTranslate {"
+            }
+          ]
+        }
+      ],
+      "physical_device_status": "device_pending"
+    }
+  ],
+  "confirmed_findings": [
+    {
+      "id": "F1",
+      "setting": "unreadChatsFirst",
+      "severity": "functional",
+      "status": "confirmed_source",
+      "symptom": "ON и OFF не меняют ранжирование действующего ChatListV2; legacy работает",
+      "fix_direction": "Подключить специальный view, ранжирование и живое обновление к V2, сохранив pinned/promoted rows, folders, window/pagination и native ordering при OFF."
+    },
+    {
+      "id": "F2",
+      "setting": "contextTranslate",
+      "severity": "functional_partial",
+      "status": "confirmed_source_and_host_predicate",
+      "symptom": "OFF + native eligible richTranslationPage != nil -> Translate visible",
+      "fix_direction": "Применить visibility gate к rich branch, сохранив rich-message rendering, native translation handler, Secret Chat policy и Show Original для ранее переведённого текста."
+    }
+  ],
+  "risks": [
+    {
+      "id": "R1",
+      "setting": "showAdvertising",
+      "status": "source_refresh_risk_not_device_reproduced",
+      "details": {
+        "proxy_row_filter_present_in_shared_mapper": true,
+        "v2_page_subscribes_advertising_signal": false,
+        "v2_compact_refresh_present": true,
+        "classification": "source risk: proxy-promo row may remain stale until another list input emits; physical reproduction pending"
+      }
+    }
+  ],
+  "limitations": [
+    {
+      "id": "L1",
+      "setting": "contextTranslate",
+      "details": "Архивный ordinary menu удаляет ранее собранные actions и восстанавливает локальные операции без Translate. Совпадает с унаследованным блоком №244; расширение на архив — отдельная функциональная доработка."
+    }
+  ],
+  "validation": {
+    "new_host_runs": [
+      {
+        "name": "Preferences",
+        "mode": "debug",
+        "returncode": 0,
+        "output": "actual preference whole snapshots: 90 checks\n{\"checks\":90,\"fields\":[\"wideTabBar\",\"hideContacts\",\"hideCalls\",\"hideNews\",\"wideChannelPosts\",\"videoPiPSwipe\",\"backgroundVideoPlayback\",\"unreadChatsFirst\",\"compactChatList\",\"showChannelBottomPanel\",\"doubleTapEdit\",\"hideReactions\",\"hideGreetingSticker\",\"anonymousStickers\",\"hideBlockedMessages\",\"antiCaps\",\"voiceAutoplay\",\"autoMuteNewChannels\",\"showExactLastSeen\",\"chatActionsOnHold\",\"showForwardWithoutAuthor\",\"showBroadcastMessages\",\"showSelectByAuthor\",\"selfieCountdown\",\"useRearCameraForVideoMessages\",\"hideStories\",\"disableStoryCameraSwipe\",\"confirmStoryViewing\",\"enableStoryRepost\",\"anonymousStoryViewing\",\"proxyAutoSwitchEnabled\",\"avoidProxyWithVPN\",\"showProxyButton\",\"hideProxySponsorChannel\",\"showProfileIds\",\"showRegistrationDate\",\"showMutualContactIcon\",\"confirmOutgoingCalls\",\"skipCallRating\",\"forceTcpCalls\",\"showDeletedMessages\",\"messageEditHistory\",\"previewMessages\",\"saveTemporaryMessages\",\"replayViewOnce\"],\"fresh\":{\"anonymousStickers\":\"true\",\"anonymousStoryViewing\":\"false\",\"antiCaps\":\"true\",\"autoMuteNewChannels\":\"true\",\"avoidProxyWithVPN\":\"false\",\"backgroundVideoPlayback\":\"true\",\"chatActionsOnHold\":\"true\",\"compactChatList\":\"false\",\"confirmOutgoingCalls\":\"true\",\"confirmStoryViewing\":\"true\",\"customDohUrl\":\"\",\"deletedMessageLabel\":\"\",\"disableStoryCameraSwipe\":\"true\",\"dnsProvider\":\"telegram\",\"doubleTapEdit\":\"true\",\"downloads\":\"NagramiXDownloadSettings(enabled: false, mode: main.NagramiXDownloadAcceleration.medium)\",\"enableStoryRepost\":\"true\",\"forceTcpCalls\":\"false\",\"hideBlockedMessages\":\"true\",\"hideCalls\":\"true\",\"hideContacts\":\"true\",\"hideGreetingSticker\":\"true\",\"hideNews\":\"true\",\"hideProxySponsorChannel\":\"true\",\"hideReactions\":\"false\",\"hideStories\":\"true\",\"media\":\"NagramiXMediaSettings(photoQuality: 100, sendLargePhotos: true, highQualityPhotos: true, originalVideos: false, roundVideo: true, stickerSize: 100, showStickerTime: false, autoRevealSpoilers: true)\",\"messageEditHistory\":\"false\",\"previewMessages\":\"true\",\"proxyAutoSwitchEnabled\":\"true\",\"proxyAutoSwitchTimeout\":\"30\",\"replayViewOnce\":\"false\",\"saveTemporaryMessages\":\"false\",\"selfieCountdown\":\"true\",\"showBroadcastMessages\":\"true\",\"showChannelBottomPanel\":\"false\",\"showDeletedMessages\":\"false\",\"showExactLastSeen\":\"false\",\"showForwardWithoutAuthor\":\"true\",\"showMutualContactIcon\":\"true\",\"showProfileIds\":\"true\",\"showProxyButton\":\"true\",\"showRegistrationDate\":\"true\",\"showSelectByAuthor\":\"true\",\"skipCallRating\":\"true\",\"unreadChatsFirst\":\"true\",\"useRearCameraForVideoMessages\":\"true\",\"videoPiPSwipe\":\"true\",\"voiceAutoplay\":\"false\",\"wideChannelPosts\":\"true\",\"wideTabBar\":\"true\"}}\n"
+      },
+      {
+        "name": "Preferences",
+        "mode": "optimized",
+        "returncode": 0,
+        "output": "actual preference whole snapshots: 90 checks\n{\"checks\":90,\"fields\":[\"wideTabBar\",\"hideContacts\",\"hideCalls\",\"hideNews\",\"wideChannelPosts\",\"videoPiPSwipe\",\"backgroundVideoPlayback\",\"unreadChatsFirst\",\"compactChatList\",\"showChannelBottomPanel\",\"doubleTapEdit\",\"hideReactions\",\"hideGreetingSticker\",\"anonymousStickers\",\"hideBlockedMessages\",\"antiCaps\",\"voiceAutoplay\",\"autoMuteNewChannels\",\"showExactLastSeen\",\"chatActionsOnHold\",\"showForwardWithoutAuthor\",\"showBroadcastMessages\",\"showSelectByAuthor\",\"selfieCountdown\",\"useRearCameraForVideoMessages\",\"hideStories\",\"disableStoryCameraSwipe\",\"confirmStoryViewing\",\"enableStoryRepost\",\"anonymousStoryViewing\",\"proxyAutoSwitchEnabled\",\"avoidProxyWithVPN\",\"showProxyButton\",\"hideProxySponsorChannel\",\"showProfileIds\",\"showRegistrationDate\",\"showMutualContactIcon\",\"confirmOutgoingCalls\",\"skipCallRating\",\"forceTcpCalls\",\"showDeletedMessages\",\"messageEditHistory\",\"previewMessages\",\"saveTemporaryMessages\",\"replayViewOnce\"],\"fresh\":{\"anonymousStickers\":\"true\",\"anonymousStoryViewing\":\"false\",\"antiCaps\":\"true\",\"autoMuteNewChannels\":\"true\",\"avoidProxyWithVPN\":\"false\",\"backgroundVideoPlayback\":\"true\",\"chatActionsOnHold\":\"true\",\"compactChatList\":\"false\",\"confirmOutgoingCalls\":\"true\",\"confirmStoryViewing\":\"true\",\"customDohUrl\":\"\",\"deletedMessageLabel\":\"\",\"disableStoryCameraSwipe\":\"true\",\"dnsProvider\":\"telegram\",\"doubleTapEdit\":\"true\",\"downloads\":\"NagramiXDownloadSettings(enabled: false, mode: main.NagramiXDownloadAcceleration.medium)\",\"enableStoryRepost\":\"true\",\"forceTcpCalls\":\"false\",\"hideBlockedMessages\":\"true\",\"hideCalls\":\"true\",\"hideContacts\":\"true\",\"hideGreetingSticker\":\"true\",\"hideNews\":\"true\",\"hideProxySponsorChannel\":\"true\",\"hideReactions\":\"false\",\"hideStories\":\"true\",\"media\":\"NagramiXMediaSettings(photoQuality: 100, sendLargePhotos: true, highQualityPhotos: true, originalVideos: false, roundVideo: true, stickerSize: 100, showStickerTime: false, autoRevealSpoilers: true)\",\"messageEditHistory\":\"false\",\"previewMessages\":\"true\",\"proxyAutoSwitchEnabled\":\"true\",\"proxyAutoSwitchTimeout\":\"30\",\"replayViewOnce\":\"false\",\"saveTemporaryMessages\":\"false\",\"selfieCountdown\":\"true\",\"showBroadcastMessages\":\"true\",\"showChannelBottomPanel\":\"false\",\"showDeletedMessages\":\"false\",\"showExactLastSeen\":\"false\",\"showForwardWithoutAuthor\":\"true\",\"showMutualContactIcon\":\"true\",\"showProfileIds\":\"true\",\"showProxyButton\":\"true\",\"showRegistrationDate\":\"true\",\"showSelectByAuthor\":\"true\",\"skipCallRating\":\"true\",\"unreadChatsFirst\":\"true\",\"useRearCameraForVideoMessages\":\"true\",\"videoPiPSwipe\":\"true\",\"voiceAutoplay\":\"false\",\"wideChannelPosts\":\"true\",\"wideTabBar\":\"true\"}}\n"
+      },
+      {
+        "name": "TranslateBranch",
+        "mode": "debug",
+        "returncode": 0,
+        "output": "[{\"action_visible\":false,\"enabled\":false,\"native_or_inline_eligible\":false,\"rich\":false},{\"action_visible\":false,\"enabled\":false,\"native_or_inline_eligible\":true,\"rich\":false},{\"action_visible\":false,\"enabled\":false,\"native_or_inline_eligible\":false,\"rich\":true},{\"action_visible\":true,\"enabled\":false,\"native_or_inline_eligible\":true,\"rich\":true},{\"action_visible\":false,\"enabled\":true,\"native_or_inline_eligible\":false,\"rich\":false},{\"action_visible\":true,\"enabled\":true,\"native_or_inline_eligible\":true,\"rich\":false},{\"action_visible\":false,\"enabled\":true,\"native_or_inline_eligible\":false,\"rich\":true},{\"action_visible\":true,\"enabled\":true,\"native_or_inline_eligible\":true,\"rich\":true}]\n10 actual translation-branch decisions; OFF + eligible rich message still exposes Translate\n"
+      },
+      {
+        "name": "TranslateBranch",
+        "mode": "optimized",
+        "returncode": 0,
+        "output": "[{\"action_visible\":false,\"enabled\":false,\"native_or_inline_eligible\":false,\"rich\":false},{\"action_visible\":false,\"enabled\":false,\"native_or_inline_eligible\":true,\"rich\":false},{\"action_visible\":false,\"enabled\":false,\"native_or_inline_eligible\":false,\"rich\":true},{\"action_visible\":true,\"enabled\":false,\"native_or_inline_eligible\":true,\"rich\":true},{\"action_visible\":false,\"enabled\":true,\"native_or_inline_eligible\":false,\"rich\":false},{\"action_visible\":true,\"enabled\":true,\"native_or_inline_eligible\":true,\"rich\":false},{\"action_visible\":false,\"enabled\":true,\"native_or_inline_eligible\":false,\"rich\":true},{\"action_visible\":true,\"enabled\":true,\"native_or_inline_eligible\":true,\"rich\":true}]\n10 actual translation-branch decisions; OFF + eligible rich message still exposes Translate\n"
+      }
+    ],
+    "settings_snapshot_checks_per_mode": 90,
+    "translation_decisions_per_mode": 10,
+    "checked_modes": [
+      "debug",
+      "optimized"
+    ],
+    "warnings_as_errors": true,
+    "isolated_userdefaults": true,
+    "current_tree_existing_interface_suite": [
+      {
+        "name": "interface",
+        "returncode": 0,
+        "seconds": 300.41
+      }
+    ],
+    "current_tree_existing_foundation": [
+      {
+        "name": "members",
+        "returncode": 0,
+        "seconds": 13.87
+      },
+      {
+        "name": "native-strings",
+        "returncode": 0,
+        "seconds": 8.62
+      },
+      {
+        "name": "tooling",
+        "returncode": 0,
+        "seconds": 48.34
+      },
+      {
+        "name": "cold",
+        "returncode": 0,
+        "seconds": 5.03
+      }
+    ],
+    "existing_suite_receipt": "docs/RELEASE_12_PROXY_ACTIVATION_CHECKS.json",
+    "rerun_existing_suites": false,
+    "boundaries": "Real settings bodies and exact translation branch predicates on Linux Swift. Translation side effects replaced with action markers; no UIKit/RPC/Apple SDK/iPhone execution."
+  },
+  "changes": {
+    "application_code": false,
+    "native_code": false,
+    "workflow_dispatch": false,
+    "public_release": false,
+    "report_and_handoff_only": true
+  },
+  "next": "Ошибки только зафиксированы. Правки приложения и новая сборка этим аудитом не выполнялись; физический iPhone остаётся device_pending."
+}
