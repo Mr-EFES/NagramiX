@@ -71,6 +71,6 @@ def previous_sources(source):
             return subprocess.check_output(['git', *map(str, args)], cwd=source, env=env)
         git('read-tree', '--empty')
         for path in plan['outputs']:
-            blob = git('hash-object', '-w', '--no-filters', source / path).decode().strip()
+            blob = git('hash-object', '-w', '--no-filters', '--', path).decode().strip()
             git('update-index', '--add', '--cacheinfo', '100644', blob, path)
         return reverse_voice(source, env)

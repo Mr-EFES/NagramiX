@@ -1,0 +1,260 @@
+{
+  "checked_at_utc": "2026-12-06T21:04:08.018885+00:00",
+  "version": "1.2",
+  "telegram_version": "13.5",
+  "native_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "native_tree": "5c2b2c8a03ec84463f0afac1c9620e65f899a868",
+  "failed_run": 47690850767,
+  "failed_build": 268,
+  "failed_job": 146239300149,
+  "failed_source": "a19dc153fb63651a9bce77bb84e665df32194c7a",
+  "failed_step": "Проверить итоговые исходники SDK",
+  "successful_preliminary_jobs": 5,
+  "application_compilation_started": false,
+  "ipa_produced": false,
+  "root_cause": "Git executed with cwd=Telegram-iOS received a pathname that was already prefixed with Telegram-iOS. It reported file not found and exited 128. The previous host audit used an absolute checkout path and did not hit this case.",
+  "changed_validation_helpers": [
+    "scripts/avatar_preview_v2.py",
+    "scripts/deleted_media_interactions.py",
+    "scripts/interface_settings_v2.py",
+    "scripts/other_runtime_fixes.py",
+    "scripts/postbox_single_value_crash.py",
+    "scripts/proxy_button_v2.py",
+    "scripts/proxy_icon_activation.py",
+    "scripts/startup_localization.py",
+    "scripts/validate_telegram_13_5_bot_delete.py",
+    "scripts/voice_file_export.py"
+  ],
+  "reproduction_relative_before": [
+    {
+      "module": "other_runtime_fixes",
+      "check": "previous_sources",
+      "passed": false,
+      "error": "Command '['git', 'hash-object', '-w', '--no-filters', 'Telegram-iOS/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2HeaderHost.swift']' returned non-zero exit status 128."
+    },
+    {
+      "module": "interface_settings_v2",
+      "check": "previous_sources",
+      "passed": false,
+      "error": "Command '['git', 'hash-object', '-w', '--no-filters', 'Telegram-iOS/submodules/ChatListUI/Sources/Node/ChatListNodeLocation.swift']' returned non-zero exit status 128."
+    },
+    {
+      "module": "startup_localization",
+      "check": "previous_sources",
+      "passed": false,
+      "error": "Command '['git', 'hash-object', '-w', '--no-filters', 'Telegram-iOS/submodules/AuthorizationUI/Sources/AuthorizationSequenceController.swift']' returned non-zero exit status 128."
+    },
+    {
+      "module": "avatar_preview_v2",
+      "check": "previous_sources",
+      "passed": false,
+      "error": "Command '['git', 'hash-object', '-w', '--no-filters', 'Telegram-iOS/submodules/ChatListUI/Sources/Node/ChatListNode.swift']' returned non-zero exit status 128."
+    },
+    {
+      "module": "deleted_media_interactions",
+      "check": "previous_sources",
+      "passed": false,
+      "error": "Command '['git', 'hash-object', '-w', '--no-filters', 'Telegram-iOS/submodules/ChatListUI/Sources/Node/ChatListNodeLocation.swift']' returned non-zero exit status 128."
+    },
+    {
+      "module": "voice_file_export",
+      "check": "previous_sources",
+      "passed": false,
+      "error": "Command '['git', 'hash-object', '-w', '--no-filters', 'Telegram-iOS/submodules/ChatListUI/Sources/Node/ChatListNodeLocation.swift']' returned non-zero exit status 128."
+    },
+    {
+      "module": "proxy_button_v2",
+      "check": "previous_sources",
+      "passed": false,
+      "error": "Command '['git', 'hash-object', '-w', '--no-filters', 'Telegram-iOS/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2HeaderModel.swift']' returned non-zero exit status 128."
+    },
+    {
+      "module": "proxy_icon_activation",
+      "check": "previous_sources",
+      "passed": false,
+      "error": "Command '['git', 'hash-object', '-w', '--no-filters', 'Telegram-iOS/submodules/TelegramUI/Sources/SharedAccountContext.swift']' returned non-zero exit status 128."
+    },
+    {
+      "module": "postbox_single_value_crash",
+      "check": "previous_sources",
+      "passed": false,
+      "error": "Command '['git', 'hash-object', '-w', '--no-filters', 'Telegram-iOS/submodules/Postbox/Sources/Utils/Encoder/AdaptedPostboxEncoder.swift']' returned non-zero exit status 128."
+    },
+    {
+      "module": "validate_telegram_13_5_bot_delete",
+      "check": "source_contract",
+      "passed": false,
+      "error": "Command '['git', 'hash-object', '-w', '--no-filters', 'Telegram-iOS/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenActionFlows.swift']' returned non-zero exit status 128."
+    },
+    {
+      "module": "features_runtime_fixes",
+      "check": "previous_sources",
+      "passed": false,
+      "error": "Command '['git', 'hash-object', '-w', '--no-filters', 'Telegram-iOS/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2HeaderHost.swift']' returned non-zero exit status 128."
+    },
+    {
+      "module": "full_244_parity",
+      "check": "reference_coverage",
+      "passed": false,
+      "error": "Command '['git', 'hash-object', '-w', '--no-filters', 'Telegram-iOS/submodules/AuthorizationUI/Sources/AuthorizationSequenceController.swift']' returned non-zero exit status 128."
+    },
+    {
+      "module": "validate_telegram_13_5_messages",
+      "check": "previous_message_sources",
+      "passed": false,
+      "error": "Command '['git', 'hash-object', '-w', '--no-filters', 'Telegram-iOS/submodules/ChatListUI/Sources/Node/ChatListNodeLocation.swift']' returned non-zero exit status 128."
+    }
+  ],
+  "relative_contracts_after": [
+    {
+      "module": "other_runtime_fixes",
+      "check": "previous_sources",
+      "passed": true,
+      "entries": 3
+    },
+    {
+      "module": "interface_settings_v2",
+      "check": "previous_sources",
+      "passed": true,
+      "entries": 4
+    },
+    {
+      "module": "startup_localization",
+      "check": "previous_sources",
+      "passed": true,
+      "entries": 4
+    },
+    {
+      "module": "avatar_preview_v2",
+      "check": "previous_sources",
+      "passed": true,
+      "entries": 4
+    },
+    {
+      "module": "deleted_media_interactions",
+      "check": "previous_sources",
+      "passed": true,
+      "entries": 4
+    },
+    {
+      "module": "voice_file_export",
+      "check": "previous_sources",
+      "passed": true,
+      "entries": 75
+    },
+    {
+      "module": "proxy_button_v2",
+      "check": "previous_sources",
+      "passed": true,
+      "entries": 2
+    },
+    {
+      "module": "proxy_icon_activation",
+      "check": "previous_sources",
+      "passed": true,
+      "entries": 1
+    },
+    {
+      "module": "postbox_single_value_crash",
+      "check": "previous_sources",
+      "passed": true,
+      "entries": 4
+    },
+    {
+      "module": "validate_telegram_13_5_bot_delete",
+      "check": "source_contract",
+      "passed": true,
+      "entries": 3
+    },
+    {
+      "module": "features_runtime_fixes",
+      "check": "previous_sources",
+      "passed": true,
+      "entries": 5
+    },
+    {
+      "module": "full_244_parity",
+      "check": "reference_coverage",
+      "passed": true,
+      "entries": 7
+    },
+    {
+      "module": "validate_telegram_13_5_messages",
+      "check": "previous_message_sources",
+      "passed": true,
+      "entries": 43
+    }
+  ],
+  "relative_sdk_step_checks": [
+    {
+      "check": "validate_telegram_13_5_interface",
+      "exit": 0,
+      "seconds": 545.9
+    },
+    {
+      "check": "validate_telegram_13_5_sdk_compatibility",
+      "exit": 0,
+      "seconds": 67.5
+    },
+    {
+      "check": "validate_custom_member_references",
+      "exit": 0,
+      "seconds": 12.65
+    },
+    {
+      "check": "validate_native_string_references",
+      "exit": 0,
+      "seconds": 7.98
+    },
+    {
+      "check": "validate_telegram_13_5_messages",
+      "exit": 0,
+      "seconds": 659.37
+    },
+    {
+      "check": "validate_localization_standard",
+      "exit": 0,
+      "seconds": 28.74
+    },
+    {
+      "check": "validate_telegram_13_5_editors",
+      "exit": 0,
+      "seconds": 61.22
+    },
+    {
+      "check": "validate_telegram_13_5_camera",
+      "exit": 0,
+      "seconds": 2.09
+    },
+    {
+      "check": "validate_telegram_13_5_archive",
+      "exit": 0,
+      "seconds": 91.39
+    },
+    {
+      "check": "validate_profile_expansion_labels",
+      "exit": 0,
+      "seconds": 14.13
+    },
+    {
+      "check": "PostboxImportCheck",
+      "exit": 0,
+      "seconds": 2.51
+    },
+    {
+      "check": "validate_telegram_13_5_media",
+      "exit": 0,
+      "seconds": 63.9
+    }
+  ],
+  "tooling_tests": 111,
+  "job_log": {
+    "job": 146239300149,
+    "bytes": 73705,
+    "sha256": "f8c40575833f1852c97231e3865b4487820bd947c8a04c32a681eceaaaaeeef7"
+  },
+  "app_source_unchanged": true,
+  "workflow_unchanged": true,
+  "host_boundary": "Same workflow arguments, including relative Telegram-iOS, with Linux Swift; full Apple SDK compile and package still pending.",
+  "status": "relative_path_fixed_and_verified/compile_pending/device_pending"
+}

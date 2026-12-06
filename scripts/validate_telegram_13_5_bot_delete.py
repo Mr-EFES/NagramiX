@@ -43,7 +43,7 @@ def source_contract(source):
         def git(*args):
             return subprocess.check_output(['git', *map(str, args)], cwd=source, env=env)
         git('read-tree', '--empty')
-        blob = git('hash-object', '-w', '--no-filters', source / PATH).decode().strip()
+        blob = git('hash-object', '-w', '--no-filters', '--', PATH).decode().strip()
         git('update-index', '--add', '--cacheinfo', '100644', blob, PATH)
         git('apply', '--cached', '--reverse', '--whitespace=nowarn', patch)
         before = git('show', ':' + PATH)
