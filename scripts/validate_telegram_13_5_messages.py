@@ -49,6 +49,8 @@ def previous_message_sources(source):
                                            env=env if private else None, input=data)
         tree = git('write-tree', private=False).decode().strip()
         git('read-tree', tree)
+        from interface_settings_v2 import reverse_settings
+        reverse_settings(source, env)
         reverse_proxy(source, env)
         reverse_voice(source, env)
         reverse_deleted(source, env)
@@ -222,6 +224,9 @@ def source_contract(source):
     before_avatar.update(before_voice_sources(source))
     before_avatar.update(before_deleted_sources(source))
     before_avatar.update(before_proxy_sources(source))
+    from interface_settings_v2 import previous_sources as before_settings_sources
+    for path, data in before_settings_sources(source).items():
+        before_avatar.setdefault(path, data)
     plan = json.loads((ROOT / 'ios/upstream_13_5/message-functions-restoration.json').read_text())
     chat_plan = json.loads((ROOT / 'ios/upstream_13_5/sdk-chat-message-compatibility.json').read_text())
     selection_plan = json.loads((ROOT / 'ios/upstream_13_5/sdk-text-selection-typing.json').read_text())

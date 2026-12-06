@@ -28,6 +28,9 @@ def source_contract(source):
     from voice_file_export import previous_sources as before_voice_sources
     before_deleted = before_voice_sources(source)
     before_deleted.update(previous_sources(source))
+    from interface_settings_v2 import previous_sources as before_settings_sources
+    for path, data in before_settings_sources(source).items():
+        before_deleted.setdefault(path, data)
     for path, digest in plan['outputs'].items():
         assert hashlib.sha256(before_deleted.get(path, (source / path).read_bytes())).hexdigest() == digest, path
     return plan
@@ -61,6 +64,9 @@ def reference_coverage(source):
     before_startup.update(before_proxy_sources(source))
     from proxy_icon_activation import previous_sources as before_activation_sources
     before_startup.update(before_activation_sources(source))
+    from interface_settings_v2 import previous_sources as before_settings_sources
+    for path, data in before_settings_sources(source).items():
+        before_startup.setdefault(path, data)
     # #244 predates ChatListV2: the old path ledger alone cannot prove that the
     # new 13.5 entry point still exposes its separate delete-without-block action.
     from validate_telegram_13_5_bot_delete import source_contract as bot_delete_contract
@@ -99,6 +105,8 @@ def reverse_parity(source, env, *, paths=None, already_reversed=False):
     assert selected and set(selected) <= plan['inputs'].keys()
     def git(*args):
         return subprocess.check_output(['git', *map(str, args)], cwd=source, env=env)
+    from interface_settings_v2 import peel_current_settings
+    peel_current_settings(source, env, selected)
     current = {path: git('show', ':' + path) for path in selected}
     digests = {path: hashlib.sha256(data).hexdigest() for path, data in current.items()}
     if already_reversed and all(digests[path] == plan['inputs'][path] for path in selected):

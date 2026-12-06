@@ -34,8 +34,10 @@ def checked_plan():
 
 def source_contract(source):
     plan = checked_plan()
+    from interface_settings_v2 import previous_sources
+    before_settings = previous_sources(source)
     for path, digest in plan['outputs'].items():
-        assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
+        assert hashlib.sha256(before_settings.get(path, (source / path).read_bytes())).hexdigest() == digest, path
     return plan
 
 
@@ -44,6 +46,8 @@ def reverse_voice(source, env, paths=None):
     selected = set(plan['outputs']) if paths is None else set(paths) & set(plan['outputs'])
     def git(*args):
         return subprocess.check_output(['git', *map(str, args)], cwd=source, env=env)
+    from interface_settings_v2 import peel_current_settings
+    peel_current_settings(source, env, selected)
     changed = []
     for path in sorted(selected):
         digest = hashlib.sha256(git('show', ':' + path)).hexdigest()

@@ -1248,5 +1248,18 @@
     "public_release": false,
     "report_and_handoff_only": true
   },
-  "next": "Ошибки только зафиксированы. Правки приложения и новая сборка этим аудитом не выполнялись; физический iPhone остаётся device_pending."
+  "next": "Ошибки только зафиксированы. Правки приложения и новая сборка этим аудитом не выполнялись; физический iPhone остаётся device_pending.",
+  "subsequent_resolution": {
+    "findings": [
+      "F1",
+      "F2"
+    ],
+    "status": "source_and_host_checked/compile_pending/device_pending",
+    "native_tree": "16ab7a626d8491280f6f2d765c83506ec3884e23",
+    "receipt": "docs/RELEASE_12_INTERFACE_SETTINGS_CHECKS.json",
+    "risk_R1": "unchanged; device reproduction pending",
+    "limitation_L1": "unchanged; outside this two-fix request",
+    "historical_audit_preserved": true,
+    "build_dispatched": false
+  }
 }

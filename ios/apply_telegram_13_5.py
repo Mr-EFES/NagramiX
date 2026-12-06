@@ -220,6 +220,20 @@ def apply(source):
             or activation_plan['inputs'].keys() != activation_plan['outputs'].keys()):
         raise ValueError('Invalid proxy activation icon checkpoint')
 
+    interface_plan = json.loads((PORT / 'interface-settings-v2.json').read_text())
+    interface_patch = PORT / 'interface-settings-v2.patch'
+    interface_paths = {
+        'submodules/ChatListUI/Sources/Node/ChatListNodeLocation.swift',
+        'submodules/ChatListUI/Sources/Node/ChatListNodeEntries.swift',
+        'submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2PageData.swift',
+        'submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift',
+    }
+    if (hashlib.sha256(interface_patch.read_bytes()).hexdigest() != interface_plan['patch_sha256']
+            or interface_plan['upstream_pin'] != plan['target_pin']
+            or set(interface_plan['inputs']) != interface_paths
+            or interface_plan['inputs'].keys() != interface_plan['outputs'].keys()):
+        raise ValueError('Invalid V2 interface settings checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -368,6 +382,13 @@ def apply(source):
         for name, expected in activation_plan['outputs'].items():
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
                 raise ValueError(f'Proxy activation icon output changed: {name}')
+        for name, expected in interface_plan['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'V2 interface settings input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(interface_patch), env=env)
+        for name, expected in interface_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'V2 interface settings output changed: {name}')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to

@@ -1,0 +1,19 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "previous_native_tree": "cf6627d76c7e81fe108832acc52a1196eaf956a6",
+  "native_tree": "16ab7a626d8491280f6f2d765c83506ec3884e23",
+  "inputs": {
+    "submodules/ChatListUI/Sources/Node/ChatListNodeLocation.swift": "e15375470a29be523ded0152850dbd0003edcbf2d5806f0dd6b4c1e9b9359eeb",
+    "submodules/ChatListUI/Sources/Node/ChatListNodeEntries.swift": "2f0e4abc4ad3bb21e9c8df3e5921f20e1ad8487283c8fb212eb38ecb6d053e9d",
+    "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2PageData.swift": "eab5a9af300f237462ba3e2e45afcef1e0e77321025afa5c9bbc3597c8c74896",
+    "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift": "2093fc9c3790886c3410fcee0b64e1d25ccdace6f62647ae50900725f169a73a"
+  },
+  "outputs": {
+    "submodules/ChatListUI/Sources/Node/ChatListNodeLocation.swift": "24a2c0df846dba38b79d2da859b5cddcbb9fc4d289d742786940c9b10da22294",
+    "submodules/ChatListUI/Sources/Node/ChatListNodeEntries.swift": "903c544b487664334ea3696c1caa409f03873923931b20bcda93963c148b273e",
+    "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2PageData.swift": "f4b5b807af4f3f6d83e1cd44ef7ce2ae3a5bd68719e19de07dd039fa89de900b",
+    "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift": "2a2da01e5e59130e40c026a9e576e889b1710198e380f7e0618d02d80d589263"
+  },
+  "patch_sha256": "bd1fbfc1ea7b4189855e7419aefde64158567868fb459d08a1aea853d2a5b888",
+  "scope": "Connect the existing complete reactive unread-folder view/ranker to ChatListV2, preserving unread-only filtering, pins/promos, folder predicates and native window routing when OFF; gate rich Translate by the existing menu preference. No new settings, strings or connection changes."
+}
