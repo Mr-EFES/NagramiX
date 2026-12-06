@@ -1,0 +1,181 @@
+{
+  "checked_at_utc": "2026-12-06T22:47:16.569039+00:00",
+  "version": "1.2",
+  "telegram_version": "13.5",
+  "native_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "native_tree": "5c2b2c8a03ec84463f0afac1c9620e65f899a868",
+  "failed_source": "52d54fb9d6bf94385b80a87748f0da6eb5904ed9",
+  "check_only_run": 47710355634,
+  "check_only_number": 270,
+  "check_only_job": 146274367863,
+  "job_log_sha256": "d84165371561f9ca3440ebaf99eb1eaceabee40691ce08748a9786e2ca84dd78",
+  "apple_command_passes": [
+    "scripts/validate_custom_member_references.py",
+    "scripts/validate_native_string_references.py",
+    "scripts/validate_localization_standard.py",
+    "scripts/validate_telegram_13_5_editors.py",
+    "scripts/validate_telegram_13_5_interface.py",
+    "scripts/validate_telegram_13_5_archive.py",
+    "scripts/validate_telegram_13_5_messages.py",
+    "scripts/validate_telegram_13_5_camera.py",
+    "scripts/validate_telegram_13_5_media.py",
+    "scripts/validate_profile_expansion_labels.py",
+    "Telegram-iOS/build-system/Make/PostboxImportCheck.py"
+  ],
+  "failed_script": "scripts/validate_telegram_13_5_sdk_compatibility.py",
+  "failure": "The session fixture requested GNUstep Objective-C runtime 2.0 for a Mach-O Apple compiler target, which only accepts an Apple runtime.",
+  "fix": "Use the compiler default runtime on Apple, keep the GNUstep runtime flag on Linux. ARC and warnings-as-errors remain enabled for both TARGET_OS_IPHONE branches.",
+  "old_flag_failure_reproduced_target": "arm64-apple-macos13.0",
+  "objc_compiler_checks": {
+    "darwin": {
+      "clang_target": "arm64-apple-macos13.0",
+      "argv": [
+        [
+          "-target",
+          "arm64-apple-macos13.0",
+          "-x",
+          "objective-c",
+          "-fobjc-arc",
+          "-Werror",
+          "-fsyntax-only",
+          "-DTARGET_OS_IPHONE=0"
+        ],
+        [
+          "-target",
+          "arm64-apple-macos13.0",
+          "-x",
+          "objective-c",
+          "-fobjc-arc",
+          "-Werror",
+          "-fsyntax-only",
+          "-DTARGET_OS_IPHONE=1"
+        ]
+      ],
+      "report": {
+        "native_tree": "31d3f052256303f92094b9f92ad98033c0c00ac8",
+        "objc_syntax": [
+          {
+            "TARGET_OS_IPHONE": 0,
+            "objc_branch_syntax": "passed"
+          },
+          {
+            "TARGET_OS_IPHONE": 1,
+            "objc_branch_syntax": "passed"
+          }
+        ],
+        "display_cases": [
+          {
+            "devices": "NagramiX iOS 1.2",
+            "version": "1.2",
+            "wire": "iOS 1.2 (267) "
+          },
+          {
+            "devices": "NagramiX iOS 1.2.1",
+            "version": "1.2.1",
+            "wire": "iOS 1.2.1 (268) "
+          },
+          {
+            "devices": "NagramiX iOS 2.0",
+            "version": "2.0",
+            "wire": "iOS 2.0 (1000) "
+          }
+        ],
+        "unchanged_outside_platform_assignment": true,
+        "environment_copy_variants": 5,
+        "transport_consumers": [
+          "MtProtoKit initConnection",
+          "MTProtoRustEngine makeEnvironment"
+        ],
+        "real_device_model_and_system_preserved": true,
+        "raw_network_arguments_version_preserved": true,
+        "new_visible_catalog_keys": 0,
+        "sdk": "compile_pending",
+        "device": "device_pending",
+        "boundary": "Clang checks the actual appVersion branch against a bounded NSString declaration for both platform macros; Swift Foundation executes the exact native Devices formatter and Emoji trimming body. Apple Foundation/UIKit, server receipt and physical device require the next separately authorized build."
+      }
+    },
+    "linux": {
+      "clang_target": "x86_64-unknown-linux-gnu",
+      "argv": [
+        [
+          "-target",
+          "x86_64-unknown-linux-gnu",
+          "-x",
+          "objective-c",
+          "-fobjc-runtime=gnustep-2.0",
+          "-fobjc-arc",
+          "-Werror",
+          "-fsyntax-only",
+          "-DTARGET_OS_IPHONE=0"
+        ],
+        [
+          "-target",
+          "x86_64-unknown-linux-gnu",
+          "-x",
+          "objective-c",
+          "-fobjc-runtime=gnustep-2.0",
+          "-fobjc-arc",
+          "-Werror",
+          "-fsyntax-only",
+          "-DTARGET_OS_IPHONE=1"
+        ]
+      ],
+      "report": {
+        "native_tree": "31d3f052256303f92094b9f92ad98033c0c00ac8",
+        "objc_syntax": [
+          {
+            "TARGET_OS_IPHONE": 0,
+            "objc_branch_syntax": "passed"
+          },
+          {
+            "TARGET_OS_IPHONE": 1,
+            "objc_branch_syntax": "passed"
+          }
+        ],
+        "display_cases": [
+          {
+            "devices": "NagramiX iOS 1.2",
+            "version": "1.2",
+            "wire": "iOS 1.2 (267) "
+          },
+          {
+            "devices": "NagramiX iOS 1.2.1",
+            "version": "1.2.1",
+            "wire": "iOS 1.2.1 (268) "
+          },
+          {
+            "devices": "NagramiX iOS 2.0",
+            "version": "2.0",
+            "wire": "iOS 2.0 (1000) "
+          }
+        ],
+        "unchanged_outside_platform_assignment": true,
+        "environment_copy_variants": 5,
+        "transport_consumers": [
+          "MtProtoKit initConnection",
+          "MTProtoRustEngine makeEnvironment"
+        ],
+        "real_device_model_and_system_preserved": true,
+        "raw_network_arguments_version_preserved": true,
+        "new_visible_catalog_keys": 0,
+        "sdk": "compile_pending",
+        "device": "device_pending",
+        "boundary": "Clang checks the actual appVersion branch against a bounded NSString declaration for both platform macros; Swift Foundation executes the exact native Devices formatter and Emoji trimming body. Apple Foundation/UIKit, server receipt and physical device require the next separately authorized build."
+      }
+    }
+  },
+  "host_sdk_compatibility_with_relative_source": "passed",
+  "changed_paths": [
+    "scripts/validate_telegram_13_5_session_platform.py"
+  ],
+  "apple_workflow_mode": {
+    "input": "sdk_checks_only",
+    "job": "apple_sdk_checks",
+    "shared_checks": 12,
+    "compiles_app": false,
+    "publishes": false
+  },
+  "latest_exact_source_apple_check": "pending",
+  "full_ios_sdk_compile": "pending",
+  "device": "pending"
+}

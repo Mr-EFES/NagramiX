@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Check iOS session metadata, transport consumers and the native Devices formatter."""
-import argparse,hashlib,json,re,subprocess,tempfile
+import argparse,hashlib,json,re,subprocess,sys,tempfile
 from pathlib import Path
 from validate_quick_format import block
 from validate_local_copy_delivery import run
@@ -49,8 +49,10 @@ def validate(source,swiftc):
 NSString *sessionVersion(NSString *versionString) { NSString *_appVersion;
 '''+NEW+'\nreturn _appVersion; }\n')
         clang=Path(swiftc).with_name('clang');syntax=[];active={}
+        # Mach-O uses Apple's runtime. On Linux, ARC needs a modern ELF runtime.
+        runtime_flags=['-fobjc-runtime=gnustep-2.0'] if sys.platform.startswith('linux') else []
         for ios in [0,1]:
-            args=[clang,'-x','objective-c','-fobjc-runtime=gnustep-2.0','-fobjc-arc','-Werror','-fsyntax-only','-DTARGET_OS_IPHONE='+str(ios),objc]
+            args=[clang,'-x','objective-c',*runtime_flags,'-fobjc-arc','-Werror','-fsyntax-only','-DTARGET_OS_IPHONE='+str(ios),objc]
             run(args);syntax.append({'TARGET_OS_IPHONE':ios,'objc_branch_syntax':'passed'})
             active[ios]=run([clang,'-x','objective-c','-E','-P','-DTARGET_OS_IPHONE='+str(ios),objc]).stdout
         assert '@"iOS %@"' in active[1] and '@"iOS %@"' not in active[0]
