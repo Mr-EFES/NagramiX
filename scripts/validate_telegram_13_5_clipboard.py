@@ -28,7 +28,10 @@ def source_contract(source):
     port = ROOT / 'ios/upstream_13_5'
     plan = json.loads((port / 'clipboard-post-restoration.json').read_text())
     assert hashlib.sha256((port / 'clipboard-post-restoration.patch').read_bytes()).hexdigest() == plan['patch_sha256']
-    menu = (source / MENU).read_text()
+    active_menu = (source / MENU).read_text()
+    from deleted_media_interactions import previous_sources
+    menu = previous_sources(source)[MENU].decode()
+    assert active_menu.count('storeChatMessageTextInPasteboard(') == menu.count('storeChatMessageTextInPasteboard(') + 1
     parity = parity_source_contract(source)
     assert parity['inputs'][MENU] == plan['outputs'][MENU]
     assert hashlib.sha256(menu.encode()).hexdigest() == parity['outputs'][MENU]
@@ -118,7 +121,7 @@ def validate(source, swiftc):
         ):
             assert named.count(old) == 1, (label, named.count(old))
             links += execute(swiftc, folder, label, named.replace(old, new, 1), diagnostic, failure_code=96)
-    report = {'menu_copy_calls': plan['menu_copy_calls'], 'clipboard': copies, 'public_module_boundary': exports,
+    report = {'menu_copy_calls': plan['menu_copy_calls'], 'additional_archived_copy_calls': 1, 'clipboard': copies, 'public_module_boundary': exports,
               'named_link_policy': links, 'reference_244_clipboard_and_edit_initializer': 'exact function SHA matched',
               'scope': 'Actual menu call, text/entities, document/private fragment/RTF codecs, editor/send/query/late-callback/edit policy; clipboard/UI/server are bounded adapters. Native pasteboard on iPhone and whole SDK pending.'}
     print('post clipboard restoration', json.dumps(report, ensure_ascii=False), flush=True)

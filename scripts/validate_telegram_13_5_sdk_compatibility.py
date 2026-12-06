@@ -62,7 +62,7 @@ def call_settings_and_history_test(source):
 
 
 def validate(source, swiftc):
-    check_transitions(source, swiftc, shared_menu=True)
+    check_transitions(source, swiftc, shared_menu=True, archived_menu=True)
     contacts = (source / 'submodules/ContactListUI/Sources/ContactsControllerNode.swift').read_text()
     navigation = block(contacts, 'func updateNavigationBar(layout:')
     assert 'self.controller?.isTab' not in navigation

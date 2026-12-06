@@ -1,0 +1,196 @@
+diff --git a/submodules/NagramiXTranscription/Sources/Runtime.swift b/submodules/NagramiXTranscription/Sources/Runtime.swift
+index 212a1be721921d519c2afd57acce7e085423b626..bc401dc9206b2a6665bed263f94538af93e36f2e 100644
+--- a/submodules/NagramiXTranscription/Sources/Runtime.swift
++++ b/submodules/NagramiXTranscription/Sources/Runtime.swift
+@@ -248,8 +248,11 @@ public enum NagramiXTranscriptionRuntime {
+                     Self.load(context: context, message: message, file: file, automatic: automatic, token: token) { loaded in
+                         switch loaded {
+                         case let .failure(error): finish(.failure(error))
+-                        case let .success(path):
+-                            NagramiXTranscriptionMedia.prepare(path: path, cancellation: token) { prepared in
++                        case let .success(source):
++                            NagramiXTranscriptionMedia.prepare(path: source.path, cancellation: token) { prepared in
++                                // The decoder copies into its own lease. Keep the native
++                                // plaintext source alive until that copy has completed.
++                                defer { source.release() }
+                                 switch prepared {
+                                 case let .failure(error): finish(.failure(error))
+                                 case let .success(media):
+@@ -365,9 +368,9 @@ public enum NagramiXTranscriptionRuntime {
+         return !token.cancelled && current.enabled && current.revision == config.revision && current.cacheTag == config.cacheTag
+     }
+     private static func load(context: AccountContext, message: EngineRawMessage, file: TelegramMediaFile, automatic: Bool, token: NagramiXTranscriptionCancellation,
+-                             completion: @escaping (Result<String, NagramiXTranscriptionFailure>) -> Void) {
++                             completion: @escaping (Result<(path: String, release: () -> Void), NagramiXTranscriptionFailure>) -> Void) {
+         let once = NagramiXTranscriptionOnce(); let bag = DisposableSet()
+-        func finish(_ result: Result<String, NagramiXTranscriptionFailure>) {
++        func finish(_ result: Result<(path: String, release: () -> Void), NagramiXTranscriptionFailure>) {
+             guard once.take() else { return }; bag.dispose(); completion(result)
+         }
+         let timeout = DispatchWorkItem { finish(.failure(.network)) }
+@@ -380,7 +383,7 @@ public enum NagramiXTranscriptionRuntime {
+             if let info = try? FileManager.default.attributesOfItem(atPath: path),
+                info[.type] as? FileAttributeType == .typeRegular, let size = (info[.size] as? NSNumber)?.int64Value,
+                size > 0, local.size == nil || local.size == size {
+-                finish(.success(path))
++                finish(.success((path: path, release: {})))
+                 return
+             }
+         }
+@@ -389,7 +392,14 @@ public enum NagramiXTranscriptionRuntime {
+         }
+         let data = context.engine.resources.data(id: EngineMediaResource.Id(file.resource.id))
+         let ready = automatic || retained ? (data |> take(1)) : (data |> filter { $0.isComplete } |> take(1))
+-        bag.add(ready.start(next: { value in finish(value.isComplete ? .success(value.path) : .failure(.unavailableMedia)) }))
++        bag.add(ready.start(next: { value in
++            // 13.5 ResourceData.path is encrypted storage, not decoder input.
++            guard value.isComplete, value.availableSize > 0, let lease = value.lease(fileName: "audio") else {
++                finish(.failure(.unavailableMedia))
++                return
++            }
++            finish(.success((path: lease.path, release: { lease.release() })))
++        }))
+     }
+     private static func store(context: AccountContext, messageId: EngineMessage.Id, resource: String, config: NagramiXTranscriptionConfiguration, text: String, token: NagramiXTranscriptionCancellation, automatic: Bool, forceRefresh: Bool, expectedText: String?, expectedId: Int64?) -> Signal<Bool, NoError> {
+         context.engine.messages.nagramiXUpdateTranscriptionAttributes(messageId: messageId) { current in
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsController.swift b/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
+index 1ea3605f5e86df6e3d93e9a81b88edd733888231..bfd63c1ef940d9fca875ddbb982d80b9fd065295 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
+@@ -1326,7 +1326,6 @@ private func nagramiXAllSettingsEntries(settings: NagramiXTabSettings, privacy:
+         .messageEditHistory(settings.messageEditHistory),
+         .previewMessages(settings.previewMessages),
+         .saveTemporaryMessages(settings.saveTemporaryMessages),
+-        .temporaryMessagesInfo,
+         .showDeletedMessages(settings.showDeletedMessages),
+         .deletedMessageLabel(settings.deletedMessageLabel),
+         .clearMessageArchive,
+diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/TelegramUI/Sources/ChatController.swift
+index e9fffccf431d4f40844f7e5c3c92a0f8262e1060..7b8e39fc14ca77e77216c01cb1e306c993f9645b 100644
+--- a/submodules/TelegramUI/Sources/ChatController.swift
++++ b/submodules/TelegramUI/Sources/ChatController.swift
+@@ -1647,7 +1647,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+                 chatFilterTag = value
+             }
+             
+-            var standalone = false
++            var standalone = message.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute })
+             if case .customChatContents = self.chatLocation {
+                 standalone = true
+             }
+diff --git a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+index a4e676fd16c059cf7be71d1d5c311e5ab9a27dd7..15ff6961ffc6ad994cd115de5975e6df118cc3e4 100644
+--- a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
++++ b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+@@ -2125,8 +2125,9 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+         }
+         let canExportHistory = !isCopyProtected && !message.isCopyProtected() && !message.containsSecretMedia && message.id.peerId.namespace != Namespaces.Peer.SecretChat && !message.media.contains(where: { $0 is TelegramMediaPaidContent })
+         let editHistory = context.account.nagramiXMessageArchive.revisions(messageId: message.id)
++        var editHistoryAction: ContextMenuItem?
+         if !editHistory.isEmpty {
+-            actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.nagramiXEditHistory,
++            let action: ContextMenuItem = .action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.nagramiXEditHistory,
+                 icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Edit"), color: theme.actionSheet.primaryTextColor) },
+                 action: { menu, _ in
+                     menu?.dismiss(completion: {
+@@ -2134,7 +2135,9 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+                             revisions: editHistory, canExport: canExportHistory, forward: interfaceInteraction.forwardEditHistoryVersion,
+                             broadcast: interfaceInteraction.copyMessagesWithoutSource), nil)
+                     })
+-                })))
++                }))
++            editHistoryAction = action
++            actions.append(action)
+         }
+         if (canExportHistory && message.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute })) || (nagramiXTemporaryActions && !isCopyProtected) {
+             actions.append(contentsOf: nagramiXArchivedSaveMediaActions(context: context, message: message, isCopyProtected: isCopyProtected,
+@@ -2704,6 +2707,89 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+             }
+         }
+         
++        let currentEntities = message.textEntitiesAttribute?.entities ?? []
++        let archivedAttribute = message.attributes.first(where: { $0 is NagramiXArchivedMessageAttribute }) as? NagramiXArchivedMessageAttribute
++        if archivedAttribute != nil && !nagramiXTemporaryActions {
++            actions.removeAll()
++            if NagramiXTabSettings.current.showDeletedMessages, context.account.nagramiXMessageArchive.isLocallyDeletedMessage(id: message.id) {
++                actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuDelete, textColor: .destructive, icon: { theme in
++                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: theme.actionSheet.destructiveActionTextColor)
++                }, action: { controller, f in
++                    interfaceInteraction.deleteMessages(nagramiXWholePostMessages(message, messages: messages), controller, f)
++                })))
++            }
++            actions.append(contentsOf: nagramiXArchivedSaveMediaActions(context: context, message: message, isCopyProtected: isCopyProtected, notificationSoundList: notificationSoundList, controllerInteraction: controllerInteraction, strings: chatPresentationInterfaceState.strings))
++            actions.append(contentsOf: transcriptionActions)
++            if !message.text.isEmpty {
++                actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuCopy, icon: { theme in
++                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Copy"), color: theme.actionSheet.primaryTextColor)
++                }, action: { _, f in
++                    storeChatMessageTextInPasteboard(message.text, entities: currentEntities)
++                    f(.default)
++                })))
++            }
++            if data.canReply, !message.text.isEmpty {
++                actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.nagramiXReplyWithQuote, icon: { theme in
++                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Reply"), color: theme.actionSheet.primaryTextColor)
++                }, action: { _, f in
++                    interfaceInteraction.updateTextInputStateAndMode { inputState, _ in
++                        let text = NSMutableAttributedString(string: "«" + message.text + "»\n\n")
++                        text.append(inputState.inputText)
++                        return (ChatTextInputState(inputText: text, selectionRange: text.length ..< text.length), .text)
++                    }
++                    f(.dismissWithoutContent)
++                })))
++            }
++            actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.nagramiXEditLocalCopy, icon: { theme in
++                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Edit"), color: theme.actionSheet.primaryTextColor)
++            }, action: { c, _ in
++                c?.dismiss(completion: {
++                    nagramiXEditArchivedMessage(context: context, message: message, present: { controller in
++                        controllerInteraction.presentController(controller, nil)
++                    })
++                })
++            })))
++            if NagramiXTabSettings.current.showForwardWithoutAuthor, nagramiXCanCopyMessagesAsNew(selectAll ? messages : [message], accountPeerId: context.account.peerId), let forwardMessagesWithoutSource = interfaceInteraction.forwardMessagesWithoutSource {
++                actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.nagramiXForwardWithoutAuthor, icon: { _ in
++                    return nil
++                }, iconAnimation: ContextMenuActionItem.IconAnimation(name: "message_preview_person_off"), action: { _, f in
++                    forwardMessagesWithoutSource(selectAll ? messages : [message])
++                    f(.dismissWithoutContent)
++                })))
++            }
++            if NagramiXTabSettings.current.showBroadcastMessages, nagramiXCanCopyMessagesAsNew(selectAll ? messages : [message], accountPeerId: context.account.peerId), let copyMessagesWithoutSource = interfaceInteraction.copyMessagesWithoutSource {
++                actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.nagramiXBroadcastMessages, icon: { theme in
++                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Groups"), color: theme.actionSheet.primaryTextColor, flipHorizontally: true)
++                }, action: { _, f in
++                    copyMessagesWithoutSource(selectAll ? messages : [message])
++                    f(.dismissWithoutContent)
++                })))
++            }
++            if let editHistoryAction {
++                actions.append(editHistoryAction)
++            }
++            actions.append(.separator)
++            actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuSelect, icon: { theme in
++                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Select"), color: theme.actionSheet.primaryTextColor)
++            }, action: { _, f in
++                interfaceInteraction.beginMessageSelection([message.id], { transition in f(.custom(transition)) })
++            })))
++            if messages.count > 1 {
++                actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuSelectAll(Int32(messages.count)), icon: { theme in
++                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/SelectAll"), color: theme.actionSheet.primaryTextColor)
++                }, action: { _, f in
++                    interfaceInteraction.beginMessageSelection(messages.map { $0.id }, { transition in f(.custom(transition)) })
++                })))
++            }
++            if NagramiXTabSettings.current.showSelectByAuthor, let authorId = message.author?.id, let selectMessagesByAuthor = interfaceInteraction.selectMessagesByAuthor {
++                actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.nagramiXSelectFromAuthor, icon: { theme in
++                    return nagramiXSelectByAuthorIcon(theme.actionSheet.primaryTextColor)
++                }, action: { action in
++                    selectMessagesByAuthor(authorId, action)
++                })))
++            }
++        }
++
+         if nagramiXRetainedTemporary,
+            (context.account.nagramiXMessageArchive.isLocallyDeletedMessage(id: message.id) || context.account.nagramiXMessageArchive.containsArchivedMessage(id: message.id)),
+            !data.messageActions.options.contains(.deleteLocally) && !data.messageActions.options.contains(.deleteGlobally) {

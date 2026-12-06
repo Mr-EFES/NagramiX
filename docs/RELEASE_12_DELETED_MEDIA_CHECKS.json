@@ -1,0 +1,279 @@
+{
+  "version": "1.2",
+  "baseline_package": 267,
+  "baseline_package_source": "81951d29b54fa821a3aa00ce378380413d5d4219",
+  "previous_root_source": "eb9938ad16e80172332ab4315198e8f0820d872f",
+  "status": "source_and_host_checked/compile_pending/device_pending",
+  "checked_at_utc": "2026-12-06T11:04:34.219422+00:00",
+  "scope": "Retained ordinary deleted photo/voice/round snapshot opening, local actions and repeated ASR; remove visible temporary-media explanatory row. Work on pinned Telegram 13.5 only.",
+  "findings": [
+    "Archived open-message entry lost #244 standalone snapshot flag and attempted to resolve a deleted Postbox original.",
+    "The #244 ordinary archived context-menu replacement was absent, leaving actions that rely on original message availability.",
+    "13.5 ResourceData.path is storage; ASR must use its public plaintext lease and retain it until async decoder preparation completes."
+  ],
+  "stage": "ios/upstream_13_5/deleted-media-interactions.json",
+  "stage_order": "after avatar-message-preview-v2; all older patch/data files and guards preserved",
+  "native_tree": "1f15035794dfec8abe513f5ec2541942fdb41547",
+  "previous_native_tree": "c32b1aa34a9b3a533c1934dd66e3acde06369fc1",
+  "native_paths": [
+    "submodules/TelegramUI/Sources/ChatController.swift",
+    "submodules/NagramiXTranscription/Sources/Runtime.swift",
+    "submodules/SettingsUI/Sources/NagramiXSettingsController.swift",
+    "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift"
+  ],
+  "patch_sha256": "2c69067ca0122616479afc194d50e17515d380c340f0fd307c796d887e35c995",
+  "native_outputs": {
+    "submodules/TelegramUI/Sources/ChatController.swift": "d47debde1bc9256a926d3b8e7ab2b0fb9494d9232a21c750e8c3c5fa2ec46eee",
+    "submodules/NagramiXTranscription/Sources/Runtime.swift": "f9897a71d5d03bab6e14aa31fab493d204c3abcb3c01cd0830bd86682314c85c",
+    "submodules/SettingsUI/Sources/NagramiXSettingsController.swift": "e938651418c599acd26d3059224421b506402e9665ec28b746ee5540b7e9eec5",
+    "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift": "b4ad3927776ce4c5ab2a748cfccde537492973eae36a5d86ac7745b71cadba59"
+  },
+  "reference_244": {
+    "source": "325957002f33f94213a0117b0462b09fe50d081f",
+    "build": 244,
+    "archived_standalone_assignment": "exact",
+    "ordinary_archived_menu_body_sha256": "a5ea1162da45d421735f4dc4b90261388ed48b3a32a2316e3afb765eccc3dc58",
+    "ordinary_archived_menu_body_matches_exactly": true,
+    "current_13_5_history_action_preserved": true
+  },
+  "archive_retention_review": "Actual captureIncoming/archiveMessagesBeforeDeletion/StateReplay reservation and cache-removal hooks, plaintext MediaStore export, localResource and copy delivery paths reviewed; no changes to these prior fixes.",
+  "behavior": {
+    "deleted_media": "Open/replay/save/forward from retained local snapshot; no original-message lookup required. Unreceived/missing bytes cannot be reconstructed.",
+    "button_A": "Open retained successful transcript without re-running recognizer.",
+    "context_transcribe": "Fresh recognition each invocation with current provider/model/language; failed/cancelled/stale attempts preserve prior successful result.",
+    "providers": "Existing local Apple/Whisper/Vosk, configured AI and Telegram Premium file transcription paths preserved; actual credentials/services not invoked by host fixtures.",
+    "settings_off": "Existing hide/availability policy preserved, no migration/default changes.",
+    "temporary_media": "Existing playback/read/consume path preserved; same ASR plaintext correction applies to cached audio.",
+    "messages_group": "Visible explanatory row removed; requested control/action order retained, ID169/catalog key reserved. No new visible keys."
+  },
+  "old_244_and_11_patch_data_files_unchanged": true,
+  "old_guard_expectations": "Frozen hashes/order preserved; new layer peeled privately before checking previous outputs",
+  "previous_post_267_startup_bot_delete_avatar_fixes_preserved": true,
+  "checks": {
+    "deleted_media_runtime": {
+      "stage": "deleted-media-interactions",
+      "native_tree": "1f15035794dfec8abe513f5ec2541942fdb41547",
+      "runs": [
+        {
+          "name": "DeletedMediaRouting",
+          "mode": "debug",
+          "exit_code": 0,
+          "output": "deleted media snapshot routing checks: 25"
+        },
+        {
+          "name": "DeletedMediaRouting",
+          "mode": "optimized",
+          "exit_code": 0,
+          "output": "deleted media snapshot routing checks: 25"
+        },
+        {
+          "name": "ArchivedContextMenu",
+          "mode": "debug",
+          "exit_code": 0,
+          "output": "archived context action checks: 5"
+        },
+        {
+          "name": "ArchivedContextMenu",
+          "mode": "optimized",
+          "exit_code": 0,
+          "output": "archived context action checks: 5"
+        },
+        {
+          "name": "RetainedASR13_5",
+          "mode": "debug",
+          "exit_code": 0,
+          "output": "PASS Premium file transcription checks: 641"
+        },
+        {
+          "name": "RetainedASR13_5",
+          "mode": "optimized",
+          "exit_code": 0,
+          "output": "PASS Premium file transcription checks: 641"
+        },
+        {
+          "name": "RetainedPlaylist13_5",
+          "mode": "debug",
+          "exit_code": 0,
+          "output": "PASS archived playlist production checks: 117"
+        },
+        {
+          "name": "RetainedPlaylist13_5",
+          "mode": "optimized",
+          "exit_code": 0,
+          "output": "PASS archived playlist production checks: 117"
+        },
+        {
+          "name": "PlaintextASRSource",
+          "mode": "debug",
+          "exit_code": 0,
+          "output": "plaintext ASR source lease checks: 15"
+        },
+        {
+          "name": "PlaintextASRSource",
+          "mode": "optimized",
+          "exit_code": 0,
+          "output": "plaintext ASR source lease checks: 15"
+        }
+      ],
+      "semantic_negatives": [
+        {
+          "mode": "debug",
+          "rejected": "FAIL deleted media: archived snapshot is independent of deleted Postbox source"
+        },
+        {
+          "mode": "optimized",
+          "rejected": "FAIL deleted media: archived snapshot is independent of deleted Postbox source"
+        },
+        {
+          "name": "EncryptedStoragePath",
+          "mode": "debug",
+          "rejected": "FAIL ASR source: decoder never receives encrypted storage path"
+        },
+        {
+          "name": "EncryptedStoragePath",
+          "mode": "optimized",
+          "rejected": "FAIL ASR source: decoder never receives encrypted storage path"
+        },
+        {
+          "name": "PrematureRelease",
+          "mode": "debug",
+          "rejected": "FAIL ASR source: decoder receives complete plaintext after load completion"
+        },
+        {
+          "name": "PrematureRelease",
+          "mode": "optimized",
+          "rejected": "FAIL ASR source: decoder receives complete plaintext after load completion"
+        }
+      ],
+      "message_rows_without_annotations": true,
+      "reserved_info_id": 169,
+      "new_visible_keys": 0,
+      "temporary_playback_path_unchanged": true,
+      "sdk": "compile_pending",
+      "device": "device_pending",
+      "boundaries": "Actual selection/Runtime/Coordinator/archive/engine/provider transport and playlist-state bodies; UIKit, database, network, recognizer and native storage IO adapters remain bounded. Full SDK and iPhone pending."
+    },
+    "source_suites": [
+      {
+        "name": "messages",
+        "returncode": 0,
+        "seconds": 450.64
+      },
+      {
+        "name": "interface",
+        "returncode": 0,
+        "seconds": 397.48
+      },
+      {
+        "name": "sdk_compatibility",
+        "returncode": 0,
+        "seconds": 44.06
+      },
+      {
+        "name": "archive",
+        "returncode": 0,
+        "seconds": 201.91
+      },
+      {
+        "name": "media",
+        "returncode": 0,
+        "seconds": 101.12
+      }
+    ],
+    "foundation": [
+      {
+        "name": "members",
+        "returncode": 0,
+        "seconds": 38.93
+      },
+      {
+        "name": "native-strings",
+        "returncode": 0,
+        "seconds": 20.68
+      },
+      {
+        "name": "tooling-final",
+        "returncode": 0,
+        "seconds": 64.3
+      }
+    ],
+    "member_audit": {
+      "swift_files": 8552,
+      "string_accesses": 1025,
+      "distinct_string_members": 231,
+      "actual_string_declarations": 250,
+      "custom_declarations": 1318,
+      "full_custom_name_audit": true,
+      "literal_parser_contract": {
+        "accepted_literals_and_comments": 8,
+        "missing_real_members_rejected": 7,
+        "unterminated_literal_rejected": true,
+        "interpolations_preserved": true
+      }
+    },
+    "native_strings": {
+      "swift_files": 8552,
+      "native_generated_members": 12584,
+      "native_string_uses": 20230,
+      "distinct_native_members": 10743,
+      "proven_other_typed_owner_reads": 8,
+      "sdk200_mutation_rejected": true,
+      "apple_actual_generated_header": {
+        "status": "not_run",
+        "reason": "Real Objective-C/Apple SDK import requires macOS and swiftc"
+      },
+      "boundary": "Actual native GenerateStrings.py, build rule and final English catalog; generated member existence through strings/namedStrings receivers. Other typed owners need source declaration evidence. Full Swift call arity/type checking and app runtime still require SDK/device."
+    },
+    "cold_workflow": {
+      "version": "1.2",
+      "workflow_scripts": 365,
+      "python_syntax_files": 1018,
+      "late_stages": 170,
+      "sdk_plans": 176,
+      "submodules": 14,
+      "manual_only": true,
+      "existing_unsigned_signing_contract": "preserved",
+      "native_environment": "not_run"
+    },
+    "guards": {
+      "native_tree": "1f15035794dfec8abe513f5ec2541942fdb41547",
+      "repeat_apply_passes": 2,
+      "refusals_before_source_writes": [
+        {
+          "kind": "input",
+          "error": "Deleted media interaction input changed: submodules/TelegramUI/Sources/ChatController.swift"
+        },
+        {
+          "kind": "output",
+          "error": "Deleted media interaction output changed: submodules/TelegramUI/Sources/ChatController.swift"
+        },
+        {
+          "kind": "patch",
+          "error": "Invalid deleted media interaction checkpoint"
+        }
+      ],
+      "source_unchanged": true
+    },
+    "tooling_tests": 111,
+    "swift_parse_changed_native_files": 4,
+    "release_metadata": {
+      "returncode": 0,
+      "published_check": false
+    }
+  },
+  "limits": "Linux host checks use actual production bodies and real SwiftSignalKit/Foundation IO with bounded UI/database/RPC/recognizer/native-crypto adapters. Whole Apple SDK and physical iPhone not tested for this change.",
+  "pending_device_checks": [
+    "With Deleted Messages ON, receive/cache photo then delete for both sides: open full image, save, copy/forward.",
+    "Repeat deleted voice and round playback after original removal and after returning to chat.",
+    "A opens saved transcript; context Transcribe retries with changed provider/model/language, preserving prior text on failure.",
+    "With Deleted Messages OFF, retained deleted records hide per existing setting.",
+    "Temporary-message playback and receipt policy remain correct; no explanatory row in Messages."
+  ],
+  "included_in_package_267": false,
+  "new_build_dispatched": false,
+  "new_build_requires_separate_owner_command": true,
+  "before_future_build": "Check latest available Telegram version and ask owner which base to select before any build; do not change pin automatically. Current modifications remain on 13.5.",
+  "public_release": "not_authorized",
+  "sdk": "compile_pending",
+  "device": "device_pending"
+}

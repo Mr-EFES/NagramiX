@@ -26,6 +26,8 @@ from full_244_parity import source_contract as parity_source_contract, reverse_p
 from validate_telegram_13_5_full_parity import validate as validate_full_parity
 from avatar_preview_v2 import previous_sources as before_avatar_sources, reverse_avatar
 from validate_telegram_13_5_avatar_preview import validate as validate_avatar_preview
+from deleted_media_interactions import previous_sources as before_deleted_sources, reverse_deleted
+from validate_telegram_13_5_deleted_media import validate as validate_deleted_media
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = 'submodules/TelegramCore/Sources/'
@@ -44,6 +46,7 @@ def previous_message_sources(source):
                                            env=env if private else None, input=data)
         tree = git('write-tree', private=False).decode().strip()
         git('read-tree', tree)
+        reverse_deleted(source, env)
         reverse_avatar(source, env)
         reverse_parity(source, env)
         reverse_arguments(source, env)
@@ -211,6 +214,7 @@ MIGRATION_TESTS = r'''
 def source_contract(source):
     parity_plan = parity_source_contract(source)
     before_avatar = before_avatar_sources(source)
+    before_avatar.update(before_deleted_sources(source))
     plan = json.loads((ROOT / 'ios/upstream_13_5/message-functions-restoration.json').read_text())
     chat_plan = json.loads((ROOT / 'ios/upstream_13_5/sdk-chat-message-compatibility.json').read_text())
     selection_plan = json.loads((ROOT / 'ios/upstream_13_5/sdk-text-selection-typing.json').read_text())
@@ -386,6 +390,7 @@ final class Controller {
 def validate(source, swiftc):
     plan = source_contract(source)
     validate_avatar_preview(source, swiftc)
+    validate_deleted_media(source, swiftc)
     validate_consume_operation(source, swiftc)
     validate_chat_messages(source, swiftc)
     validate_interaction_arguments(source, swiftc)

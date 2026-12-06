@@ -162,6 +162,22 @@ def apply(source):
             or avatar_plan['inputs'].keys() != avatar_plan['outputs'].keys()):
         raise ValueError('Invalid V2 avatar preview checkpoint')
 
+    deleted_plan = json.loads((PORT / 'deleted-media-interactions.json').read_text())
+    deleted_patch = PORT / 'deleted-media-interactions.patch'
+    deleted_paths = {
+        'submodules/TelegramUI/Sources/ChatController.swift',
+        'submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift',
+        'submodules/NagramiXTranscription/Sources/Runtime.swift',
+        'submodules/SettingsUI/Sources/NagramiXSettingsController.swift',
+    }
+    if (hashlib.sha256(deleted_patch.read_bytes()).hexdigest() != deleted_plan['patch_sha256']
+            or deleted_plan['upstream_pin'] != plan['target_pin']
+            or deleted_plan['reference_source'] != '325957002f33f94213a0117b0462b09fe50d081f'
+            or deleted_plan['reference_build'] != 244
+            or set(deleted_plan['inputs']) != deleted_paths
+            or deleted_plan['inputs'].keys() != deleted_plan['outputs'].keys()):
+        raise ValueError('Invalid deleted media interaction checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -282,6 +298,13 @@ def apply(source):
         for name, expected in avatar_plan['outputs'].items():
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
                 raise ValueError(f'V2 avatar preview output changed: {name}')
+        for name, expected in deleted_plan['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Deleted media interaction input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(deleted_patch), env=env)
+        for name, expected in deleted_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Deleted media interaction output changed: {name}')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to

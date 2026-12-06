@@ -18,7 +18,7 @@ INTERFACE = 'submodules/ChatPresentationInterfaceState/Sources/ChatPanelInterfac
 DISPOSABLES = 'submodules/SSignalKit/SwiftSignalKit/Source/Disposable.swift'
 
 
-def fixture(source: Path, *, shared_menu: bool = False) -> str:
+def fixture(source: Path, *, shared_menu: bool = False, archived_menu: bool = False) -> str:
     load = (source / LOAD).read_text()
     menus = (source / MENUS).read_text()
     routing = (source / INTERFACE).read_text()
@@ -41,7 +41,12 @@ def fixture(source: Path, *, shared_menu: bool = False) -> str:
     end = load.index('    func reloadChatLocation(', start)
     wiring = block(load, 'selectMessagesByAuthor: { [weak self]').removeprefix('selectMessagesByAuthor: ')
     occurrences = menus.split('text: chatPresentationInterfaceState.strings.nagramiXSelectFromAuthor')
-    assert len(occurrences) == (2 if shared_menu else 3)
+    assert not archived_menu or shared_menu
+    assert len(occurrences) == (3 if archived_menu or not shared_menu else 2)
+    if archived_menu:
+        archived = block(menus, 'if archivedAttribute != nil && !nagramiXTemporaryActions {')
+        assert archived.count('text: chatPresentationInterfaceState.strings.nagramiXSelectFromAuthor') == 1
+        assert 'selectMessagesByAuthor(authorId, action)' in archived
     if shared_menu:
         entry = block(menus, 'if !isPinnedMessages, !isReplyThreadHead, data.canSelect {')
         assert 'NagramiXTabSettings.current.showSelectByAuthor, let authorId = message.author?.id' in entry
@@ -50,7 +55,8 @@ def fixture(source: Path, *, shared_menu: bool = False) -> str:
     actions = [block(text, 'action: { action in').removeprefix('action: ') for text in (
         part.split('})))', 1)[0] + '}' for part in occurrences[1:]
     )]
-    # Telegram 13.5 uses the same eligible menu for live and archived messages.
+    # Exercise the actual live route and the restored local archived route.
+    # shared_menu selects the 13.5 public/local-message producer boundary.
     presentation = load[start:end] + f'''
     func checkAuthorFlow(_ authorId: EnginePeer.Id, _ action: ContextMenuActionItem.Action, archived: Bool = false) {{
         let callback: {callback_type} = {wiring}
@@ -83,11 +89,11 @@ def main() -> None:
     check_transitions(args.source, args.swiftc)
 
 
-def check_transitions(tree: Path, swiftc: Path, *, shared_menu: bool = False) -> None:
+def check_transitions(tree: Path, swiftc: Path, *, shared_menu: bool = False, archived_menu: bool = False) -> None:
     with tempfile.TemporaryDirectory(prefix='author-selection-transition-') as folder:
         work = Path(folder)
         source = work / 'AuthorSelection.swift'
-        source.write_text(fixture(tree, shared_menu=shared_menu))
+        source.write_text(fixture(tree, shared_menu=shared_menu, archived_menu=archived_menu))
         platform_flags = ['-D', 'NAGRAMIX_135'] if shared_menu else []
         for mode, flags in [('debug', []), ('optimized', ['-O'])]:
             binary = work / f'author-selection-{mode}'

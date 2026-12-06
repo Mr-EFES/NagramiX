@@ -1,0 +1,22 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "previous_native_tree": "c32b1aa34a9b3a533c1934dd66e3acde06369fc1",
+  "native_tree": "1f15035794dfec8abe513f5ec2541942fdb41547",
+  "reference_source": "325957002f33f94213a0117b0462b09fe50d081f",
+  "reference_build": 244,
+  "inputs": {
+    "submodules/TelegramUI/Sources/ChatController.swift": "240a4e36766eb2b991dcd839a4a45aab4b349681a99e9c9b97c54a04ae3c4fea",
+    "submodules/NagramiXTranscription/Sources/Runtime.swift": "ae472eafeeec00983464939300d0491b0f2510849565a4b6bb2da5e30c87c7e3",
+    "submodules/SettingsUI/Sources/NagramiXSettingsController.swift": "746b8839b3f68256b58c3a1232b9065c31316b5aa809b035b39924fac28d1365",
+    "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift": "6466120f6e37d10147f68e184ccb84b8a031b6d2e2030ca6d5723358990378ba"
+  },
+  "outputs": {
+    "submodules/TelegramUI/Sources/ChatController.swift": "d47debde1bc9256a926d3b8e7ab2b0fb9494d9232a21c750e8c3c5fa2ec46eee",
+    "submodules/NagramiXTranscription/Sources/Runtime.swift": "f9897a71d5d03bab6e14aa31fab493d204c3abcb3c01cd0830bd86682314c85c",
+    "submodules/SettingsUI/Sources/NagramiXSettingsController.swift": "e938651418c599acd26d3059224421b506402e9665ec28b746ee5540b7e9eec5",
+    "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift": "b4ad3927776ce4c5ab2a748cfccde537492973eae36a5d86ac7745b71cadba59"
+  },
+  "patch_sha256": "2c69067ca0122616479afc194d50e17515d380c340f0fd307c796d887e35c995",
+  "scope": "Restore #244 standalone archived gallery/audio opening; use 13.5 plaintext ASR leases with decoder-copy lifetime; remove visible temporary-media explanatory row without deleting its reserved ID/catalog key. Working temporary playback and provider/retry policy preserved. Restore the #244 ordinary archived context menu and its local copy/edit/select/ASR actions; preserve current history export action.",
+  "reference_menu_body_sha256": "a5ea1162da45d421735f4dc4b90261388ed48b3a32a2316e3afb765eccc3dc58"
+}

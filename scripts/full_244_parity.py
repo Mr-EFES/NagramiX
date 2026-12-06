@@ -24,8 +24,10 @@ def checked_plan():
 
 def source_contract(source):
     plan = checked_plan()
+    from deleted_media_interactions import previous_sources
+    before_deleted = previous_sources(source)
     for path, digest in plan['outputs'].items():
-        assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
+        assert hashlib.sha256(before_deleted.get(path, (source / path).read_bytes())).hexdigest() == digest, path
     return plan
 
 
@@ -49,6 +51,8 @@ def reference_coverage(source):
     before_startup = previous_sources(source)
     from avatar_preview_v2 import previous_sources as before_avatar_sources
     before_startup.update(before_avatar_sources(source))
+    from deleted_media_interactions import previous_sources as before_deleted_sources
+    before_startup.update(before_deleted_sources(source))
     # #244 predates ChatListV2: the old path ledger alone cannot prove that the
     # new 13.5 entry point still exposes its separate delete-without-block action.
     from validate_telegram_13_5_bot_delete import source_contract as bot_delete_contract
@@ -91,6 +95,10 @@ def reverse_parity(source, env, *, paths=None, already_reversed=False):
     digests = {path: hashlib.sha256(data).hexdigest() for path, data in current.items()}
     if already_reversed and all(digests[path] == plan['inputs'][path] for path in selected):
         return current
+    from deleted_media_interactions import reverse_deleted
+    reverse_deleted(source, env, selected)
+    current = {path: git('show', ':' + path) for path in selected}
+    digests = {path: hashlib.sha256(data).hexdigest() for path, data in current.items()}
     for path in selected:
         assert digests[path] == plan['outputs'][path], path
     patch = ROOT / 'ios/upstream_13_5' / (STAGE + '.patch')
