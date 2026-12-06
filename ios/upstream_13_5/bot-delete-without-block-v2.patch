@@ -1,0 +1,15 @@
+diff --git a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenActionFlows.swift b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenActionFlows.swift
+index 943e4cb5fae5a60a8686583b73015502051992a1..6855c0ef9f396a9718cc803d24e2b647ccc05f9d 100644
+--- a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenActionFlows.swift
++++ b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenActionFlows.swift
+@@ -759,6 +759,10 @@ extension ChatListV2Screen {
+                                 })
+                             }
+                         }))
++                        actions.append(AlertScreen.Action(title: strongSelf.presentationData.strings.Common_Delete, type: .destructive, action: {
++                            self?.maybeAskForPeerChatRemoval(peer: peer, completion: { _ in
++                            }, removed: {})
++                        }))
+                     }
+                     
+                     if canClear {

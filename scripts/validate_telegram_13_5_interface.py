@@ -11,6 +11,7 @@ from validate_youtube_pip_readiness import youtube_controller_host
 from validate_quick_format import block
 from validate_telegram_13_5_clipboard import validate as validate_post_clipboard
 from validate_telegram_13_5_startup_localization import validate as validate_startup_localization
+from validate_telegram_13_5_bot_delete import validate as validate_bot_delete
 
 
 def compact_chat_list_test(source):
@@ -181,6 +182,7 @@ def youtube_watch_checks(source, swiftc, work):
 
 
 def validate(source, swiftc):
+    validate_bot_delete(source, swiftc)
     validate_startup_localization(source, swiftc)
     validate_post_clipboard(source, swiftc)
     filter_source = source / 'submodules/AccountContext/Sources/PeerSelectionController.swift'

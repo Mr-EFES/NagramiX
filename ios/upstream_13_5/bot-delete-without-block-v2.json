@@ -1,0 +1,16 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "previous_native_tree": "9f481cd00b7e3a215b7aeebd6eddd53029ed0f5a",
+  "native_tree": "fb3eb85c685a7ff7c208c6263dfa0af032dbed6b",
+  "reference_source": "325957002f33f94213a0117b0462b09fe50d081f",
+  "reference_build": 244,
+  "inputs": {
+    "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenActionFlows.swift": "a6fb7053c3f2ebf4482be37a4d355cf0575296bff0b5dfb8b57f106d59a0b090"
+  },
+  "outputs": {
+    "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenActionFlows.swift": "8a501d8f0eee5335a5d9542e34b70efcd633ad915a9fdd548b5c11cb7e709a7a"
+  },
+  "patch_sha256": "1cba770f10a43dc59ecd4fc78b85c3ae1a728a51462a75f96e991c4149810855",
+  "reference_bot_actions_sha256": "61f6faa4c14d9487bcebcb51a347e255f72065c7eb789bdc614e016a65ec6ff0",
+  "scope": "Restore the exact #244 delete-only bot action in the active Telegram 13.5 ChatListV2 menu. Native confirmation, Undo, block, clear-history and other peer branches are unchanged."
+}

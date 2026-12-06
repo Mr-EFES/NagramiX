@@ -1,0 +1,110 @@
+{
+  "version": "1.2",
+  "baseline_package": 267,
+  "baseline_package_source": "81951d29b54fa821a3aa00ce378380413d5d4219",
+  "status": "source_and_host_checked/compile_pending/device_pending",
+  "scope": "Restore the separate localized Delete action for bots in the active Telegram 13.5 ChatListV2 removal dialog, without blocking the peer. Keep Delete and block, Clear history, Cancel, native Undo and all other peer branches.",
+  "cause": "The #244 legacy ChatListUI menu retained this action, but the new Telegram 13.5 ChatListV2 action flow did not. The frozen old-path inventory did not cover this new live entry point.",
+  "stage": "ios/upstream_13_5/bot-delete-without-block-v2.json",
+  "native_tree": "fb3eb85c685a7ff7c208c6263dfa0af032dbed6b",
+  "previous_native_tree": "9f481cd00b7e3a215b7aeebd6eddd53029ed0f5a",
+  "native_paths": [
+    "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenActionFlows.swift"
+  ],
+  "native_lines_added": 4,
+  "patch_sha256": "1cba770f10a43dc59ecd4fc78b85c3ae1a728a51462a75f96e991c4149810855",
+  "reference_244": {
+    "exact_244_source": "325957002f33f94213a0117b0462b09fe50d081f",
+    "reference_actions_sha256": "61f6faa4c14d9487bcebcb51a347e255f72065c7eb789bdc614e016a65ec6ff0",
+    "legacy_13_5_actions_match_244": true,
+    "v2_actions_match_244": true,
+    "finding": "#244 controlled old ChatListUI path preserved the action; the new official 13.5 ChatListV2 entry point omitted it. New mandatory validator covers that live call site independently of the frozen old-path inventory.",
+    "native_deletion_chain_reviewed": {
+      "submodules/TelegramCore/Sources/TelegramEngine/Peers/RemovePeerChat.swift": "742fea35c39b6ca160ce28d29ef6f1c4352e86bf72e1e7b4bc452ed50fa2cc3a",
+      "submodules/TelegramCore/Sources/State/CloudChatRemoveMessagesOperation.swift": "97a3f0569546c1223b65dd11eede314e7df8154e508982874ccfaa8ced508af6",
+      "submodules/TelegramCore/Sources/State/ManagedCloudChatRemoveMessagesOperations.swift": "738b8ee63fbeba708a3cedadedb328556110e9d2c6822f57de3a10d3d40180a9"
+    },
+    "native_bot_removal_rpc": "CloudUser queue clears history/removes chat with reportChatSpam=false and forLocalPeer; no contacts.block or unblock call. Privacy request remains exclusive to the existing Delete and block action."
+  },
+  "startup_localization_preserved": true,
+  "old_11_and_244_patches_and_guards_preserved": true,
+  "old_244_frozen_coverage_not_rewritten": true,
+  "new_active_v2_entry_point_in_mandatory_interface_and_reference_checks": true,
+  "new_visible_keys": 0,
+  "label": "Existing Telegram Common.Delete; selected app language",
+  "included_in_package_267": false,
+  "new_build_dispatched": false,
+  "new_build_requires_separate_owner_command": true,
+  "public_release": "not_authorized",
+  "sdk": "compile_pending",
+  "device": "device_pending",
+  "checks": {
+    "runtime": {
+      "stage": "bot-delete-without-block-v2",
+      "native_tree": "fb3eb85c685a7ff7c208c6263dfa0af032dbed6b",
+      "production_runs": [
+        "PASS bot menu production checks: 17",
+        "PASS bot menu production checks: 17"
+      ],
+      "semantic_negative_runs": 6,
+      "reference_244_bot_actions": "byte-identical",
+      "native_removal_undo_clear_cancel_other_peers": "unchanged outside the four-line addition",
+      "active_v2_route_and_public_engine_signatures": "checked",
+      "private_reverse_to_official_13_5": true,
+      "new_visible_keys": 0,
+      "boundaries": "Actual production action closures run with bounded AlertScreen/privacy/removal adapters. Native scheduling and Undo bodies are unchanged; full Apple SDK and physical iPhone remain pending.",
+      "sdk": "compile_pending",
+      "device": "device_pending"
+    },
+    "source_suites": [
+      {
+        "name": "interface",
+        "returncode": 0
+      },
+      {
+        "name": "messages",
+        "returncode": 0
+      }
+    ],
+    "foundation": [
+      {
+        "name": "members",
+        "returncode": 0,
+        "seconds": 20.13
+      },
+      {
+        "name": "native-strings",
+        "returncode": 0,
+        "seconds": 14.04
+      },
+      {
+        "name": "tooling",
+        "returncode": 0,
+        "seconds": 113.65
+      }
+    ],
+    "tooling_tests": 111,
+    "swift_parse_files": 1,
+    "reference_coverage": "1005 old controlled paths and inherited 1.1 patches unchanged; active V2 bot entry point now checked separately",
+    "guards": {
+      "native_tree": "fb3eb85c685a7ff7c208c6263dfa0af032dbed6b",
+      "repeat_apply_passes": 2,
+      "refusals_before_source_writes": [
+        {
+          "kind": "input",
+          "error": "V2 bot deletion input changed: submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenActionFlows.swift"
+        },
+        {
+          "kind": "output",
+          "error": "V2 bot deletion output changed: submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenActionFlows.swift"
+        },
+        {
+          "kind": "patch",
+          "error": "Invalid V2 bot deletion checkpoint"
+        }
+      ],
+      "source_unchanged": true
+    }
+  },
+  "previous_root_source": "7b9bf36a2f2faed43fe24391ecdc72f0b1f022e8"
+}

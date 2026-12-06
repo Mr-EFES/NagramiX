@@ -47,6 +47,10 @@ def reference_coverage(source):
     assert all(row['status'] == 'source_reviewed' and row['reference_paths'] and row['target_paths'] and row['checks'] for row in audit['features'])
     from startup_localization import previous_sources
     before_startup = previous_sources(source)
+    # #244 predates ChatListV2: the old path ledger alone cannot prove that the
+    # new 13.5 entry point still exposes its separate delete-without-block action.
+    from validate_telegram_13_5_bot_delete import source_contract as bot_delete_contract
+    bot_delete_contract(source)
     missing = []
     for row in contract['controlled_paths']:
         path = source / row['reference_path']
@@ -70,7 +74,8 @@ def reference_coverage(source):
     return {'controlled_paths': 1005, 'generated_icons': 106, 'reviewed_features': 80,
             'exact_custom_function_bodies': contract['exact_custom_function_bodies'],
             'reviewed_function_changes': len(contract['reviewed_function_changes']),
-            'inherited_11_patches_preserved': True}
+            'inherited_11_patches_preserved': True,
+            'active_v2_bot_delete_without_block': True}
 
 
 def reverse_parity(source, env, *, paths=None, already_reversed=False):

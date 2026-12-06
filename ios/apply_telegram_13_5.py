@@ -135,6 +135,17 @@ def apply(source):
             or startup_plan['inputs'].keys() != startup_plan['outputs'].keys()):
         raise ValueError('Invalid startup localization checkpoint')
 
+    bot_plan = json.loads((PORT / 'bot-delete-without-block-v2.json').read_text())
+    bot_patch = PORT / 'bot-delete-without-block-v2.patch'
+    bot_path = 'submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenActionFlows.swift'
+    if (hashlib.sha256(bot_patch.read_bytes()).hexdigest() != bot_plan['patch_sha256']
+            or bot_plan['upstream_pin'] != plan['target_pin']
+            or bot_plan['reference_source'] != '325957002f33f94213a0117b0462b09fe50d081f'
+            or bot_plan['reference_build'] != 244
+            or set(bot_plan['inputs']) != {bot_path}
+            or bot_plan['inputs'].keys() != bot_plan['outputs'].keys()):
+        raise ValueError('Invalid V2 bot deletion checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -241,6 +252,13 @@ def apply(source):
         for name, expected in startup_plan['outputs'].items():
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
                 raise ValueError(f'Startup localization output changed: {name}')
+        for name, expected in bot_plan['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'V2 bot deletion input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(bot_patch), env=env)
+        for name, expected in bot_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'V2 bot deletion output changed: {name}')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to
