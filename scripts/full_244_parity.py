@@ -73,6 +73,9 @@ def reference_coverage(source):
     from features_runtime_fixes import previous_sources as before_features_sources
     for path, data in before_features_sources(source).items():
         before_startup.setdefault(path, data)
+    from other_runtime_fixes import previous_sources as before_other_sources
+    for path, data in before_other_sources(source).items():
+        before_startup.setdefault(path, data)
     # #244 predates ChatListV2: the old path ledger alone cannot prove that the
     # new 13.5 entry point still exposes its separate delete-without-block action.
     from validate_telegram_13_5_bot_delete import source_contract as bot_delete_contract

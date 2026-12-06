@@ -1,0 +1,17 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "previous_native_tree": "31d3f052256303f92094b9f92ad98033c0c00ac8",
+  "native_tree": "3b3d6662a6d843f0163d31dca4546cf72821ffba",
+  "inputs": {
+    "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2HeaderHost.swift": "088509454e3b8cf3365d540cc25bb37622093004a85fb55ae26fd2abb82ba34d",
+    "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenComponent.swift": "6bb2f81f50662b0ca968f88501131c4b1dd761081e60b17dfa7847d5829f206f",
+    "submodules/NagramiXTranscription/Sources/Preferences.swift": "dec332b8e24bc5014f8462145c849cea03749ac955e15466c694b74012fbe8d0"
+  },
+  "outputs": {
+    "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2HeaderHost.swift": "b85d43a808aae6c54b137ee6369b8747b1838729c0936da0f35b2e3bc0a21574",
+    "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenComponent.swift": "d7819729e2db62622b789c79cf8728cac83535c3aefdabb03443dfe78b72f988",
+    "submodules/NagramiXTranscription/Sources/Preferences.swift": "f2e834d63dba0d90b479747937bf96c4c7ca0bbe716192f497019206d6e65edb"
+  },
+  "patch_sha256": "294e78f20ede8ce2589c859466f281f8f6825d9daf548a6f89c92e7d7930f092",
+  "scope": "OTHER-01: connect existing header snowfall to live V2 header, list visibility and MotionBake exclusions. Other SCOPE-01: expose selected Apple ASR language/assets page and reject stale install completion. Preserve existing settings/defaults/catalogs and providers."
+}

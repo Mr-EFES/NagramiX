@@ -182,6 +182,8 @@ def youtube_watch_checks(source, swiftc, work):
 
 
 def validate(source, swiftc):
+    from validate_telegram_13_5_other_runtime import validate as validate_other_runtime
+    validate_other_runtime(source, Path(swiftc))
     from validate_telegram_13_5_interface_settings import validate as validate_interface_settings
     validate_interface_settings(source, swiftc)
     from validate_telegram_13_5_proxy_button import validate as validate_proxy_button

@@ -28,7 +28,8 @@ def checked_plan():
 def source_contract(source):
     plan = checked_plan()
     for path, digest in plan['outputs'].items():
-        assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
+        from other_runtime_fixes import previous_bytes
+        assert hashlib.sha256(previous_bytes(source, path)).hexdigest() == digest, path
     return plan
 
 
@@ -37,6 +38,8 @@ def reverse_features(source, env, paths=None):
     selected = set(plan['outputs']) if paths is None else set(paths) & set(plan['outputs'])
     def git(*args):
         return subprocess.check_output(['git', *map(str, args)], cwd=source, env=env)
+    from other_runtime_fixes import peel_current_other
+    peel_current_other(source, env, selected)
     changed = []
     for path in sorted(selected):
         digest = hashlib.sha256(git('show', ':' + path)).hexdigest()
@@ -55,6 +58,8 @@ def reverse_features(source, env, paths=None):
 def peel_current_features(source, env, paths):
     """Older validators also accept their already-peeled inputs; keep their guards."""
     plan = checked_plan()
+    from other_runtime_fixes import peel_current_other
+    peel_current_other(source, env, paths)
     selected = []
     for path in sorted(set(paths) & set(plan['outputs'])):
         data = subprocess.check_output(['git', 'show', ':' + path], cwd=source, env=env)
@@ -71,6 +76,7 @@ def previous_sources(source):
             return subprocess.check_output(['git', *map(str, args)], cwd=source, env=env)
         git('read-tree', '--empty')
         for path in plan['outputs']:
-            blob = git('hash-object', '-w', '--no-filters', source / path).decode().strip()
+            from other_runtime_fixes import previous_bytes
+            blob = subprocess.check_output(['git', 'hash-object', '-w', '--stdin'], input=previous_bytes(source, path), cwd=source, env=env).decode().strip()
             git('update-index', '--add', '--cacheinfo', '100644', blob, path)
         return reverse_features(source, env)

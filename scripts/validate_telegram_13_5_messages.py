@@ -49,6 +49,8 @@ def previous_message_sources(source):
                                            env=env if private else None, input=data)
         tree = git('write-tree', private=False).decode().strip()
         git('read-tree', tree)
+        from other_runtime_fixes import reverse_other
+        reverse_other(source, env)
         from features_runtime_fixes import reverse_features
         reverse_features(source, env)
         from interface_settings_v2 import reverse_settings

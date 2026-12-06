@@ -1,0 +1,141 @@
+--- a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2HeaderHost.swift
++++ b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2HeaderHost.swift
+@@ -1,5 +1,7 @@
+ import Foundation
+ import UIKit
++import QuartzCore
++import NagramiXCore
+ import Display
+ import ComponentFlow
+ import SideColumnLayout
+@@ -23,6 +25,7 @@
+ /// list's reference offset (`applyScroll`, as `ChatListControllerNode.updateNavigationScrolling` drives it).
+ final class ChatListV2HeaderHost {
+     let view = ComponentView<Empty>()
++    private let nagramiXSnowView = NagramiXSnowView(scope: .header)
+ 
+     private let context: AccountContext
+     private weak var model: ChatListV2HeaderModel?
+@@ -55,6 +58,30 @@
+         self.model = model
+         self.previousItemPresent = previousItemPresent
+         self.backPressed = backPressed
++    }
++
++    deinit {
++        self.nagramiXSnowView.setVisible(false)
++        self.nagramiXSnowView.removeFromSuperview()
++    }
++
++    func setSnowVisible(_ visible: Bool) {
++        self.nagramiXSnowView.setVisible(visible)
++    }
++
++    private func nagramiXBindSnow(to headerView: ChatListNavigationBar.View) {
++        // 13.5 nests the edge effect inside contentView (or an external host).
++        let background = headerView.edgeEffectBackgroundView
++        self.nagramiXSnowView.bind(to: background.superview ?? headerView, above: background)
++    }
++
++    private func nagramiXBakeExclusions() -> [CALayer] {
++        // The emitter remains live; a scroll recording must not freeze its state.
++        var layers = [self.nagramiXSnowView.layer]
++        if !self.currentAllowsAvatarsExpansion, let headerContentView = self.headerView?.headerContent.view {
++            layers.append(headerContentView.layer)
++        }
++        return layers
+     }
+ 
+     var headerView: ChatListNavigationBar.View? {
+@@ -189,6 +216,7 @@
+         )
+         if let headerView = self.view.view as? ChatListNavigationBar.View {
+             transition.setFrame(view: headerView, frame: CGRect(origin: CGPoint(), size: headerSize))
++            self.nagramiXBindSnow(to: headerView)
+             if self.bake == nil {
+                 self.bake = MotionBake(
+                     roots: { [weak headerView] in headerView.flatMap { [$0.layer] } ?? [] },
+@@ -208,10 +236,7 @@
+                     excludedSubtrees: { [weak self] in
+                         // Without the stories expansion the title row's component is the same at every offset, so
+                         // nothing inside it moves: only its own frame is recorded.
+-                        guard let self, !self.currentAllowsAvatarsExpansion, let headerContentView = self.headerView?.headerContent.view else {
+-                            return []
+-                        }
+-                        return [headerContentView.layer]
++                        return self?.nagramiXBakeExclusions() ?? []
+                     },
+                     pass: { [weak self] offset, mode in
+                         return self?.bakePass(offset: offset, mode: mode) ?? false
+--- a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenComponent.swift
++++ b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenComponent.swift
+@@ -518,6 +518,7 @@
+                 }
+                 self.headerHost = headerHost
+             }
++            headerHost.setSnowVisible(self.isShown)
+             headerHost.storySubscriptions = component.shared.storySubscriptions
+             headerHost.activeSearch = self.activeSearch
+             headerHost.uploadProgress = component.shared.storyUploadProgress
+@@ -1609,6 +1610,7 @@
+                 return
+             }
+             self.isShown = isShown
++            self.headerHost?.setSnowVisible(isShown)
+             self.page?.setIsShown(isShown)
+             self.inlinePage?.setIsShown(isShown)
+             if isShown && !self.hasAppeared {
+--- a/submodules/NagramiXTranscription/Sources/Preferences.swift
++++ b/submodules/NagramiXTranscription/Sources/Preferences.swift
+@@ -262,7 +262,7 @@
+     }
+     private func loadAppleLocales() {
+         #if compiler(>=6.2)
+-        if #available(iOS 26.0, *) {
++        if #available(iOS 26.0, *), SpeechTranscriber.isAvailable {
+             self.appleHasManagedDownloads = true
+             NagramiXTranscriptionAnalyzer.locales { [weak self] available, installed in
+                 DispatchQueue.main.async { [weak self] in self?.appleSupported = available; self?.appleInstalled = Set(installed.map { $0.identifier }); self?.refresh() }
+@@ -270,6 +270,7 @@
+             return
+         }
+         #endif
++        self.appleHasManagedDownloads = false
+         self.appleSupported = SFSpeechRecognizer.supportedLocales().filter { SFSpeechRecognizer(locale: $0)?.supportsOnDeviceRecognition == true }
+         self.appleInstalled = Set(self.appleSupported.map { $0.identifier })
+         self.refresh()
+@@ -281,7 +282,7 @@
+         case .settings:
+             var local: [Row] = []; for provider in [NagramiXTranscriptionProvider.apple, .whisper, .vosk] {
+                 local.append(Row(title: provider.title, subtitle: nil, action: .provider(provider)))
+-                if value.provider == provider && provider != .apple { local.append(Row(title: self.presentationData.strings.nagramiXUILocalized("Настройки ") + provider.title, subtitle: nil, action: .open(provider == .apple ? .apple : (provider == .vosk ? .vosk : .whisper), self.presentationData.strings.nagramiXUILocalized("Настройки ") + provider.title))) }
++                if value.provider == provider { local.append(Row(title: self.presentationData.strings.nagramiXUILocalized("Настройки ") + provider.title, subtitle: nil, action: .open(provider == .apple ? .apple : (provider == .vosk ? .vosk : .whisper), self.presentationData.strings.nagramiXUILocalized("Настройки ") + provider.title))) }
+             }
+             var cloud: [Row] = []; let providers: [NagramiXTranscriptionProvider] = [.gemini, .chatgpt, .grok, .cloudflare]
+             for provider in providers {
+@@ -516,13 +517,23 @@
+         }
+     }
+     private func selectApple(_ code: String) {
++        let configuration = NagramiXTranscriptionSettings.configuration(accountId: self.context.account.id.int64)
++        guard configuration.enabled, configuration.provider == .apple else { return }
+         if self.appleHas(code) { NagramiXTranscriptionSettings.update { $0.language = code.replacingOccurrences(of:"_",with:"-") }; self.navigationController?.popViewController(animated:true); return }
+         #if compiler(>=6.2)
+-        if #available(iOS 26.0, *) {
++        if #available(iOS 26.0, *), SpeechTranscriber.isAvailable {
+             guard self.appleLoading == nil else { return }; self.appleLoading = code; self.refresh()
+             NagramiXTranscriptionAnalyzer.install(language:code) { [weak self] result in DispatchQueue.main.async { [weak self] in
+                 guard let self else { return }; self.appleLoading = nil
+-                switch result { case .success: NagramiXTranscriptionSettings.update { $0.language = code.replacingOccurrences(of:"_",with:"-") }; NotificationCenter.default.post(name: NagramiXTranscriptionSettings.changed, object: nil); self.navigationController?.popViewController(animated:true)
++                switch result { case .success:
++                    let current = NagramiXTranscriptionSettings.configuration(accountId: self.context.account.id.int64)
++                    guard current.enabled, current.provider == .apple, current.revision == configuration.revision else {
++                        self.loadAppleLocales()
++                        return
++                    }
++                    NagramiXTranscriptionSettings.update { $0.language = code.replacingOccurrences(of:"_",with:"-") }
++                    NotificationCenter.default.post(name: NagramiXTranscriptionSettings.changed, object: nil)
++                    self.navigationController?.popViewController(animated:true)
+                 case let .failure(error): self.alert(error.text); self.refresh() }
+             } }; return
+         }

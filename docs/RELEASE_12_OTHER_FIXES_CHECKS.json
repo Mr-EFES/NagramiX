@@ -1,0 +1,375 @@
+{
+  "version": "1.2",
+  "telegram_version": "13.5",
+  "checked_at_utc": "2026-12-06T17:39:47.644841+00:00",
+  "previous_root_source": "0a6aa51736c673d9a29d532dd23f61ce24c59dc6",
+  "status": "source_and_host_checked/compile_pending/device_pending",
+  "owner_request": "Fix both Other audit findings on pinned Telegram13.5, push checked changes to main, no SDK/IPA build",
+  "stage": "ios/upstream_13_5/other-runtime-fixes.json",
+  "native_tree": "3b3d6662a6d843f0163d31dca4546cf72821ffba",
+  "previous_native_tree": "31d3f052256303f92094b9f92ad98033c0c00ac8",
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "native_paths": [
+    "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2HeaderHost.swift",
+    "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenComponent.swift",
+    "submodules/NagramiXTranscription/Sources/Preferences.swift"
+  ],
+  "patch_sha256": "294e78f20ede8ce2589c859466f281f8f6825d9daf548a6f89c92e7d7930f092",
+  "resolved": [
+    "OTHER-01 (Other audit): V2 header snowfall",
+    "SCOPE-01 (Other audit): reachable Apple transcription language/assets settings"
+  ],
+  "implementation": {
+    "snow": "Reuse one header NagramiXSnowView; bind above edge-effect view in its real parent in 13.5. Pass existing isShown on creation/layout and lifecycle changes. Preserve native header controls and title exclusion; exclude live snow layer from MotionBake. Stop/detach on host deinit. Existing master/density/inChats/holiday/system/lifetime policy unchanged.",
+    "apple": "Expose Settings Apple only under selected Apple provider. Keep existing locale loader, on-device language inventory/download actions and normalization. Fall back to the legacy on-device locale inventory when SpeechTranscriber is unavailable on iOS26; reset managed-download status and avoid unsupported assets API. Prevent activation/download when master/provider no longer allows it; compare account configuration revision on install completion and refresh inventory without overwriting newer choice.",
+    "preserved": "Existing source defaults/keys/stable IDs/71×784 catalogs, other ASR providers/keys/models, 1.1 patches, all post267 fixes and official13.5 pin preserved."
+  },
+  "checks": {
+    "runtime": {
+      "native_tree": "3b3d6662a6d843f0163d31dca4546cf72821ffba",
+      "runs": [
+        {
+          "name": "V2HeaderSnow",
+          "mode": "debug",
+          "exit_code": 0,
+          "output": "Holiday snowfall production checks: 6933\nV2 snowfall checks: 22"
+        },
+        {
+          "name": "V2HeaderSnow",
+          "mode": "optimized",
+          "exit_code": 0,
+          "output": "Holiday snowfall production checks: 6933\nV2 snowfall checks: 22"
+        },
+        {
+          "name": "AppleLanguages",
+          "mode": "debug",
+          "exit_code": 0,
+          "output": "Apple language UI checks: 31"
+        },
+        {
+          "name": "AppleLanguages",
+          "mode": "optimized",
+          "exit_code": 0,
+          "output": "Apple language UI checks: 31"
+        },
+        {
+          "name": "LostV2Bind",
+          "mode": "debug",
+          "exit_code": 91,
+          "output": "Holiday snowfall production checks: 6933\nFAIL V2 header binds the actual emitter"
+        },
+        {
+          "name": "LostV2Bind",
+          "mode": "optimized",
+          "exit_code": 91,
+          "output": "Holiday snowfall production checks: 6933\nFAIL V2 header binds the actual emitter"
+        },
+        {
+          "name": "LostV2Visibility",
+          "mode": "debug",
+          "exit_code": 91,
+          "output": "Holiday snowfall production checks: 6933\nFAIL hidden V2 screen stops and clears particles"
+        },
+        {
+          "name": "LostV2Visibility",
+          "mode": "optimized",
+          "exit_code": 91,
+          "output": "Holiday snowfall production checks: 6933\nFAIL hidden V2 screen stops and clears particles"
+        },
+        {
+          "name": "LostBakeExclusion",
+          "mode": "debug",
+          "exit_code": 91,
+          "output": "Holiday snowfall production checks: 6933\nFAIL MotionBake never records live emitter"
+        },
+        {
+          "name": "LostBakeExclusion",
+          "mode": "optimized",
+          "exit_code": 91,
+          "output": "Holiday snowfall production checks: 6933\nFAIL MotionBake never records live emitter"
+        },
+        {
+          "name": "HiddenApplePage",
+          "mode": "debug",
+          "exit_code": 91,
+          "output": "FAIL selected Apple has its settings route"
+        },
+        {
+          "name": "HiddenApplePage",
+          "mode": "optimized",
+          "exit_code": 91,
+          "output": "FAIL selected Apple has its settings route"
+        },
+        {
+          "name": "StaleAppleInstall",
+          "mode": "debug",
+          "exit_code": 91,
+          "output": "FAIL late installation cannot overwrite newer language"
+        },
+        {
+          "name": "StaleAppleInstall",
+          "mode": "optimized",
+          "exit_code": 91,
+          "output": "FAIL late installation cannot overwrite newer language"
+        },
+        {
+          "name": "AppleOffInstall",
+          "mode": "debug",
+          "exit_code": 91,
+          "output": "FAIL master OFF cannot start installation"
+        },
+        {
+          "name": "AppleOffInstall",
+          "mode": "optimized",
+          "exit_code": 91,
+          "output": "FAIL master OFF cannot start installation"
+        }
+      ],
+      "sdk": "compile_pending",
+      "device": "device_pending",
+      "scope": "OTHER-01 and Other SCOPE-01",
+      "boundary": "Real Snow settings/emitter/scheduler, actual V2 visibility/bind/exclusion bodies, actual ASR settings/UI sections/locale loader/select/install completion. UIKit hierarchy/CA, locale inventory, installation and account context are bounded adapters; no native SDK, Speech inference, device or network test."
+    },
+    "source_suites_before_narrow_availability_fix": [
+      {
+        "name": "interface",
+        "returncode": 0,
+        "seconds": 474.55
+      },
+      {
+        "name": "messages",
+        "returncode": 0,
+        "seconds": 585.37
+      },
+      {
+        "name": "sdk_compatibility",
+        "returncode": 0,
+        "seconds": 31.62
+      }
+    ],
+    "source_suites_at_native_tree": "f92a04951a52acda64f39052718426a0a408c531",
+    "final_availability_change": {
+      "source_suites_at_tree": "f92a04951a52acda64f39052718426a0a408c531",
+      "source_suites": [
+        {
+          "name": "interface",
+          "returncode": 0,
+          "seconds": 474.55
+        },
+        {
+          "name": "messages",
+          "returncode": 0,
+          "seconds": 585.37
+        },
+        {
+          "name": "sdk_compatibility",
+          "returncode": 0,
+          "seconds": 31.62
+        }
+      ],
+      "final_native_tree": "3b3d6662a6d843f0163d31dca4546cf72821ffba",
+      "late_native_paths": [
+        "submodules/NagramiXTranscription/Sources/Preferences.swift"
+      ],
+      "narrow_change": "Two existing iOS26 availability checks now also require SpeechTranscriber.isAvailable; legacy inventory resets managed-download flag. No engine or other native path changed. Targeted current runtime/guard/parse/members/reference checks must follow."
+    },
+    "current_source_boundaries": {
+      "native_tree": "3b3d6662a6d843f0163d31dca4546cf72821ffba",
+      "late_availability_diff_exact": true,
+      "reference": {
+        "controlled_paths": 1005,
+        "generated_icons": 106,
+        "reviewed_features": 80,
+        "exact_custom_function_bodies": 1272,
+        "reviewed_function_changes": 52,
+        "inherited_11_patches_preserved": true,
+        "active_v2_bot_delete_without_block": true
+      },
+      "original_message_input_paths": 43,
+      "features_guard_passed": true,
+      "all_three_modified_swift_files_parsed": true,
+      "existing_71_catalogs_unchanged": true
+    },
+    "guard": {
+      "native_tree": "3b3d6662a6d843f0163d31dca4546cf72821ffba",
+      "repeat_apply_passes": 2,
+      "refusals_before_source_writes": [
+        {
+          "kind": "input",
+          "error": "Other runtime input changed: submodules/NagramiXTranscription/Sources/Preferences.swift"
+        },
+        {
+          "kind": "output",
+          "error": "Other runtime output changed: submodules/NagramiXTranscription/Sources/Preferences.swift"
+        },
+        {
+          "kind": "patch",
+          "error": "Invalid Other runtime checkpoint"
+        }
+      ],
+      "source_unchanged": true
+    },
+    "custom_members": {
+      "swift_files": 8552,
+      "string_accesses": 1027,
+      "distinct_string_members": 232,
+      "actual_string_declarations": 251,
+      "custom_declarations": 1328,
+      "full_custom_name_audit": true,
+      "literal_parser_contract": {
+        "accepted_literals_and_comments": 8,
+        "missing_real_members_rejected": 7,
+        "unterminated_literal_rejected": true,
+        "interpolations_preserved": true
+      }
+    },
+    "native_strings": {
+      "swift_files": 8552,
+      "native_generated_members": 12584,
+      "native_string_uses": 20230,
+      "distinct_native_members": 10743,
+      "proven_other_typed_owner_reads": 8,
+      "sdk200_mutation_rejected": true,
+      "apple_actual_generated_header": {
+        "status": "not_run",
+        "reason": "Real Objective-C/Apple SDK import requires macOS and swiftc"
+      },
+      "boundary": "Actual native GenerateStrings.py, build rule and final English catalog; generated member existence through strings/namedStrings receivers. Other typed owners need source declaration evidence. Full Swift call arity/type checking and app runtime still require SDK/device."
+    },
+    "apple_visible_localization": {
+      "visible_existing_phrases": 13,
+      "languages": 71,
+      "keys": {
+        "Настройки ": "NagramiX.UI.a369dbaaf63bcd15",
+        "Автоопределение": "NagramiX.UI.0e40b97fcc7254f8",
+        "Не поддерживается Apple": "NagramiX.UI.2335eecd45639bf9",
+        "ЯЗЫК РЕЧИ": "NagramiX.UI.6f40bce0129e91c2",
+        "ЯЗЫКИ APPLE": "NagramiX.UI.b5f33d1788b88170",
+        "Языки Apple": "NagramiX.UI.004a2eafafab4361",
+        "Выбрать и загрузить язык": "NagramiX.UI.30d6ac1bc3431bc1",
+        "ДОСТУПНЫЕ ЯЗЫКИ": "NagramiX.UI.e3a7b1b2426ea3c6",
+        "Загружен": "NagramiX.UI.5c3a71018bd7d086",
+        "Доступен на устройстве": "NagramiX.UI.3c551c0c3b0b60a9",
+        "Загрузка…": "NagramiX.UI.db491ef5033fe069",
+        "Загрузить": "NagramiX.UI.9053d64435f1e2f9",
+        "Для Apple выберите язык речи из доступных на устройстве.": "NagramiX.UI.d4941b7d45257ffc"
+      },
+      "new_catalog_keys": 0,
+      "catalog_sha256": {
+        "af.lproj": "1f96f55796d7259861d03c64407e4dbf49029f3d1660b79952d9657b3b6fcdb6",
+        "am.lproj": "3eb13e67a81284426ec62013ab075b228a02d4c47495b9f503c8b3b5fb806c75",
+        "ar.lproj": "2d1932004daead99085165936ca2378fcb3ae7c6b40190874e382ac4be7e6c5f",
+        "az.lproj": "82b2e80e510874695a12e1dc13f1b70aea44b8b677047006ef3cd31fe9128032",
+        "be.lproj": "5a56261a4bc563162ec9cbb75e951135db6e89543c69e4c049769b9ad384c59d",
+        "bg.lproj": "d7b86d3e66f929a05bf1f84b865116338dfa44b191879f77ce24588ebbbdcb00",
+        "bn.lproj": "f427961e75c138df1ff0134adbaffc968f049b70d8ef80c2bba2a497d24acc39",
+        "ca.lproj": "055f06ca8582605cc803a6e15b8a7c56978834dcd33554d4df7167df1735deb7",
+        "cs.lproj": "47fcbe63f560153fcef2b9e77e17c72233cbebf2fd66cae872c08ed997fa32a3",
+        "da.lproj": "cb49e61a8fe7194054c9e23c66e7cba4390f6d2be8eefdd5c7c7829ad02ad5cc",
+        "de.lproj": "d6e0e747b769772a85a47bccf97d8ac3c845bd2a0cd2b5a177254afa20be4f80",
+        "el.lproj": "57dcc9599bf2edb5404f6971d26b193c7b20625a94489ef0db509187716c224e",
+        "en.lproj": "c18ab48dc931a05a3858db1c9edd7ffd046a34bbcedd23566bd0253ec58f1edc",
+        "eo.lproj": "c274e09c4234940a2ebc3103f682eb386d1dbad11da930a92bcd997b20011518",
+        "es.lproj": "d046d4c01532fb1a058eca512e9a0fcb5009bc1bd62e1086f3d795a4b490a222",
+        "et.lproj": "396cf02f16a244dd9dae214f8243f9c6660656200998e10919b784d3e27acbf0",
+        "eu.lproj": "3cccc994ddc0f1f1ace728441be12a73f1650e46785d48304bfbe7ea44ce40c4",
+        "fa.lproj": "9fd13101ea83fc48a9563e69bb3d797db52c1d82b54904ae15d29d9f07f7a066",
+        "fi.lproj": "7e69b705896a70cf6365f2a47caf003327fbb0c7137fc9da6a46e00546ea911e",
+        "fil.lproj": "e1f5edef7c79a5e5c99283d57c533210e344fa5d836215d37cfdd6fca08a2499",
+        "fr.lproj": "1237f9e1d66684186e8c5023bdc637dd8e2570f57f82ebb618825676c40551e9",
+        "ga.lproj": "42a8b77a74f9aeccb36dae2e41ac04047df5cefae20fce611fa1595dd8009cea",
+        "gl.lproj": "9388606366e147a8478fe3b1d940babc107ff70b5dfbf2a1ab145cfd62f2e051",
+        "gu.lproj": "dd6b9d555ac4767d6db47a8831cb16f680691ac7cbd787fb36b5a78025c39919",
+        "he.lproj": "5a403f4a1664a3874c66f1d722c5f185c28601a926ad7e6ae0d8986a749988ca",
+        "hi.lproj": "c390fce84c105229dd5e544388f0e4b0e1d8ac952d458fa6cbf78d753a30cd88",
+        "hr.lproj": "b1c88a3e98a2ee7e401e265fa7f16763cdbf8d4ec794e6cda9c666dde343d7c8",
+        "hu.lproj": "a31389e5b2c125c7430d5520e82c2ccb1f496768b9b8bce322fa369a0f94533a",
+        "hy.lproj": "313cfb457718898d2ca96c24d03329a573aa690fe8d5558e627c874fa871fb4d",
+        "id.lproj": "2b8accb594e51c116ee5d7f2c8541b0a3f964b59472817b6cdb15708f085f5e5",
+        "it.lproj": "ef1b1d115041424da29795964160abcf7827918de07980614d647dc5391755f0",
+        "ja.lproj": "0e296ad7cdab338c63875e86137994b9c75b05c018f95c978d553008a33a0aac",
+        "ka.lproj": "8967a63204dd6e80fc9a20d2c9bb6b17cb238ec252d8254797748803319acc8f",
+        "kk.lproj": "0a1a738119389511cc291dd462180d025da9346eddfd364fc04cf69168a4d1dc",
+        "km.lproj": "688bce2931afd9a17e674e3ad44370d0f948c74dd74c4318ee61102c10269216",
+        "kn.lproj": "b89997166a170ae2b7bab5eda1cb4f0480f1d8512e823e6a43f164e897ea147e",
+        "ko.lproj": "384695f7c73013e8f29a3926d90c1475762f82d6f4b4958596bed201d31acff7",
+        "lt.lproj": "c475dd19a27a97b874df97672b195869380f015ca86e3bd33f7bae9756e0ae20",
+        "lv.lproj": "f2aec665cf02dea439a0017bfeca697a94334ada0790cd7e807159e859683897",
+        "ml.lproj": "d17d672def69e63b6a2c55f5015497da8b89173117384aa09884eb5a0b55d06a",
+        "mr.lproj": "9408071d453f145653e860b1251da0061c300e20237415e47bd745311bf8772f",
+        "ms.lproj": "27f5280f513bfc535bc8afad8ec95e064d606ce62d52dcb6ffad282e52d7c324",
+        "mt.lproj": "9e2c37b999730bda7b13cf157f4d582828b50eecca23801be09fe51c1cdcdf4f",
+        "my.lproj": "d9d0e8686442c55f8203dfff95d9ec205ffe0f4bd1a28e732d475af6c328458e",
+        "nb.lproj": "a20c77f4129ae3bb9881b76ed1e74e8ff82949b40f688d3b8e32a7b76defb8b7",
+        "ne.lproj": "26c1d82e3ed25f76e8f8b301f1d88b5b475d83e8ca650f46083491e9d99575d8",
+        "nl.lproj": "96e0bdf9c9ba79b96d16fb33cd62205dc27e19726e1eb02ca20e508d4689c196",
+        "or.lproj": "141fcb2dd27157b519e761aefa6e1621be80d5d652b23984c4666bb45dffc693",
+        "pl.lproj": "54cc8bcc6c491296af40e8cd2b116fa18fddbfa42300fb433cc5bafc849ff66c",
+        "pt-br.lproj": "2394562be1cc47943e9100c8049cf8b68f1121434a950aff1ef51241de366894",
+        "pt-pt.lproj": "ae467d7dc9b299f0ad9e213e2910950041b1278c1082b9bd12f1d65ba7484bc0",
+        "ro.lproj": "c3cc86f795611d8f505e2532b353204ceaf8f97310790d1d5229cd7475ed4dc7",
+        "ru.lproj": "97ba06de07251481146a0d5fdb44be5b0ece98ed8347187a8ae2b18e4ba704c4",
+        "sk.lproj": "c38f55e85def9a6c0d91e3cd0de92be59b46e7742ae7bcf8f27b083c69e8dc85",
+        "sl.lproj": "c0012104673fc1c52230e8d8aeed83461f7c976ce15d8a7eeefd04969f2c46ff",
+        "sq.lproj": "a757ff5dab1327b72d28930cede0991d3095f85daf8a547bea71e29132aeeeb1",
+        "sr.lproj": "371be54a28fe999025d26a9f935f4685827568e3bef99ce49623062e0909fbc6",
+        "sv.lproj": "9def41208f6e5c1740d420bd4864b77281f409b667624af185eb3e675ae66abf",
+        "sw.lproj": "bcce6d4f175f847e70b0954e6ad8ace11cf98389f60da14e004e5692e8f3e8b6",
+        "ta.lproj": "ba9cd3d6d89c5ace68b1bd684fb060df4e910edfa84f1bd7150c9fad5e1988bb",
+        "te.lproj": "19bd49769ee06cd2e9bf4603f824e623b357dc7e7cd240d7024eecd3e661c5ae",
+        "tg.lproj": "a2b10550193b31fa36044e9052286f0b7ea6d2ebd538714fa1b63c029e0f0b4b",
+        "th.lproj": "571f921799596cdb3b8cedc9244f175e67d41cb6a047f3eba0637234b1d39318",
+        "tk.lproj": "24b25be042af61e3c43dd1bd786c48c03f3231586d11ae2de0fe11cd4db8a0ea",
+        "tr.lproj": "ee1ec14fd0088b9520c31f4fe83f91d67a9b092b63dbbb4372e7e6cd893d783b",
+        "uk.lproj": "bcd991fc72ab02fe673d1d9bf72d7e53b6dc1fe668ed23ed206c194fd8cc0358",
+        "ur.lproj": "f186f5ddd8e0df01479cc5425b524eabc9c51d7ad06adfbfe58024dd257d8282",
+        "uz.lproj": "2d4a6b9178912dbe49d32f71c3e1cf4a6d5ca67d24d64c2209741c0dfdc8b2ff",
+        "vi.lproj": "3eb1f4aaa0e23ac877cef7e6d9a1ac10836d6f2e11ddcd52826200d6289274e5",
+        "zh-hans.lproj": "6049fbc4e049a7ac5fbaad56f3ee387ac1f231d1da9e3077f49964e1bdb5f36e",
+        "zh-hant.lproj": "8f40bc19b11eea40a0f5fa7eef4b0552ecb9fd958ae982410a32c3665d50e462"
+      }
+    },
+    "tooling": "111 passed",
+    "cold": {
+      "version": "1.2",
+      "workflow_scripts": 365,
+      "python_syntax_files": 1033,
+      "late_stages": 170,
+      "sdk_plans": 176,
+      "submodules": 14,
+      "manual_only": true,
+      "existing_unsigned_signing_contract": "preserved",
+      "native_environment": "not_run"
+    },
+    "swift_parse": "3 modified native files passed",
+    "logs_sha256": {
+      "runtime-final.log": "137062221ac218feb367172f9f8af850dcceb80a7f0950f71c74b465b988719e",
+      "guard-final.log": "967295ce4c0dd6cfef8f59858b2d50f08b4d67abfa77ca954058e5321d25d0ab",
+      "interface-checks.log": "8c2789ecb4a427b46ce070b822accd457e1626a885261c44487c7da2c343b5f0",
+      "messages-checks.log": "049ae9db217f0232ed38d55dde3addda7f6a765f4c0e90e632e814e28b7435f5",
+      "sdk_compatibility-checks.log": "9a46df4e1a68d0fbd212fad7b74a75d5c62530635e4281721009f66fde171d3c",
+      "members-final.log": "a085d6cafd0a933201ab4d4d23d2e1fbdb0f2cf040a5a1af53afcd1d130f3b3a",
+      "strings.log": "49cc173cb42f0b9c54843771c5b73713cea1bfd95c283d9108259167bf3eeb7a",
+      "tooling.log": "e29af4ec6a8ad520ec132fb24403376df87866a57fc5b3c3d81116cccffdce60",
+      "cold.log": "06b11a86b2b37b90eafcc314e429f47cea3f260fe19309faabc81d239f3d08d5",
+      "parse-final.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  },
+  "included_in_package_267": false,
+  "baseline_package_source": "81951d29b54fa821a3aa00ce378380413d5d4219",
+  "sdk": "compile_pending",
+  "device": "device_pending",
+  "new_build_dispatched": false,
+  "new_build_requires_separate_owner_command": true,
+  "public_release": "not_authorized",
+  "registry": {
+    "compile_passed": 66,
+    "compile_pending": 15,
+    "device_pending": 81
+  },
+  "pending_device_checks": [
+    "Toggle snowfall on actual V2 header; density, scrolling/folder/story changes, rotation/tab transitions, background, low power and Reduce Motion; no touch/VoiceOver interception.",
+    "Select Apple, open its settings/languages, choose installed locale or explicitly install one; test failure/retry and changing settings during an install.",
+    "Actual OS Speech inventory/assets, recognition quality, native UIKit/CA and full SDK are pending the next separately authorized build."
+  ]
+}

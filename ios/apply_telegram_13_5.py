@@ -257,6 +257,19 @@ def apply(source):
             or session_plan['inputs'].keys() != session_plan['outputs'].keys()):
         raise ValueError('Invalid iOS session platform checkpoint')
 
+    other_plan = json.loads((PORT / 'other-runtime-fixes.json').read_text())
+    other_patch = PORT / 'other-runtime-fixes.patch'
+    other_paths = {
+        'submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2HeaderHost.swift',
+        'submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenComponent.swift',
+        'submodules/NagramiXTranscription/Sources/Preferences.swift',
+    }
+    if (hashlib.sha256(other_patch.read_bytes()).hexdigest() != other_plan['patch_sha256']
+            or other_plan['upstream_pin'] != plan['target_pin']
+            or set(other_plan['inputs']) != other_paths
+            or other_plan['inputs'].keys() != other_plan['outputs'].keys()):
+        raise ValueError('Invalid Other runtime checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -426,6 +439,13 @@ def apply(source):
         for name, expected in session_plan['outputs'].items():
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
                 raise ValueError(f'iOS session platform output changed: {name}')
+        for name, expected in other_plan['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Other runtime input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(other_patch), env=env)
+        for name, expected in other_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Other runtime output changed: {name}')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to
