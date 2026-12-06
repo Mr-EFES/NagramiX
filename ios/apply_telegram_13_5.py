@@ -198,6 +198,20 @@ def apply(source):
             or set(voice_labels['NagramiX.Archive.SaveFile']) != language_codes):
         raise ValueError('Invalid voice Files export checkpoint')
 
+    proxy_plan = json.loads((PORT / 'proxy-button-v2.json').read_text())
+    proxy_patch = PORT / 'proxy-button-v2.patch'
+    proxy_paths = {
+        'submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2HeaderModel.swift',
+        'submodules/ChatListUI/Sources/ChatListController.swift',
+    }
+    if (hashlib.sha256(proxy_patch.read_bytes()).hexdigest() != proxy_plan['patch_sha256']
+            or proxy_plan['upstream_pin'] != plan['target_pin']
+            or proxy_plan['reference_source'] != '325957002f33f94213a0117b0462b09fe50d081f'
+            or proxy_plan['reference_build'] != 244
+            or set(proxy_plan['inputs']) != proxy_paths
+            or proxy_plan['inputs'].keys() != proxy_plan['outputs'].keys()):
+        raise ValueError('Invalid V2 proxy button checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -332,6 +346,13 @@ def apply(source):
         for name, expected in voice_plan['outputs'].items():
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
                 raise ValueError(f'Voice Files export output changed: {name}')
+        for name, expected in proxy_plan['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'V2 proxy button input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(proxy_patch), env=env)
+        for name, expected in proxy_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'V2 proxy button output changed: {name}')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to

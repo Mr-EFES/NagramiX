@@ -57,6 +57,8 @@ def reference_coverage(source):
     before_startup.update(before_voice_sources(source))
     from deleted_media_interactions import previous_sources as before_deleted_sources
     before_startup.update(before_deleted_sources(source))
+    from proxy_button_v2 import previous_sources as before_proxy_sources
+    before_startup.update(before_proxy_sources(source))
     # #244 predates ChatListV2: the old path ledger alone cannot prove that the
     # new 13.5 entry point still exposes its separate delete-without-block action.
     from validate_telegram_13_5_bot_delete import source_contract as bot_delete_contract

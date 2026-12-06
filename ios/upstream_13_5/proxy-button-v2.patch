@@ -1,0 +1,85 @@
+diff --git a/submodules/ChatListUI/Sources/ChatListController.swift b/submodules/ChatListUI/Sources/ChatListController.swift
+index 2809dbb5bb0c4275c2565cb02c1377bddc321b69..5d323297ba0d91ff3807f0dcade24a1acacd64e3 100644
+--- a/submodules/ChatListUI/Sources/ChatListController.swift
++++ b/submodules/ChatListUI/Sources/ChatListController.swift
+@@ -7870,7 +7870,7 @@ private final class ChatListLocationContext {
+             var checkProxy = false
+             switch networkState {
+             case .waitingForNetwork:
+-                titleContent = NetworkStatusTitle(text: presentationData.strings.State_WaitingForNetwork, activity: true, hasProxy: false, connectsViaProxy: connectsViaProxy, isPasscodeSet: isRoot && isPasscodeSet, isManuallyLocked: isRoot && isManuallyLocked, peerStatus: peerStatus)
++                titleContent = NetworkStatusTitle(text: presentationData.strings.State_WaitingForNetwork, activity: true, hasProxy: isRoot && hasProxy, connectsViaProxy: connectsViaProxy, isPasscodeSet: isRoot && isPasscodeSet, isManuallyLocked: isRoot && isManuallyLocked, peerStatus: peerStatus)
+             case let .connecting(proxy):
+                 let text = presentationData.strings.State_Connecting
+                 if let proxy = proxy, proxy.hasConnectionIssues {
+@@ -7923,7 +7923,7 @@ private final class ChatListLocationContext {
+                 self.updateNetworkStatusAnnouncement(status: titleContent.activity ? titleContent.text : nil)
+             }
+             
+-            if case .chatList(.root) = self.location, checkProxy {
++            if case .chatList(.root) = self.location, hasProxy, checkProxy {
+                 if self.proxyUnavailableTooltipController == nil, !self.didShowProxyUnavailableTooltipController, let parentController = self.parentController, parentController.isNodeLoaded, parentController.displayNode.view.window != nil, parentController.navigationController?.topViewController == nil {
+                     self.didShowProxyUnavailableTooltipController = true
+                     let tooltipController = TooltipController(content: .text(presentationData.strings.Proxy_TooltipUnavailable), baseFontSize: presentationData.listsFontSize.baseDisplaySize, timeout: 60.0, dismissByTapOutside: true)
+diff --git a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2HeaderModel.swift b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2HeaderModel.swift
+index 939dbdb96b50cd507daa34a2aff569a0b64bd684..14e8084a03e5f266852ce683358f4f68714a7a4e 100644
+--- a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2HeaderModel.swift
++++ b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2HeaderModel.swift
+@@ -15,6 +15,7 @@ import TooltipUI
+ import ChatListUI
+ import ChatTitleView
+ import AvatarNode
++import NagramiXCore
+ 
+ /// The header's per-location state (design section 4: `ChatListLocationContext` rewritten for v2, from the same
+ /// signals): the title with the network status, proxy, lock and emoji status; the buttons (Edit/Done, Compose, the story
+@@ -77,18 +78,25 @@ final class ChatListV2HeaderModel {
+         self.location = location
+         self.screen = screen
+ 
+-        let hasProxy = context.sharedContext.accountManager.sharedData(keys: [SharedDataKeys.proxySettings])
+-        |> map { sharedData -> (Bool, Bool) in
+-            if let settings = sharedData.entries[SharedDataKeys.proxySettings]?.get(ProxySettings.self) {
+-                return (!settings.servers.isEmpty, settings.enabled)
+-            } else {
+-                return (false, false)
++        let showProxyButton = Signal<Bool, NoError> { subscriber in
++            subscriber.putNext(NagramiXTabSettings.current.showProxyButton)
++            let observer = NotificationCenter.default.addObserver(forName: NagramiXTabSettings.changedNotification, object: nil, queue: nil, using: { _ in
++                subscriber.putNext(NagramiXTabSettings.current.showProxyButton)
++            })
++            return ActionDisposable {
++                NotificationCenter.default.removeObserver(observer)
+             }
+         }
++        |> distinctUntilChanged
++        let hasProxy = combineLatest(context.sharedContext.accountManager.sharedData(keys: [SharedDataKeys.proxySettings]), showProxyButton)
++        |> map { sharedData, showProxyButton -> (Bool, Bool) in
++            let settings = sharedData.entries[SharedDataKeys.proxySettings]?.get(ProxySettings.self) ?? .defaultSettings
++            return (showProxyButton, settings.enabled)
++        }
+         |> distinctUntilChanged(isEqual: { lhs, rhs in
+             return lhs == rhs
+         })
+-
++        
+         let passcode = context.sharedContext.accountManager.accessChallengeData()
+         |> map { view -> (Bool, Bool) in
+             let data = view.data
+@@ -781,7 +789,7 @@ final class ChatListV2HeaderModel {
+             var checkProxy = false
+             switch networkState {
+             case .waitingForNetwork:
+-                titleContent = NetworkStatusTitle(text: presentationData.strings.State_WaitingForNetwork, activity: true, hasProxy: false, connectsViaProxy: connectsViaProxy, isPasscodeSet: isRoot && isPasscodeSet, isManuallyLocked: isRoot && isManuallyLocked, peerStatus: peerStatus)
++                titleContent = NetworkStatusTitle(text: presentationData.strings.State_WaitingForNetwork, activity: true, hasProxy: isRoot && hasProxy, connectsViaProxy: connectsViaProxy, isPasscodeSet: isRoot && isPasscodeSet, isManuallyLocked: isRoot && isManuallyLocked, peerStatus: peerStatus)
+             case let .connecting(proxy):
+                 let text = presentationData.strings.State_Connecting
+                 if let proxy = proxy, proxy.hasConnectionIssues {
+@@ -834,7 +842,7 @@ final class ChatListV2HeaderModel {
+                 self.updateNetworkStatusAnnouncement(status: titleContent.activity ? titleContent.text : nil)
+             }
+             
+-            if case .chatList(.root) = self.location, checkProxy {
++            if case .chatList(.root) = self.location, hasProxy, checkProxy {
+                 if self.proxyUnavailableTooltipController == nil, !self.didShowProxyUnavailableTooltipController, let screen = self.screen, screen.isNodeLoaded, screen.displayNode.view.window != nil, screen.navigationController?.topViewController == nil {
+                     self.didShowProxyUnavailableTooltipController = true
+                     let tooltipController = TooltipController(content: .text(presentationData.strings.Proxy_TooltipUnavailable), baseFontSize: presentationData.listsFontSize.baseDisplaySize, timeout: 60.0, dismissByTapOutside: true)

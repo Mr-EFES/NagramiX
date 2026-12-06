@@ -1,0 +1,18 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "previous_native_tree": "f38f19e4b5556f9004309c4f1fca6e7fe49dc688",
+  "native_tree": "9faaa21060e4e0e4afb4185215d8cb65c5114078",
+  "reference_source": "325957002f33f94213a0117b0462b09fe50d081f",
+  "reference_build": 244,
+  "reference_signal_sha256": "bf1ccb9d5e36d6867ca0e416df082775e9329dca431bb82d7308b300cdfde95a",
+  "inputs": {
+    "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2HeaderModel.swift": "62199fb6164336ab45e87fe3075009cf31081603f4ef9c785f6afaa5a6fe8e4e",
+    "submodules/ChatListUI/Sources/ChatListController.swift": "93836388f1dc8b3fa8335567b9a43130812782bad1ff76c5813c38e35c06b5b7"
+  },
+  "outputs": {
+    "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2HeaderModel.swift": "444c8c23a0b5aed584f9c660dee54e36a7d8a36cfbf5be66cffa1149e673f9dd",
+    "submodules/ChatListUI/Sources/ChatListController.swift": "8b1c3d5d75bf3d9f5ddf70457e7d020b32d28d129878b575778fbac694cd09ef"
+  },
+  "patch_sha256": "23418fa8822eb2f558cd11893f28094990b6c612007072581ab4f6894e576f3f",
+  "scope": "Bind V2 proxy icon to persisted showProxyButton (fresh ON/stored OFF) using exact #244 signal; preserve real enabled status and native navigation/accessibility, include waiting-for-network in normal root header, hide shield tooltip when control hidden; same offline visibility in legacy."
+}

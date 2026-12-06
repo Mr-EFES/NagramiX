@@ -1,0 +1,220 @@
+{
+  "version": "1.2",
+  "baseline_package": 267,
+  "baseline_package_source": "81951d29b54fa821a3aa00ce378380413d5d4219",
+  "previous_root_source": "45d80b3b5b63e7a8fec7355bdf80b83d3531612d",
+  "status": "source_and_host_checked/compile_pending/device_pending",
+  "checked_at_utc": "2026-12-06T13:11:47.002267+00:00",
+  "scope": "Proxy icon visibility in normal root chat-list header follows showProxyButton only, including waiting for network; actual use determines native status. Fresh ON, stored OFF, warm switching and native settings navigation preserved.",
+  "finding": "V2 hasProxy read configured server count and did not subscribe to the NagramiX checkbox; old legacy code already had the #244 signal.",
+  "stage": "ios/upstream_13_5/proxy-button-v2.json",
+  "native_tree": "9faaa21060e4e0e4afb4185215d8cb65c5114078",
+  "previous_native_tree": "f38f19e4b5556f9004309c4f1fca6e7fe49dc688",
+  "native_paths": [
+    "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2HeaderModel.swift",
+    "submodules/ChatListUI/Sources/ChatListController.swift"
+  ],
+  "patch_sha256": "23418fa8822eb2f558cd11893f28094990b6c612007072581ab4f6894e576f3f",
+  "reference_244": {
+    "source": "325957002f33f94213a0117b0462b09fe50d081f",
+    "build": 244,
+    "signal_sha256": "bf1ccb9d5e36d6867ca0e416df082775e9329dca431bb82d7308b300cdfde95a",
+    "V2_signal_matches_reference_and_legacy_exactly": true
+  },
+  "behavior": {
+    "ON": "Icon present with no record/no servers/disabled or enabled proxy across waiting/connecting/updating/online in normal root header.",
+    "OFF": "No header or duplicate inline icon, even when proxy enabled; hidden shield tooltip is dismissed.",
+    "persisted_choice": "Existing nagramix.interface.showProxyButton, fresh missing key -> true, stored false retained, stable ID4.",
+    "live_changes": "Production NotificationCenter signal feeds V2 main-queue combineLatest; model redraws active header.",
+    "network": "No proxy transport/shared settings writes added; checkbox only changes display.",
+    "preserved": "Editing/reordering/archive/forum/hideNetworkActivityStatus, native status/navigation/VoiceOver, ready/layout/network announcements and remaining buttons.",
+    "legacy_delta": "Waiting-for-network visibility and hidden-button tooltip gate only; original #244 signal retained."
+  },
+  "new_visible_keys": 0,
+  "catalogs": "71 x 784 unchanged",
+  "affected_registry_ids": [
+    "tabs",
+    "offline_startup"
+  ],
+  "checks": {
+    "runtime": {
+      "native_tree": "9faaa21060e4e0e4afb4185215d8cb65c5114078",
+      "runs": [
+        {
+          "name": "ProxyButtonV2",
+          "mode": "debug",
+          "exit_code": 0,
+          "output": "proxy V2 signal/render checks: 389"
+        },
+        {
+          "mode": "debug",
+          "cold_processes": "fresh ON/write OFF/read OFF/write ON/read ON passed"
+        },
+        {
+          "name": "ProxyButtonV2",
+          "mode": "optimized",
+          "exit_code": 0,
+          "output": "proxy V2 signal/render checks: 389"
+        },
+        {
+          "mode": "optimized",
+          "cold_processes": "fresh ON/write OFF/read OFF/write ON/read ON passed"
+        }
+      ],
+      "semantic_negatives": [
+        {
+          "name": "ConfiguredServers",
+          "mode": "debug",
+          "exit_code": 91,
+          "output": "FAIL proxy button: fresh no proxy configuration still shows button"
+        },
+        {
+          "name": "ConfiguredServers",
+          "mode": "optimized",
+          "exit_code": 91,
+          "output": "FAIL proxy button: fresh no proxy configuration still shows button"
+        },
+        {
+          "name": "LostSettingNotification",
+          "mode": "debug",
+          "exit_code": 91,
+          "output": "FAIL proxy button: checkbox and actual proxy status stay independent"
+        },
+        {
+          "name": "LostSettingNotification",
+          "mode": "optimized",
+          "exit_code": 91,
+          "output": "FAIL proxy button: checkbox and actual proxy status stay independent"
+        },
+        {
+          "name": "HiddenWaitingIcon",
+          "mode": "debug",
+          "exit_code": 91,
+          "output": "FAIL proxy button: checkbox controls icon in every network state"
+        },
+        {
+          "name": "HiddenWaitingIcon",
+          "mode": "optimized",
+          "exit_code": 91,
+          "output": "FAIL proxy button: checkbox controls icon in every network state"
+        }
+      ],
+      "reference_signal_sha256": "bf1ccb9d5e36d6867ca0e416df082775e9329dca431bb82d7308b300cdfde95a",
+      "reference_signal_exact_244": true,
+      "fresh_default": "ON without key",
+      "persisted_OFF": "preserved",
+      "stable_id": 4,
+      "all_proxy_and_network_states": "visible only by setting in normal root header, real native status/navigation/VoiceOver retained",
+      "settings_notifications": "real NotificationCenter + production SwiftSignalKit; warm toggles and disposal checked",
+      "new_visible_keys": 0,
+      "sdk": "compile_pending",
+      "device": "device_pending",
+      "boundary": "Actual #244 signal/mapper, production SwiftSignalKit and complete persisted settings, actual V2 normal proxy rendering/action body. UIKit/AccountManager DTOs/peer/network status are bounded adapters; full SDK and iPhone pending."
+    },
+    "source_suites": [
+      {
+        "name": "interface",
+        "returncode": 0,
+        "seconds": 283.07
+      }
+    ],
+    "foundation": [
+      {
+        "name": "members",
+        "returncode": 0,
+        "seconds": 15.67
+      },
+      {
+        "name": "native-strings",
+        "returncode": 0,
+        "seconds": 11.04
+      },
+      {
+        "name": "tooling",
+        "returncode": 0,
+        "seconds": 57.24
+      },
+      {
+        "name": "cold",
+        "returncode": 0,
+        "seconds": 5.01
+      }
+    ],
+    "tooling_tests": 111,
+    "header_route": {
+      "active_factory": "V2 when process flag enabled; legacy fallback also fixed",
+      "header_binding": "screen -> shared model -> component header host -> rightButtons",
+      "warm_redraw": "setting signal -> updateChatList -> headerContentUpdated -> root view update",
+      "source_sha256": {
+        "submodules/TelegramUI/Sources/SharedAccountContext.swift": "2c8bec69dc63ffb282da9d6377820f2e90700f4424259bb47ed47786abbda90f",
+        "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2Screen.swift": "fd30aa04ee12fb3330973dd7e0abfb692f8959d612364af632eafd0b8cc00a61",
+        "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenComponent.swift": "33adb67d115c3e4f1ac0dcf01e7ce70e94e701ac2e62b518a462a6fc8b53eac0",
+        "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2HeaderHost.swift": "088509454e3b8cf3365d540cc25bb37622093004a85fb55ae26fd2abb82ba34d",
+        "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2HeaderModel.swift": "444c8c23a0b5aed584f9c660dee54e36a7d8a36cfbf5be66cffa1149e673f9dd"
+      }
+    },
+    "cold": {
+      "version": "1.2",
+      "workflow_scripts": 365,
+      "python_syntax_files": 1022,
+      "late_stages": 170,
+      "sdk_plans": 176,
+      "submodules": 14,
+      "manual_only": true,
+      "existing_unsigned_signing_contract": "preserved",
+      "native_environment": "not_run"
+    },
+    "guards": {
+      "native_tree": "9faaa21060e4e0e4afb4185215d8cb65c5114078",
+      "repeat_apply_passes": 2,
+      "refusals_before_source_writes": [
+        {
+          "kind": "input",
+          "error": "V2 proxy button input changed: submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2HeaderModel.swift"
+        },
+        {
+          "kind": "output",
+          "error": "V2 proxy button output changed: submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2HeaderModel.swift"
+        },
+        {
+          "kind": "patch",
+          "error": "Invalid V2 proxy button checkpoint"
+        }
+      ],
+      "source_unchanged": true
+    },
+    "swift_parse_changed_files": 2,
+    "earlier_boundary_checks_on_same_native_tree": {
+      "message_restoration_outputs": 44,
+      "reconstructed_previous_blobs": 43,
+      "reference_controlled_paths": 1005,
+      "generated_icons": 106,
+      "reviewed_features": 80,
+      "exact_custom_function_bodies": 1272,
+      "reviewed_function_changes": 52,
+      "inherited_11_patches_preserved": true
+    },
+    "release_metadata": {
+      "returncode": 0,
+      "published_check": false
+    }
+  },
+  "frozen_patch_data_hashes_preserved": true,
+  "previous_post_267_fixes_preserved": true,
+  "old_hash_proofs": "New two-file proxy layer peeled first in private index before earlier guarded stages; frozen SHA/order unchanged.",
+  "included_in_package_267": false,
+  "new_build_dispatched": false,
+  "new_build_requires_separate_owner_command": true,
+  "before_future_build": "Check latest Telegram and ask owner which base to select; current fixed pin is Telegram 13.5.",
+  "public_release": "not_authorized",
+  "sdk": "compile_pending",
+  "device": "device_pending",
+  "limits": "Actual signal/mapper, production SwiftSignalKit, real Foundation persisted settings and actual normal header render/action bodies checked on host. UIKit/AccountManager DTOs/peer/network status are bounded adapters; full SDK and iPhone remain pending.",
+  "pending_device_checks": [
+    "Fresh startup without proxy configuration shows icon.",
+    "ON keeps icon while direct/disabled/active proxy and without internet.",
+    "OFF hides icon with active proxy and remains OFF after process restart.",
+    "Warm toggle updates current header; tapping visible icon opens standard proxy settings.",
+    "Network connection itself and other header controls retain native behavior."
+  ]
+}

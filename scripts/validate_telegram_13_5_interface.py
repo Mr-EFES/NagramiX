@@ -182,6 +182,8 @@ def youtube_watch_checks(source, swiftc, work):
 
 
 def validate(source, swiftc):
+    from validate_telegram_13_5_proxy_button import validate as validate_proxy_button
+    validate_proxy_button(source, swiftc)
     validate_bot_delete(source, swiftc)
     validate_startup_localization(source, swiftc)
     validate_post_clipboard(source, swiftc)
