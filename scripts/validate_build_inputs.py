@@ -11,6 +11,28 @@ def require(value,message):
     if not value:raise SystemExit(message)
 
 
+def check_apple_sdk_mode(text):
+    inputs = re.search(r'^      sdk_checks_only:\n((?:^        [^\n]+\n)+)', text, re.M)
+    require(inputs is not None and '        default: false\n' in inputs[1],
+            'Режим проверок Apple Swift должен включаться отдельно')
+    _, _, jobs_text = text.partition('\njobs:\n')
+    parts = re.split(r'^  ([a-z_]+):\n', jobs_text, flags=re.M)
+    jobs = dict(zip(parts[1::2], parts[2::2]))
+    for name in ('preflight', 'source_checks', 'build', 'release'):
+        require(re.search(r'^    if: \$\{\{ (?:always\(\) && !cancelled\(\) && )?!inputs\.sdk_checks_only && ', jobs.get(name, ''), re.M),
+                'Проверка Apple Swift не должна запускать обычное задание: ' + name)
+    diagnostic = jobs.get('apple_sdk_checks', '')
+    require(diagnostic.startswith('    if: ${{ inputs.sdk_checks_only }}\n    runs-on: xcode-27\n'),
+            'Ожидался отдельный режим проверки на закреплённом Apple runner')
+    steps = diagnostic.partition('    steps:\n')[2].strip().splitlines()
+    expected = ['owner', 'checkout', 'release_upstream', 'credentials', 'telegram', 'dependencies',
+                'upstream_version', 'xcode', 'node', 'native_inputs', 'release_overlay', 'final_sdk_checks']
+    require([line.strip() for line in steps] == ['- *' + name for name in expected],
+            'Режим проверки должен повторять подготовку и итоговые тесты без сборки IPA')
+    require('      - &final_sdk_checks\n        name: Проверить итоговые исходники SDK\n' in jobs['build'],
+            'Обычная сборка и Apple-проверка должны вызывать один итоговый этап')
+
+
 def workflow_contract(text):
     on=re.search(r'^on:\n(.*?)(?=^\S)',text,re.M|re.S)
     require(on is not None and re.findall(r'^  ([\w-]+):',on.group(1),re.M)==['workflow_dispatch'], 'Разрешён только ручной workflow_dispatch')
@@ -21,6 +43,7 @@ def workflow_contract(text):
         require(fragment in text,'Изменён контракт сборки/подписи: '+fragment)
     paths=set(re.findall(r'\b(?:python3|bash)\s+((?:scripts|ios)/[\w./-]+\.(?:py|sh))\b',text))
     require(paths,'Не найдены вызываемые скрипты')
+    check_apple_sdk_mode(text)
     return paths
 
 

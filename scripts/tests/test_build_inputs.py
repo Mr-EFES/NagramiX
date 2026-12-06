@@ -17,6 +17,18 @@ class BuildInputsTests(unittest.TestCase):
         with self.assertRaises(SystemExit):checks.workflow_contract(self.workflow.replace('--configuration=release_arm64','--configuration=debug_sim_arm64'))
     def test_changed_signing_mode_refused(self):
         with self.assertRaises(SystemExit):checks.workflow_contract(self.workflow.replace('--team NAGRAMIX0','--team OTHERTEAM'))
+    def test_sdk_checks_cannot_enter_package_jobs(self):
+        for gate in ('!inputs.sdk_checks_only && inputs.artifact_run_id',
+                     '!inputs.sdk_checks_only && inputs.publish_release'):
+            with self.subTest(gate=gate), self.assertRaises(SystemExit):
+                checks.workflow_contract(self.workflow.replace(gate, gate.removeprefix('!inputs.sdk_checks_only && '), 1))
+
+    def test_sdk_checks_must_share_final_step_and_end_there(self):
+        for change in (self.workflow.replace('      - *final_sdk_checks\n', '      - *release_overlay\n'),
+                       self.workflow + '      - run: make ipa\n'):
+            with self.assertRaises(SystemExit):
+                checks.workflow_contract(change)
+
     def test_wrong_case_refused(self):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);(root/'Sources').mkdir();(root/'Sources/Camera.swift').write_text('')

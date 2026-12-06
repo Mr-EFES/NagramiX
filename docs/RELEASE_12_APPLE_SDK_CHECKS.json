@@ -1,0 +1,139 @@
+{
+  "checked_at_utc": "2026-12-06T22:27:51.980719+00:00",
+  "version": "1.2",
+  "telegram_version": "13.5",
+  "native_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "native_tree": "5c2b2c8a03ec84463f0afac1c9620e65f899a868",
+  "failed_build": 269,
+  "failed_run": 47701609704,
+  "failed_job": 146267058518,
+  "failed_source": "2c6d8fe270692950b1b457bd4fb201680b31c1ac",
+  "failed_step": "Проверить итоговые исходники SDK",
+  "successful_preliminary_jobs": 5,
+  "application_compilation_started": false,
+  "ipa_produced": false,
+  "root_cause": "Apple Swift requires CoreGraphics for CGPoint.zero in the standalone avatar preview fixture. Linux Foundation exposes it without that import. The four compiler errors all came from this missing fixture import.",
+  "context_previous_failure": "Build 268 relative path checks passed in build 269, which reached the avatar fixture after passing the interface and archive checks.",
+  "job_log": {
+    "bytes": 97166,
+    "sha256": "7566c71bb15e7c730d91ce05d3d1aad2a58d1a7b51d63044f077c3483bee0ac5"
+  },
+  "changed_paths": [
+    ".github/workflows/build-unsigned-ipa.yml",
+    "scripts/tests/NagramiXAvatarPreviewV2.swift",
+    "scripts/tests/test_build_inputs.py",
+    "scripts/validate_build_inputs.py"
+  ],
+  "host_checks": {
+    "avatar_relative": {
+      "stage": "avatar-message-preview-v2",
+      "native_tree": "c32b1aa34a9b3a533c1934dd66e3acde06369fc1",
+      "runs": [
+        {
+          "name": "AvatarPreviewV2",
+          "mode": "debug",
+          "exit_code": 0,
+          "output": "avatar V2 production checks: 34"
+        },
+        {
+          "name": "AvatarPreviewV2",
+          "mode": "optimized",
+          "exit_code": 0,
+          "output": "avatar V2 production checks: 34"
+        }
+      ],
+      "semantic_negatives": [
+        {
+          "name": "MissingBridge",
+          "mode": "debug",
+          "rejected": "FAIL avatar V2: fresh ON enables avatar interaction without stories"
+        },
+        {
+          "name": "MissingBridge",
+          "mode": "optimized",
+          "rejected": "FAIL avatar V2: fresh ON enables avatar interaction without stories"
+        },
+        {
+          "name": "SnapshotBeforeBinding",
+          "mode": "debug",
+          "rejected": "FAIL avatar V2: fresh ON enables avatar interaction without stories"
+        },
+        {
+          "name": "SnapshotBeforeBinding",
+          "mode": "optimized",
+          "rejected": "FAIL avatar V2: fresh ON enables avatar interaction without stories"
+        },
+        {
+          "name": "IgnorePreference",
+          "mode": "debug",
+          "rejected": "FAIL avatar V2: OFF immediately restores stock avatar hit testing"
+        },
+        {
+          "name": "IgnorePreference",
+          "mode": "optimized",
+          "rejected": "FAIL avatar V2: OFF immediately restores stock avatar hit testing"
+        },
+        {
+          "name": "ReadReceiptsEnabled",
+          "mode": "debug",
+          "rejected": "FAIL avatar V2: full route disables history receipts"
+        },
+        {
+          "name": "ReadReceiptsEnabled",
+          "mode": "optimized",
+          "rejected": "FAIL avatar V2: full route disables history receipts"
+        },
+        {
+          "name": "ReplyStacks",
+          "mode": "debug",
+          "rejected": "FAIL avatar V2: commit dismisses menu and replaces only preview"
+        },
+        {
+          "name": "ReplyStacks",
+          "mode": "optimized",
+          "rejected": "FAIL avatar V2: commit dismisses menu and replaces only preview"
+        }
+      ],
+      "public_callback_cross_module": "passed; internal-only declaration rejected",
+      "previous_244_route_body": "unchanged except V2 host lifetime/filter and existing clearRowHighlight API",
+      "input_panel_guards": 5,
+      "swift_parse_files": 4,
+      "settings_default": "fresh ON; existing persisted OFF retained",
+      "sdk": "compile_pending",
+      "device": "device_pending",
+      "boundaries": "Actual activation, eligibility, V2 bridge/route, preference observer and reply/copy commit/staging bodies. UIKit/navigation, peer/Signal/engine and UI state adapters are bounded; full SDK and iPhone remain pending."
+    },
+    "test_count": 113,
+    "workflow_contract": {
+      "release_step_commands_preserved": [
+        "python3 scripts/validate_custom_member_references.py --source Telegram-iOS",
+        "python3 scripts/validate_native_string_references.py --source Telegram-iOS --swiftc \"$swiftc\"",
+        "python3 scripts/validate_localization_standard.py --source Telegram-iOS --swiftc \"$swiftc\" --final-upstream-13-5",
+        "python3 scripts/validate_telegram_13_5_editors.py --source Telegram-iOS --swiftc \"$swiftc\"",
+        "python3 scripts/validate_telegram_13_5_interface.py --source Telegram-iOS --swiftc \"$swiftc\"",
+        "python3 scripts/validate_telegram_13_5_archive.py --source Telegram-iOS --swiftc \"$swiftc\"",
+        "python3 scripts/validate_telegram_13_5_messages.py --source Telegram-iOS --swiftc \"$swiftc\"",
+        "python3 scripts/validate_telegram_13_5_camera.py --source Telegram-iOS --swiftc \"$swiftc\"",
+        "python3 scripts/validate_telegram_13_5_sdk_compatibility.py --source Telegram-iOS --swiftc \"$swiftc\"",
+        "python3 scripts/validate_telegram_13_5_media.py --source Telegram-iOS --swiftc \"$swiftc\"",
+        "python3 scripts/validate_profile_expansion_labels.py --native-13-5 Telegram-iOS --swiftc \"$swiftc\"",
+        "python3 Telegram-iOS/build-system/Make/PostboxImportCheck.py Telegram-iOS"
+      ],
+      "new_job_reuses_exact_final_step": true,
+      "normal_mode_build_and_release_steps_identical_except_shared_collector": true,
+      "shell_syntax": "passed",
+      "collector_runtime_cases": 4,
+      "all_12_checks_remain_mandatory": true
+    }
+  },
+  "apple_workflow_mode": {
+    "input": "sdk_checks_only",
+    "job": "apple_sdk_checks",
+    "shared_checks": 12,
+    "compiles_app": false,
+    "publishes": false
+  },
+  "apple_source_checks": "pending",
+  "full_ios_sdk_compile": "pending",
+  "device": "pending"
+}
