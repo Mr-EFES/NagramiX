@@ -178,6 +178,26 @@ def apply(source):
             or deleted_plan['inputs'].keys() != deleted_plan['outputs'].keys()):
         raise ValueError('Invalid deleted media interaction checkpoint')
 
+    voice_plan = json.loads((PORT / 'voice-file-export.json').read_text())
+    voice_patch = PORT / 'voice-file-export.patch'
+    voice_localization = PORT / 'voice-file-export-localization.json'
+    voice_labels = json.loads(voice_localization.read_text())
+    language_codes = {item['code'] for item in json.loads((OVERLAY / 'app_language_localization/languages.json').read_text())['languages']}
+    voice_paths = {
+        'submodules/TelegramUI/Sources/ChatController.swift',
+        'submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift',
+        'submodules/TelegramUI/Sources/Chat/NagramiXArchivedMediaSave.swift',
+        'submodules/NagramiXCore/Sources/NagramiXPresentationStrings.swift',
+    } | {f'submodules/NagramiXCore/Resources/{code}.lproj/Localizable.strings' for code in language_codes}
+    if (hashlib.sha256(voice_patch.read_bytes()).hexdigest() != voice_plan['patch_sha256']
+            or hashlib.sha256(voice_localization.read_bytes()).hexdigest() != voice_plan['localization_sha256']
+            or voice_plan['upstream_pin'] != plan['target_pin']
+            or set(voice_plan['inputs']) != voice_paths
+            or voice_plan['inputs'].keys() != voice_plan['outputs'].keys()
+            or set(voice_labels) != {'NagramiX.Archive.SaveFile'}
+            or set(voice_labels['NagramiX.Archive.SaveFile']) != language_codes):
+        raise ValueError('Invalid voice Files export checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -305,6 +325,13 @@ def apply(source):
         for name, expected in deleted_plan['outputs'].items():
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
                 raise ValueError(f'Deleted media interaction output changed: {name}')
+        for name, expected in voice_plan['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Voice Files export input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(voice_patch), env=env)
+        for name, expected in voice_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Voice Files export output changed: {name}')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to

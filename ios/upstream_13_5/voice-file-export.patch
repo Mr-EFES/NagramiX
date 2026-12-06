@@ -1,0 +1,728 @@
+diff --git a/submodules/NagramiXCore/Resources/af.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/af.lproj/Localizable.strings
+index 70954e7ee70e489778a1db4008ee20d313952c32..0e55e937aad89a336e47974d61a54fa9cd8cd89f 100644
+--- a/submodules/NagramiXCore/Resources/af.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/af.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Versteek Nuus";
+ "NagramiX.Tabs.HideNewsAction" = "Versteek die Nuus-oortjie";
+ "NagramiX.Settings.Messages.Preview" = "Boodskapvoorskou";
++"NagramiX.Archive.SaveFile" = "Stoor lêer";
+diff --git a/submodules/NagramiXCore/Resources/am.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/am.lproj/Localizable.strings
+index 999b64b22d0e335f2c645af6d8ae2d8acfa1e39c..366f9077d645ec374f8935d3ab7efeaaf1911b70 100644
+--- a/submodules/NagramiXCore/Resources/am.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/am.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "ዜናን ደብቅ";
+ "NagramiX.Tabs.HideNewsAction" = "የዜና ትሩን ደብቅ";
+ "NagramiX.Settings.Messages.Preview" = "የመልዕክት ቅድመ እይታ";
++"NagramiX.Archive.SaveFile" = "ፋይል አስቀምጥ";
+diff --git a/submodules/NagramiXCore/Resources/ar.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/ar.lproj/Localizable.strings
+index 5f35c3cc6eb512d8705e8b60043e09f90dd840a7..69b155a7eeb81c1c1f1d661f6c84e7425090395a 100644
+--- a/submodules/NagramiXCore/Resources/ar.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/ar.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "إخفاء الأخبار";
+ "NagramiX.Tabs.HideNewsAction" = "إخفاء علامة تبويب الأخبار";
+ "NagramiX.Settings.Messages.Preview" = "معاينة الرسائل";
++"NagramiX.Archive.SaveFile" = "حفظ الملف";
+diff --git a/submodules/NagramiXCore/Resources/az.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/az.lproj/Localizable.strings
+index 942a82e76a6430e15c6d3963a5be53fe1d89d5b3..4295418c4407821f56980eba18ce4eef002d1ad0 100644
+--- a/submodules/NagramiXCore/Resources/az.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/az.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Xəbərləri gizlət";
+ "NagramiX.Tabs.HideNewsAction" = "Xəbərlər vərəqini gizlət";
+ "NagramiX.Settings.Messages.Preview" = "Mesajlara önbaxış";
++"NagramiX.Archive.SaveFile" = "Faylı saxla";
+diff --git a/submodules/NagramiXCore/Resources/be.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/be.lproj/Localizable.strings
+index 2f34c4d0b55aab1610908cbbd87c56a8ad3aee3f..6d34898ce7f88b2c997c4d240ba679d4c6ba7d70 100644
+--- a/submodules/NagramiXCore/Resources/be.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/be.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Хаваць «Навіны»";
+ "NagramiX.Tabs.HideNewsAction" = "Схаваць укладку «Навіны»";
+ "NagramiX.Settings.Messages.Preview" = "Перадпрагляд паведамленняў";
++"NagramiX.Archive.SaveFile" = "Захаваць файл";
+diff --git a/submodules/NagramiXCore/Resources/bg.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/bg.lproj/Localizable.strings
+index eef75d968cb2f9fcb333e44a5c2fa27db8ef4e5d..308a8f9defeb3416c8954d22f13312d4ff9e8d0f 100644
+--- a/submodules/NagramiXCore/Resources/bg.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/bg.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Скриване на „Новини“";
+ "NagramiX.Tabs.HideNewsAction" = "Скрий раздела „Новини“";
+ "NagramiX.Settings.Messages.Preview" = "Преглед на съобщения";
++"NagramiX.Archive.SaveFile" = "Запазване на файл";
+diff --git a/submodules/NagramiXCore/Resources/bn.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/bn.lproj/Localizable.strings
+index 73576fba1aca335e8603f321791042cdd88f5f8a..d3c178adb77b6ee846e90366160834f65064aa76 100644
+--- a/submodules/NagramiXCore/Resources/bn.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/bn.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "সংবাদ লুকান";
+ "NagramiX.Tabs.HideNewsAction" = "সংবাদ ট্যাব লুকান";
+ "NagramiX.Settings.Messages.Preview" = "বার্তার পূর্বরূপ";
++"NagramiX.Archive.SaveFile" = "ফাইল সংরক্ষণ করুন";
+diff --git a/submodules/NagramiXCore/Resources/ca.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/ca.lproj/Localizable.strings
+index 2968e9e4349486a6e4d0b982a4b2089518c2b350..5da898763354f5c4a4ca63f67529679e89601ab0 100644
+--- a/submodules/NagramiXCore/Resources/ca.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/ca.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Amaga les notícies";
+ "NagramiX.Tabs.HideNewsAction" = "Amaga la pestanya Notícies";
+ "NagramiX.Settings.Messages.Preview" = "Previsualització de missatges";
++"NagramiX.Archive.SaveFile" = "Desa el fitxer";
+diff --git a/submodules/NagramiXCore/Resources/cs.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/cs.lproj/Localizable.strings
+index 5204ae37fee887860c78ad5420f943569a059789..ee93e3d4fa12448ace7cda25dd6ecd280d7fdff5 100644
+--- a/submodules/NagramiXCore/Resources/cs.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/cs.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Skrýt novinky";
+ "NagramiX.Tabs.HideNewsAction" = "Skrýt kartu Novinky";
+ "NagramiX.Settings.Messages.Preview" = "Náhled zpráv";
++"NagramiX.Archive.SaveFile" = "Uložit soubor";
+diff --git a/submodules/NagramiXCore/Resources/da.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/da.lproj/Localizable.strings
+index ebefce38256b7f4986243a1c3f1d8b280d176eae..782d4e83c62e9afaf3a82ada3201f7d5336977d9 100644
+--- a/submodules/NagramiXCore/Resources/da.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/da.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Skjul nyheder";
+ "NagramiX.Tabs.HideNewsAction" = "Skjul fanen Nyheder";
+ "NagramiX.Settings.Messages.Preview" = "Forhåndsvisning af beskeder";
++"NagramiX.Archive.SaveFile" = "Gem fil";
+diff --git a/submodules/NagramiXCore/Resources/de.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/de.lproj/Localizable.strings
+index c2db38fd8bb95ca6d3a3c32f6a0dcf766b1d6c5a..7e11f6dcc8ef5380b47c65fa717e7723c95f5a7e 100644
+--- a/submodules/NagramiXCore/Resources/de.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/de.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Nachrichtenfeed ausblenden";
+ "NagramiX.Tabs.HideNewsAction" = "Tab „Nachrichtenfeed“ ausblenden";
+ "NagramiX.Settings.Messages.Preview" = "Nachrichtenvorschau";
++"NagramiX.Archive.SaveFile" = "Datei speichern";
+diff --git a/submodules/NagramiXCore/Resources/el.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/el.lproj/Localizable.strings
+index 4b56df4e902bdf995b5bc20a7ca02f066f37194f..e17b4ab270cb20a66cd34051d6db45f9a3936523 100644
+--- a/submodules/NagramiXCore/Resources/el.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/el.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Απόκρυψη ειδήσεων";
+ "NagramiX.Tabs.HideNewsAction" = "Απόκρυψη της καρτέλας Ειδήσεις";
+ "NagramiX.Settings.Messages.Preview" = "Προεπισκόπηση μηνυμάτων";
++"NagramiX.Archive.SaveFile" = "Αποθήκευση αρχείου";
+diff --git a/submodules/NagramiXCore/Resources/en.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/en.lproj/Localizable.strings
+index e52bfbee90af724e7fe7b188eb1978d726727f74..42903f05dc0a54825b86d87eb4ca9c7b66f70e52 100644
+--- a/submodules/NagramiXCore/Resources/en.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/en.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Hide News";
+ "NagramiX.Tabs.HideNewsAction" = "Hide News Tab";
+ "NagramiX.Settings.Messages.Preview" = "Message preview";
++"NagramiX.Archive.SaveFile" = "Save file";
+diff --git a/submodules/NagramiXCore/Resources/eo.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/eo.lproj/Localizable.strings
+index 2f0cd68219cc216dd0d0831847de641c1daafed2..19d69903646a563398e4b2ed3c0cad406ceb9571 100644
+--- a/submodules/NagramiXCore/Resources/eo.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/eo.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Kaŝi novaĵojn";
+ "NagramiX.Tabs.HideNewsAction" = "Kaŝi la langeton Novaĵoj";
+ "NagramiX.Settings.Messages.Preview" = "Antaŭrigardo de mesaĝoj";
++"NagramiX.Archive.SaveFile" = "Konservi dosieron";
+diff --git a/submodules/NagramiXCore/Resources/es.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/es.lproj/Localizable.strings
+index 504d96ccfa0519b40ca42e9c108027d571c58833..83035243298157a941299081308631ab3c6151ee 100644
+--- a/submodules/NagramiXCore/Resources/es.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/es.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Ocultar noticias";
+ "NagramiX.Tabs.HideNewsAction" = "Ocultar la pestaña Noticias";
+ "NagramiX.Settings.Messages.Preview" = "Vista previa de mensajes";
++"NagramiX.Archive.SaveFile" = "Guardar archivo";
+diff --git a/submodules/NagramiXCore/Resources/et.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/et.lproj/Localizable.strings
+index e5ba9c6c526e631bdc11631b0f71c57fde3a92df..d7b44f0e76ca248285d3e5b536f606b1188bc1d5 100644
+--- a/submodules/NagramiXCore/Resources/et.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/et.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Peida uudised";
+ "NagramiX.Tabs.HideNewsAction" = "Peida uudiste vahekaart";
+ "NagramiX.Settings.Messages.Preview" = "Sõnumite eelvaade";
++"NagramiX.Archive.SaveFile" = "Salvesta fail";
+diff --git a/submodules/NagramiXCore/Resources/eu.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/eu.lproj/Localizable.strings
+index 7edb26edde592a2d857ca1e20900a6afecf7b1d3..ab9dcaccc789ff7c1d0c22b4361514412f2a7b87 100644
+--- a/submodules/NagramiXCore/Resources/eu.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/eu.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Ezkutatu albisteak";
+ "NagramiX.Tabs.HideNewsAction" = "Ezkutatu Albisteak fitxa";
+ "NagramiX.Settings.Messages.Preview" = "Mezuen aurrebista";
++"NagramiX.Archive.SaveFile" = "Gorde fitxategia";
+diff --git a/submodules/NagramiXCore/Resources/fa.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/fa.lproj/Localizable.strings
+index 0493f6591a06da225987aeb6439b3cc85a2ac26d..0fa92284ecc997aaab5bc73cb18632a20076c641 100644
+--- a/submodules/NagramiXCore/Resources/fa.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/fa.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "پنهان کردن اخبار";
+ "NagramiX.Tabs.HideNewsAction" = "پنهان کردن زبانهٔ اخبار";
+ "NagramiX.Settings.Messages.Preview" = "پیش‌نمایش پیام‌ها";
++"NagramiX.Archive.SaveFile" = "ذخیرهٔ فایل";
+diff --git a/submodules/NagramiXCore/Resources/fi.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/fi.lproj/Localizable.strings
+index f825e983364a5b922c7f01346a3e041241e371e5..0e39638b28d1054bfebbf1819ef88e8b2706b3f9 100644
+--- a/submodules/NagramiXCore/Resources/fi.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/fi.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Piilota uutiset";
+ "NagramiX.Tabs.HideNewsAction" = "Piilota Uutiset-välilehti";
+ "NagramiX.Settings.Messages.Preview" = "Viestien esikatselu";
++"NagramiX.Archive.SaveFile" = "Tallenna tiedosto";
+diff --git a/submodules/NagramiXCore/Resources/fil.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/fil.lproj/Localizable.strings
+index 517ce671032791d2e874a1da2365c280b5e2782f..a98752432737e4e83a9829ac72ce273b3d2de554 100644
+--- a/submodules/NagramiXCore/Resources/fil.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/fil.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Itago ang Balita";
+ "NagramiX.Tabs.HideNewsAction" = "Itago ang tab na Balita";
+ "NagramiX.Settings.Messages.Preview" = "Silip sa mga mensahe";
++"NagramiX.Archive.SaveFile" = "I-save ang file";
+diff --git a/submodules/NagramiXCore/Resources/fr.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/fr.lproj/Localizable.strings
+index fce8479fca25f9f46d00cbbcbc897548ae9bb77a..00d9650a1581b687e73559e067b99b675075faef 100644
+--- a/submodules/NagramiXCore/Resources/fr.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/fr.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Masquer les actualités";
+ "NagramiX.Tabs.HideNewsAction" = "Masquer l’onglet Actualités";
+ "NagramiX.Settings.Messages.Preview" = "Aperçu des messages";
++"NagramiX.Archive.SaveFile" = "Enregistrer le fichier";
+diff --git a/submodules/NagramiXCore/Resources/ga.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/ga.lproj/Localizable.strings
+index aeb720d4ad554cce883277d20e18820a83c1a70b..956604391d62fd4ee26743d97eedb21ca44d06a4 100644
+--- a/submodules/NagramiXCore/Resources/ga.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/ga.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Folaigh an nuacht";
+ "NagramiX.Tabs.HideNewsAction" = "Folaigh an cluaisín Nuacht";
+ "NagramiX.Settings.Messages.Preview" = "Réamhamharc ar theachtaireachtaí";
++"NagramiX.Archive.SaveFile" = "Sábháil comhad";
+diff --git a/submodules/NagramiXCore/Resources/gl.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/gl.lproj/Localizable.strings
+index 5c748dd552432bcb407337f70d574eda884fa2be..ecce1c20d13e12c9ac804b3ed09e8a86c6b4f7f2 100644
+--- a/submodules/NagramiXCore/Resources/gl.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/gl.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Agochar as novas";
+ "NagramiX.Tabs.HideNewsAction" = "Agochar a lapela Novas";
+ "NagramiX.Settings.Messages.Preview" = "Vista previa das mensaxes";
++"NagramiX.Archive.SaveFile" = "Gardar ficheiro";
+diff --git a/submodules/NagramiXCore/Resources/gu.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/gu.lproj/Localizable.strings
+index c580728f346139127f0e02b479b70958a4dddf4e..a3795d287982f1b340c0d7d3b53782f330db76b4 100644
+--- a/submodules/NagramiXCore/Resources/gu.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/gu.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "સમાચાર છુપાવો";
+ "NagramiX.Tabs.HideNewsAction" = "સમાચાર ટૅબ છુપાવો";
+ "NagramiX.Settings.Messages.Preview" = "સંદેશાઓનું પૂર્વાવલોકન";
++"NagramiX.Archive.SaveFile" = "ફાઇલ સાચવો";
+diff --git a/submodules/NagramiXCore/Resources/he.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/he.lproj/Localizable.strings
+index f32e7507983d850cdfd4f8ef1e771282f2556af1..b332f15ae4321016dda0d0b94eb5ae35a2850893 100644
+--- a/submodules/NagramiXCore/Resources/he.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/he.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "הסתרת חדשות";
+ "NagramiX.Tabs.HideNewsAction" = "הסתרת לשונית החדשות";
+ "NagramiX.Settings.Messages.Preview" = "תצוגה מקדימה של הודעות";
++"NagramiX.Archive.SaveFile" = "שמירת קובץ";
+diff --git a/submodules/NagramiXCore/Resources/hi.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/hi.lproj/Localizable.strings
+index 1b02ef1f94c2d27ba23d3e38c3bcb7cc69914594..a00cc4fd1f9d7c5be011c8814896ff3c763fdb5c 100644
+--- a/submodules/NagramiXCore/Resources/hi.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/hi.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "समाचार छिपाएँ";
+ "NagramiX.Tabs.HideNewsAction" = "समाचार टैब छिपाएँ";
+ "NagramiX.Settings.Messages.Preview" = "संदेशों का पूर्वावलोकन";
++"NagramiX.Archive.SaveFile" = "फ़ाइल सहेजें";
+diff --git a/submodules/NagramiXCore/Resources/hr.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/hr.lproj/Localizable.strings
+index b75ff1e5885ffbba31bf615a7e9e7ca11a1b13d0..373ca4cc40e0a67691d03edab86b7cc0013c3395 100644
+--- a/submodules/NagramiXCore/Resources/hr.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/hr.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Sakrij novosti";
+ "NagramiX.Tabs.HideNewsAction" = "Sakrij karticu Novosti";
+ "NagramiX.Settings.Messages.Preview" = "Pretpregled poruka";
++"NagramiX.Archive.SaveFile" = "Spremi datoteku";
+diff --git a/submodules/NagramiXCore/Resources/hu.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/hu.lproj/Localizable.strings
+index 96573cbbfd8df00a03ef1a6dd8dedc7d7aa7fc12..602a0a20cea3f0303a7b67d91f6e089ac4051010 100644
+--- a/submodules/NagramiXCore/Resources/hu.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/hu.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Hírek elrejtése";
+ "NagramiX.Tabs.HideNewsAction" = "A Hírek lap elrejtése";
+ "NagramiX.Settings.Messages.Preview" = "Üzenetek előnézete";
++"NagramiX.Archive.SaveFile" = "Fájl mentése";
+diff --git a/submodules/NagramiXCore/Resources/hy.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/hy.lproj/Localizable.strings
+index a728f392fb68748fdad49210d1907892bc239b65..f9f7b4ba53d0000a590557a19e8309f2a1a35bf8 100644
+--- a/submodules/NagramiXCore/Resources/hy.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/hy.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Թաքցնել «Նորությունները»";
+ "NagramiX.Tabs.HideNewsAction" = "Թաքցնել «Նորություններ» ներդիրը";
+ "NagramiX.Settings.Messages.Preview" = "Հաղորդագրությունների նախադիտում";
++"NagramiX.Archive.SaveFile" = "Պահպանել ֆայլը";
+diff --git a/submodules/NagramiXCore/Resources/id.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/id.lproj/Localizable.strings
+index e9ccac30f6c5c0d63997632cddf0d78ed75caf73..845091927b7ff0b33dc901bd8628c7627a4cda30 100644
+--- a/submodules/NagramiXCore/Resources/id.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/id.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Sembunyikan Berita";
+ "NagramiX.Tabs.HideNewsAction" = "Sembunyikan tab Berita";
+ "NagramiX.Settings.Messages.Preview" = "Pratinjau pesan";
++"NagramiX.Archive.SaveFile" = "Simpan berkas";
+diff --git a/submodules/NagramiXCore/Resources/it.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/it.lproj/Localizable.strings
+index e88a5616490356706d392aefb9db9066747e5ae5..f098bb843187c37c49d2e420f8635d35e6df2afa 100644
+--- a/submodules/NagramiXCore/Resources/it.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/it.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Nascondi le notizie";
+ "NagramiX.Tabs.HideNewsAction" = "Nascondi la scheda Notizie";
+ "NagramiX.Settings.Messages.Preview" = "Anteprima dei messaggi";
++"NagramiX.Archive.SaveFile" = "Salva file";
+diff --git a/submodules/NagramiXCore/Resources/ja.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/ja.lproj/Localizable.strings
+index 99759616034a4eae092ce9bbb63764ae4da283ed..f53c8bde96b7290d575674f7ed31052d26b9c178 100644
+--- a/submodules/NagramiXCore/Resources/ja.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/ja.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "ニュースを非表示";
+ "NagramiX.Tabs.HideNewsAction" = "ニュースタブを非表示";
+ "NagramiX.Settings.Messages.Preview" = "メッセージのプレビュー";
++"NagramiX.Archive.SaveFile" = "ファイルを保存";
+diff --git a/submodules/NagramiXCore/Resources/ka.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/ka.lproj/Localizable.strings
+index 9760235d225eac3746b50f6070bddc950daa65fe..d766e227d34dc05d6db626423829ed3c38e0d86e 100644
+--- a/submodules/NagramiXCore/Resources/ka.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/ka.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "სიახლეების დამალვა";
+ "NagramiX.Tabs.HideNewsAction" = "სიახლეების ჩანართის დამალვა";
+ "NagramiX.Settings.Messages.Preview" = "შეტყობინებების წინასწარი ნახვა";
++"NagramiX.Archive.SaveFile" = "ფაილის შენახვა";
+diff --git a/submodules/NagramiXCore/Resources/kk.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/kk.lproj/Localizable.strings
+index af5d7ca13d49dda5b72a13d2143b035519045cd4..8701a536b57d6b8d946d53c092ce1ebf54de5bb2 100644
+--- a/submodules/NagramiXCore/Resources/kk.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/kk.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Жаңалықтарды жасыру";
+ "NagramiX.Tabs.HideNewsAction" = "«Жаңалықтар» қойындысын жасыру";
+ "NagramiX.Settings.Messages.Preview" = "Хабарламаларды алдын ала қарау";
++"NagramiX.Archive.SaveFile" = "Файлды сақтау";
+diff --git a/submodules/NagramiXCore/Resources/km.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/km.lproj/Localizable.strings
+index e8476e4d48ab1feca018809434c115704e8173a7..4cae5a8d51520e38b2090837f49c720624edafce 100644
+--- a/submodules/NagramiXCore/Resources/km.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/km.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "លាក់ព័ត៌មាន";
+ "NagramiX.Tabs.HideNewsAction" = "លាក់ផ្ទាំងព័ត៌មាន";
+ "NagramiX.Settings.Messages.Preview" = "មើលសារជាមុន";
++"NagramiX.Archive.SaveFile" = "រក្សាទុកឯកសារ";
+diff --git a/submodules/NagramiXCore/Resources/kn.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/kn.lproj/Localizable.strings
+index b8ff66f729fb2f022119f2afbc98e3109d1997e0..5277e044ed3632f149d49b031b07ef635dc3d43e 100644
+--- a/submodules/NagramiXCore/Resources/kn.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/kn.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "ಸುದ್ದಿಯನ್ನು ಮರೆಮಾಡಿ";
+ "NagramiX.Tabs.HideNewsAction" = "ಸುದ್ದಿ ಟ್ಯಾಬ್ ಮರೆಮಾಡಿ";
+ "NagramiX.Settings.Messages.Preview" = "ಸಂದೇಶಗಳ ಪೂರ್ವವೀಕ್ಷಣೆ";
++"NagramiX.Archive.SaveFile" = "ಫೈಲ್ ಉಳಿಸಿ";
+diff --git a/submodules/NagramiXCore/Resources/ko.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/ko.lproj/Localizable.strings
+index eddec0b05cada5395c51002a86c8e1ac0251e757..deae2ae22f963c0e99604ca9d27396020caf4ab8 100644
+--- a/submodules/NagramiXCore/Resources/ko.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/ko.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "뉴스 숨기기";
+ "NagramiX.Tabs.HideNewsAction" = "뉴스 탭 숨기기";
+ "NagramiX.Settings.Messages.Preview" = "메시지 미리보기";
++"NagramiX.Archive.SaveFile" = "파일 저장";
+diff --git a/submodules/NagramiXCore/Resources/lt.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/lt.lproj/Localizable.strings
+index 30e6c608fb7ae6a12da30838f6197f345892838e..53830fa7a6cbcdffe8f7d6fcec54f3e06de1c027 100644
+--- a/submodules/NagramiXCore/Resources/lt.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/lt.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Slėpti naujienas";
+ "NagramiX.Tabs.HideNewsAction" = "Slėpti naujienų kortelę";
+ "NagramiX.Settings.Messages.Preview" = "Žinučių peržiūra";
++"NagramiX.Archive.SaveFile" = "Išsaugoti failą";
+diff --git a/submodules/NagramiXCore/Resources/lv.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/lv.lproj/Localizable.strings
+index 30478e1df8e6dd61239bfa65b1744e9ed59fbbb3..8286257019d42f813fc6ba5bbc1ba8d6b2bcaebf 100644
+--- a/submodules/NagramiXCore/Resources/lv.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/lv.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Paslēpt ziņas";
+ "NagramiX.Tabs.HideNewsAction" = "Paslēpt cilni «Ziņas»";
+ "NagramiX.Settings.Messages.Preview" = "Ziņojumu priekšskatījums";
++"NagramiX.Archive.SaveFile" = "Saglabāt failu";
+diff --git a/submodules/NagramiXCore/Resources/ml.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/ml.lproj/Localizable.strings
+index a9ccd448d9b600a24c75ff2948e08dad76a565f7..20902bf16f56a34df074daea6bd1385f31a84e26 100644
+--- a/submodules/NagramiXCore/Resources/ml.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/ml.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "വാർത്തകൾ മറയ്ക്കുക";
+ "NagramiX.Tabs.HideNewsAction" = "വാർത്തകൾ ടാബ് മറയ്ക്കുക";
+ "NagramiX.Settings.Messages.Preview" = "സന്ദേശങ്ങളുടെ പ്രിവ്യൂ";
++"NagramiX.Archive.SaveFile" = "ഫയൽ സംരക്ഷിക്കുക";
+diff --git a/submodules/NagramiXCore/Resources/mr.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/mr.lproj/Localizable.strings
+index 19409099f16e57679bd8dbede2fffd2b6f6f6032..ce49584f771b1485ab02498f5bda4ec9253a295a 100644
+--- a/submodules/NagramiXCore/Resources/mr.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/mr.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "बातम्या लपवा";
+ "NagramiX.Tabs.HideNewsAction" = "बातम्या टॅब लपवा";
+ "NagramiX.Settings.Messages.Preview" = "संदेशांचे पूर्वावलोकन";
++"NagramiX.Archive.SaveFile" = "फाइल जतन करा";
+diff --git a/submodules/NagramiXCore/Resources/ms.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/ms.lproj/Localizable.strings
+index 509da0a5c7a28b414ad342a93f501d49593ba353..0fabaa33c386f4c2d77eaf6635890da482628316 100644
+--- a/submodules/NagramiXCore/Resources/ms.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/ms.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Sembunyikan berita";
+ "NagramiX.Tabs.HideNewsAction" = "Sembunyikan tab Berita";
+ "NagramiX.Settings.Messages.Preview" = "Pratonton mesej";
++"NagramiX.Archive.SaveFile" = "Simpan fail";
+diff --git a/submodules/NagramiXCore/Resources/mt.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/mt.lproj/Localizable.strings
+index 90244a6c62514994bf4e61d38071b4a03046c45c..75e1c5c1ca700cd662fdb620aa41845dd43336f6 100644
+--- a/submodules/NagramiXCore/Resources/mt.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/mt.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Aħbi l-aħbarijiet";
+ "NagramiX.Tabs.HideNewsAction" = "Aħbi t-tab tal-aħbarijiet";
+ "NagramiX.Settings.Messages.Preview" = "Previżjoni tal-messaġġi";
++"NagramiX.Archive.SaveFile" = "Issejvja l-fajl";
+diff --git a/submodules/NagramiXCore/Resources/my.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/my.lproj/Localizable.strings
+index e650e9bc405901570756efe74d56cf9789a5a0af..6897434cd703e890adc379e4ac5053b577816036 100644
+--- a/submodules/NagramiXCore/Resources/my.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/my.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "သတင်းများကို ဖျောက်ရန်";
+ "NagramiX.Tabs.HideNewsAction" = "သတင်းတဘ်ကို ဖျောက်ရန်";
+ "NagramiX.Settings.Messages.Preview" = "မက်ဆေ့ချ် အစမ်းကြည့်ရှုခြင်း";
++"NagramiX.Archive.SaveFile" = "ဖိုင်သိမ်းရန်";
+diff --git a/submodules/NagramiXCore/Resources/nb.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/nb.lproj/Localizable.strings
+index 33083e9958406a116dabbd3951bc767441338577..b062c261eac015cce1fc2bd83a49fd572254a939 100644
+--- a/submodules/NagramiXCore/Resources/nb.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/nb.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Skjul nyheter";
+ "NagramiX.Tabs.HideNewsAction" = "Skjul fanen Nyheter";
+ "NagramiX.Settings.Messages.Preview" = "Forhåndsvisning av meldinger";
++"NagramiX.Archive.SaveFile" = "Lagre fil";
+diff --git a/submodules/NagramiXCore/Resources/ne.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/ne.lproj/Localizable.strings
+index b089e427e5fa24fa5c24eac61c948a8cd26cda3e..0800fc16e757bbe5f1e59a773b58e322e51192bd 100644
+--- a/submodules/NagramiXCore/Resources/ne.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/ne.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "समाचार लुकाउनुहोस्";
+ "NagramiX.Tabs.HideNewsAction" = "समाचार ट्याब लुकाउनुहोस्";
+ "NagramiX.Settings.Messages.Preview" = "सन्देशहरूको पूर्वावलोकन";
++"NagramiX.Archive.SaveFile" = "फाइल सुरक्षित गर्नुहोस्";
+diff --git a/submodules/NagramiXCore/Resources/nl.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/nl.lproj/Localizable.strings
+index bfc085b913da3d6a9f29e87a62908c341d57cd78..a8a671901be7eed0ddc1fa09b7205eab6a719b05 100644
+--- a/submodules/NagramiXCore/Resources/nl.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/nl.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Nieuws verbergen";
+ "NagramiX.Tabs.HideNewsAction" = "Tabblad Nieuws verbergen";
+ "NagramiX.Settings.Messages.Preview" = "Berichtvoorbeeld";
++"NagramiX.Archive.SaveFile" = "Bestand opslaan";
+diff --git a/submodules/NagramiXCore/Resources/or.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/or.lproj/Localizable.strings
+index d472e603fda17919dd05f9705c6fb73ed1228846..c2b6f2f98675a82dbe4b35f956dc5b0181fd925e 100644
+--- a/submodules/NagramiXCore/Resources/or.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/or.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "ସମ୍ବାଦ ଲୁଚାନ୍ତୁ";
+ "NagramiX.Tabs.HideNewsAction" = "ସମ୍ବାଦ ଟ୍ୟାବ୍ ଲୁଚାନ୍ତୁ";
+ "NagramiX.Settings.Messages.Preview" = "ବାର୍ତ୍ତାଗୁଡ଼ିକର ପୂର୍ବାବଲୋକନ";
++"NagramiX.Archive.SaveFile" = "ଫାଇଲ୍ ସେଭ୍ କରନ୍ତୁ";
+diff --git a/submodules/NagramiXCore/Resources/pl.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/pl.lproj/Localizable.strings
+index f3312dd7030226fff9c796425e339990b5c67090..9c38c6348a19503c20bdd826e433e0cf71ff03ad 100644
+--- a/submodules/NagramiXCore/Resources/pl.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/pl.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Ukrywaj aktualności";
+ "NagramiX.Tabs.HideNewsAction" = "Ukryj kartę Aktualności";
+ "NagramiX.Settings.Messages.Preview" = "Podgląd wiadomości";
++"NagramiX.Archive.SaveFile" = "Zapisz plik";
+diff --git a/submodules/NagramiXCore/Resources/pt-br.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/pt-br.lproj/Localizable.strings
+index 8988d9eb7ed384d70c2041b50b285df287e18d67..2359168ad17e4d34a0ceda53f4c42c9d2786f884 100644
+--- a/submodules/NagramiXCore/Resources/pt-br.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/pt-br.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Ocultar notícias";
+ "NagramiX.Tabs.HideNewsAction" = "Ocultar a aba Notícias";
+ "NagramiX.Settings.Messages.Preview" = "Prévia de mensagens";
++"NagramiX.Archive.SaveFile" = "Salvar arquivo";
+diff --git a/submodules/NagramiXCore/Resources/pt-pt.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/pt-pt.lproj/Localizable.strings
+index fe9c187dfc1fa9669b246c0f512b01a44351bcd5..d5f752be12098441039b2250358b6272fa54d3ae 100644
+--- a/submodules/NagramiXCore/Resources/pt-pt.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/pt-pt.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Ocultar notícias";
+ "NagramiX.Tabs.HideNewsAction" = "Ocultar o separador Notícias";
+ "NagramiX.Settings.Messages.Preview" = "Pré-visualização de mensagens";
++"NagramiX.Archive.SaveFile" = "Guardar ficheiro";
+diff --git a/submodules/NagramiXCore/Resources/ro.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/ro.lproj/Localizable.strings
+index 62adb832d7e127f227dd364c96212a54d24e12a3..ba75ca819fcf93a870cd4ff2b9f67f3ba2059d1a 100644
+--- a/submodules/NagramiXCore/Resources/ro.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/ro.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Ascunde știrile";
+ "NagramiX.Tabs.HideNewsAction" = "Ascunde fila Știri";
+ "NagramiX.Settings.Messages.Preview" = "Previzualizarea mesajelor";
++"NagramiX.Archive.SaveFile" = "Salvează fișierul";
+diff --git a/submodules/NagramiXCore/Resources/ru.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/ru.lproj/Localizable.strings
+index 585db6ea33cf19fc3cdae0d00308cb3057135b7d..3006a6538c6f071945ccb6ff591aacdb30b0a4cc 100644
+--- a/submodules/NagramiXCore/Resources/ru.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/ru.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Скрывать «Новости»";
+ "NagramiX.Tabs.HideNewsAction" = "Скрыть вкладку Новости";
+ "NagramiX.Settings.Messages.Preview" = "Предпросмотр сообщений";
++"NagramiX.Archive.SaveFile" = "Сохранить файл";
+diff --git a/submodules/NagramiXCore/Resources/sk.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/sk.lproj/Localizable.strings
+index 11240dfb2ad924bc0fc61f0023afb74e72e420d2..d57c162f1a07ca5aa8ae429693452593d42b67b1 100644
+--- a/submodules/NagramiXCore/Resources/sk.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/sk.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Skryť novinky";
+ "NagramiX.Tabs.HideNewsAction" = "Skryť kartu Novinky";
+ "NagramiX.Settings.Messages.Preview" = "Náhľad správ";
++"NagramiX.Archive.SaveFile" = "Uložiť súbor";
+diff --git a/submodules/NagramiXCore/Resources/sl.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/sl.lproj/Localizable.strings
+index 6786cc000bb236e82deb3ed8f11fdb90731b886e..52ef892c4f27398cafe2f5aa6870c11c7848f6fe 100644
+--- a/submodules/NagramiXCore/Resources/sl.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/sl.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Skrij novice";
+ "NagramiX.Tabs.HideNewsAction" = "Skrij zavihek Novice";
+ "NagramiX.Settings.Messages.Preview" = "Predogled sporočil";
++"NagramiX.Archive.SaveFile" = "Shrani datoteko";
+diff --git a/submodules/NagramiXCore/Resources/sq.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/sq.lproj/Localizable.strings
+index 840307734cee5ca05c555c136574534a3ad3f1a6..dcd9af3682d902542083f6ef6c97fc39e77c359e 100644
+--- a/submodules/NagramiXCore/Resources/sq.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/sq.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Fshih lajmet";
+ "NagramiX.Tabs.HideNewsAction" = "Fshih skedën e lajmeve";
+ "NagramiX.Settings.Messages.Preview" = "Parapamja e mesazheve";
++"NagramiX.Archive.SaveFile" = "Ruaj skedarin";
+diff --git a/submodules/NagramiXCore/Resources/sr.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/sr.lproj/Localizable.strings
+index 5dea3dfb63e00298a584e722137e1dc3eaf1332d..7c7c632fbbb5b8a935845012e20011441151704e 100644
+--- a/submodules/NagramiXCore/Resources/sr.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/sr.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Сакриј вести";
+ "NagramiX.Tabs.HideNewsAction" = "Сакриј картицу „Вести“";
+ "NagramiX.Settings.Messages.Preview" = "Преглед порука";
++"NagramiX.Archive.SaveFile" = "Сачувај датотеку";
+diff --git a/submodules/NagramiXCore/Resources/sv.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/sv.lproj/Localizable.strings
+index a7280f394086a32ed215213b19a02320a5da4c07..29cdd39847fff6e4981e94bcf53ec01103e61829 100644
+--- a/submodules/NagramiXCore/Resources/sv.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/sv.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Dölj nyheter";
+ "NagramiX.Tabs.HideNewsAction" = "Dölj fliken Nyheter";
+ "NagramiX.Settings.Messages.Preview" = "Förhandsvisning av meddelanden";
++"NagramiX.Archive.SaveFile" = "Spara fil";
+diff --git a/submodules/NagramiXCore/Resources/sw.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/sw.lproj/Localizable.strings
+index 722deb13001b27d5037acf76c96562fe7bb1f7a6..2d565839618d875ee01e520edc69351d4d0498fd 100644
+--- a/submodules/NagramiXCore/Resources/sw.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/sw.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Ficha habari";
+ "NagramiX.Tabs.HideNewsAction" = "Ficha kichupo cha Habari";
+ "NagramiX.Settings.Messages.Preview" = "Hakiki ya ujumbe";
++"NagramiX.Archive.SaveFile" = "Hifadhi faili";
+diff --git a/submodules/NagramiXCore/Resources/ta.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/ta.lproj/Localizable.strings
+index 7c4355ea3d7c4a26abc3efd0e4fbb4ec52db526d..db6eed911a2ac4dd2ae5b94568500b653f6449d2 100644
+--- a/submodules/NagramiXCore/Resources/ta.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/ta.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "செய்திகளை மறை";
+ "NagramiX.Tabs.HideNewsAction" = "செய்திகள் தாவலை மறை";
+ "NagramiX.Settings.Messages.Preview" = "செய்திகளின் முன்னோட்டம்";
++"NagramiX.Archive.SaveFile" = "கோப்பைச் சேமி";
+diff --git a/submodules/NagramiXCore/Resources/te.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/te.lproj/Localizable.strings
+index b604cb0178a6a208f3785a721410e0e155299d1f..0d86004a82d0ec132a6ac1d10bc8b80d5d72fbfc 100644
+--- a/submodules/NagramiXCore/Resources/te.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/te.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "వార్తలను దాచు";
+ "NagramiX.Tabs.HideNewsAction" = "వార్తల ట్యాబ్‌ను దాచు";
+ "NagramiX.Settings.Messages.Preview" = "సందేశాల ముందస్తు వీక్షణ";
++"NagramiX.Archive.SaveFile" = "ఫైల్‌ను సేవ్ చేయి";
+diff --git a/submodules/NagramiXCore/Resources/tg.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/tg.lproj/Localizable.strings
+index 62f695ab27053fa81d9684be9d2c550f6cda8f08..7166f725a28c1298ec69a06dbf7022319f6df6d9 100644
+--- a/submodules/NagramiXCore/Resources/tg.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/tg.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Пинҳон кардани хабарҳо";
+ "NagramiX.Tabs.HideNewsAction" = "Пинҳон кардани варақаи «Хабарҳо»";
+ "NagramiX.Settings.Messages.Preview" = "Пешнамоиши паёмҳо";
++"NagramiX.Archive.SaveFile" = "Сабт кардани файл";
+diff --git a/submodules/NagramiXCore/Resources/th.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/th.lproj/Localizable.strings
+index 3655b3d6f07138028bb899635b9b5980018ddb74..0d8e54cb194929b9ca16e8ca56fb25f975e88d1a 100644
+--- a/submodules/NagramiXCore/Resources/th.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/th.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "ซ่อนข่าว";
+ "NagramiX.Tabs.HideNewsAction" = "ซ่อนแท็บข่าว";
+ "NagramiX.Settings.Messages.Preview" = "ตัวอย่างข้อความ";
++"NagramiX.Archive.SaveFile" = "บันทึกไฟล์";
+diff --git a/submodules/NagramiXCore/Resources/tk.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/tk.lproj/Localizable.strings
+index 1fd13e208e677ab52ff3fc653de0df1bfc205ea6..f2ec59cc61b86cdb5ecca11121c56d0ca258d82a 100644
+--- a/submodules/NagramiXCore/Resources/tk.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/tk.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Habarlary gizle";
+ "NagramiX.Tabs.HideNewsAction" = "Habarlar goýmasyny gizle";
+ "NagramiX.Settings.Messages.Preview" = "Habarlary öňünden görmek";
++"NagramiX.Archive.SaveFile" = "Faýly ýatda sakla";
+diff --git a/submodules/NagramiXCore/Resources/tr.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/tr.lproj/Localizable.strings
+index fa7541a5d1d1624bc6a7f94e4f3b1192fec03571..2523c91604bf48cfd95bda94483c95d3aa1566d7 100644
+--- a/submodules/NagramiXCore/Resources/tr.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/tr.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Haberleri gizle";
+ "NagramiX.Tabs.HideNewsAction" = "Haberler sekmesini gizle";
+ "NagramiX.Settings.Messages.Preview" = "Mesaj önizlemesi";
++"NagramiX.Archive.SaveFile" = "Dosyayı kaydet";
+diff --git a/submodules/NagramiXCore/Resources/uk.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/uk.lproj/Localizable.strings
+index ed51aa814d1c214d24752bde066978dcbef9f280..e2582ed3644dea3fa61424f14617c71206984ab6 100644
+--- a/submodules/NagramiXCore/Resources/uk.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/uk.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Приховувати «Новини»";
+ "NagramiX.Tabs.HideNewsAction" = "Приховати вкладку «Новини»";
+ "NagramiX.Settings.Messages.Preview" = "Попередній перегляд повідомлень";
++"NagramiX.Archive.SaveFile" = "Зберегти файл";
+diff --git a/submodules/NagramiXCore/Resources/ur.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/ur.lproj/Localizable.strings
+index d3c5925d74dfc8db8d704fdaa9ad2550d0809498..a0354c2ee1540747bb4f375b1a437da59a549664 100644
+--- a/submodules/NagramiXCore/Resources/ur.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/ur.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "خبریں چھپائیں";
+ "NagramiX.Tabs.HideNewsAction" = "خبروں کا ٹیب چھپائیں";
+ "NagramiX.Settings.Messages.Preview" = "پیغامات کا پیش منظر";
++"NagramiX.Archive.SaveFile" = "فائل محفوظ کریں";
+diff --git a/submodules/NagramiXCore/Resources/uz.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/uz.lproj/Localizable.strings
+index a7abbefd1792b105f88256c14be307ccb7201c10..aea453300fb6f4b7aad772fa76a77544352479e2 100644
+--- a/submodules/NagramiXCore/Resources/uz.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/uz.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Yangiliklarni yashirish";
+ "NagramiX.Tabs.HideNewsAction" = "Yangiliklar varag‘ini yashirish";
+ "NagramiX.Settings.Messages.Preview" = "Xabarlarni oldindan koʻrish";
++"NagramiX.Archive.SaveFile" = "Faylni saqlash";
+diff --git a/submodules/NagramiXCore/Resources/vi.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/vi.lproj/Localizable.strings
+index f89b91f4ec441b5c5b8fdfd26e2273c06fc815d8..9c2392f4d538ae3554f72af983e88f533d2a1f1c 100644
+--- a/submodules/NagramiXCore/Resources/vi.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/vi.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "Ẩn tin tức";
+ "NagramiX.Tabs.HideNewsAction" = "Ẩn thẻ Tin tức";
+ "NagramiX.Settings.Messages.Preview" = "Xem trước tin nhắn";
++"NagramiX.Archive.SaveFile" = "Lưu tệp";
+diff --git a/submodules/NagramiXCore/Resources/zh-hans.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/zh-hans.lproj/Localizable.strings
+index b6f3f156dd819cc56ff5dac4f240900b676bff71..b333882c87e32056efd372577ddeffdf7a47bb7b 100644
+--- a/submodules/NagramiXCore/Resources/zh-hans.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/zh-hans.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "隐藏“新闻”";
+ "NagramiX.Tabs.HideNewsAction" = "隐藏“新闻”标签页";
+ "NagramiX.Settings.Messages.Preview" = "消息预览";
++"NagramiX.Archive.SaveFile" = "保存文件";
+diff --git a/submodules/NagramiXCore/Resources/zh-hant.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/zh-hant.lproj/Localizable.strings
+index abf998021beafd07676c71bd8301c29a92f1791f..825c2425d2fc0490ab3ccf0449f70719b74130d2 100644
+--- a/submodules/NagramiXCore/Resources/zh-hant.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/zh-hant.lproj/Localizable.strings
+@@ -794,3 +794,4 @@
+ "NagramiX.Settings.Tabs.HideNews" = "隱藏「新聞」";
+ "NagramiX.Tabs.HideNewsAction" = "隱藏「新聞」分頁";
+ "NagramiX.Settings.Messages.Preview" = "訊息預覽";
++"NagramiX.Archive.SaveFile" = "儲存檔案";
+diff --git a/submodules/NagramiXCore/Sources/NagramiXPresentationStrings.swift b/submodules/NagramiXCore/Sources/NagramiXPresentationStrings.swift
+index 07df5092965bf671ef963b8796b87a3c243bdf67..75f8b3b39670851a36ecfa1a7994166e1e8e56fb 100644
+--- a/submodules/NagramiXCore/Sources/NagramiXPresentationStrings.swift
++++ b/submodules/NagramiXCore/Sources/NagramiXPresentationStrings.swift
+@@ -58,6 +58,7 @@ public extension PresentationStrings {
+     var nagramiXSelfieCountdownSearchTerms: String { self.nagramiXLocalized("NagramiX.SelfieCountdown.SearchTerms") }
+     var nagramiXArchivedCopyUnavailable: String { self.nagramiXLocalized("NagramiX.Archive.CopyUnavailable") }
+     var nagramiXArchiveSaveUnavailable: String { self.nagramiXLocalized("NagramiX.Archive.SaveUnavailable") }
++    var nagramiXSaveFile: String { self.nagramiXLocalized("NagramiX.Archive.SaveFile") }
+     var nagramiXArchiveSaveFailed: String { self.nagramiXLocalized("NagramiX.Archive.SaveFailed") }
+ 
+     func nagramiXDebugLocalized(_ english: String) -> String {
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXArchivedMediaSave.swift b/submodules/TelegramUI/Sources/Chat/NagramiXArchivedMediaSave.swift
+index b493b79d8ccea38a95839cb0a505af55f04c09e4..d894585f1762a9f937cc1fb58fb5511c7a0e17eb 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXArchivedMediaSave.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXArchivedMediaSave.swift
+@@ -86,6 +86,11 @@ private func nagramiXSaveArchivedVideo(context: AccountContext, file: TelegramMe
+     }
+ }
+ 
++func nagramiXCanExportVoiceFile(_ message: EngineRawMessage, isCopyProtected: Bool) -> Bool {
++    guard !isCopyProtected, message.nagramiXAllowsContentCopy else { return false }
++    return !nagramiXIsTemporaryMessage(message) || nagramiXCanUseTemporaryMediaActions(message)
++}
++
+ func nagramiXArchivedSaveMediaActions(context: AccountContext, message: EngineRawMessage, isCopyProtected: Bool, notificationSoundList: NotificationSoundList?, controllerInteraction: ChatControllerInteraction, strings: PresentationStrings) -> [ContextMenuItem] {
+     guard !isCopyProtected, message.nagramiXAllowsContentCopy else { return [] }
+     if let image = message.effectiveMedia.first as? TelegramMediaImage {
+@@ -125,6 +130,16 @@ func nagramiXArchivedSaveMediaActions(context: AccountContext, message: EngineRa
+                 })
+             })), .separator]
+         }
++        var fileActions: [ContextMenuItem] = []
++        if file.isVoice && nagramiXCanExportVoiceFile(message, isCopyProtected: isCopyProtected) {
++            fileActions = [.action(ContextMenuActionItem(text: strings.nagramiXSaveFile, icon: { theme in
++                generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/File"), color: theme.actionSheet.primaryTextColor)
++            }, action: { _, dismiss in
++                dismiss(.default)
++                guard nagramiXCanExportVoiceFile(message, isCopyProtected: isCopyProtected) else { return }
++                controllerInteraction.saveMediaToFiles(message.id)
++            })), .separator]
++        }
+         // Match the native Save Sound eligibility and server-configured limits.
+         if let size = file.size, size < 1 * 1024 * 1024,
+            let duration = file.duration, duration < 60,
+@@ -157,8 +172,9 @@ func nagramiXArchivedSaveMediaActions(context: AccountContext, message: EngineRa
+                         controllerInteraction.displayUndo(.info(title: nil, text: text, timeout: nil, customUndoText: nil))
+                     })
+                 }
+-            })), .separator]
++            })), .separator] + fileActions
+         }
++        if !fileActions.isEmpty { return fileActions }
+     }
+     return []
+ }
+diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/TelegramUI/Sources/ChatController.swift
+index 7b8e39fc14ca77e77216c01cb1e306c993f9645b..101b36a5db75339ff14e06a9292d3e194e2cb5e8 100644
+--- a/submodules/TelegramUI/Sources/ChatController.swift
++++ b/submodules/TelegramUI/Sources/ChatController.swift
+@@ -5274,9 +5274,10 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+                     return
+                 }
+                 guard !message.attributes.contains(where: { ($0 as? NagramiXArchivedMessageAttribute)?.isTemporary == true }) || nagramiXCanUseTemporaryMediaActions(message) else { return }
++                let canExportVoice = nagramiXCanExportVoiceFile(message, isCopyProtected: (message.isCopyProtected() || (self.presentationInterfaceState.copyProtectionEnabled && message.id.peerId == self.chatLocation.peerId)) && !nagramiXAllowsProtectedContentExport(message))
+                 var file: TelegramMediaFile?
+                 for media in message.media {
+-                    if let mediaFile = media as? TelegramMediaFile, mediaFile.isMusic || nagramiXCanUseTemporaryMediaActions(message) || ((message.isCopyProtected() || (self.presentationInterfaceState.copyProtectionEnabled && message.id.peerId == self.chatLocation.peerId)) && nagramiXAllowsProtectedContentExport(message)) {
++                    if let mediaFile = media as? TelegramMediaFile, mediaFile.isMusic || (mediaFile.isVoice && canExportVoice) || nagramiXCanUseTemporaryMediaActions(message) || ((message.isCopyProtected() || (self.presentationInterfaceState.copyProtectionEnabled && message.id.peerId == self.chatLocation.peerId)) && nagramiXAllowsProtectedContentExport(message)) {
+                         file = mediaFile
+                     }
+                 }
+diff --git a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+index 15ff6961ffc6ad994cd115de5975e6df118cc3e4..e8bcd2923ba519816e2f4b7fdab9ec52c0f965c3 100644
+--- a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
++++ b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+@@ -1679,9 +1679,9 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+         if !isCopyProtected {
+             for media in message.effectiveMedia {
+                 if let file = media as? TelegramMediaFile {
+-                    if file.isMusic {
+-                        actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_SaveToFiles, icon: { theme in
+-                            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Save"), color: theme.actionSheet.primaryTextColor)
++                    if file.isMusic || (file.isVoice && nagramiXCanExportVoiceFile(message, isCopyProtected: isCopyProtected)) {
++                        actions.append(.action(ContextMenuActionItem(text: file.isVoice ? chatPresentationInterfaceState.strings.nagramiXSaveFile : chatPresentationInterfaceState.strings.Conversation_SaveToFiles, icon: { theme in
++                            return generateTintedImage(image: UIImage(bundleImageName: file.isVoice ? "Chat/Context Menu/File" : "Chat/Context Menu/Save"), color: theme.actionSheet.primaryTextColor)
+                         }, action: { _, f in
+                             controllerInteraction.saveMediaToFiles(message.id)
+                             f(.default)

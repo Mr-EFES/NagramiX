@@ -26,8 +26,10 @@ def checked_plan():
 
 def source_contract(source):
     plan = checked_plan()
+    from voice_file_export import previous_sources
+    before_voice = previous_sources(source)
     for path, digest in plan['outputs'].items():
-        assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
+        assert hashlib.sha256(before_voice.get(path, (source / path).read_bytes())).hexdigest() == digest, path
     return plan
 
 
@@ -36,6 +38,9 @@ def reverse_deleted(source, env, paths=None):
     selected = set(plan['outputs']) if paths is None else set(paths) & set(plan['outputs'])
     def git(*args):
         return subprocess.check_output(['git', *map(str, args)], cwd=source, env=env)
+    from voice_file_export import reverse_voice
+    pending = [path for path in selected if hashlib.sha256(git('show', ':' + path)).hexdigest() != plan['inputs'][path]]
+    reverse_voice(source, env, pending)
     changed = []
     for path in sorted(selected):
         digest = hashlib.sha256(git('show', ':' + path)).hexdigest()

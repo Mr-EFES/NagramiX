@@ -25,7 +25,9 @@ def checked_plan():
 def source_contract(source):
     plan = checked_plan()
     from deleted_media_interactions import previous_sources
-    before_deleted = previous_sources(source)
+    from voice_file_export import previous_sources as before_voice_sources
+    before_deleted = before_voice_sources(source)
+    before_deleted.update(previous_sources(source))
     for path, digest in plan['outputs'].items():
         assert hashlib.sha256(before_deleted.get(path, (source / path).read_bytes())).hexdigest() == digest, path
     return plan
@@ -51,6 +53,8 @@ def reference_coverage(source):
     before_startup = previous_sources(source)
     from avatar_preview_v2 import previous_sources as before_avatar_sources
     before_startup.update(before_avatar_sources(source))
+    from voice_file_export import previous_sources as before_voice_sources
+    before_startup.update(before_voice_sources(source))
     from deleted_media_interactions import previous_sources as before_deleted_sources
     before_startup.update(before_deleted_sources(source))
     # #244 predates ChatListV2: the old path ledger alone cannot prove that the
@@ -95,6 +99,10 @@ def reverse_parity(source, env, *, paths=None, already_reversed=False):
     digests = {path: hashlib.sha256(data).hexdigest() for path, data in current.items()}
     if already_reversed and all(digests[path] == plan['inputs'][path] for path in selected):
         return current
+    from voice_file_export import reverse_voice, checked_plan as voice_plan
+    voice = voice_plan()
+    latest = [path for path in selected if path in voice['outputs'] and hashlib.sha256(current[path]).hexdigest() == voice['outputs'][path]]
+    reverse_voice(source, env, latest)
     from deleted_media_interactions import reverse_deleted
     reverse_deleted(source, env, selected)
     current = {path: git('show', ':' + path) for path in selected}

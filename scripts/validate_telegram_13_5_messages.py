@@ -28,6 +28,8 @@ from avatar_preview_v2 import previous_sources as before_avatar_sources, reverse
 from validate_telegram_13_5_avatar_preview import validate as validate_avatar_preview
 from deleted_media_interactions import previous_sources as before_deleted_sources, reverse_deleted
 from validate_telegram_13_5_deleted_media import validate as validate_deleted_media
+from voice_file_export import previous_sources as before_voice_sources, reverse_voice
+from validate_telegram_13_5_voice_file_export import validate as validate_voice_file_export
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = 'submodules/TelegramCore/Sources/'
@@ -46,6 +48,7 @@ def previous_message_sources(source):
                                            env=env if private else None, input=data)
         tree = git('write-tree', private=False).decode().strip()
         git('read-tree', tree)
+        reverse_voice(source, env)
         reverse_deleted(source, env)
         reverse_avatar(source, env)
         reverse_parity(source, env)
@@ -214,6 +217,7 @@ MIGRATION_TESTS = r'''
 def source_contract(source):
     parity_plan = parity_source_contract(source)
     before_avatar = before_avatar_sources(source)
+    before_avatar.update(before_voice_sources(source))
     before_avatar.update(before_deleted_sources(source))
     plan = json.loads((ROOT / 'ios/upstream_13_5/message-functions-restoration.json').read_text())
     chat_plan = json.loads((ROOT / 'ios/upstream_13_5/sdk-chat-message-compatibility.json').read_text())
@@ -391,6 +395,7 @@ def validate(source, swiftc):
     plan = source_contract(source)
     validate_avatar_preview(source, swiftc)
     validate_deleted_media(source, swiftc)
+    validate_voice_file_export(source, swiftc)
     validate_consume_operation(source, swiftc)
     validate_chat_messages(source, swiftc)
     validate_interaction_arguments(source, swiftc)

@@ -1,0 +1,291 @@
+{
+  "version": "1.2",
+  "baseline_package": 267,
+  "baseline_package_source": "81951d29b54fa821a3aa00ce378380413d5d4219",
+  "previous_root_source": "07bb82255f44b9ac16bf39b90f691d2680471e29",
+  "status": "source_and_host_checked/compile_pending/device_pending",
+  "checked_at_utc": "2026-12-06T11:31:52.637612+00:00",
+  "owner_selected_icon": "document",
+  "scope": "Separate notification tone saving from a distinct Save file action for live and retained archived voice. Native iPhone Files export picker selects folder/provider.",
+  "findings": [
+    "The old ordinary menu only offered Files export for music.",
+    "Retained archive Save Media helper provided notification tone saving for eligible voice, with the same label/icon as the native sound item; no independent voice file action.",
+    "Raw consumer also needed explicit voice eligibility, rather than only adding a visible menu row."
+  ],
+  "stage": "ios/upstream_13_5/voice-file-export.json",
+  "native_tree": "f38f19e4b5556f9004309c4f1fca6e7fe49dc688",
+  "previous_native_tree": "1f15035794dfec8abe513f5ec2541942fdb41547",
+  "native_paths": [
+    "submodules/TelegramUI/Sources/ChatController.swift",
+    "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift",
+    "submodules/TelegramUI/Sources/Chat/NagramiXArchivedMediaSave.swift",
+    "submodules/NagramiXCore/Sources/NagramiXPresentationStrings.swift",
+    "submodules/NagramiXCore/Resources/en.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/af.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/sq.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/am.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/ar.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/hy.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/az.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/eu.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/be.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/bn.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/bg.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/my.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/ca.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/zh-hans.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/zh-hant.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/hr.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/cs.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/da.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/nl.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/eo.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/et.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/fil.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/fi.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/fr.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/gl.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/ka.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/de.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/el.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/gu.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/he.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/hi.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/hu.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/id.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/ga.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/it.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/ja.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/kn.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/kk.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/km.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/ko.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/lv.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/lt.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/ms.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/ml.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/mt.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/mr.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/ne.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/nb.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/or.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/fa.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/pl.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/pt-br.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/pt-pt.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/ro.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/ru.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/sr.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/sk.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/sl.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/es.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/sw.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/sv.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/tg.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/ta.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/te.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/th.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/tr.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/tk.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/uk.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/ur.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/uz.lproj/Localizable.strings",
+    "submodules/NagramiXCore/Resources/vi.lproj/Localizable.strings"
+  ],
+  "patch_sha256": "0649a244d637eb2a0a7d8b9a79bf292709a36d38feaaa208ff69767d44cde88a",
+  "localization_sha256": "36c189962040419d0c184370c4aa284cdb85e1e30c80b16e0c96ff6419f827d0",
+  "changes": {
+    "file_action": {
+      "ru": "Сохранить файл",
+      "icon": "Chat/Context Menu/File",
+      "destination": "system document export picker; user chooses Files folder/provider",
+      "voice_format": "actual full plaintext bytes and source filename/MIME, Ogg is not renamed to mp3",
+      "eligibility": "independent of sound size/duration limits and already-added tones; copy/temporary gates preserved, callback and action recheck"
+    },
+    "tone_action": {
+      "label": "native Chat_SaveForNotifications",
+      "icon": "Chat/Context Menu/DownloadTone",
+      "actual_native_and_archived_sound_handler_bodies": "unchanged"
+    },
+    "music_and_gallery": "native music Files action and archived photo/video handlers preserved",
+    "exporter": "unchanged complete nagramiXSaveCopiedMediaToFiles, data.export(to:), owned copy through picker completion/dismiss; local archive raw producer and MessageReference consumer checked"
+  },
+  "localization": {
+    "key": "NagramiX.Archive.SaveFile",
+    "languages": 71,
+    "keys_per_language": 784,
+    "runtime_checks_per_mode": 55833,
+    "new_visible_keys": 1,
+    "current_expected_catalogs": "71 x 784",
+    "historical_267_expected_catalogs_by_exact_source": "71 x 783; independently checked"
+  },
+  "checks": {
+    "runtime": {
+      "native_tree": "f38f19e4b5556f9004309c4f1fca6e7fe49dc688",
+      "runs": [
+        {
+          "name": "VoiceFileMenu",
+          "mode": "debug",
+          "exit_code": 0,
+          "output": "voice file menu/callback checks: 549"
+        },
+        {
+          "name": "VoiceFileMenu",
+          "mode": "optimized",
+          "exit_code": 0,
+          "output": "voice file menu/callback checks: 549"
+        },
+        {
+          "name": "VoiceFilePicker",
+          "mode": "debug",
+          "exit_code": 0,
+          "output": "restored file export checks: 21"
+        },
+        {
+          "name": "VoiceFilePicker",
+          "mode": "optimized",
+          "exit_code": 0,
+          "output": "restored file export checks: 21"
+        }
+      ],
+      "semantic_negatives": [
+        {
+          "name": "MissingVoiceAction",
+          "mode": "debug",
+          "exit_code": 91,
+          "output": "FAIL voice file: live voice file action follows copy/temporary gates"
+        },
+        {
+          "name": "MissingVoiceAction",
+          "mode": "optimized",
+          "exit_code": 91,
+          "output": "FAIL voice file: live voice file action follows copy/temporary gates"
+        },
+        {
+          "name": "DuplicateNoteIcon",
+          "mode": "debug",
+          "exit_code": 91,
+          "output": "FAIL voice file: Files uses selected document icon"
+        },
+        {
+          "name": "DuplicateNoteIcon",
+          "mode": "optimized",
+          "exit_code": 91,
+          "output": "FAIL voice file: Files uses selected document icon"
+        }
+      ],
+      "languages": 71,
+      "keys_per_language": 784,
+      "voice_file_icon": "Chat/Context Menu/File",
+      "tone_icon": "Chat/Context Menu/DownloadTone",
+      "tone_handlers_unchanged": true,
+      "exporter": "unchanged generic native export picker using complete plaintext data.export(to:), owned copy and completion/dismiss cleanup",
+      "sdk": "compile_pending",
+      "device": "device_pending",
+      "boundary": "Actual menu/policy/callback fragments and complete export function with real Foundation IO. UIKit/document provider/fetch storage and peer/config policies are bounded adapters; actual iPhone Files dialog pending."
+    },
+    "source_suites": [
+      {
+        "name": "interface",
+        "returncode": 0,
+        "seconds": 358.59
+      },
+      {
+        "name": "media",
+        "returncode": 0,
+        "seconds": 74.03
+      },
+      {
+        "name": "messages",
+        "returncode": 0,
+        "seconds": 600.54
+      }
+    ],
+    "foundation": [
+      {
+        "name": "members",
+        "returncode": 0,
+        "seconds": 31.12
+      },
+      {
+        "name": "native-strings",
+        "returncode": 0,
+        "seconds": 23.58
+      },
+      {
+        "name": "tooling",
+        "returncode": 0,
+        "seconds": 99.43
+      },
+      {
+        "name": "cold",
+        "returncode": 0,
+        "seconds": 9.21
+      }
+    ],
+    "tooling_tests": 111,
+    "localization": "full final 13.5 source/71 catalogs/runtime debug+O, not source-contract-only",
+    "cold": {
+      "version": "1.2",
+      "workflow_scripts": 365,
+      "python_syntax_files": 1020,
+      "late_stages": 170,
+      "sdk_plans": 176,
+      "submodules": 14,
+      "manual_only": true,
+      "existing_unsigned_signing_contract": "preserved",
+      "native_environment": "not_run"
+    },
+    "guards": {
+      "native_tree": "f38f19e4b5556f9004309c4f1fca6e7fe49dc688",
+      "repeat_apply_passes": 2,
+      "refusals_before_source_writes": [
+        {
+          "kind": "input",
+          "error": "Voice Files export input changed: submodules/TelegramUI/Sources/ChatController.swift"
+        },
+        {
+          "kind": "output",
+          "error": "Voice Files export output changed: submodules/TelegramUI/Sources/ChatController.swift"
+        },
+        {
+          "kind": "patch",
+          "error": "Invalid voice Files export checkpoint"
+        },
+        {
+          "kind": "localization",
+          "error": "Invalid voice Files export checkpoint"
+        }
+      ],
+      "source_unchanged": true
+    },
+    "swift_parse_changed_files": 4,
+    "release_metadata": {
+      "returncode": 0,
+      "published_check": false
+    }
+  },
+  "previous_post_267_fixes_preserved": true,
+  "frozen_patch_data_hashes_preserved": true,
+  "old_hash_proofs": "new 75-path layer peeled in private indexes before the previous guarded stages; no historical hashes rewritten",
+  "included_in_package_267": false,
+  "new_build_dispatched": false,
+  "new_build_requires_separate_owner_command": true,
+  "before_future_build": "Check latest Telegram and ask owner which base to select. Current fixed pin is Telegram 13.5.",
+  "public_release": "not_authorized",
+  "sdk": "compile_pending",
+  "device": "device_pending",
+  "limits": "Actual menu/policy/callback fragments, complete exporter and real Foundation IO tested on host with bounded UIKit/document provider/fetch storage adapters. Physical iPhone picker and full Apple SDK for these changes remain pending.",
+  "pending_device_checks": [
+    "Live and deleted voice: one notification sound action when eligible and one Save file action with document icon.",
+    "Choose On My iPhone/iCloud folder and confirm the exported voice file opens and plays.",
+    "Long voice/already-added ringtone still offers Save file.",
+    "Cancel/dismiss leaves no temporary copy; source archive unaffected.",
+    "Photo/round gallery save and working temporary-message playback remain correct."
+  ],
+  "reviewed_native_system_picker": {
+    "path": "submodules/LegacyMediaPickerUI/Sources/LegacyICloudFilePicker.swift",
+    "export_constructor": "DocumentPickerViewController(forExporting: [url], asCopy: true)",
+    "ui_device_check": "pending"
+  }
+}

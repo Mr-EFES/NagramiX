@@ -19,7 +19,9 @@ from doh_empty_action_runtime import library
 def structural(source):
     plan = source_contract(source)
     before = previous_sources(source)
-    chat=(source/CHAT).read_text();settings=(source/SETTINGS).read_text();runtime=(source/RUNTIME).read_text()
+    from voice_file_export import previous_sources as before_voice_sources
+    before_voice = before_voice_sources(source)
+    chat=before_voice[CHAT].decode();settings=(source/SETTINGS).read_text();runtime=(source/RUNTIME).read_text()
     standalone='            var standalone = message.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute })'
     assert chat.count(standalone)==1
     assert chat.replace(standalone,'            var standalone = false',1).encode()==before[CHAT]

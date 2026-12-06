@@ -23,6 +23,7 @@ from swift_member_code import code_view
 from chat_interaction_arguments import reverse_arguments
 from full_244_parity import reverse_parity, checked_plan as parity_plan
 from deleted_media_interactions import checked_plan as deleted_plan
+from voice_file_export import checked_plan as voice_plan
 
 ROOT = Path(__file__).resolve().parents[1]
 COPY = 'submodules/TelegramCore/Sources/Utils/NagramiXContentCopy.swift'
@@ -415,6 +416,7 @@ def validate(source, swiftc):
         digest = interaction_plan['outputs'].get(path, digest)
         digest = parity_plan()['outputs'].get(path, digest)
         digest = deleted_plan()['outputs'].get(path, digest)
+        digest = voice_plan()['outputs'].get(path, digest)
         assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
     with tempfile.TemporaryDirectory(prefix='chat-sdk-compatibility-') as tmp:
         folder = Path(tmp)
