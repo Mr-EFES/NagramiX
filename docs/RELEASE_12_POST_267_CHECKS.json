@@ -1,0 +1,150 @@
+{
+  "version": "1.2",
+  "baseline_package": 267,
+  "baseline_package_source": "81951d29b54fa821a3aa00ce378380413d5d4219",
+  "status": "source_and_host_checked/compile_pending/device_pending",
+  "owner_approved_mockup": true,
+  "scope": "Startup welcome carousel localization; first launch Russian, explicit saved language retained. Six existing pages and product copy, shared start button and selected-language VoiceOver. No new UI or language selector.",
+  "native_tree": "9f481cd00b7e3a215b7aeebd6eddd53029ed0f5a",
+  "stage": "ios/upstream_13_5/startup-localization.json",
+  "source_paths": [
+    "submodules/RMIntro/PublicHeaders/RMIntro/RMIntroViewController.h",
+    "submodules/RMIntro/Sources/platform/ios/RMIntroViewController.m",
+    "submodules/AuthorizationUI/Sources/AuthorizationSequenceSplashController.swift",
+    "submodules/AuthorizationUI/Sources/AuthorizationSequenceController.swift"
+  ],
+  "patch_sha256": "a39fa248642aad937530412798ffd7f7d7ed50423b011d0fee2b1988289f1ed7",
+  "existing_sdk_stages_unchanged": true,
+  "existing_244_coverage_preserved_via_exact_private_reverse": true,
+  "approved_russian_texts": "ios/Resources/Onboarding/copy.json",
+  "new_visible_keys": 0,
+  "storage_and_activation_methods_changed": false,
+  "sdk": "compile_pending",
+  "device": "device_pending",
+  "included_in_package_267": false,
+  "new_build_dispatched": false,
+  "public_release": "owner_decision_pending",
+  "checks": {
+    "runtime": {
+      "runs": [
+        {
+          "name": "StartupLocalization",
+          "mode": "debug",
+          "exit_code": 0,
+          "output": "startup localization checks: 1076; actual bundled RU/EN, 71 language routes, VoiceOver and saved-code activation"
+        },
+        {
+          "name": "StartupLocalization",
+          "mode": "optimized",
+          "exit_code": 0,
+          "output": "startup localization checks: 1076; actual bundled RU/EN, 71 language routes, VoiceOver and saved-code activation"
+        },
+        {
+          "name": "LostSelectedLanguage",
+          "mode": "debug",
+          "exit_code": 91,
+          "output": "saved English uses bundled product copy"
+        },
+        {
+          "name": "LostSelectedLanguage",
+          "mode": "optimized",
+          "exit_code": 91,
+          "output": "saved English uses bundled product copy"
+        },
+        {
+          "name": "RussianOnlyButton",
+          "mode": "debug",
+          "exit_code": 91,
+          "output": "saved English language controls the start button"
+        },
+        {
+          "name": "RussianOnlyButton",
+          "mode": "optimized",
+          "exit_code": 91,
+          "output": "saved English language controls the start button"
+        }
+      ],
+      "exact_267_source_rejected": true,
+      "saved_activation_body_unchanged": true,
+      "source_paths": 4,
+      "scope": "Actual catalog resolver/init/caller/VoiceOver/activation read; real Foundation bundle IO and RU/EN product copy. Other server packs, AccountManager and UIKit are bounded models; full Apple SDK/iPhone pending."
+    },
+    "interface": {
+      "returncode": 0,
+      "suite": "validate_telegram_13_5_interface.py"
+    },
+    "foundation": [
+      {
+        "name": "members",
+        "returncode": 0,
+        "seconds": 12.68
+      },
+      {
+        "name": "native-strings",
+        "returncode": 0,
+        "seconds": 9.0
+      },
+      {
+        "name": "localization",
+        "returncode": 0,
+        "seconds": 25.27
+      },
+      {
+        "name": "postbox",
+        "returncode": 0,
+        "seconds": 1.74
+      },
+      {
+        "name": "cold",
+        "returncode": 0,
+        "seconds": 0.04
+      },
+      {
+        "name": "workflow",
+        "returncode": 0,
+        "seconds": 0.63
+      },
+      {
+        "name": "tooling",
+        "returncode": 0,
+        "seconds": 59.96
+      }
+    ],
+    "swift_parse": [
+      {
+        "path": "submodules/AuthorizationUI/Sources/AuthorizationSequenceSplashController.swift",
+        "returncode": 0,
+        "output": ""
+      },
+      {
+        "path": "submodules/AuthorizationUI/Sources/AuthorizationSequenceController.swift",
+        "returncode": 0,
+        "output": ""
+      }
+    ],
+    "runtime_checks_per_mode": 1076,
+    "negative_variants_per_mode": 2,
+    "guards": {
+      "native_tree": "9f481cd00b7e3a215b7aeebd6eddd53029ed0f5a",
+      "repeat_apply_passes": 2,
+      "refusals_before_source_writes": [
+        {
+          "kind": "input",
+          "error": "Startup localization input changed: submodules/AuthorizationUI/Sources/AuthorizationSequenceSplashController.swift"
+        },
+        {
+          "kind": "output",
+          "error": "Startup localization output changed: submodules/AuthorizationUI/Sources/AuthorizationSequenceSplashController.swift"
+        },
+        {
+          "kind": "patch",
+          "error": "Invalid startup localization checkpoint"
+        }
+      ],
+      "source_unchanged": true
+    },
+    "objc_header_implementation_swift_initializer": "passed",
+    "preserved_244_source_coverage": "1005 controlled paths verified through exact private reversal of the new four-file layer",
+    "tooling_tests": 111
+  }
+}

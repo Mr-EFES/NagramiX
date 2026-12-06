@@ -1,0 +1,20 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "previous_native_tree": "78fc05c918dbf9bf588038ccb297c5443eee10b7",
+  "native_tree": "9f481cd00b7e3a215b7aeebd6eddd53029ed0f5a",
+  "reference_package": 267,
+  "inputs": {
+    "submodules/RMIntro/PublicHeaders/RMIntro/RMIntroViewController.h": "baeb235ed4b0f0d3a08b50606d5e07e08d78dd8454e0ba7a56e88e1c248055bd",
+    "submodules/RMIntro/Sources/platform/ios/RMIntroViewController.m": "3fa0e9a82333967a71f559043ecbe7ba596533cc73364c1391d8ba6b657c0359",
+    "submodules/AuthorizationUI/Sources/AuthorizationSequenceSplashController.swift": "95385bbfcee5cc95b49787ada9bb65617a4c84e3d04ad629f1578182be7b7441",
+    "submodules/AuthorizationUI/Sources/AuthorizationSequenceController.swift": "49b96588b1340f22db254ac490e3a87cb92bb4a85e875f50ecc206291378e096"
+  },
+  "outputs": {
+    "submodules/RMIntro/PublicHeaders/RMIntro/RMIntroViewController.h": "1a08ba63a05da659c8927919a8147492d66528823fbdc4148c65b690021d70d8",
+    "submodules/RMIntro/Sources/platform/ios/RMIntroViewController.m": "92e12b7af4ca26807c1725b7ae20a0df3d73b648914cf1d7cff35da7bffe0f80",
+    "submodules/AuthorizationUI/Sources/AuthorizationSequenceSplashController.swift": "9b8fcc0475775a754bf682b1ee428d7dd9637daabcaa05637230122074ee5439",
+    "submodules/AuthorizationUI/Sources/AuthorizationSequenceController.swift": "2d13971da1ecaec2443bec2b5def19f72e39a51ac27afcec23b31c21f14b294f"
+  },
+  "patch_sha256": "a39fa248642aad937530412798ffd7f7d7ed50423b011d0fee2b1988289f1ed7",
+  "scope": "Selected-language startup carousel, shared button and VoiceOver; saved settings and native startup flow unchanged."
+}

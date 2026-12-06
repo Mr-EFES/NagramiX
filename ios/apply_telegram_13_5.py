@@ -120,6 +120,21 @@ def apply(source):
         if dest.is_absolute() or '..' in dest.parts or '.git' in dest.parts or dest.as_posix() != name:
             raise ValueError(f'Invalid parity destination {name}')
 
+    startup_plan = json.loads((PORT / 'startup-localization.json').read_text())
+    startup_patch = PORT / 'startup-localization.patch'
+    startup_paths = {
+        'submodules/RMIntro/PublicHeaders/RMIntro/RMIntroViewController.h',
+        'submodules/RMIntro/Sources/platform/ios/RMIntroViewController.m',
+        'submodules/AuthorizationUI/Sources/AuthorizationSequenceSplashController.swift',
+        'submodules/AuthorizationUI/Sources/AuthorizationSequenceController.swift',
+    }
+    if (hashlib.sha256(startup_patch.read_bytes()).hexdigest() != startup_plan['patch_sha256']
+            or startup_plan['upstream_pin'] != plan['target_pin']
+            or startup_plan['reference_package'] != 267
+            or set(startup_plan['inputs']) != startup_paths
+            or startup_plan['inputs'].keys() != startup_plan['outputs'].keys()):
+        raise ValueError('Invalid startup localization checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -219,6 +234,13 @@ def apply(source):
         for name, expected in parity_plan['outputs'].items():
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
                 raise ValueError(f'Complete 244 parity output changed: {name}')
+        for name, expected in startup_plan['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Startup localization input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(startup_patch), env=env)
+        for name, expected in startup_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Startup localization output changed: {name}')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to

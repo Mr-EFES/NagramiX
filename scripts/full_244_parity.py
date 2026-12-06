@@ -45,6 +45,8 @@ def reference_coverage(source):
     assert len(contract['feature_ids']) == len(set(contract['feature_ids'])) == 80
     assert {row['id'] for row in audit['features']} == set(contract['feature_ids'])
     assert all(row['status'] == 'source_reviewed' and row['reference_paths'] and row['target_paths'] and row['checks'] for row in audit['features'])
+    from startup_localization import previous_sources
+    before_startup = previous_sources(source)
     missing = []
     for row in contract['controlled_paths']:
         path = source / row['reference_path']
@@ -52,7 +54,8 @@ def reference_coverage(source):
             assert row['reference_path'] in contract['resolved_missing_paths']
             missing.append(row['reference_path'])
             continue
-        assert hashlib.sha256(path.read_bytes()).hexdigest() == row['target_sha256'], str(path)
+        reviewed_data = before_startup.get(row['reference_path'], path.read_bytes())
+        assert hashlib.sha256(reviewed_data).hexdigest() == row['target_sha256'], str(path)
     assert len(missing) == 4
     # Generated PNG compression can differ with the host imaging library.
     # The generator and all original 1.1 patches are frozen independently;

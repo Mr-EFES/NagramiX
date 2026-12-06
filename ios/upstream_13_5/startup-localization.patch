@@ -1,0 +1,166 @@
+diff --git a/submodules/AuthorizationUI/Sources/AuthorizationSequenceController.swift b/submodules/AuthorizationUI/Sources/AuthorizationSequenceController.swift
+index 51a2637a5b181ca28c4fc7025c34498ab6006b30..e578e3c3e6750d38d982c21a64e620ae12bf7199 100644
+--- a/submodules/AuthorizationUI/Sources/AuthorizationSequenceController.swift
++++ b/submodules/AuthorizationUI/Sources/AuthorizationSequenceController.swift
+@@ -142,7 +142,7 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
+         if let currentController = currentController {
+             controller = currentController
+         } else {
+-            controller = AuthorizationSequenceSplashController(accountManager: self.sharedContext.accountManager, account: self.account, theme: self.presentationData.theme)
++            controller = AuthorizationSequenceSplashController(accountManager: self.sharedContext.accountManager, account: self.account, theme: self.presentationData.theme, strings: self.presentationData.strings)
+             controller.nextPressed = { [weak self] strings in
+                 if let strongSelf = self {
+                     if let strings = strings {
+diff --git a/submodules/AuthorizationUI/Sources/AuthorizationSequenceSplashController.swift b/submodules/AuthorizationUI/Sources/AuthorizationSequenceSplashController.swift
+index 4662a060a0f73cfb130f32d87c754010c07533d2..a46ea56112272d9e085cd0c191c38f91ae46a8bc 100644
+--- a/submodules/AuthorizationUI/Sources/AuthorizationSequenceSplashController.swift
++++ b/submodules/AuthorizationUI/Sources/AuthorizationSequenceSplashController.swift
+@@ -31,7 +31,7 @@ public final class AuthorizationSequenceSplashController: ViewController {
+     
+     private let startButton: SolidRoundedButtonNode
+     
+-    init(accountManager: AccountManager<TelegramAccountManagerTypes>, account: UnauthorizedAccount, theme: PresentationTheme) {
++    init(accountManager: AccountManager<TelegramAccountManagerTypes>, account: UnauthorizedAccount, theme: PresentationTheme, strings: PresentationStrings) {
+         self.accountManager = accountManager
+         self.account = account
+         self.theme = theme
+@@ -43,15 +43,16 @@ public final class AuthorizationSequenceSplashController: ViewController {
+             return SBlockDisposable(block: {})
+         })
+ 
+-        self.controller = RMIntroViewController(backgroundColor: theme.list.plainBackgroundColor, primaryColor: theme.list.itemPrimaryTextColor, buttonColor: theme.intro.startButtonColor, accentColor: theme.list.itemAccentColor, regularDotColor: theme.intro.dotColor, highlightedDotColor: theme.list.itemAccentColor, suggestedLocalizationSignal: localizationSignal)
++        let localizedStrings = nagramiXIntroLocalizedStrings(strings)
++        self.controller = RMIntroViewController(backgroundColor: theme.list.plainBackgroundColor, primaryColor: theme.list.itemPrimaryTextColor, buttonColor: theme.intro.startButtonColor, accentColor: theme.list.itemAccentColor, regularDotColor: theme.intro.dotColor, highlightedDotColor: theme.list.itemAccentColor, localizedStrings: localizedStrings, suggestedLocalizationSignal: localizationSignal)
+         
+-        // The tour is shown in English (it reads the en bundle); the page indicator's VoiceOver label follows it.
+-        self.controller.pageAccessibilityLabel = defaultPresentationStrings.VoiceOver_Common_Page
++        // VoiceOver follows the same selected presentation language as the tour.
++        self.controller.pageAccessibilityLabel = strings.VoiceOver_Common_Page
+         self.controller.pageAccessibilityValue = { page, count in
+-            return defaultPresentationStrings.Items_NOfM("\(page)", "\(count)").string
++            return strings.Items_NOfM("\(page)", "\(count)").string
+         }
+ 
+-        self.startButton = SolidRoundedButtonNode(title: "Начать общение", theme: SolidRoundedButtonTheme(theme: theme), glass: false, height: 50.0, cornerRadius: 50.0 * 0.5, isShimmering: true)
++        self.startButton = SolidRoundedButtonNode(title: localizedStrings["Tour.StartButton"]!, theme: SolidRoundedButtonTheme(theme: theme), glass: false, height: 50.0, cornerRadius: 50.0 * 0.5, isShimmering: true)
+         self.startButton.accessibilityIdentifier = "Auth.Welcome.StartButton"
+ 
+         super.init(navigationBarPresentationData: nil)
+@@ -260,3 +261,37 @@ public final class AuthorizationSequenceSplashController: ViewController {
+         }
+     }
+ }
++
++
++// Bundled product copy takes precedence for an available language. Other
++// downloaded language packs retain their own Tour translations and fallback.
++private func nagramiXIntroLocalizedStrings(_ strings: PresentationStrings, bundle: Bundle = .main) -> [String: String] {
++    let keys = (1 ... 6).map { "Tour.Title\($0)" } + (1 ... 6).map { "Tour.Text\($0)" } + ["Tour.StartButton"]
++    func valid(_ value: String?, key: String) -> String? {
++        guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, value != key else { return nil }
++        return value
++    }
++    func localized(_ component: PresentationStrings.Component, key: String) -> String? {
++        var code = component.languageCode.replacingOccurrences(of: "_", with: "-").lowercased()
++        while !code.isEmpty {
++            let url = bundle.bundleURL.appendingPathComponent(code + ".lproj", isDirectory: true)
++            if let languageBundle = Bundle(url: url),
++               let value = valid(languageBundle.localizedString(forKey: key, value: key, table: nil), key: key) {
++                return value
++            }
++            guard let separator = code.lastIndex(of: "-") else { break }
++            code = String(code[..<separator])
++        }
++        return valid(component.dict[key], key: key)
++    }
++    var result: [String: String] = [:]
++    for key in keys {
++        result[key] = localized(strings.primaryComponent, key: key)
++            ?? strings.secondaryComponent.flatMap { localized($0, key: key) }
++            ?? valid(defaultPresentationStrings.primaryComponent.dict[key], key: key)
++            ?? key
++    }
++    // The product name is unchanged by a server pack's stock Telegram title.
++    result["Tour.Title1"] = defaultPresentationStrings.primaryComponent.dict["Tour.Title1"] ?? result["Tour.Title1"]
++    return result
++}
+diff --git a/submodules/RMIntro/PublicHeaders/RMIntro/RMIntroViewController.h b/submodules/RMIntro/PublicHeaders/RMIntro/RMIntroViewController.h
+index 9383bfdb2e6b3f252077e604873fb87d546e3e04..50a824c3f829559e148915dc153ecb1a9cafc2b0 100644
+--- a/submodules/RMIntro/PublicHeaders/RMIntro/RMIntroViewController.h
++++ b/submodules/RMIntro/PublicHeaders/RMIntro/RMIntroViewController.h
+@@ -75,7 +75,7 @@ FOUNDATION_EXPORT UIColor *NagramiXOnboardingBackground(UIColor *nativeColor);
+ 
+ @property (nonatomic) CGRect defaultFrame;
+ 
+-- (instancetype)initWithBackgroundColor:(UIColor *)backgroundColor primaryColor:(UIColor *)primaryColor buttonColor:(UIColor *)buttonColor accentColor:(UIColor *)accentColor regularDotColor:(UIColor *)regularDotColor highlightedDotColor:(UIColor *)highlightedDotColor suggestedLocalizationSignal:(SSignal *)suggestedLocalizationSignal;
++- (instancetype)initWithBackgroundColor:(UIColor *)backgroundColor primaryColor:(UIColor *)primaryColor buttonColor:(UIColor *)buttonColor accentColor:(UIColor *)accentColor regularDotColor:(UIColor *)regularDotColor highlightedDotColor:(UIColor *)highlightedDotColor localizedStrings:(NSDictionary<NSString *, NSString *> *)localizedStrings suggestedLocalizationSignal:(SSignal *)suggestedLocalizationSignal;
+ 
+ @property (nonatomic, copy) void (^startMessaging)(void);
+ @property (nonatomic, copy) void (^startMessagingInAlternativeLanguage)(NSString *);
+diff --git a/submodules/RMIntro/Sources/platform/ios/RMIntroViewController.m b/submodules/RMIntro/Sources/platform/ios/RMIntroViewController.m
+index 385f8433fd22164252e704d343475ff6a9c116ec..cb0e3e8de1e224ae73d68d3b67a49ae1e63c4194 100644
+--- a/submodules/RMIntro/Sources/platform/ios/RMIntroViewController.m
++++ b/submodules/RMIntro/Sources/platform/ios/RMIntroViewController.m
+@@ -147,7 +147,6 @@ typedef enum {
+     TGSuggestedLocalization *_alternativeLocalizationInfo;
+     
+     SVariable *_alternativeLocalization;
+-    NSDictionary<NSString *, NSString *> *_englishStrings;
+     
+     UIView *_wrapperView;
+     UIView *_startButton;
+@@ -161,7 +160,7 @@ typedef enum {
+ 
+ @implementation RMIntroViewController
+ 
+-- (instancetype)initWithBackgroundColor:(UIColor *)backgroundColor primaryColor:(UIColor *)primaryColor buttonColor:(UIColor *)buttonColor accentColor:(UIColor *)accentColor regularDotColor:(UIColor *)regularDotColor highlightedDotColor:(UIColor *)highlightedDotColor suggestedLocalizationSignal:(SSignal *)suggestedLocalizationSignal
++- (instancetype)initWithBackgroundColor:(UIColor *)backgroundColor primaryColor:(UIColor *)primaryColor buttonColor:(UIColor *)buttonColor accentColor:(UIColor *)accentColor regularDotColor:(UIColor *)regularDotColor highlightedDotColor:(UIColor *)highlightedDotColor localizedStrings:(NSDictionary<NSString *, NSString *> *)localizedStrings suggestedLocalizationSignal:(SSignal *)suggestedLocalizationSignal
+ {
+     self = [super init];
+     if (self != nil)
+@@ -176,41 +175,10 @@ typedef enum {
+         _regularDotColor = regularDotColor;
+         _highlightedDotColor = highlightedDotColor;
+                 
+-        NSArray<NSString *> *stringKeys = @[
+-            @"Tour.Title1",
+-            @"Tour.Title2",
+-            @"Tour.Title3",
+-            @"Tour.Title4",
+-            @"Tour.Title5",
+-            @"Tour.Title6",
+-            @"Tour.Text1",
+-            @"Tour.Text2",
+-            @"Tour.Text3",
+-            @"Tour.Text4",
+-            @"Tour.Text5",
+-            @"Tour.Text6",
+-            @"Tour.StartButton"
+-        ];
+-        
+-        NSMutableDictionary *englishStrings = [[NSMutableDictionary alloc] init];
+-        NSBundle *bundle = [NSBundle bundleWithPath:[[NSBundle mainBundle] pathForResource:@"en" ofType:@"lproj"]];
+-        for (NSString *key in stringKeys) {
+-            if (bundle != nil) {
+-                NSString *value = [bundle localizedStringForKey:key value:key table:nil];
+-                if (value != nil) {
+-                    englishStrings[key] = value;
+-                } else {
+-                    englishStrings[key] = key;
+-                }
+-            } else {
+-                englishStrings[key] = key;
+-            }
+-        }
+-        _englishStrings = englishStrings;
+-        
+-        _headlines = @[ _englishStrings[@"Tour.Title1"], _englishStrings[@"Tour.Title2"],  _englishStrings[@"Tour.Title6"], _englishStrings[@"Tour.Title3"], _englishStrings[@"Tour.Title4"], _englishStrings[@"Tour.Title5"]];
+-        _descriptions = @[_englishStrings[@"Tour.Text1"], _englishStrings[@"Tour.Text2"],  _englishStrings[@"Tour.Text6"], _englishStrings[@"Tour.Text3"], _englishStrings[@"Tour.Text4"], _englishStrings[@"Tour.Text5"]];
+-        
++        // The caller supplies one complete catalog for both the tour and its button.
++        _headlines = @[localizedStrings[@"Tour.Title1"], localizedStrings[@"Tour.Title2"], localizedStrings[@"Tour.Title6"], localizedStrings[@"Tour.Title3"], localizedStrings[@"Tour.Title4"], localizedStrings[@"Tour.Title5"]];
++        _descriptions = @[localizedStrings[@"Tour.Text1"], localizedStrings[@"Tour.Text2"], localizedStrings[@"Tour.Text6"], localizedStrings[@"Tour.Text3"], localizedStrings[@"Tour.Text4"], localizedStrings[@"Tour.Text5"]];
++
+         __weak RMIntroViewController *weakSelf = self;
+         _didEnterBackgroundObserver = [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:nil usingBlock:^(__unused NSNotification *notification)
+         {
