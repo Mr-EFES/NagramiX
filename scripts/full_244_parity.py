@@ -47,6 +47,8 @@ def reference_coverage(source):
     assert all(row['status'] == 'source_reviewed' and row['reference_paths'] and row['target_paths'] and row['checks'] for row in audit['features'])
     from startup_localization import previous_sources
     before_startup = previous_sources(source)
+    from avatar_preview_v2 import previous_sources as before_avatar_sources
+    before_startup.update(before_avatar_sources(source))
     # #244 predates ChatListV2: the old path ledger alone cannot prove that the
     # new 13.5 entry point still exposes its separate delete-without-block action.
     from validate_telegram_13_5_bot_delete import source_contract as bot_delete_contract

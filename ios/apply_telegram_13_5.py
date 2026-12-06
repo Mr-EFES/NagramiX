@@ -146,6 +146,22 @@ def apply(source):
             or bot_plan['inputs'].keys() != bot_plan['outputs'].keys()):
         raise ValueError('Invalid V2 bot deletion checkpoint')
 
+    avatar_plan = json.loads((PORT / 'avatar-message-preview-v2.json').read_text())
+    avatar_patch = PORT / 'avatar-message-preview-v2.patch'
+    avatar_paths = {
+        'submodules/ChatListUI/Sources/Node/ChatListNode.swift',
+        'submodules/ChatListUI/Sources/Node/ChatListItem.swift',
+        'submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2PageInteractionHost.swift',
+        'submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenRowActions.swift',
+    }
+    if (hashlib.sha256(avatar_patch.read_bytes()).hexdigest() != avatar_plan['patch_sha256']
+            or avatar_plan['upstream_pin'] != plan['target_pin']
+            or avatar_plan['reference_source'] != '325957002f33f94213a0117b0462b09fe50d081f'
+            or avatar_plan['reference_build'] != 244
+            or set(avatar_plan['inputs']) != avatar_paths
+            or avatar_plan['inputs'].keys() != avatar_plan['outputs'].keys()):
+        raise ValueError('Invalid V2 avatar preview checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -259,6 +275,13 @@ def apply(source):
         for name, expected in bot_plan['outputs'].items():
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
                 raise ValueError(f'V2 bot deletion output changed: {name}')
+        for name, expected in avatar_plan['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'V2 avatar preview input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(avatar_patch), env=env)
+        for name, expected in avatar_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'V2 avatar preview output changed: {name}')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to

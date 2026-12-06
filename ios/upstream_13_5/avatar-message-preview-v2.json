@@ -1,0 +1,21 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "previous_native_tree": "fb3eb85c685a7ff7c208c6263dfa0af032dbed6b",
+  "native_tree": "c32b1aa34a9b3a533c1934dd66e3acde06369fc1",
+  "reference_source": "325957002f33f94213a0117b0462b09fe50d081f",
+  "reference_build": 244,
+  "inputs": {
+    "submodules/ChatListUI/Sources/Node/ChatListNode.swift": "37be500828945eedb297f45c755e41e0f9cbc7d076ee88772763b014e6951b33",
+    "submodules/ChatListUI/Sources/Node/ChatListItem.swift": "ddd00a04ac908292b91ff4f6ffb1f24e8936737127fbe431ed103ca34e793833",
+    "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2PageInteractionHost.swift": "1218c4966aa4be47f70b714f5de455effa4f63d100d580cc92c877b22e3a859d",
+    "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenRowActions.swift": "c61441ac4dc594469515c1da0362d13e8929c2b5a8ea074622f058ccddb779ff"
+  },
+  "outputs": {
+    "submodules/ChatListUI/Sources/Node/ChatListNode.swift": "719343bdbf8ee960d28bd99189265b61952e7bd8bc33fc13b408dfbb9773ad1f",
+    "submodules/ChatListUI/Sources/Node/ChatListItem.swift": "7893c2d0b76ee82cbcd73502f0556b84abed5e464a442ff695f364f265504ac6",
+    "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2PageInteractionHost.swift": "37be0057f130592181e122adc5d82a6f3aaadd239acd842ac8a00c19bd320e3e",
+    "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenRowActions.swift": "dc5182e30d9bc7c27ece68aade6f444a2695444fe7caee354551c5374554a4f1"
+  },
+  "patch_sha256": "d28419b3b4c22219ed8b56d1579db6daebdf9491d8c7377467e66226378b443e",
+  "scope": "Wire active ChatListV2 avatar hold through a public ChatListUI callback to the full #244 read-only chat route. Dynamic preference gates preserve stock avatar hit testing when OFF, including warm toggles. Existing full chat, reply/copy commit, settings key/default and other gestures remain."
+}

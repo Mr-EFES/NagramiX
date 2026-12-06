@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Check actual V2 avatar wiring, preference gates and #244 preview transition."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+
+from avatar_preview_v2 import ROOT, NODE, ITEM, HOST, ROW, source_contract, previous_sources
+from validate_quick_format import block
+from validate_local_copy_delivery import execute
+from validate_temporary_interaction_send import function_block
+
+UI = 'submodules/TelegramUI/Sources/'
+CALLBACK = 'nagramiXOpenChatWithoutReadReceipts'
+
+
+def bodies(source):
+    plan = source_contract(source)
+    before = previous_sources(source)
+    node, item, host, row = [(source / p).read_text() for p in (NODE, ITEM, HOST, ROW)]
+    public = '    public var nagramiXOpenChatWithoutReadReceipts: ((ChatListItem) -> Void)?'
+    assert public in node and node.replace(public, public.replace('public ', ''), 1).encode() == before[NODE]
+    bridge = block(host, '        nodeInteraction.nagramiXOpenChatWithoutReadReceipts =')
+    route = block(row, '        host.nagramiXOpenChatWithoutReadReceipts =')
+    legacy = block((source / 'submodules/ChatListUI/Sources/ChatListController.swift').read_text(), '        self.chatListDisplayNode.mainContainerNode.nagramiXOpenChatWithoutReadReceipts =')
+    normalized = route.replace('host.nagramiXOpenChatWithoutReadReceipts = { [weak self, weak host]', 'self.chatListDisplayNode.mainContainerNode.nagramiXOpenChatWithoutReadReceipts = { [weak self]')
+    normalized = normalized.replace('guard let self, let host,', 'guard let self,').replace('next: { [weak self, weak host]', 'next: { [weak self]')
+    normalized = normalized.replace('self.clearRowHighlight()', 'self.chatListDisplayNode.mainContainerNode.currentItemNode.clearHighlightAnimated(true)')
+    normalized = normalized.replace('host.chatListFilter?.id', 'self.chatListDisplayNode.mainContainerNode.currentItemNode.chatListFilter?.id')
+    assert normalized == legacy, '#244 route changed beyond V2 ownership/highlight adaptation'
+    assert row.replace(route + '\n\n', '', 1).replace('\nimport NagramiXCore', '', 1).encode() == before[ROW]
+    host_previous = host.replace('    var nagramiXOpenChatWithoutReadReceipts: ((ChatListItem) -> Void)?\n', '', 1).replace(bridge + '\n', '', 1)
+    assert host_previous.encode() == before[HOST]
+    for marker in ('self.contextContainer.activated =', 'func avatarStoryTapGesture('):
+        assert block(item, marker) == block(before[ITEM].decode(), marker), marker
+    assert 'guard NagramiXTabSettings.current.previewMessages, let item' in item
+    assert 'self.nagramiXNativeAvatarInteractionEnabled = item.peerSelection == nil && (!item.useCommunityViewLayout && ((storyState != nil && !peerIsCommunity) || peerLinkedCommunityId != nil))' in item
+    assert 'nagramiXUpdateAvatarInteraction()' in block(item, 'self.nagramiXRevealSettingsObserver =')
+    assert '"//submodules/NagramiXCore:NagramiXCore"' in (source / Path(ROW).parent.parent / 'BUILD').read_text()
+    assert 'func clearRowHighlight()' in (source / Path(ROW).parent / 'ChatListV2Screen.swift').read_text()
+    settings = (source / 'submodules/NagramiXCore/Sources/NagramiXTabSettings.swift').read_text()
+    assert 'previewMessages: Bool = true' in settings and 'previewMessages: defaults.object(forKey: Key.previewMessages) as? Bool ?? true' in settings
+    assert 'defaults.set(value.previewMessages, forKey: Key.previewMessages)' in settings
+    assert 'case .previewMessages: return 167' in (source / 'submodules/SettingsUI/Sources/NagramiXSettingsController.swift').read_text()
+    controller = (source / UI / 'ChatController.swift').read_text()
+    commit = function_block(controller, '    func nagramiXCommitReadOnlyPreview(')
+    stage_reply = block(controller, '    func nagramiXStagePreviewReply(')
+    panel = (source / UI / 'ChatControllerNode.swift').read_text()
+    assert panel.count('self.controller?.nagramiXReadHistoryDisabled == true ?') == 5
+    load = (source / UI / 'Chat/ChatControllerLoadDisplayNode.swift').read_text()
+    assert 'nagramiXCommitReadOnlyPreview(reply:' in load and 'nagramiXPendingPreviewReply' in load
+    assert 'active.nagramiXKeepFullChatForPreviewReply = true' in commit
+    return plan, public, {
+        'BRIDGE': bridge,
+        'ROUTE': route,
+        'ELIGIBILITY': block(item, 'var nagramiXCanOpenAvatarWithoutReadReceipts:'),
+        'AVATAR_INTERACTION': block(item, 'func nagramiXUpdateAvatarInteraction('),
+        'ACTIVATION': block(item, 'self.contextContainer.activated =').split('=', 1)[1].strip(),
+        'OBSERVER': block(item, 'self.nagramiXRevealSettingsObserver =').split('using: ', 1)[1],
+        'COMMIT': '@discardableResult\n' + commit,
+        'STAGE_REPLY': stage_reply,
+    }
+
+
+def public_boundary(public, swiftc, work):
+    """Use the real declaration across separate modules, not just same-file access."""
+    producer = work / 'ChatListUI.swift'
+    producer.write_text('public final class ChatListItem {}\npublic final class ChatListNodeInteraction {\n' + public + '\n public init() {}\n}\n')
+    consumer = work / 'Consumer.swift'
+    consumer.write_text('import ChatListUI\nfunc connect(_ interaction: ChatListNodeInteraction) { interaction.nagramiXOpenChatWithoutReadReceipts = { _ in } }\n')
+    flags = [str(swiftc), '-swift-version', '5', '-warnings-as-errors', '-module-cache-path', str(work / 'cache')]
+    command = [*flags, '-emit-module', '-module-name', 'ChatListUI', str(producer), '-emit-module-path', str(work / 'ChatListUI.swiftmodule')]
+    subprocess.run(command, check=True)
+    subprocess.run([*flags, '-typecheck', '-I', str(work), str(consumer)], check=True)
+    producer.write_text(producer.read_text().replace('public var ' + CALLBACK, 'var ' + CALLBACK))
+    subprocess.run(command, check=True)
+    result = subprocess.run([*flags, '-typecheck', '-I', str(work), str(consumer)], capture_output=True, text=True)
+    assert result.returncode != 0 and 'internal' in result.stderr and CALLBACK in result.stderr
+
+
+def validate(source, swiftc):
+    plan, public, parts = bodies(source)
+    template = (ROOT / 'scripts/tests/NagramiXAvatarPreviewV2.swift').read_text()
+    for marker, body in parts.items():
+        assert template.count('// ' + marker) == 1, marker
+        template = template.replace('// ' + marker, body)
+    with tempfile.TemporaryDirectory(prefix='avatar-preview-v2-') as name:
+        work = Path(name)
+        runs = execute(swiftc, work, 'AvatarPreviewV2', template)
+        public_boundary(public, swiftc, work)
+        mutations = {
+            'MissingBridge': template.replace(parts['BRIDGE'], 'nodeInteraction.nagramiXOpenChatWithoutReadReceipts = nil'),
+            'SnapshotBeforeBinding': template.replace(parts['BRIDGE'], 'nodeInteraction.nagramiXOpenChatWithoutReadReceipts = self.nagramiXOpenChatWithoutReadReceipts'),
+            'IgnorePreference': template.replace('NagramiXTabSettings.current.previewMessages, ', ''),
+            'ReadReceiptsEnabled': template.replace('ChatControllerParams(nagramiXReadHistoryDisabled: true)', 'ChatControllerParams(nagramiXReadHistoryDisabled: false)'),
+            'ReplyStacks': template.replace('navigationController.viewControllers.filter { $0 !== self }', 'navigationController.viewControllers'),
+        }
+        negatives = []
+        for label, code in mutations.items():
+            assert code != template, label
+            path = work / (label + '.swift'); path.write_text(code)
+            for optimized in (False, True):
+                binary = work / (label + ('-O' if optimized else '-debug'))
+                command = [str(swiftc), '-swift-version', '5', '-parse-as-library', '-warnings-as-errors', '-module-cache-path', str(work / 'cache')]
+                subprocess.run([*command, *(['-O'] if optimized else []), str(path), '-o', str(binary)], check=True)
+                result = subprocess.run([str(binary)], capture_output=True, text=True)
+                assert result.returncode == 91 and 'FAIL avatar V2:' in result.stderr, (label, result.stdout, result.stderr)
+                negatives.append({'name': label, 'mode': 'optimized' if optimized else 'debug', 'rejected': result.stderr.strip()})
+        for path in plan['outputs']:
+            subprocess.run([str(swiftc), '-frontend', '-parse', str(source / path)], check=True)
+    report = {'stage': 'avatar-message-preview-v2', 'native_tree': plan['native_tree'], 'runs': runs, 'semantic_negatives': negatives,
+              'public_callback_cross_module': 'passed; internal-only declaration rejected',
+              'previous_244_route_body': 'unchanged except V2 host lifetime/filter and existing clearRowHighlight API',
+              'input_panel_guards': 5, 'swift_parse_files': 4, 'settings_default': 'fresh ON; existing persisted OFF retained',
+              'sdk': 'compile_pending', 'device': 'device_pending',
+              'boundaries': 'Actual activation, eligibility, V2 bridge/route, preference observer and reply/copy commit/staging bodies. UIKit/navigation, peer/Signal/engine and UI state adapters are bounded; full SDK and iPhone remain pending.'}
+    print(json.dumps(report, ensure_ascii=False, indent=2), flush=True)
+    return report
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--source', required=True, type=Path)
+    parser.add_argument('--swiftc', required=True, type=Path)
+    parser.add_argument('--report', type=Path)
+    args = parser.parse_args()
+    report = validate(args.source, args.swiftc)
+    if args.report:
+        args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')

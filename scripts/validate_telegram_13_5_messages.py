@@ -24,6 +24,8 @@ from chat_interaction_arguments import reverse_arguments
 from validate_telegram_13_5_interaction_arguments import validate as validate_interaction_arguments
 from full_244_parity import source_contract as parity_source_contract, reverse_parity
 from validate_telegram_13_5_full_parity import validate as validate_full_parity
+from avatar_preview_v2 import previous_sources as before_avatar_sources, reverse_avatar
+from validate_telegram_13_5_avatar_preview import validate as validate_avatar_preview
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = 'submodules/TelegramCore/Sources/'
@@ -42,6 +44,7 @@ def previous_message_sources(source):
                                            env=env if private else None, input=data)
         tree = git('write-tree', private=False).decode().strip()
         git('read-tree', tree)
+        reverse_avatar(source, env)
         reverse_parity(source, env)
         reverse_arguments(source, env)
         clipboard_plan = json.loads((port / 'clipboard-post-restoration.json').read_text())
@@ -207,6 +210,7 @@ MIGRATION_TESTS = r'''
 
 def source_contract(source):
     parity_plan = parity_source_contract(source)
+    before_avatar = before_avatar_sources(source)
     plan = json.loads((ROOT / 'ios/upstream_13_5/message-functions-restoration.json').read_text())
     chat_plan = json.loads((ROOT / 'ios/upstream_13_5/sdk-chat-message-compatibility.json').read_text())
     selection_plan = json.loads((ROOT / 'ios/upstream_13_5/sdk-text-selection-typing.json').read_text())
@@ -228,7 +232,8 @@ def source_contract(source):
         expected = clipboard_plan['outputs'].get(path, expected)
         expected = interaction_plan['outputs'].get(path, expected)
         expected = parity_plan['outputs'].get(path, expected)
-        assert hashlib.sha256((source / path).read_bytes()).hexdigest() == expected, path
+        data = before_avatar.get(path, (source / path).read_bytes())
+        assert hashlib.sha256(data).hexdigest() == expected, path
     assert plan['reference_build'] == 244 and plan['reference_source'] == '325957002f33f94213a0117b0462b09fe50d081f'
     settings = (source / 'submodules/NagramiXCore/Sources/NagramiXTabSettings.swift').read_text()
     assert 'previewMessages: defaults.object(forKey: Key.previewMessages) as? Bool ?? true' in settings
@@ -380,6 +385,7 @@ final class Controller {
 
 def validate(source, swiftc):
     plan = source_contract(source)
+    validate_avatar_preview(source, swiftc)
     validate_consume_operation(source, swiftc)
     validate_chat_messages(source, swiftc)
     validate_interaction_arguments(source, swiftc)

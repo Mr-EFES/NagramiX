@@ -1,0 +1,153 @@
+diff --git a/submodules/ChatListUI/Sources/Node/ChatListItem.swift b/submodules/ChatListUI/Sources/Node/ChatListItem.swift
+index af110c027b93d7b1210930e0c57d4cfe154ac75d..86ebdc9e3eedcb86a4d3856ca717ab8eba569c4f 100644
+--- a/submodules/ChatListUI/Sources/Node/ChatListItem.swift
++++ b/submodules/ChatListUI/Sources/Node/ChatListItem.swift
+@@ -1601,6 +1601,8 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+     }
+     
+     private var nagramiXRevealSettingsObserver: NSObjectProtocol?
++    private var nagramiXLastPreviewMessages = true
++    private var nagramiXNativeAvatarInteractionEnabled = false
+     private var nagramiXStockRevealOptions: (left: [ItemListRevealOption], right: [ItemListRevealOption]) = ([], [])
+     private var nagramiXRevealAnimationsEnabled = true
+     private var nagramiXLastActionsOnHold = true
+@@ -1608,10 +1610,19 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+ 
+     override public func didLoad() {
+         super.didLoad()
++        self.nagramiXLastPreviewMessages = NagramiXTabSettings.current.previewMessages
+         self.nagramiXLastActionsOnHold = NagramiXTabSettings.current.chatActionsOnHold
+         self.nagramiXApplyRevealSettings()
+         self.nagramiXRevealSettingsObserver = NotificationCenter.default.addObserver(forName: NagramiXTabSettings.changedNotification, object: nil, queue: .main, using: { [weak self] _ in
+             guard let self else { return }
++            let previewMessages = NagramiXTabSettings.current.previewMessages
++            if previewMessages != self.nagramiXLastPreviewMessages {
++                self.nagramiXLastPreviewMessages = previewMessages
++                self.contextContainer.cancelGesture()
++                self.avatarTapRecognizer?.isEnabled = false
++                self.avatarTapRecognizer?.isEnabled = true
++                self.nagramiXUpdateAvatarInteraction()
++            }
+             let actionsOnHold = NagramiXTabSettings.current.chatActionsOnHold
+             guard actionsOnHold != self.nagramiXLastActionsOnHold else { return }
+             self.nagramiXLastActionsOnHold = actionsOnHold
+@@ -2199,8 +2210,12 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+         item.interaction.activateChatPreview?(item, nil, self.contextContainer, nil, point)
+     }
+     
++    private func nagramiXUpdateAvatarInteraction() {
++        self.avatarNode.isUserInteractionEnabled = self.nagramiXNativeAvatarInteractionEnabled || (self.item?.peerSelection == nil && self.nagramiXCanOpenAvatarWithoutReadReceipts)
++    }
++
+     private var nagramiXCanOpenAvatarWithoutReadReceipts: Bool {
+-        guard let item = self.item, !item.editing, !item.hasActiveRevealControls,
++        guard NagramiXTabSettings.current.previewMessages, let item = self.item, !item.editing, !item.hasActiveRevealControls,
+               !item.useCommunityViewLayout, item.interaction.inlineNavigationLocation == nil,
+               !item.interaction.isInlineMode, item.interaction.nagramiXOpenChatWithoutReadReceipts != nil,
+               case let .peer(peerData) = item.content, !peerData.displayAsMessage,
+@@ -2285,7 +2300,8 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+             lineWidth: 2.33,
+             inactiveLineWidth: 1.33
+         ), transition: .immediate)
+-        self.avatarNode.isUserInteractionEnabled = item.peerSelection == nil && (self.nagramiXCanOpenAvatarWithoutReadReceipts || (!item.useCommunityViewLayout && ((storyState != nil && !peerIsCommunity) || peerLinkedCommunityId != nil)))
++        self.nagramiXNativeAvatarInteractionEnabled = item.peerSelection == nil && (!item.useCommunityViewLayout && ((storyState != nil && !peerIsCommunity) || peerLinkedCommunityId != nil))
++        self.nagramiXUpdateAvatarInteraction()
+         
+         if let stats = storyState?.stats, stats.hasLiveItems {
+             if self.avatarLiveBadge == nil {
+diff --git a/submodules/ChatListUI/Sources/Node/ChatListNode.swift b/submodules/ChatListUI/Sources/Node/ChatListNode.swift
+index 73e7f5810ca295c263792a43c03dc1833df74457..5a9618cdebc30af6207765e0c5d42e2ec3857d22 100644
+--- a/submodules/ChatListUI/Sources/Node/ChatListNode.swift
++++ b/submodules/ChatListUI/Sources/Node/ChatListNode.swift
+@@ -125,7 +125,7 @@ public final class ChatListNodeInteraction {
+     let toggleThreadsSelection: ([Int64], Bool) -> Void
+     let hidePsa: (EnginePeer.Id) -> Void
+     let activateChatPreview: ((ChatListItem, Int64?, ASDisplayNode, ContextGesture?, CGPoint?) -> Void)?
+-    var nagramiXOpenChatWithoutReadReceipts: ((ChatListItem) -> Void)?
++    public var nagramiXOpenChatWithoutReadReceipts: ((ChatListItem) -> Void)?
+     let present: (ViewController) -> Void
+     let openForumThread: (EnginePeer.Id, Int64) -> Void
+     public let openStorageManagement: () -> Void
+diff --git a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2PageInteractionHost.swift b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2PageInteractionHost.swift
+index f4d677c914d30568200365dad57abea1d123ab73..e272e252ad2b6dc382a7d374b5b108a4d606e8f8 100644
+--- a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2PageInteractionHost.swift
++++ b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2PageInteractionHost.swift
+@@ -60,6 +60,7 @@ final class ChatListV2PageInteractionHost {
+     var push: ((ViewController) -> Void)?
+     var toggleArchivedFolderHiddenByDefault: (() -> Void)?
+     var hidePsa: ((EnginePeer.Id) -> Void)?
++    var nagramiXOpenChatWithoutReadReceipts: ((ChatListItem) -> Void)?
+     var activateChatPreview: ((ChatListItem, Int64?, ASDisplayNode, ContextGesture?, CGPoint?) -> Void)?
+     var openStories: ((ChatListNode.OpenStoriesSubject, ASDisplayNode?) -> Void)?
+     var openCommunity: ((EnginePeer.Id) -> Void)?
+@@ -798,6 +799,9 @@ final class ChatListV2PageInteractionHost {
+         nodeInteraction.openSideListAllThreads = { [weak self] in
+             self?.sideListAllThreadsSelected?()
+         }
++        nodeInteraction.nagramiXOpenChatWithoutReadReceipts = { [weak self] item in
++            self?.nagramiXOpenChatWithoutReadReceipts?(item)
++        }
+         return nodeInteraction
+     }
+ }
+diff --git a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenRowActions.swift b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenRowActions.swift
+index 97e2f26e69a9054412a514f80ab3f27a8211ce58..9276001757df987f49f205508fdaf734bc445c07 100644
+--- a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenRowActions.swift
++++ b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenRowActions.swift
+@@ -13,6 +13,7 @@ import AsyncDisplayKit
+ import ContextUI
+ import StoryContainerScreen
+ import ArchiveInfoScreen
++import NagramiXCore
+ 
+ // The row actions, copied from `ChatListControllerImpl.loadDisplayNode` (design section 4): opening chats
+ // (CLC:1502-1664), the archive row, the inline forum and the side list; the action flows are in
+@@ -280,6 +281,48 @@ extension ChatListV2Screen {
+                 })
+             }
+         }
++        host.nagramiXOpenChatWithoutReadReceipts = { [weak self, weak host] item in
++            guard let self, let host, NagramiXTabSettings.current.previewMessages,
++                  case let .peer(peerData) = item.content,
++                  !item.editing, let peer = peerData.peer.peer else {
++                return
++            }
++            var sourcePeer: Signal<EnginePeer?, NoError> = .single(peer)
++            var threadId: Int64?
++            if case let .forum(_, _, id, _, _) = item.index {
++                threadId = id
++            }
++            if case let .savedMessagesChats(peerId) = item.chatListLocation, peerId != self.context.account.peerId {
++                threadId = peer.id.toInt64()
++                sourcePeer = self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
++            }
++            let _ = (sourcePeer |> take(1) |> deliverOnMainQueue).startStandalone(next: { [weak self, weak host] peer in
++                guard let self, let host, NagramiXTabSettings.current.previewMessages, let peer, let navigationController = self.navigationController as? NavigationController else {
++                    return
++                }
++                let location: NavigateToChatControllerParams.Location
++                if let threadId {
++                    let isMonoforum: Bool
++                    if case let .channel(channel) = peer {
++                        isMonoforum = channel.isMonoForum
++                    } else {
++                        isMonoforum = false
++                    }
++                    location = .replyThread(ChatReplyThreadMessage(peerId: peer.id, threadId: threadId, channelMessageId: nil, isChannelPost: false, isForumPost: true, isMonoforumPost: isMonoforum, maxMessage: nil, maxReadIncomingMessageId: nil, maxReadOutgoingMessageId: nil, unreadCount: 0, initialFilledHoles: IndexSet(), initialAnchor: .automatic, isNotAvailable: false))
++                } else {
++                    location = .peer(peer)
++                }
++                let chatController = self.context.sharedContext.makeChatController(context: self.context, chatLocation: location.asChatLocation, subject: nil, botStart: nil, mode: .standard(.default), params: ChatControllerParams(nagramiXReadHistoryDisabled: true))
++                chatController.canReadHistory.set(false)
++                self.clearRowHighlight()
++                var parentGroupId: EnginePeerGroupId?
++                if case let .chatList(groupId) = item.chatListLocation {
++                    parentGroupId = groupId._asGroup()
++                }
++                self.context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, chatController: chatController, context: self.context, chatLocation: location, keepStack: .always, useExisting: false, parentGroupId: parentGroupId, chatListFilter: host.chatListFilter?.id, forceOpenChat: true))
++            })
++        }
++
+         host.activateChatPreview = { [weak self] item, threadId, node, gesture, location in
+             guard let strongSelf = self else {
+                 gesture?.cancel()
