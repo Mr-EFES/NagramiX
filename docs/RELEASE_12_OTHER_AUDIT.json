@@ -1,0 +1,2932 @@
+{
+  "schema": 1,
+  "created_utc": "2026-12-06T17:02:56.622010+00:00",
+  "kind": "read_only_source_host_other_settings_audit",
+  "release": "1.2",
+  "telegram_version": "13.5",
+  "audited_source_commit": "839406316043795219c6de67459989f14f00a845",
+  "audited_native_tree": "31d3f052256303f92094b9f92ad98033c0c00ac8",
+  "telegram_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "scope": "Entire normally displayed Other category, all conditional controls and nested screens/actions; no app fixes",
+  "main_control_count": 23,
+  "group_count": 10,
+  "main_settings_evidence": {
+    "path": "submodules/SettingsUI/Sources/NagramiXSettingsController.swift",
+    "sha256": "e938651418c599acd26d3059224421b506402e9665ec28b746ee5540b7e9eec5",
+    "source_matches": [
+      {
+        "token": "var stableId: Int32",
+        "matches": [
+          {
+            "line": 419,
+            "text": "var stableId: Int32 {"
+          }
+        ]
+      },
+      {
+        "token": "private func nagramiXSettingsEntries",
+        "matches": [
+          {
+            "line": 1387,
+            "text": "private func nagramiXSettingsEntries(settings: NagramiXTabSettings, privacy: NagramiXPrivacySettings, keepMusicPlaying: Bool, category: NagramiXSettingsCategory, transcription: NagramiXTranscriptionConfiguration = NagramiXTranscriptionSettings.current, translation: NagramiXTranslationConfiguration = NagramiXTranslationSettings.current) -> [NagramiXSettingsEntry] {"
+          }
+        ]
+      },
+      {
+        "token": "!$0.isSearchOnly",
+        "matches": [
+          {
+            "line": 1388,
+            "text": "return nagramiXAllSettingsEntries(settings: settings, privacy: privacy, keepMusicPlaying: keepMusicPlaying, transcription: transcription, translation: translation).filter { $0.category == category && !$0.isSearchOnly }"
+          }
+        ]
+      },
+      {
+        "token": "nagramiXInputEffectEntries",
+        "matches": [
+          {
+            "line": 1346,
+            "text": "] + (NagramiXFontSettings.current.enabled ? [.fontsOptions(NagramiXFontSettings.current.fontId)] : []) + nagramiXInputEffectEntries(NagramiXTypingSettings.current) + nagramiXSnowEntries(NagramiXSnowSettings.current) + ["
+          },
+          {
+            "line": 1373,
+            "text": "private func nagramiXInputEffectEntries(_ value: NagramiXTypingConfiguration) -> [NagramiXSettingsEntry] {"
+          }
+        ]
+      },
+      {
+        "token": "nagramiXSnowEntries",
+        "matches": [
+          {
+            "line": 1346,
+            "text": "] + (NagramiXFontSettings.current.enabled ? [.fontsOptions(NagramiXFontSettings.current.fontId)] : []) + nagramiXInputEffectEntries(NagramiXTypingSettings.current) + nagramiXSnowEntries(NagramiXSnowSettings.current) + ["
+          },
+          {
+            "line": 1364,
+            "text": "private func nagramiXSnowEntries(_ value: NagramiXSnowConfiguration) -> [NagramiXSettingsEntry] {"
+          }
+        ]
+      },
+      {
+        "token": "updateInputEffects",
+        "matches": [
+          {
+            "line": 35,
+            "text": "let updateInputEffects: (Bool) -> Void"
+          },
+          {
+            "line": 756,
+            "text": "return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXLocalized(\"NagramiX.InputEffects.Enabled\"), value: enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateInputEffects)"
+          },
+          {
+            "line": 1451,
+            "text": "updateInputEffects: { enabled in"
+          }
+        ]
+      },
+      {
+        "token": "updateFonts",
+        "matches": [
+          {
+            "line": 38,
+            "text": "let updateFonts: (Bool) -> Void"
+          },
+          {
+            "line": 766,
+            "text": "return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXLocalized(\"NagramiX.Fonts.Title\"), value: enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateFonts)"
+          },
+          {
+            "line": 1473,
+            "text": "updateFonts: { enabled in NagramiXFontSettings.update { $0.enabled = enabled } },"
+          }
+        ]
+      }
+    ]
+  },
+  "groups": [
+    {
+      "id": "fonts",
+      "title": "Шрифты",
+      "controls": [
+        {
+          "id": "fontsEnabled",
+          "stable_id": 6001,
+          "kind": "switch",
+          "fresh_default": true
+        },
+        {
+          "id": "fontsOptions",
+          "stable_id": 6002,
+          "kind": "screen",
+          "fresh_default": "system"
+        }
+      ],
+      "nested_controls": [
+        "Вкладки системных/встроенных шрифтов и шрифтов iOS",
+        "Выбор доступного семейства, сравнение текущего и выбранного",
+        "Применить: только эта кнопка сохраняет draft",
+        "Лицензии; fallback отсутствующих начертаний/символов"
+      ],
+      "behavior": "ON использует выбранное семейство через Font/UIFonts; начальный system выглядит как штатный. OFF возвращает системный шрифт, выбор сохраняется. Недоступные iOS-семейства не предлагаются.",
+      "refresh": "Настройки/PresentationData обновляются по notification; отображение всех сторонних/системных контроллеров на iPhone ещё не принято.",
+      "status": "source_connected",
+      "evidence": [
+        {
+          "path": "submodules/NagramiXMediaSettings/Sources/NagramiXFontSettings.swift",
+          "sha256": "d60ee84ffc499869e0f455610f758861d48705b87dc027b69df2ea95c82a0814",
+          "source_matches": [
+            {
+              "token": "public init(enabled: Bool = true",
+              "matches": [
+                {
+                  "line": 58,
+                  "text": "public init(enabled: Bool = true, fontId: String = \"system\") {"
+                }
+              ]
+            },
+            {
+              "token": "NagramiXFontSelectionDraft",
+              "matches": [
+                {
+                  "line": 88,
+                  "text": "public struct NagramiXFontSelectionDraft {"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/SettingsUI/Sources/NagramiXFontsController.swift",
+          "sha256": "89831752e4a4ef644aebf299f9e3dd5873bf14d1c026f206e1e8c52100ed79bd",
+          "source_matches": [
+            {
+              "token": "applyTapped",
+              "matches": [
+                {
+                  "line": 278,
+                  "text": "@objc private func applyTapped() {"
+                },
+                {
+                  "line": 303,
+                  "text": "let applyItem = UIBarButtonItem(title: strings.Theme_Context_Apply, style: .plain, target: self, action: #selector(applyTapped))"
+                }
+              ]
+            },
+            {
+              "token": "self.draft.proposed",
+              "matches": [
+                {
+                  "line": 280,
+                  "text": "let proposed = self.draft.proposed"
+                }
+              ]
+            },
+            {
+              "token": "NagramiXFontManager.available",
+              "matches": [
+                {
+                  "line": 239,
+                  "text": "for entry in NagramiXFontEntry.catalog where NagramiXFontManager.available(entry) {"
+                },
+                {
+                  "line": 279,
+                  "text": "guard self.draft.canApply, NagramiXFontManager.available(NagramiXFontEntry.entry(self.draft.fontId)) else { return }"
+                },
+                {
+                  "line": 300,
+                  "text": "self.entries = NagramiXFontEntry.catalog.filter { NagramiXFontManager.available($0) && (self.segment.selectedSegmentIndex == 0 ? $0.kind != .ios : $0.kind == .ios) }"
+                },
+                {
+                  "line": 332,
+                  "text": "guard NagramiXFontManager.available(entry) else { return }"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/Display/Source/NagramiXFontManager.swift",
+          "sha256": "99c6e6f5a5c412f840ef19a1a6c8ed327edfa4a55420654923d8585622a0e751",
+          "source_matches": [
+            {
+              "token": "NagramiXFontSettings",
+              "matches": [
+                {
+                  "line": 48,
+                  "text": "let observer = NotificationCenter.default.addObserver(forName: NagramiXFontSettings.changed, object: nil, queue: nil) { _ in"
+                },
+                {
+                  "line": 49,
+                  "text": "subscriber.putNext(NagramiXFontSettings.current.selectionKey)"
+                },
+                {
+                  "line": 51,
+                  "text": "subscriber.putNext(NagramiXFontSettings.current.selectionKey)"
+                },
+                {
+                  "line": 78,
+                  "text": "let settings = NagramiXFontSettings.current"
+                }
+              ]
+            },
+            {
+              "token": "CTFontManagerRegisterFontsForURL",
+              "matches": [
+                {
+                  "line": 27,
+                  "text": "_ = CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/TelegramPresentationData/Sources/PresentationData.swift",
+          "sha256": "7404921a74fa5e129dd203909b897049e371902ecfeed22b9a38071d0677a193",
+          "source_matches": [
+            {
+              "token": "NagramiXFontManager.settingsSignal",
+              "matches": [
+                {
+                  "line": 777,
+                  "text": "return combineLatest(accountManager.sharedData(keys: [SharedDataKeys.localizationSettings, ApplicationSpecificSharedDataKeys.presentationThemeSettings, ApplicationSpecificSharedDataKeys.contactSynchronizationSettings]), systemUserInterfaceStyle, nagramiXNumberRoundingSignal(), NagramiXFontManager.settingsSignal())"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "physical_device": "device_pending"
+    },
+    {
+      "id": "typing",
+      "title": "Анимация при наборе",
+      "controls": [
+        {
+          "id": "inputEffectsEnabled",
+          "stable_id": 6101,
+          "kind": "switch",
+          "fresh_default": false
+        },
+        {
+          "id": "inputEffectsPreset",
+          "stable_id": 6102,
+          "kind": "selector",
+          "fresh_default": "wave"
+        },
+        {
+          "id": "inputEffectsParameter.intensity",
+          "stable_id": 6104,
+          "kind": "slider",
+          "fresh_default": 55
+        },
+        {
+          "id": "inputEffectsParameter.speed",
+          "stable_id": 6106,
+          "kind": "slider",
+          "fresh_default": 55
+        },
+        {
+          "id": "inputEffectsParameter.scale",
+          "stable_id": 6108,
+          "kind": "slider",
+          "fresh_default": 45
+        },
+        {
+          "id": "inputEffectsParameter.offset",
+          "stable_id": 6110,
+          "kind": "slider",
+          "fresh_default": 45
+        },
+        {
+          "id": "inputEffectsParameter.glow",
+          "stable_id": 6112,
+          "kind": "slider",
+          "fresh_default": 55
+        }
+      ],
+      "nested_controls": [
+        "6 пресетов: pulse, wave, panelWave, neon, shake, custom",
+        "Custom: интенсивность, скорость, масштаб, смещение, свечение; каждый 0…100"
+      ],
+      "behavior": "Действительные вызовы аниматора из редактирования текста в чате и подписи вложения. Программные изменения текста исключены, текст/selection не меняются. Энергосбережение, Reduce Motion, background и offscreen ограничивают эффект.",
+      "refresh": "Настройки читаются при следующем вводе, эффекты очищаются при завершении/уходе экрана.",
+      "status": "source_connected",
+      "evidence": [
+        {
+          "path": "submodules/NagramiXCore/Sources/NagramiXTypingSettings.swift",
+          "sha256": "73b26f457ecd72eab02b6d5441222af34f52567fc20ab2de6dc81e5b33d8f492",
+          "source_matches": [
+            {
+              "token": "case pulse",
+              "matches": [
+                {
+                  "line": 4,
+                  "text": "case pulse, wave, panelWave, neon, shake, custom"
+                }
+              ]
+            },
+            {
+              "token": "case intensity",
+              "matches": [
+                {
+                  "line": 12,
+                  "text": "case intensity, speed, scale, offset, glow"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/NagramiXCore/Sources/NagramiXTypingAnimation.swift",
+          "sha256": "a7fd34d35eb3e711b007884cc35a08aa8fb8a7939f8e378d4185d50832525ab7",
+          "source_matches": [
+            {
+              "token": "play(",
+              "matches": [
+                {
+                  "line": 40,
+                  "text": "public func play(target: UIView, companions: [UIView] = [], color: UIColor) {"
+                }
+              ]
+            },
+            {
+              "token": "NagramiXTypingSettings.current",
+              "matches": [
+                {
+                  "line": 41,
+                  "text": "let value = NagramiXTypingSettings.current"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift",
+          "sha256": "aff15d60c61e2c9e388f1aeb048e436fdd21c4eb5feae8d0229eeba08dbadeef",
+          "source_matches": [
+            {
+              "token": "NagramiXTypingAnimation",
+              "matches": [
+                {
+                  "line": 4876,
+                  "text": "private let nagramiXTypingAnimation = NagramiXTypingAnimation()"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/AttachmentTextInputPanelNode/Sources/AttachmentTextInputPanelNode.swift",
+          "sha256": "d1142dec95ec420458627a03b742b453f13adf89272fb0c91d44ca696ec03e4c",
+          "source_matches": [
+            {
+              "token": "NagramiXTypingAnimation",
+              "matches": [
+                {
+                  "line": 1465,
+                  "text": "private let nagramiXTypingAnimation = NagramiXTypingAnimation()"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "physical_device": "device_pending"
+    },
+    {
+      "id": "snow",
+      "title": "Снегопад",
+      "controls": [
+        {
+          "id": "snowEnabled",
+          "stable_id": 6201,
+          "kind": "switch",
+          "fresh_default": "false manually; holiday override"
+        },
+        {
+          "id": "snowInChats",
+          "stable_id": 6202,
+          "kind": "switch",
+          "fresh_default": true
+        },
+        {
+          "id": "snowDensity",
+          "stable_id": 6203,
+          "kind": "slider",
+          "fresh_default": 100
+        }
+      ],
+      "nested_controls": [
+        "В сообщениях",
+        "Плотность 10…100, шаг 5",
+        "Праздничное расписание: временное включение/75%, сохранённые ручные параметры не стираются"
+      ],
+      "behavior": "Настройка, emitter, расписание, legacy-header и сообщения подключены. В заголовке действующего ChatListV2 эффект не создан/не привязан: OTHER-01. Это частичный пропуск, а не неработоспособность всего снегопада.",
+      "refresh": "Live notification, foreground/focus/window, power и Reduce Motion; для V2 заголовка отсутствует consumer.",
+      "status": "confirmed_partial_gap_OTHER-01",
+      "evidence": [
+        {
+          "path": "submodules/NagramiXCore/Sources/NagramiXSnowSettings.swift",
+          "sha256": "17447f5509142a3d208b9517aacc575f75cb98d6501a2972812f74bd10606193",
+          "source_matches": [
+            {
+              "token": "inChats",
+              "matches": [
+                {
+                  "line": 5,
+                  "text": "public var inChats = true"
+                },
+                {
+                  "line": 24,
+                  "text": "value.inChats = stored[\"inChats\"] as? Bool ?? true"
+                },
+                {
+                  "line": 79,
+                  "text": "UserDefaults.standard.set([\"enabled\": value.enabled, \"inChats\": value.inChats, \"density\": value.density], forKey: self.key)"
+                }
+              ]
+            },
+            {
+              "token": "density",
+              "matches": [
+                {
+                  "line": 6,
+                  "text": "public var density = 100"
+                },
+                {
+                  "line": 25,
+                  "text": "value.density = self.normalizedDensity(stored[\"density\"] as? Int ?? 100)"
+                },
+                {
+                  "line": 76,
+                  "text": "value.density = self.normalizedDensity(value.density)"
+                },
+                {
+                  "line": 79,
+                  "text": "UserDefaults.standard.set([\"enabled\": value.enabled, \"inChats\": value.inChats, \"density\": value.density], forKey: self.key)"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/NagramiXCore/Sources/NagramiXSnowHolidays.swift",
+          "sha256": "4294deb30cdaf177b774d79f3b4e3fd3c9793bcc4a990680220b7ede103b7d80",
+          "source_matches": [
+            {
+              "token": "configuration",
+              "matches": [
+                {
+                  "line": 54,
+                  "text": "public static func configuration(_ manual: NagramiXSnowConfiguration, during window: Window?) -> NagramiXSnowConfiguration {"
+                }
+              ]
+            },
+            {
+              "token": "75",
+              "matches": [
+                {
+                  "line": 58,
+                  "text": "result.density = 75"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/NagramiXCore/Sources/NagramiXSnowView.swift",
+          "sha256": "1fc411fbc4980cf2479379f9e891bde80390b3ff4784fddfaa56c803360add30",
+          "source_matches": [
+            {
+              "token": "public func bind",
+              "matches": [
+                {
+                  "line": 49,
+                  "text": "public func bind(to parent: UIView, above background: UIView? = nil) {"
+                }
+              ]
+            },
+            {
+              "token": "let allowed =",
+              "matches": [
+                {
+                  "line": 67,
+                  "text": "let allowed = config.enabled && (self.scope == .header || config.inChats)"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/ChatListUI/Sources/ChatListControllerNode.swift",
+          "sha256": "6b1d5c73439a509003e34d4950f8c4494c2b53bf340c45565bd7b99b5b57d143",
+          "source_matches": [
+            {
+              "token": "NagramiXSnowView(scope: .header)",
+              "matches": [
+                {
+                  "line": 1342,
+                  "text": "private let nagramiXSnowView = NagramiXSnowView(scope: .header)"
+                }
+              ]
+            },
+            {
+              "token": "self.nagramiXSnowView.bind",
+              "matches": [
+                {
+                  "line": 2020,
+                  "text": "self.nagramiXSnowView.bind(to: navigationBarComponentView, above: navigationBarComponentView.edgeEffectBackgroundView)"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/TelegramUI/Sources/ChatControllerNode.swift",
+          "sha256": "de490ae0f07eb1a14a35ccb016326a36695a46e1733ef8fc82131b8d86f3a6ce",
+          "source_matches": [
+            {
+              "token": "NagramiXSnowView(scope: .messages)",
+              "matches": [
+                {
+                  "line": 1530,
+                  "text": "private let nagramiXSnowView = NagramiXSnowView(scope: .messages)"
+                }
+              ]
+            },
+            {
+              "token": "self.nagramiXSnowView.bind",
+              "matches": [
+                {
+                  "line": 2640,
+                  "text": "self.nagramiXSnowView.bind(to: self.backgroundNode.view)"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenComponent.swift",
+          "sha256": "6bb2f81f50662b0ca968f88501131c4b1dd761081e60b17dfa7847d5829f206f",
+          "source_matches": [
+            {
+              "token": "headerHost = ChatListV2HeaderHost",
+              "matches": [
+                {
+                  "line": 498,
+                  "text": "headerHost = ChatListV2HeaderHost(context: component.context, model: component.shared.headerModel, previousItemPresent: { [weak self] in"
+                }
+              ]
+            },
+            {
+              "token": "self.addSubview(headerView)",
+              "matches": [
+                {
+                  "line": 548,
+                  "text": "self.addSubview(headerView)"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "physical_device": "device_pending"
+    },
+    {
+      "id": "tcp",
+      "title": "Звонки через TCP",
+      "controls": [
+        {
+          "id": "forceTcpCalls",
+          "stable_id": 52,
+          "kind": "switch",
+          "fresh_default": false
+        }
+      ],
+      "nested_controls": [],
+      "behavior": "При создании личного audio/video call отбираются TCP connections, отключается P2P, добавляется network_use_tcponly и разрешается TCP в native backend. Это не переключатель всего трафика приложения; групповые звонки имеют отдельный backend.",
+      "refresh": "Снимок на начало нового звонка. Пакеты реального звонка и tgcalls backend физически не проверены.",
+      "status": "source_connected",
+      "evidence": [
+        {
+          "path": "submodules/TelegramVoip/Sources/OngoingCallContext.swift",
+          "sha256": "c300911f92c756863d4744e0d156ae198401ad4f4e53d6aeef27c25148fb4489",
+          "source_matches": [
+            {
+              "token": "let forceTcpCalls",
+              "matches": [
+                {
+                  "line": 1011,
+                  "text": "let forceTcpCalls = NagramiXTabSettings.current.forceTcpCalls"
+                }
+              ]
+            },
+            {
+              "token": "if forceTcpCalls {",
+              "matches": [
+                {
+                  "line": 1128,
+                  "text": "if forceTcpCalls {"
+                }
+              ]
+            },
+            {
+              "token": "network_use_tcponly",
+              "matches": [
+                {
+                  "line": 1116,
+                  "text": "if let value = initialCustomParameters[\"network_use_tcponly\"] as? Bool, value {"
+                },
+                {
+                  "line": 1130,
+                  "text": "customParametersValue[\"network_use_tcponly\"] = true as NSNumber"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/TgVoipWebrtc/Sources/OngoingCallThreadLocalContext.mm",
+          "sha256": "f3eb260df4bb5209faed4053db646af6c73c6b345d26d25796210d12f2541720",
+          "source_matches": [
+            {
+              "token": "hasTcp",
+              "matches": [
+                {
+                  "line": 965,
+                  "text": "- (instancetype _Nonnull)initWithReflectorId:(uint8_t)reflectorId hasStun:(bool)hasStun hasTurn:(bool)hasTurn hasTcp:(bool)hasTcp ip:(NSString * _Nonnull)ip port:(int32_t)port username:(NSString * _Nonnull)username password:(NSString * _Nonnull)password {"
+                },
+                {
+                  "line": 971,
+                  "text": "_hasTcp = hasTcp;"
+                },
+                {
+                  "line": 1881,
+                  "text": "if (connection.hasTurn || connection.hasTcp) {"
+                },
+                {
+                  "line": 1889,
+                  "text": ".isTcp = connection.hasTcp"
+                }
+              ]
+            },
+            {
+              "token": "allowTCP",
+              "matches": [
+                {
+                  "line": 1801,
+                  "text": "allowTCP:(BOOL)allowTCP"
+                },
+                {
+                  "line": 1911,
+                  "text": ".allowTCP = (bool)allowTCP,"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "physical_device": "device_pending"
+    },
+    {
+      "id": "pip",
+      "title": "Картинка в картинке",
+      "controls": [
+        {
+          "id": "videoPiPSwipe",
+          "stable_id": 109,
+          "kind": "switch",
+          "fresh_default": true
+        }
+      ],
+      "nested_controls": [
+        "Кнопка PiP",
+        "Вход свайпом и завершение активного PiP при OFF"
+      ],
+      "behavior": "Ключ с историческим pipSwipe управляет общей videoPictureInPictureEnabled. Eligibility проверяет switch, доступность системы и вид медиа; общий маршрут кнопки/свайпа сохранён.",
+      "refresh": "Live settings observer пересчитывает eligibility и завершает активный PiP при выключении.",
+      "status": "source_connected",
+      "evidence": [
+        {
+          "path": "submodules/NagramiXCore/Sources/NagramiXTabSettings.swift",
+          "sha256": "120327cc887260d68aa9e9f529d80b359bc01f1de3f4afc5f9e095b39169a1db",
+          "source_matches": [
+            {
+              "token": "videoPictureInPictureEnabled",
+              "matches": [
+                {
+                  "line": 334,
+                  "text": "public static var videoPictureInPictureEnabled: Bool { self.videoPiPSwipeEnabled }"
+                }
+              ]
+            },
+            {
+              "token": "videoPiPSwipeEnabled",
+              "matches": [
+                {
+                  "line": 334,
+                  "text": "public static var videoPictureInPictureEnabled: Bool { self.videoPiPSwipeEnabled }"
+                },
+                {
+                  "line": 336,
+                  "text": "public static var videoPiPSwipeEnabled: Bool {"
+                },
+                {
+                  "line": 421,
+                  "text": "videoPiPSwipe: self.videoPiPSwipeEnabled,"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift",
+          "sha256": "3fc04b41788f31bd086eed924d6f0c9f2977b77c8a6f96138c1fb8327d24e9bb",
+          "source_matches": [
+            {
+              "token": "func nagramiXCanOfferPictureInPicture",
+              "matches": [
+                {
+                  "line": 53,
+                  "text": "private func nagramiXCanOfferPictureInPicture(_ item: UniversalVideoGalleryItem?) -> Bool {"
+                }
+              ]
+            },
+            {
+              "token": "NagramiXTabSettings.videoPictureInPictureEnabled",
+              "matches": [
+                {
+                  "line": 54,
+                  "text": "guard NagramiXTabSettings.videoPictureInPictureEnabled, AVPictureInPictureController.isPictureInPictureSupported(),"
+                },
+                {
+                  "line": 1042,
+                  "text": "if isCentral && self.hasExplicitStart && NagramiXTabSettings.videoPictureInPictureEnabled {"
+                },
+                {
+                  "line": 1110,
+                  "text": "guard NagramiXTabSettings.videoPictureInPictureEnabled, !self.nagramiXStartCancelled else {"
+                },
+                {
+                  "line": 1139,
+                  "text": "guard NagramiXTabSettings.videoPictureInPictureEnabled, !self.nagramiXStartCancelled else { pictureInPictureController.stopPictureInPicture(); return }"
+                }
+              ]
+            },
+            {
+              "token": "nagramiXUpdatePlaybackSettings",
+              "matches": [
+                {
+                  "line": 1421,
+                  "text": "self?.nagramiXUpdatePlaybackSettings()"
+                },
+                {
+                  "line": 3629,
+                  "text": "self.nagramiXUpdatePlaybackSettings()"
+                },
+                {
+                  "line": 3760,
+                  "text": "private func nagramiXUpdatePlaybackSettings() {"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "physical_device": "device_pending"
+    },
+    {
+      "id": "proxy",
+      "title": "Настройки прокси",
+      "controls": [
+        {
+          "id": "proxySettings",
+          "stable_id": 60,
+          "kind": "screen",
+          "fresh_default": null
+        }
+      ],
+      "nested_controls": [
+        "Использовать прокси; добавление при пустом списке",
+        "DNS: Telegram, системный, Google, AdGuard, Cloudflare, собственный DoH",
+        "Собственный DoH: URL, сохранение/удаление, история, тест",
+        "Предпочитать IPv6 с IPv4 fallback",
+        "Автопереключение и timeout 15/30/60 с",
+        "Не использовать прокси с VPN",
+        "Проверить все прокси",
+        "Поделиться списком",
+        "Добавить/выбрать/изменить/удалить сервер",
+        "SOCKS5: host/port/login/password",
+        "MTProto и WEB: host/port/path/secret по типу",
+        "Использовать для звонков: только для выбранного SOCKS5"
+      ],
+      "behavior": "Видимые native строки сохраняют ProxySettings/NagramiX prefs и доходят до Network/MTDNS, failover и VPN bypass. Четыре alias-строки DNS/auto/check/VPN в Other — только поиск, не дополнительные видимые switches. Иконка в Интерфейсе сама соединение не меняет.",
+      "refresh": "Committed sharedData/notifications обновляют сеть. Для failover нужны разные резервные серверы; выбор по реальным статусам. VPN detection ограничен признаками активного туннеля iOS.",
+      "status": "source_connected",
+      "evidence": [
+        {
+          "path": "submodules/SettingsUI/Sources/Data and Storage/ProxyListSettingsController.swift",
+          "sha256": "fe56284d7c02e1454d21f5326d2a3653242cac42bede0da197fa2444d72c9ad8",
+          "source_matches": [
+            {
+              "token": "proxySettingsControllerEntries",
+              "matches": [
+                {
+                  "line": 248,
+                  "text": "private func proxySettingsControllerEntries(theme: PresentationTheme, strings: PresentationStrings, state: ProxySettingsControllerState, proxySettings: ProxySettings, nagramiXSettings: NagramiXTabSettings, statuses: [ProxyServerSettings: ProxyServerStatus], connectionStatus: ConnectionStatus, vpnBypassed: Bool) -> [ProxySettingsControllerEntry] {"
+                },
+                {
+                  "line": 643,
+                  "text": "let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: proxySettingsControllerEntries(theme: presentationData.theme, strings: presentationData.strings, state: state, proxySettings: proxySettings, nagramiXSettings: nagramiXSettings, statuses: statuses, connectionStatus: connectionStatus, vpnBypassed: vpnBypassed), style: .blocks, ensureVisibleItemTag: focusOnItemTag)"
+                }
+              ]
+            },
+            {
+              "token": "arguments.toggleUseForCalls",
+              "matches": [
+                {
+                  "line": 222,
+                  "text": "return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: text, value: value, enableInteractiveChanges: true, enabled: true, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.toggleUseForCalls, tag: ProxySettingsEntryTag.useForCalls)"
+                }
+              ]
+            },
+            {
+              "token": "checkingAllProxies",
+              "matches": [
+                {
+                  "line": 261,
+                  "text": "entries.append(.checkAllProxies(theme, state.checkingAllProxies ? strings.nagramiXProxyChecking : strings.nagramiXProxyCheckAll, state.checkingAllProxies))"
+                },
+                {
+                  "line": 315,
+                  "text": "var checkingAllProxies: Bool = false"
+                },
+                {
+                  "line": 535,
+                  "text": "if stateValue.with({ $0.checkingAllProxies }) {"
+                },
+                {
+                  "line": 553,
+                  "text": "state.checkingAllProxies = true"
+                },
+                {
+                  "line": 596,
+                  "text": "state.checkingAllProxies = false"
+                }
+              ]
+            },
+            {
+              "token": "selectDnsImpl",
+              "matches": [
+                {
+                  "line": 377,
+                  "text": "var selectDnsImpl: (() -> Void)?"
+                },
+                {
+                  "line": 395,
+                  "text": "selectDnsImpl?()"
+                },
+                {
+                  "line": 480,
+                  "text": "selectDnsImpl = {"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/SettingsUI/Sources/Data and Storage/ProxyServerSettingsController.swift",
+          "sha256": "02bb79c356872c25c073df6cc3261ac4803f6696cad763a1569c705f5142a2f5",
+          "source_matches": [
+            {
+              "token": "socks5",
+              "matches": [
+                {
+                  "line": 116,
+                  "text": "return state.withMode(.socks5)"
+                },
+                {
+                  "line": 184,
+                  "text": "case socks5"
+                },
+                {
+                  "line": 193,
+                  "text": "case .socks5:"
+                },
+                {
+                  "line": 194,
+                  "text": "return .socks5"
+                },
+                {
+                  "line": 229,
+                  "text": "case .socks5, .mtp:"
+                },
+                {
+                  "line": 237,
+                  "text": "case .socks5:"
+                }
+              ]
+            },
+            {
+              "token": "mtp",
+              "matches": [
+                {
+                  "line": 122,
+                  "text": "return state.withMode(.mtp)"
+                },
+                {
+                  "line": 185,
+                  "text": "case mtp"
+                },
+                {
+                  "line": 195,
+                  "text": "case .mtp:"
+                },
+                {
+                  "line": 196,
+                  "text": "return .mtp"
+                },
+                {
+                  "line": 229,
+                  "text": "case .socks5, .mtp:"
+                },
+                {
+                  "line": 239,
+                  "text": "case .mtp:"
+                }
+              ]
+            },
+            {
+              "token": "web",
+              "matches": [
+                {
+                  "line": 128,
+                  "text": "return state.withMode(.web)"
+                },
+                {
+                  "line": 186,
+                  "text": "case web"
+                },
+                {
+                  "line": 197,
+                  "text": "case .web:"
+                },
+                {
+                  "line": 198,
+                  "text": "return .web"
+                },
+                {
+                  "line": 210,
+                  "text": "/// Switching away from `.web` must drop the base path from the shared server field."
+                },
+                {
+                  "line": 217,
+                  "text": "if case .web = mode {"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/SettingsUI/Sources/NagramiXCustomDohController.swift",
+          "sha256": "8c8b66b152d2d0e43833790c9db3eac776d0fdca8ec06cc986b5a1746db22d68",
+          "source_matches": [
+            {
+              "token": "save",
+              "matches": [
+                {
+                  "line": 84,
+                  "text": ".init(id: \"save\", title: strings.nagramiXSave, type: .default, action: { applyImpl?() }, autoDismiss: false, isEnabled: doneIsEnabled, progress: progress.get())"
+                }
+              ]
+            },
+            {
+              "token": "test",
+              "matches": [
+                {
+                  "line": 111,
+                  "text": "let disposable = NagramiXDNSResolver.testEndpoint(url, hostname: \"example.com\").start(next: { value in"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/MtProtoKit/Sources/NagramiXDNSResolver.m",
+          "sha256": "dc3dbc310572e6bbc584682d1fb748d6286704feec28208488aa449a52171cdd",
+          "source_matches": [
+            {
+              "token": "nagramix.",
+              "matches": [
+                {
+                  "line": 9,
+                  "text": "static NSString * const NagramiXDnsProviderKey = @\"nagramix.network.dnsProvider\";"
+                },
+                {
+                  "line": 10,
+                  "text": "static NSString * const NagramiXCustomDohUrlKey = @\"nagramix.network.customDohUrl\";"
+                },
+                {
+                  "line": 11,
+                  "text": "static NSString * const NagramiXDnsErrorDomain = @\"org.nagramix.dns\";"
+                }
+              ]
+            },
+            {
+              "token": "NagramiXIPv6DNSQueryType",
+              "matches": [
+                {
+                  "line": 235,
+                  "text": "NSArray<NSNumber *> *types = @[@(NagramiXIPv6DNSQueryType(preferIPv6, 0)), @(NagramiXIPv6DNSQueryType(preferIPv6, 1)), @(NagramiXIPv6DNSQueryType(preferIPv6, 2)), @(NagramiXIPv6DNSQueryType(preferIPv6, 3))];"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/TelegramCore/Sources/Network/NagramiXProxyFailoverController.swift",
+          "sha256": "00bc648e06af1cfff1ab18d7e160cf18d1c03efb653164ff05cc7e7ce20998a1",
+          "source_matches": [
+            {
+              "token": "NagramiXNetworkSettingsBridge",
+              "matches": [
+                {
+                  "line": 6,
+                  "text": "private enum NagramiXNetworkSettingsBridge {"
+                },
+                {
+                  "line": 42,
+                  "text": "private var configuredTimeout = NagramiXNetworkSettingsBridge.proxyAutoSwitchTimeout"
+                },
+                {
+                  "line": 122,
+                  "text": "self.observer = NotificationCenter.default.addObserver(forName: NagramiXNetworkSettingsBridge.changedNotification, object: nil, queue: nil, using: { [weak self] _ in"
+                },
+                {
+                  "line": 125,
+                  "text": "let timeout = NagramiXNetworkSettingsBridge.proxyAutoSwitchTimeout"
+                },
+                {
+                  "line": 126,
+                  "text": "if !NagramiXNetworkSettingsBridge.proxyAutoSwitchEnabled || timeout != self.configuredTimeout {"
+                },
+                {
+                  "line": 184,
+                  "text": "return self.isCurrentNetwork() && self.inForeground && self.settings.enabled && NagramiXNetworkSettingsBridge.proxyAutoSwitchEnabled && !NagramiXProxyVPNPolicy.bypassed"
+                }
+              ]
+            },
+            {
+              "token": "timeout",
+              "matches": [
+                {
+                  "line": 125,
+                  "text": "let timeout = NagramiXNetworkSettingsBridge.proxyAutoSwitchTimeout"
+                },
+                {
+                  "line": 126,
+                  "text": "if !NagramiXNetworkSettingsBridge.proxyAutoSwitchEnabled || timeout != self.configuredTimeout {"
+                },
+                {
+                  "line": 129,
+                  "text": "self.configuredTimeout = timeout"
+                },
+                {
+                  "line": 230,
+                  "text": "Logger.shared.log(\"NagramiX\", \"Proxy connection deadline armed: timeout=\\(self.configuredTimeout)\")"
+                },
+                {
+                  "line": 303,
+                  "text": "private func schedule(after timeout: Double, token: UInt64, action: @escaping () -> Void) {"
+                },
+                {
+                  "line": 305,
+                  "text": "let timer = SwiftSignalKit.Timer(timeout: timeout, repeat: false, completion: { [weak self] in"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/TelegramCore/Sources/NagramiXProxyVPNPolicy.swift",
+          "sha256": "8d25234e326b2a7f29a867cc103f424c7ff3c48b14c20c33e93972ae2c54d6b4",
+          "source_matches": [
+            {
+              "token": "utun",
+              "matches": [
+                {
+                  "line": 102,
+                  "text": "guard name.hasPrefix(\"utun\") || name.hasPrefix(\"ipsec\") || name.hasPrefix(\"ppp\"), scoped[name] != nil else { continue }"
+                }
+              ]
+            },
+            {
+              "token": "getifaddrs",
+              "matches": [
+                {
+                  "line": 95,
+                  "text": "guard getifaddrs(&interfaces) == 0, let first = interfaces else { return false }"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/TelegramCore/Sources/Network/NagramiXNetworkRecovery.swift",
+          "sha256": "b0ffc8d67c9d342c0c4843bc68ee2abbb583df4994f532fe2bd816e35d03f3c3",
+          "source_matches": [
+            {
+              "token": "NagramiXDnsSettingsChanged",
+              "matches": [
+                {
+                  "line": 54,
+                  "text": "self.observer = NotificationCenter.default.addObserver(forName: Notification.Name(\"NagramiXDnsSettingsChanged\"), object: nil, queue: nil) { [weak self] _ in"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "physical_device": "device_pending"
+    },
+    {
+      "id": "downloads",
+      "title": "Ускоренная загрузка",
+      "controls": [
+        {
+          "id": "downloadAcceleration",
+          "stable_id": 118,
+          "kind": "switch",
+          "fresh_default": false
+        },
+        {
+          "id": "downloadAccelerationMode",
+          "stable_id": 119,
+          "kind": "selector",
+          "fresh_default": "medium"
+        }
+      ],
+      "nested_controls": [
+        "Средняя / максимальная"
+      ],
+      "behavior": "Средняя: 12 частей по 1 MiB, до 6 workers; максимальная: 24 части, до 8. Реальный MultipartFetch применяет tuning только к подходящему generic download известного размера >512 KiB, без story/encryption; manager проверяет resourceId/размер ответа. Скорость сервера не гарантируется.",
+      "refresh": "Параметры частей снимаются при старте нового файла; worker policy читает live настройку.",
+      "status": "source_connected",
+      "evidence": [
+        {
+          "path": "submodules/NagramiXMediaSettings/Sources/NagramiXDownloadSettings.swift",
+          "sha256": "e235b1de47270479fd071ffae7862136a7e55bed44875fd79ddabe65c57d8674",
+          "source_matches": [
+            {
+              "token": "parallelParts",
+              "matches": [
+                {
+                  "line": 11,
+                  "text": "public let parallelParts: Int"
+                },
+                {
+                  "line": 40,
+                  "text": "return NagramiXDownloadTuning(parallelParts: 12, partSize: 1024 * 1024, workersPerTarget: 6)"
+                },
+                {
+                  "line": 42,
+                  "text": "return NagramiXDownloadTuning(parallelParts: 24, partSize: 1024 * 1024, workersPerTarget: 8)"
+                }
+              ]
+            },
+            {
+              "token": "workersPerTarget",
+              "matches": [
+                {
+                  "line": 13,
+                  "text": "public let workersPerTarget: Int"
+                },
+                {
+                  "line": 40,
+                  "text": "return NagramiXDownloadTuning(parallelParts: 12, partSize: 1024 * 1024, workersPerTarget: 6)"
+                },
+                {
+                  "line": 42,
+                  "text": "return NagramiXDownloadTuning(parallelParts: 24, partSize: 1024 * 1024, workersPerTarget: 8)"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/TelegramCore/Sources/Network/MultipartFetch.swift",
+          "sha256": "ec9b247967a983686e0f95e1a5bea8001731575a1580a0e3167e7484da29633a",
+          "source_matches": [
+            {
+              "token": "if !isStory, encryptionKey == nil",
+              "matches": [
+                {
+                  "line": 577,
+                  "text": "if !isStory, encryptionKey == nil, let size = size, size > 512 * 1024,"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/TelegramCore/Sources/Network/MultiplexedRequestManager.swift",
+          "sha256": "540a2e1056b9329259847221431f459cc2668d6c9050bf5cf0c8879dc47feef0",
+          "source_matches": [
+            {
+              "token": "private func nagramiXLimits",
+              "matches": [
+                {
+                  "line": 232,
+                  "text": "private func nagramiXLimits(_ request: RequestData) -> (requestsPerWorker: Int, workersPerTarget: Int) {"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "physical_device": "device_pending"
+    },
+    {
+      "id": "round",
+      "title": "Качественные кружки",
+      "controls": [
+        {
+          "id": "roundQuality",
+          "stable_id": 5000,
+          "kind": "switch",
+          "fresh_default": false
+        },
+        {
+          "id": "roundQualityOptions",
+          "stable_id": 5001,
+          "kind": "screen",
+          "fresh_default": "480 / 30 / H.264 / 1 Mbps"
+        }
+      ],
+      "nested_controls": [
+        "Размер: 480/512/640",
+        "Частота: 30/60 FPS с hardware probe",
+        "Битрейт: 1.0/1.1/1.2/1.3 Mbps",
+        "Кодек: H.264/HEVC",
+        "Кинематографическая стабилизация при поддержке камеры и 30 FPS"
+      ],
+      "behavior": "Параметры проходят из настроек в действительную Neo camera/frame processor/VideoRecorder, затем в direct-send/export. При неподдерживаемом 60 FPS возвращается 30, размер не подменяется. OFF — штатный профиль.",
+      "refresh": "Меню сохраняет сразу, профиль фиксируется для следующей записи. Физические FPS/качество/кодек ожидают проверки iPhone.",
+      "status": "source_connected",
+      "evidence": [
+        {
+          "path": "submodules/NagramiXMediaSettings/Sources/NagramiXRoundVideoSettings.swift",
+          "sha256": "e4de9f395441ec721051eeec1b8543ad36dd534294cb6becccad8791e799b38c",
+          "source_matches": [
+            {
+              "token": "case standard = 480",
+              "matches": [
+                {
+                  "line": 5,
+                  "text": "case standard = 480"
+                }
+              ]
+            },
+            {
+              "token": "case smooth = 60",
+              "matches": [
+                {
+                  "line": 19,
+                  "text": "case smooth = 60"
+                }
+              ]
+            },
+            {
+              "token": "func resolved",
+              "matches": [
+                {
+                  "line": 100,
+                  "text": "public func resolved(supports60FPS: Bool, in defaults: UserDefaults = .standard) -> Self {"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/SettingsUI/Sources/NagramiXRoundQualityController.swift",
+          "sha256": "887ae366e6570a9f696cdb36909698232dee9d77ac43caf3de319e92a7069cb9",
+          "source_matches": [
+            {
+              "token": "cinematic",
+              "matches": [
+                {
+                  "line": 146,
+                  "text": "case quality, frameRate, bitRate, codec, cinematic"
+                },
+                {
+                  "line": 411,
+                  "text": "private var cinematicModes: [Int: Bool] = [:]"
+                },
+                {
+                  "line": 428,
+                  "text": "let settings = NagramiXRoundVideoSettings(enabled: true, quality: quality, frameRate: .standard, cinematic: true)"
+                },
+                {
+                  "line": 429,
+                  "text": "self.cinematicModes[quality.rawValue * 100 + 30] = NagramiXCinematicCapture.supports(settings)"
+                },
+                {
+                  "line": 432,
+                  "text": "if current.cinematic && !self.supports(current) {"
+                },
+                {
+                  "line": 433,
+                  "text": "current.cinematic = false"
+                }
+              ]
+            },
+            {
+              "token": "NagramiXRoundVideoSettings.update",
+              "matches": [
+                {
+                  "line": 434,
+                  "text": "NagramiXRoundVideoSettings.update(current)"
+                },
+                {
+                  "line": 543,
+                  "text": "NagramiXRoundVideoSettings.update(value)"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/TelegramUI/Components/VideoMessageCameraScreen/Sources/VideoMessageCameraScreen.swift",
+          "sha256": "e50d0907920e553b6d831088573aa70d2fb0912b2cc33ced19e392662faf005b",
+          "source_matches": [
+            {
+              "token": "NagramiXRoundVideoSettings.current",
+              "matches": [
+                {
+                  "line": 1274,
+                  "text": "let requested = NagramiXRoundVideoSettings.current"
+                },
+                {
+                  "line": 1299,
+                  "text": "if NagramiXRoundVideoSettings.current == previous { NagramiXRoundVideoSettings.update(resolved) }"
+                }
+              ]
+            },
+            {
+              "token": "supports60FPS",
+              "matches": [
+                {
+                  "line": 1292,
+                  "text": "quality = requested.resolved(supports60FPS: false)"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/Camera/CameraNeo/Sources/VideoRecorder.swift",
+          "sha256": "c2abaa0377476f68bbf5f590ec28a7f1a7a6912e166a42ca57eacfb6c490f5ad",
+          "source_matches": [
+            {
+              "token": "self.processor.quality",
+              "matches": [
+                {
+                  "line": 628,
+                  "text": "AVVideoAverageBitRateKey: self.processor.quality?.bitRate ?? 1_200_000,"
+                },
+                {
+                  "line": 632,
+                  "text": "if let quality = self.processor.quality {"
+                },
+                {
+                  "line": 636,
+                  "text": "let codec: AVVideoCodecType = self.processor.quality?.codec == .hevc ? .hevc : .h264"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/Camera/CameraNeo/Sources/RoundVideoFrameProcessor.swift",
+          "sha256": "fad9928d40a3d7c8be603d02ca77dda69fc709bdc7a5d315bae8b810c4e74c87",
+          "source_matches": [
+            {
+              "token": "self.outputWidth = quality?.quality.rawValue",
+              "matches": [
+                {
+                  "line": 244,
+                  "text": "self.outputWidth = quality?.quality.rawValue ?? 480"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/TelegramUI/Components/ChatMediaEditorScreen/Sources/ChatMediaEditorScreenVideo.swift",
+          "sha256": "1f035e6f26f02fe75e2a58d3bd02c2bb31ec322cbb34650943613ab852cf65b7",
+          "source_matches": [
+            {
+              "token": "func chatMediaEditorRoundVideoTuning",
+              "matches": [
+                {
+                  "line": 18,
+                  "text": "func chatMediaEditorRoundVideoTuning(_ tuning: [Int]?) -> [Int] {"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "physical_device": "device_pending"
+    },
+    {
+      "id": "translation",
+      "title": "Перевод сообщений и настройки",
+      "controls": [
+        {
+          "id": "translationEnabled",
+          "stable_id": 5011,
+          "kind": "switch",
+          "fresh_default": true
+        },
+        {
+          "id": "translationOptions",
+          "stable_id": 5012,
+          "kind": "screen",
+          "fresh_default": "Telegram for Premium; Apple for free account"
+        }
+      ],
+      "nested_controls": [
+        "Показать панель перевода",
+        "Переводить чаты целиком",
+        "Язык: как в приложении или явный; поиск",
+        "Не переводить / Предпочитаемые языки: один список исключений, язык target исключён автоматически",
+        "Способы: Telegram Premium; Apple/Google/Яндекс; Gemini/ChatGPT/DeepSeek",
+        "Выбранная нейросеть: API key, модель/каталог, сайт ключа",
+        "Температура только поддерживающей модели; draft до Сохранить",
+        "Per-chat/topic: включение, язык, закрытие/возврат панели"
+      ],
+      "behavior": "Выбор/язык/исключения/модель/температура доходят до общего dispatcher и automatic/inline/result paths. Учитываются Premium аккаунта, iOS18+ и языки Apple, protected entities, revision и отмена. Ручной перевод при master OFF оставлен по прежнему решению владельца; видимость menu Translate отдельно во вкладке Интерфейс.",
+      "refresh": "Перемена конфигурации инвалидирует старые ответы; индивидуальный выбор провайдера и OFF не сбрасываются account refresh. Live HTTP/Premium/Apple перевод не запускались.",
+      "status": "source_connected",
+      "evidence": [
+        {
+          "path": "submodules/TranslateUI/Sources/NagramiXTranslationSettings.swift",
+          "sha256": "17b1a6adde34e3318aaea608bcb53961802ea8c2aa8308967d6ce1bc232f940f",
+          "source_matches": [
+            {
+              "token": "registerAccountDefault",
+              "matches": [
+                {
+                  "line": 130,
+                  "text": "public static func registerAccountDefault(accountId: Int64, isPremium: Bool) {"
+                }
+              ]
+            },
+            {
+              "token": "effectiveIgnored",
+              "matches": [
+                {
+                  "line": 89,
+                  "text": "public func effectiveIgnored(interface: String, target: String? = nil) -> [String] {"
+                }
+              ]
+            },
+            {
+              "token": "usesAccountDefaultProvider",
+              "matches": [
+                {
+                  "line": 49,
+                  "text": "public var usesAccountDefaultProvider: Bool? = true"
+                },
+                {
+                  "line": 60,
+                  "text": "case enabled, automatic, showTranslateButton, provider, usesAccountDefaultProvider, target, ignored, models, temperatures, revision"
+                },
+                {
+                  "line": 70,
+                  "text": "self.usesAccountDefaultProvider = try values.decodeIfPresent(Bool.self, forKey: .usesAccountDefaultProvider) ?? !values.contains(.provider)"
+                },
+                {
+                  "line": 138,
+                  "text": "if value.usesAccountDefaultProvider == true {"
+                },
+                {
+                  "line": 154,
+                  "text": "if value.usesAccountDefaultProvider == true,"
+                },
+                {
+                  "line": 167,
+                  "text": "if value.provider != previous.provider { value.usesAccountDefaultProvider = false }"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/TranslateUI/Sources/NagramiXTranslationPreferences.swift",
+          "sha256": "1b463ff01135c92ac3ccf7191970ff1a961a2e033aa38dd993a95ebea9c0b6c1",
+          "source_matches": [
+            {
+              "token": "toggleChanged",
+              "matches": [
+                {
+                  "line": 210,
+                  "text": "toggle.addTarget(self, action: #selector(self.toggleChanged(_:)), for: .valueChanged)"
+                },
+                {
+                  "line": 310,
+                  "text": "@objc private func toggleChanged(_ sender: UISwitch) {"
+                }
+              ]
+            },
+            {
+              "token": "saveCredentials",
+              "matches": [
+                {
+                  "line": 387,
+                  "text": "self.navigationItem.rightBarButtonItem = UIBarButtonItem(title: self.presentationData.strings.nagramiXUILocalized(\"Сохранить\"), style: .done, target: self, action: #selector(self.saveCredentials))"
+                },
+                {
+                  "line": 448,
+                  "text": "@objc private func saveCredentials() {"
+                }
+              ]
+            },
+            {
+              "token": "providerRow",
+              "matches": [
+                {
+                  "line": 223,
+                  "text": "} else if let item = self.providerRow(section: indexPath.section, row: indexPath.row) {"
+                },
+                {
+                  "line": 285,
+                  "text": "private func providerRow(section: Int, row: Int) -> (NagramiXTranslationProvider, Bool)? {"
+                },
+                {
+                  "line": 335,
+                  "text": "} else if let item = self.providerRow(section: indexPath.section, row: indexPath.row) {"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/TranslateUI/Sources/NagramiXTranslationRuntime.swift",
+          "sha256": "01bd94584ef576613883fd49001dc99ed47987df38d5cb6ddee92d99ac6a90e4",
+          "source_matches": [
+            {
+              "token": "public func nagramiXTranslateText",
+              "matches": [
+                {
+                  "line": 154,
+                  "text": "public func nagramiXTranslateText(context: AccountContext, text: String, entities: [MessageTextEntity], source: String, target: String,"
+                }
+              ]
+            },
+            {
+              "token": "manual",
+              "matches": [
+                {
+                  "line": 72,
+                  "text": "texts: [String], source: String, target: String, chatKey: String?, manual: Bool) -> Signal<[String], NagramiXTranslationFailure> {"
+                },
+                {
+                  "line": 81,
+                  "text": "guard (manual || current.enabled), current.revision == configuration.revision else { return .fail(.cancelled) }"
+                },
+                {
+                  "line": 138,
+                  "text": "guard (manual || current.enabled), current.revision == configuration.revision else { return false }"
+                },
+                {
+                  "line": 155,
+                  "text": "configuration: NagramiXTranslationConfiguration? = nil, chatKey: String? = nil, manual: Bool = false) -> Signal<(String, [MessageTextEntity]), NagramiXTranslationFailure> {"
+                },
+                {
+                  "line": 157,
+                  "text": "guard (manual || configuration.enabled), NagramiXTranslationSettings.current.revision == configuration.revision else { return .fail(.cancelled) }"
+                },
+                {
+                  "line": 159,
+                  "text": "// individual-message screen and stale/manual source selections."
+                }
+              ]
+            },
+            {
+              "token": "configuration",
+              "matches": [
+                {
+                  "line": 33,
+                  "text": "|> mapToSignal { configuration, presentation -> Signal<ChatTranslationState?, NoError> in"
+                },
+                {
+                  "line": 34,
+                  "text": "guard configuration.enabled else { return .single(nil) }"
+                },
+                {
+                  "line": 37,
+                  "text": "let target = configuration.resolvedTarget(interface: interface, targetOverride: choice.target)"
+                },
+                {
+                  "line": 47,
+                  "text": "let ignored = configuration.effectiveIgnored(interface: interface, target: target)"
+                },
+                {
+                  "line": 54,
+                  "text": "isEnabled: choice.enabled ?? configuration.automatic)"
+                },
+                {
+                  "line": 71,
+                  "text": "private func nagramiXTranslateFragments(context: AccountContext, configuration: NagramiXTranslationConfiguration,"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/TranslateUI/Sources/NagramiXTranslationCloud.swift",
+          "sha256": "d613c7991021ff3536ea69d346037bbebb4bed61f7136a71481f1872457ef821",
+          "source_matches": [
+            {
+              "token": "temperature",
+              "matches": [
+                {
+                  "line": 36,
+                  "text": "texts: [String], source: String, target: String, temperature: Double? = nil) throws -> URLRequest {"
+                },
+                {
+                  "line": 64,
+                  "text": "if let temperature, provider.supportsTemperature(model: model) {"
+                },
+                {
+                  "line": 65,
+                  "text": "guard temperature.isFinite, (0 ... 2).contains(temperature) else { throw NagramiXTranslationFailure.invalidText }"
+                },
+                {
+                  "line": 68,
+                  "text": "generation[\"temperature\"] = temperature; body[\"generationConfig\"] = generation"
+                },
+                {
+                  "line": 70,
+                  "text": "body[\"temperature\"] = temperature"
+                }
+              ]
+            },
+            {
+              "token": "URLRequest",
+              "matches": [
+                {
+                  "line": 36,
+                  "text": "texts: [String], source: String, target: String, temperature: Double? = nil) throws -> URLRequest {"
+                },
+                {
+                  "line": 77,
+                  "text": "var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 45)"
+                },
+                {
+                  "line": 151,
+                  "text": "newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }"
+                },
+                {
+                  "line": 168,
+                  "text": "let request: URLRequest"
+                },
+                {
+                  "line": 180,
+                  "text": "init(key: String, request: URLRequest, provider: NagramiXTranslationProvider, count: Int, webPlan: NagramiXTranslationWebPlan?) {"
+                },
+                {
+                  "line": 197,
+                  "text": "func translate(request: URLRequest, provider: NagramiXTranslationProvider, count: Int, scope: String,"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/TranslateUI/Sources/NagramiXTranslationWeb.swift",
+          "sha256": "7a031fe1eb6d4e53117ca02a8c47750f8d360e0356a35da072f94ce129b6185c",
+          "source_matches": [
+            {
+              "token": "google",
+              "matches": [
+                {
+                  "line": 77,
+                  "text": "case .google:"
+                },
+                {
+                  "line": 78,
+                  "text": "url = URLComponents(string: \"https://translate.googleapis.com/translate_a/single\")!"
+                },
+                {
+                  "line": 88,
+                  "text": "request.httpBody = self.form([(provider == .google ? \"q\" : \"text\", text)])"
+                },
+                {
+                  "line": 122,
+                  "text": "case .google:"
+                }
+              ]
+            },
+            {
+              "token": "yandex",
+              "matches": [
+                {
+                  "line": 65,
+                  "text": "static let yandexPage = URL(string: \"https://translate.yandex.com/\")!"
+                },
+                {
+                  "line": 80,
+                  "text": "case .yandex:"
+                },
+                {
+                  "line": 81,
+                  "text": "url = URLComponents(string: \"https://translate.yandex.net/api/v1/tr.json/translate\")!"
+                },
+                {
+                  "line": 92,
+                  "text": "if provider == .yandex {"
+                },
+                {
+                  "line": 93,
+                  "text": "request.setValue(\"https://translate.yandex.com\", forHTTPHeaderField: \"Origin\")"
+                },
+                {
+                  "line": 94,
+                  "text": "request.setValue(self.yandexPage.absoluteString, forHTTPHeaderField: \"Referer\")"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "physical_device": "device_pending"
+    },
+    {
+      "id": "transcription",
+      "title": "Расшифровка и настройки",
+      "controls": [
+        {
+          "id": "transcriptionEnabled",
+          "stable_id": 5021,
+          "kind": "switch",
+          "fresh_default": true
+        },
+        {
+          "id": "transcriptionOptions",
+          "stable_id": 5022,
+          "kind": "screen",
+          "fresh_default": "Telegram for Premium; Apple for free account"
+        }
+      ],
+      "nested_controls": [
+        "Авторасшифровка: свежая OFF, только соответствующие загруженные видимые сообщения",
+        "Резервный способ: свежий OFF, только уже доступные локальные Apple/Whisper/Vosk",
+        "Telegram Premium; Apple/Whisper/Vosk; Gemini/ChatGPT/Grok/Cloudflare",
+        "Whisper: язык/auto, RAM-фильтр моделей, загрузка/отмена/выбор/удаление/лицензия",
+        "Vosk: язык, варианты модели, загрузка/отмена/выбор/удаление/лицензия",
+        "Cloud: API key/token, Cloudflare account ID, каталог моделей, ссылки, Сохранить",
+        "Gemini temperature при поддержке модели",
+        "Мобильная загрузка модели: явное подтверждение",
+        "A: готовый сохранённый результат; контекст: повтор с текущими настройками",
+        "Apple language/download pages есть в исходнике, но не доступны из текущего UI (SCOPE-01); не учитывать как видимые работающие controls"
+      ],
+      "behavior": "Master OFF блокирует новые задачи, убирает in-progress и отменяет работу; готовый текст остаётся читаемым. Account defaults, runtime, queues/revision, сохранённый plaintext файл, повтор/отмена и credentials/model/temperature связаны. Apple engine использует текущий сохранённый язык; отсутствие его собственного language picker — отдельное унаследованное ограничение, а не отказ всего master.",
+      "refresh": "Revision/cancellation не дают позднему ответу старого провайдера заменить новый результат. Действительных распознавания/ключей/модельных загрузок на iPhone не было.",
+      "status": "source_connected",
+      "evidence": [
+        {
+          "path": "submodules/NagramiXTranscription/Sources/Settings.swift",
+          "sha256": "7b2626746f5a907193a2aa929516fd3990bada2938a4fc9ac1b93cf7b2767122",
+          "source_matches": [
+            {
+              "token": "var enabled = true",
+              "matches": [
+                {
+                  "line": 110,
+                  "text": "public var enabled = true"
+                }
+              ]
+            },
+            {
+              "token": "var automatic = false",
+              "matches": [
+                {
+                  "line": 111,
+                  "text": "public var automatic = false"
+                }
+              ]
+            },
+            {
+              "token": "registerAccountDefault",
+              "matches": [
+                {
+                  "line": 149,
+                  "text": "public static func registerAccountDefault(accountId: Int64, isPremium: Bool) {"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/NagramiXTranscription/Sources/Preferences.swift",
+          "sha256": "dec332b8e24bc5014f8462145c849cea03749ac955e15466c694b74012fbe8d0",
+          "source_matches": [
+            {
+              "token": "case .automatic, .localFallback",
+              "matches": [
+                {
+                  "line": 375,
+                  "text": "case .automatic, .localFallback, .cloudConsent:"
+                }
+              ]
+            },
+            {
+              "token": "provider != .apple",
+              "matches": [
+                {
+                  "line": 284,
+                  "text": "if value.provider == provider && provider != .apple { local.append(Row(title: self.presentationData.strings.nagramiXUILocalized(\"Настройки \") + provider.title, subtitle: nil, action: .open(provider == .apple ? .apple : (provider == .vosk ? .vosk : .whisper), self.presentationData.strings.nagramiXUILocalized(\"Настройки \") + provider.title))) }"
+                }
+              ]
+            },
+            {
+              "token": "saveCredential",
+              "matches": [
+                {
+                  "line": 183,
+                  "text": "controller.navigationItem.rightBarButtonItem = UIBarButtonItem(title: self.presentationData.strings.nagramiXUILocalized(\"Сохранить\"), style: .done, target: controller, action: #selector(saveCredential))"
+                },
+                {
+                  "line": 440,
+                  "text": "@objc private func saveCredential() {"
+                }
+              ]
+            },
+            {
+              "token": "self.selectApple(code)",
+              "matches": [
+                {
+                  "line": 507,
+                  "text": "case let .appleLanguage(code): self.selectApple(code)"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/NagramiXTranscription/Sources/Runtime.swift",
+          "sha256": "f9897a71d5d03bab6e14aa31fab493d204c3abcb3c01cd0830bd86682314c85c",
+          "source_matches": [
+            {
+              "token": "public static var requestsEnabled",
+              "matches": [
+                {
+                  "line": 24,
+                  "text": "public static var requestsEnabled: Bool { NagramiXTranscriptionSettings.current.enabled }"
+                }
+              ]
+            },
+            {
+              "token": "hasArchivedTranscript",
+              "matches": [
+                {
+                  "line": 168,
+                  "text": "public static func hasArchivedTranscript(_ message: EngineRawMessage, context: AccountContext? = nil, expanded: Bool = false) -> Bool {"
+                }
+              ]
+            },
+            {
+              "token": "forceRefresh",
+              "matches": [
+                {
+                  "line": 101,
+                  "text": "return Self.transcribe(context: context, messageId: messageId, forceRefresh: true)"
+                },
+                {
+                  "line": 111,
+                  "text": "return self.transcribe(context: context, messageId: messageId, forceRefresh: true)"
+                },
+                {
+                  "line": 126,
+                  "text": "return Self.transcribe(context: context, messageId: messageId, forceRefresh: true)"
+                },
+                {
+                  "line": 214,
+                  "text": "public static func transcribe(context: AccountContext, messageId: EngineMessage.Id, automatic: Bool = false, forceRefresh: Bool = false) -> Signal<Result<String, NagramiXTranscriptionFailure>, NoError> {"
+                },
+                {
+                  "line": 223,
+                  "text": "if config.enabled, !forceRefresh, !automatic,"
+                },
+                {
+                  "line": 235,
+                  "text": "if !forceRefresh, let cached = Self.cached(message, context: context) { subscriber.putNext(.success(cached)); subscriber.putCompletion(); return }"
+                }
+              ]
+            },
+            {
+              "token": "lifecycleObservers",
+              "matches": [
+                {
+                  "line": 40,
+                  "text": "private static let lifecycleObservers: [NSObjectProtocol] = [UIApplication.didEnterBackgroundNotification, UIApplication.didReceiveMemoryWarningNotification, NagramiXTranscriptionSettings.changed].map { name in"
+                },
+                {
+                  "line": 81,
+                  "text": "_ = self.lifecycleObservers"
+                },
+                {
+                  "line": 215,
+                  "text": "_ = self.lifecycleObservers"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/NagramiXTranscription/Sources/Coordinator.swift",
+          "sha256": "59aff70220e74ee32e49ea37ce71f53d239a176e41a53795b98e260a2cceef03",
+          "source_matches": [
+            {
+              "token": "configuration(matching:",
+              "matches": [
+                {
+                  "line": 28,
+                  "text": "guard configuration.enabled, NagramiXTranscriptionSettings.configuration(matching: configuration).revision == configuration.revision else { completion(.failure(.disabled)); return }"
+                },
+                {
+                  "line": 64,
+                  "text": "let current = NagramiXTranscriptionSettings.configuration(matching: job.configuration)"
+                }
+              ]
+            },
+            {
+              "token": "cancelAll",
+              "matches": [
+                {
+                  "line": 54,
+                  "text": "func cancelAll() {"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/NagramiXTranscription/Sources/Cloud.swift",
+          "sha256": "f2ca7d765222513f757bf301ec507b759e995a8841b6d65c5479c7f9a24710f2",
+          "source_matches": [
+            {
+              "token": "temperature",
+              "matches": [
+                {
+                  "line": 62,
+                  "text": "generation[\"temperature\"] = max(0, min(1, configuration.temperatures?[provider.rawValue] ?? 0.2))"
+                }
+              ]
+            },
+            {
+              "token": "static func response",
+              "matches": [
+                {
+                  "line": 81,
+                  "text": "static func response(provider: NagramiXTranscriptionProvider, status: Int, data: Data) throws -> String {"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/NagramiXTranscription/Sources/MediaPreparation.swift",
+          "sha256": "3251d6810ffb3e206abcf74fe527171ca02081296fdece3cfc1fc41b4f4aa7c3",
+          "source_matches": [
+            {
+              "token": "prepare(path:",
+              "matches": [
+                {
+                  "line": 13,
+                  "text": "static func prepare(path: String, cancellation: NagramiXTranscriptionCancellation,"
+                }
+              ]
+            },
+            {
+              "token": "cancellation",
+              "matches": [
+                {
+                  "line": 13,
+                  "text": "static func prepare(path: String, cancellation: NagramiXTranscriptionCancellation,"
+                },
+                {
+                  "line": 15,
+                  "text": "let job = NagramiXAudioPreparation(path: path, cancellation: cancellation, completion: completion)"
+                },
+                {
+                  "line": 20,
+                  "text": "func withPCM<T>(cancellation: NagramiXTranscriptionCancellation, _ body: (UnsafeBufferPointer<Float>) throws -> T) throws -> T {"
+                },
+                {
+                  "line": 21,
+                  "text": "guard !cancellation.cancelled else { throw NagramiXTranscriptionFailure.cancelled }"
+                },
+                {
+                  "line": 38,
+                  "text": "guard !cancellation.cancelled else { throw NagramiXTranscriptionFailure.cancelled }"
+                },
+                {
+                  "line": 47,
+                  "text": "guard !cancellation.cancelled else { throw NagramiXTranscriptionFailure.cancelled }"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/NagramiXTranscription/Sources/Apple.swift",
+          "sha256": "d1fcda81b534c9e4f3059160c7b0113d2a11fe5a566259590fb8a77d11d4aa5d",
+          "source_matches": [
+            {
+              "token": "requiresOnDeviceRecognition = true",
+              "matches": [
+                {
+                  "line": 59,
+                  "text": "request.requiresOnDeviceRecognition = true; request.shouldReportPartialResults = false; request.taskHint = .dictation"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "submodules/NagramiXTranscription/Sources/AppleAnalyzer.swift",
+          "sha256": "703a40a97114ddfe696b3656682aba5a2576b3bf5a254ebf63c300fb886e382f",
+          "source_matches": [
+            {
+              "token": "install",
+              "matches": [
+                {
+                  "line": 17,
+                  "text": "let installed = await SpeechTranscriber.installedLocales"
+                },
+                {
+                  "line": 18,
+                  "text": "completion(available, installed)"
+                },
+                {
+                  "line": 21,
+                  "text": "static func install(language: String, completion: @escaping (Result<String, NagramiXTranscriptionFailure>) -> Void) {"
+                },
+                {
+                  "line": 35,
+                  "text": "guard SpeechTranscriber.isAvailable, let locale = self.match(language, locales: await SpeechTranscriber.installedLocales) else {"
+                }
+              ]
+            },
+            {
+              "token": "language",
+              "matches": [
+                {
+                  "line": 8,
+                  "text": "private static func match(_ language: String, locales: [Locale]) -> Locale? {"
+                },
+                {
+                  "line": 9,
+                  "text": "guard language != \"auto\" else { return nil }"
+                },
+                {
+                  "line": 10,
+                  "text": "let requested = language.replacingOccurrences(of: \"_\", with: \"-\").lowercased()"
+                },
+                {
+                  "line": 21,
+                  "text": "static func install(language: String, completion: @escaping (Result<String, NagramiXTranscriptionFailure>) -> Void) {"
+                },
+                {
+                  "line": 24,
+                  "text": "guard SpeechTranscriber.isAvailable, let locale = self.match(language, locales: await SpeechTranscriber.supportedLocales) else { throw NagramiXTranscriptionFailure.unavailable }"
+                },
+                {
+                  "line": 31,
+                  "text": "static func transcribe(url: URL, language: String, automatic: Bool, cancellation: NagramiXTranscriptionCancellation,"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "physical_device": "device_pending"
+    }
+  ],
+  "findings": [
+    {
+      "id": "OTHER-01",
+      "status": "confirmed_source_gap",
+      "title": "Снегопад отсутствует в заголовке ChatListV2",
+      "condition": "chatListV2Enabled=true; snowfall enabled and system effects allowed",
+      "actual": "V2 constructs ChatListV2HeaderHost/ChatListNavigationBar directly; no NagramiXSnowView in V2 host/screen files.",
+      "expected": "Header effect follows effective enabled/density on active list, with same focus/lifetime/system gates as legacy.",
+      "impact": "Only new list header; snowfall in messages and legacy list is connected.",
+      "physical_reproduction": "device_pending",
+      "evidence": {
+        "v2_files_without_snow_binding": [
+          {
+            "path": "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2FolderState.swift",
+            "sha256": "99c479285de3cabfe8b8beaef97ac3ec6ab132dd1d0d07d091bda798c01ae970"
+          },
+          {
+            "path": "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2HeaderHost.swift",
+            "sha256": "088509454e3b8cf3365d540cc25bb37622093004a85fb55ae26fd2abb82ba34d"
+          },
+          {
+            "path": "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2HeaderModel.swift",
+            "sha256": "444c8c23a0b5aed584f9c660dee54e36a7d8a36cfbf5be66cffa1149e673f9dd"
+          },
+          {
+            "path": "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2PageData.swift",
+            "sha256": "f4b5b807af4f3f6d83e1cd44ef7ce2ae3a5bd68719e19de07dd039fa89de900b"
+          },
+          {
+            "path": "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2PageInteractionHost.swift",
+            "sha256": "37be0057f130592181e122adc5d82a6f3aaadd239acd842ac8a00c19bd320e3e"
+          },
+          {
+            "path": "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2PageView.swift",
+            "sha256": "a8ea0a25281f1ec9045413b7aeed782f9a3d433617530e8e63911e71196d4689"
+          },
+          {
+            "path": "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2RowReorder.swift",
+            "sha256": "47ed57d2d76f5a15333f060bab6511f25052724eba162db3fab4847c776a580d"
+          },
+          {
+            "path": "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2Screen.swift",
+            "sha256": "fd30aa04ee12fb3330973dd7e0abfb692f8959d612364af632eafd0b8cc00a61"
+          },
+          {
+            "path": "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenActionFlows.swift",
+            "sha256": "8a501d8f0eee5335a5d9542e34b70efcd633ad915a9fdd548b5c11cb7e709a7a"
+          },
+          {
+            "path": "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenComponent.swift",
+            "sha256": "6bb2f81f50662b0ca968f88501131c4b1dd761081e60b17dfa7847d5829f206f"
+          },
+          {
+            "path": "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenEmptyActions.swift",
+            "sha256": "51383f35dfcc83d4b68dec5cd1538afe00298b7ec0dd5e557544553fb1c59a01"
+          },
+          {
+            "path": "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenFolderMenus.swift",
+            "sha256": "7dde4243a33205c527ae0aed51baccacab9e18626688dcab4eb7df19ffc7e61d"
+          },
+          {
+            "path": "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenFolders.swift",
+            "sha256": "b45844f62ac0c1be65743283daae82c566d7c886719afdc7f718fa6ef3c2df0b"
+          },
+          {
+            "path": "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenInlineForum.swift",
+            "sha256": "a3693bc6fe2f0132a588a21b77aa4f3fd99cb3006650f08f45547b986c5b01d4"
+          },
+          {
+            "path": "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenKeyboard.swift",
+            "sha256": "0e3666401caa2a46f870f3d1d948bc927d65ab3580af8c8ad5d49324366b6c08"
+          },
+          {
+            "path": "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenLifecycle.swift",
+            "sha256": "19f88e85fc43dbcd35ca0ee1c4f10d67bb2f83a2dd755270b71c33fca6065d9f"
+          },
+          {
+            "path": "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenRowActions.swift",
+            "sha256": "dc5182e30d9bc7c27ece68aade6f444a2695444fe7caee354551c5374554a4f1"
+          },
+          {
+            "path": "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenSearch.swift",
+            "sha256": "4d3c07094dd664c57b7f1f7543a91055f52335e6558f34a7126457d8d7b3c665"
+          },
+          {
+            "path": "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenStatus.swift",
+            "sha256": "7f7c4c71956a4125b6e56f2406301274ba6f1e1dd0d7aaad41867f0376800d9a"
+          },
+          {
+            "path": "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenStories.swift",
+            "sha256": "093ce6089d83e08dba5efd942395d8fb26de72134bbba12eab99b2e51069d3d7"
+          },
+          {
+            "path": "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenStoryStealthMode.swift",
+            "sha256": "c357e642f81a3c13e55c5fab7f5140652ac995420f2da36d7b0be18a8fe1ad6b"
+          },
+          {
+            "path": "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2SelectionPan.swift",
+            "sha256": "be10f49327a23b140b9471e6b260d8e15b6623743799f2beea07eacb8b4bb69d"
+          }
+        ],
+        "factory": {
+          "path": "submodules/TelegramUI/Sources/SharedAccountContext.swift",
+          "sha256": "87ebf428dcc2fe7564d82263c1061c634e006dbf9382d34d773d2c5c7cc2fc77",
+          "source_matches": [
+            {
+              "token": "if self.chatListV2Enabled == true",
+              "matches": [
+                {
+                  "line": 2826,
+                  "text": "if self.chatListV2Enabled == true {"
+                }
+              ]
+            },
+            {
+              "token": "return ChatListV2Screen",
+              "matches": [
+                {
+                  "line": 2827,
+                  "text": "return ChatListV2Screen(context: context, location: location, controlsHistoryPreload: controlsHistoryPreload, hideNetworkActivityStatus: hideNetworkActivityStatus, previewing: previewing, enableDebugActions: enableDebugActions, isSideList: isSideList)"
+                }
+              ]
+            }
+          ]
+        },
+        "v2_header": {
+          "path": "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2HeaderHost.swift",
+          "sha256": "088509454e3b8cf3365d540cc25bb37622093004a85fb55ae26fd2abb82ba34d",
+          "source_matches": [
+            {
+              "token": "final class ChatListV2HeaderHost",
+              "matches": [
+                {
+                  "line": 24,
+                  "text": "final class ChatListV2HeaderHost {"
+                }
+              ]
+            },
+            {
+              "token": "AnyComponent(ChatListNavigationBar(",
+              "matches": [
+                {
+                  "line": 129,
+                  "text": "let headerComponent = AnyComponent(ChatListNavigationBar("
+                }
+              ]
+            }
+          ]
+        },
+        "legacy_visibility": {
+          "path": "submodules/ChatListUI/Sources/ChatListController.swift",
+          "sha256": "8b1c3d5d75bf3d9f5ddf70457e7d020b32d28d129878b575778fbac694cd09ef",
+          "source_matches": [
+            {
+              "token": "nagramiXSetSnowVisible(true)",
+              "matches": [
+                {
+                  "line": 2365,
+                  "text": "self.chatListDisplayNode.nagramiXSetSnowVisible(true)"
+                }
+              ]
+            },
+            {
+              "token": "nagramiXSetSnowVisible(false)",
+              "matches": [
+                {
+                  "line": 2871,
+                  "text": "self.chatListDisplayNode.nagramiXSetSnowVisible(false)"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "scope_notes": [
+    {
+      "id": "SCOPE-01",
+      "title": "Apple ASR: язык нельзя выбрать на собственной странице",
+      "status": "inherited_ui_scope_limitation_not_a_dead_visible_checkbox",
+      "evidence": {
+        "path": "submodules/NagramiXTranscription/Sources/Preferences.swift",
+        "sha256": "dec332b8e24bc5014f8462145c849cea03749ac955e15466c694b74012fbe8d0",
+        "source_matches": [
+          {
+            "token": "provider != .apple",
+            "matches": [
+              {
+                "line": 284,
+                "text": "if value.provider == provider && provider != .apple { local.append(Row(title: self.presentationData.strings.nagramiXUILocalized(\"Настройки \") + provider.title, subtitle: nil, action: .open(provider == .apple ? .apple : (provider == .vosk ? .vosk : .whisper), self.presentationData.strings.nagramiXUILocalized(\"Настройки \") + provider.title))) }"
+              }
+            ]
+          },
+          {
+            "token": "case .apple:",
+            "matches": [
+              {
+                "line": 292,
+                "text": "case .apple:"
+              },
+              {
+                "line": 335,
+                "text": "case .apple: return section == 0 ? self.presentationData.strings.nagramiXUILocalized(\"Для Apple выберите язык речи из доступных на устройстве.\") : nil"
+              }
+            ]
+          },
+          {
+            "token": "case .appleLanguages:",
+            "matches": [
+              {
+                "line": 295,
+                "text": "case .appleLanguages:"
+              }
+            ]
+          },
+          {
+            "token": "case let .provider(provider):",
+            "matches": [
+              {
+                "line": 381,
+                "text": "case let .provider(provider): cell.accessoryType = value.provider == provider ? .checkmark : .none"
+              },
+              {
+                "line": 471,
+                "text": "case let .provider(provider):"
+              }
+            ]
+          }
+        ]
+      },
+      "detail": "Pages and installation code exist, but no current entry navigates to .apple. Provider selection only updates provider/permission and converts auto to device locale. Current saved speech language is used. Do not claim these hidden pages were accepted or restore them without owner decision."
+    }
+  ],
+  "host_checks": [
+    {
+      "name": "Fonts",
+      "mode": "debug",
+      "status": "passed",
+      "returncode": 0,
+      "output": "App font selection checks: 58",
+      "source_sha256": "4bd3499128f0b0fdcc9f562d552e48ba045298f5d7b7226110413d61ef62b58f",
+      "seconds": 3.76,
+      "result_file": "/workspace/scratch/nagramix-12-other-audit/probes-Fonts.json",
+      "fixture_path": "/workspace/scratch/nagramix-12-other-audit/Fonts.swift",
+      "binary_log": "/workspace/scratch/nagramix-12-other-audit/Fonts-debug.log",
+      "log_sha256": "a28e33059856cba0957704fcc3394a7190e75d938bb933904e7f271e149396f0"
+    },
+    {
+      "name": "Fonts",
+      "mode": "optimized",
+      "status": "passed",
+      "returncode": 0,
+      "output": "App font selection checks: 58",
+      "source_sha256": "4bd3499128f0b0fdcc9f562d552e48ba045298f5d7b7226110413d61ef62b58f",
+      "seconds": 9.03,
+      "result_file": "/workspace/scratch/nagramix-12-other-audit/probes-Fonts.json",
+      "fixture_path": "/workspace/scratch/nagramix-12-other-audit/Fonts.swift",
+      "binary_log": "/workspace/scratch/nagramix-12-other-audit/Fonts-optimized.log",
+      "log_sha256": "a28e33059856cba0957704fcc3394a7190e75d938bb933904e7f271e149396f0"
+    },
+    {
+      "name": "FontScreen",
+      "mode": "debug",
+      "status": "passed",
+      "returncode": 0,
+      "output": "Font preview production checks: 5407",
+      "source_sha256": "936161d3f7720ca0337723e9edceb7e7b07aa8c1edc0cbed8255a6c16e723680",
+      "seconds": 1.2,
+      "result_file": "/workspace/scratch/nagramix-12-other-audit/probes-Fonts.json",
+      "fixture_path": "/workspace/scratch/nagramix-12-other-audit/FontScreen.swift",
+      "binary_log": "/workspace/scratch/nagramix-12-other-audit/FontScreen-debug.log",
+      "log_sha256": "574f1885cb374f871e0e72f788d308ea55b82d9e9906556e3321f84725225964"
+    },
+    {
+      "name": "FontScreen",
+      "mode": "optimized",
+      "status": "passed",
+      "returncode": 0,
+      "output": "Font preview production checks: 5407",
+      "source_sha256": "936161d3f7720ca0337723e9edceb7e7b07aa8c1edc0cbed8255a6c16e723680",
+      "seconds": 3.83,
+      "result_file": "/workspace/scratch/nagramix-12-other-audit/probes-Fonts.json",
+      "fixture_path": "/workspace/scratch/nagramix-12-other-audit/FontScreen.swift",
+      "binary_log": "/workspace/scratch/nagramix-12-other-audit/FontScreen-optimized.log",
+      "log_sha256": "574f1885cb374f871e0e72f788d308ea55b82d9e9906556e3321f84725225964"
+    },
+    {
+      "name": "Typing",
+      "mode": "debug",
+      "status": "passed",
+      "returncode": 0,
+      "output": "Input effects production checks: 311",
+      "source_sha256": "309e7bb32730153ac4638f89675500c2996921c5de8c94e527740d91daa26a79",
+      "seconds": 1.46,
+      "result_file": "/workspace/scratch/nagramix-12-other-audit/probes-Fonts.json",
+      "fixture_path": "/workspace/scratch/nagramix-12-other-audit/Typing.swift",
+      "binary_log": "/workspace/scratch/nagramix-12-other-audit/Typing-debug.log",
+      "log_sha256": "fcb217e734455cecc5bf5767c32b16fa01b3fc5412b38f04c90c5aea35d59267"
+    },
+    {
+      "name": "Typing",
+      "mode": "optimized",
+      "status": "passed",
+      "returncode": 0,
+      "output": "Input effects production checks: 311",
+      "source_sha256": "309e7bb32730153ac4638f89675500c2996921c5de8c94e527740d91daa26a79",
+      "seconds": 4.33,
+      "result_file": "/workspace/scratch/nagramix-12-other-audit/probes-Fonts.json",
+      "fixture_path": "/workspace/scratch/nagramix-12-other-audit/Typing.swift",
+      "binary_log": "/workspace/scratch/nagramix-12-other-audit/Typing-optimized.log",
+      "log_sha256": "fcb217e734455cecc5bf5767c32b16fa01b3fc5412b38f04c90c5aea35d59267"
+    },
+    {
+      "name": "SnowHolidays",
+      "mode": "debug",
+      "status": "passed",
+      "returncode": 0,
+      "output": "Holiday snowfall production checks: 6933",
+      "source_sha256": "017f8663a6f87f08cce6fa7fe087b0cf7c4f8228ef083d07062c3be173195706",
+      "seconds": 2.64,
+      "result_file": "/workspace/scratch/nagramix-12-other-audit/probes-Fonts.json",
+      "fixture_path": "/workspace/scratch/nagramix-12-other-audit/SnowHolidays.swift",
+      "binary_log": "/workspace/scratch/nagramix-12-other-audit/SnowHolidays-debug.log",
+      "log_sha256": "beda0414d780a0175fdbd9d1aeabffbb3ecf6a3997afbfd3bfc5174b7a69588e"
+    },
+    {
+      "name": "SnowHolidays",
+      "mode": "optimized",
+      "status": "passed",
+      "returncode": 0,
+      "output": "Holiday snowfall production checks: 6933",
+      "source_sha256": "017f8663a6f87f08cce6fa7fe087b0cf7c4f8228ef083d07062c3be173195706",
+      "seconds": 8.81,
+      "result_file": "/workspace/scratch/nagramix-12-other-audit/probes-Fonts.json",
+      "fixture_path": "/workspace/scratch/nagramix-12-other-audit/SnowHolidays.swift",
+      "binary_log": "/workspace/scratch/nagramix-12-other-audit/SnowHolidays-optimized.log",
+      "log_sha256": "beda0414d780a0175fdbd9d1aeabffbb3ecf6a3997afbfd3bfc5174b7a69588e"
+    },
+    {
+      "name": "DoHHistory",
+      "mode": "debug",
+      "status": "passed",
+      "returncode": 0,
+      "output": "PASS DoH history checks: 52",
+      "source_sha256": "6986be91a1915e819373ca4adcf8803515ce0eec62dbc5ea44a6249c8dc17045",
+      "seconds": 0.8,
+      "result_file": "/workspace/scratch/nagramix-12-other-audit/probes-ProxyFailover.json",
+      "fixture_path": "/workspace/scratch/nagramix-12-other-audit/DoHHistory.swift",
+      "binary_log": "/workspace/scratch/nagramix-12-other-audit/DoHHistory-debug.log",
+      "log_sha256": "b78b40e22d42e25adaec0124b5f3b679b37cd50a3435ba425dd4e0b66da58efc"
+    },
+    {
+      "name": "DoHHistory",
+      "mode": "optimized",
+      "status": "passed",
+      "returncode": 0,
+      "output": "PASS DoH history checks: 52",
+      "source_sha256": "6986be91a1915e819373ca4adcf8803515ce0eec62dbc5ea44a6249c8dc17045",
+      "seconds": 3.24,
+      "result_file": "/workspace/scratch/nagramix-12-other-audit/probes-ProxyFailover.json",
+      "fixture_path": "/workspace/scratch/nagramix-12-other-audit/DoHHistory.swift",
+      "binary_log": "/workspace/scratch/nagramix-12-other-audit/DoHHistory-optimized.log",
+      "log_sha256": "b78b40e22d42e25adaec0124b5f3b679b37cd50a3435ba425dd4e0b66da58efc"
+    },
+    {
+      "name": "TranslationDefaults",
+      "mode": "debug",
+      "status": "passed",
+      "returncode": 0,
+      "output": "58 actual translation account-default checks passed",
+      "source_sha256": "7aa9ff73b21f1367952b0d00da7cdedf0d639920db05f850b2d519c7704ebc6b",
+      "seconds": 1.7,
+      "result_file": "/workspace/scratch/nagramix-12-other-audit/probes-ProxyFailover.json",
+      "fixture_path": "/workspace/scratch/nagramix-12-other-audit/TranslationDefaults.swift",
+      "binary_log": "/workspace/scratch/nagramix-12-other-audit/TranslationDefaults-debug.log",
+      "log_sha256": "195c9704bffda6a744e9c8e33433b140317f6b7c0b51c24554a44d412f733f74"
+    },
+    {
+      "name": "TranslationDefaults",
+      "mode": "optimized",
+      "status": "passed",
+      "returncode": 0,
+      "output": "58 actual translation account-default checks passed",
+      "source_sha256": "7aa9ff73b21f1367952b0d00da7cdedf0d639920db05f850b2d519c7704ebc6b",
+      "seconds": 6.77,
+      "result_file": "/workspace/scratch/nagramix-12-other-audit/probes-ProxyFailover.json",
+      "fixture_path": "/workspace/scratch/nagramix-12-other-audit/TranslationDefaults.swift",
+      "binary_log": "/workspace/scratch/nagramix-12-other-audit/TranslationDefaults-optimized.log",
+      "log_sha256": "195c9704bffda6a744e9c8e33433b140317f6b7c0b51c24554a44d412f733f74"
+    },
+    {
+      "name": "ASR",
+      "mode": "debug",
+      "status": "passed",
+      "returncode": 0,
+      "output": "PASS Premium file transcription checks: 641",
+      "source_sha256": "54e4bf2b8610a8416c7ae4fd037de595d2f16c49c85db884063226c354a13389",
+      "seconds": 6.48,
+      "result_file": "/workspace/scratch/nagramix-12-other-audit/probes-ProxyFailover.json",
+      "fixture_path": "/workspace/scratch/nagramix-12-other-audit/ASR.swift",
+      "binary_log": "/workspace/scratch/nagramix-12-other-audit/ASR-debug.log",
+      "log_sha256": "fc62216f61d527fd6301caff8ad1efcb08eb6f8aab6274d7afff84147387e66a"
+    },
+    {
+      "name": "ASR",
+      "mode": "optimized",
+      "status": "passed",
+      "returncode": 0,
+      "output": "PASS Premium file transcription checks: 641",
+      "source_sha256": "54e4bf2b8610a8416c7ae4fd037de595d2f16c49c85db884063226c354a13389",
+      "seconds": 28.54,
+      "result_file": "/workspace/scratch/nagramix-12-other-audit/probes-ProxyFailover.json",
+      "fixture_path": "/workspace/scratch/nagramix-12-other-audit/ASR.swift",
+      "binary_log": "/workspace/scratch/nagramix-12-other-audit/ASR-optimized.log",
+      "log_sha256": "fc62216f61d527fd6301caff8ad1efcb08eb6f8aab6274d7afff84147387e66a"
+    },
+    {
+      "name": "ProxyFailover",
+      "mode": "debug",
+      "status": "passed",
+      "returncode": 0,
+      "output": "PASS checks: 87; failures: 0; real failover controller, virtual time/transactions/network boundaries",
+      "source_sha256": "dd47af1e6834692a21b64ebb6e455f621f2ac0371a7080410d56844402a40bd3",
+      "seconds": 1.87,
+      "result_file": "/workspace/scratch/nagramix-12-other-audit/probes-ProxyFailover.json",
+      "fixture_path": "/workspace/scratch/nagramix-12-other-audit/ProxyFailover.swift",
+      "binary_log": "/workspace/scratch/nagramix-12-other-audit/ProxyFailover-debug.log",
+      "log_sha256": "eb904f3830f8a62b80ad1d8b8b95e0b5f714a7d0d4f0a1ae32fae1ef56fca621"
+    },
+    {
+      "name": "ProxyFailover",
+      "mode": "optimized",
+      "status": "passed",
+      "returncode": 0,
+      "output": "PASS checks: 87; failures: 0; real failover controller, virtual time/transactions/network boundaries",
+      "source_sha256": "dd47af1e6834692a21b64ebb6e455f621f2ac0371a7080410d56844402a40bd3",
+      "seconds": 10.44,
+      "result_file": "/workspace/scratch/nagramix-12-other-audit/probes-ProxyFailover.json",
+      "fixture_path": "/workspace/scratch/nagramix-12-other-audit/ProxyFailover.swift",
+      "binary_log": "/workspace/scratch/nagramix-12-other-audit/ProxyFailover-optimized.log",
+      "log_sha256": "eb904f3830f8a62b80ad1d8b8b95e0b5f714a7d0d4f0a1ae32fae1ef56fca621"
+    },
+    {
+      "name": "RoundProfiles",
+      "mode": "debug",
+      "status": "passed",
+      "returncode": 0,
+      "output": "PASS actual round export profiles: 480",
+      "source_sha256": "cc4e3e91c3aad12f117b9718b932cd1ab07e1d2555c5715e98e3b05b256fb166",
+      "seconds": 1.2,
+      "result_file": "/workspace/scratch/nagramix-12-other-audit/probes-ProxyFailover.json",
+      "fixture_path": "/workspace/scratch/nagramix-12-other-audit/RoundProfiles.swift",
+      "binary_log": "/workspace/scratch/nagramix-12-other-audit/RoundProfiles-debug.log",
+      "log_sha256": "93d0b653bcd3cbb85bde2f71612595e502be1c0e09a63990d0c348c1563e0e0f"
+    },
+    {
+      "name": "RoundProfiles",
+      "mode": "optimized",
+      "status": "passed",
+      "returncode": 0,
+      "output": "PASS actual round export profiles: 480",
+      "source_sha256": "cc4e3e91c3aad12f117b9718b932cd1ab07e1d2555c5715e98e3b05b256fb166",
+      "seconds": 3.7,
+      "result_file": "/workspace/scratch/nagramix-12-other-audit/probes-ProxyFailover.json",
+      "fixture_path": "/workspace/scratch/nagramix-12-other-audit/RoundProfiles.swift",
+      "binary_log": "/workspace/scratch/nagramix-12-other-audit/RoundProfiles-optimized.log",
+      "log_sha256": "93d0b653bcd3cbb85bde2f71612595e502be1c0e09a63990d0c348c1563e0e0f"
+    },
+    {
+      "name": "DownloadTCP",
+      "mode": "debug",
+      "status": "passed",
+      "returncode": 0,
+      "output": "Download/TCP production gates: 146",
+      "source_sha256": "beb479899b6e0118e79b6b58402fafe3630dc8135532bdf3fe0311418c732b04",
+      "seconds": 1.78,
+      "result_file": "/workspace/scratch/nagramix-12-other-audit/probes-DownloadTCP.json",
+      "fixture_path": "/workspace/scratch/nagramix-12-other-audit/DownloadTCP.swift",
+      "binary_log": "/workspace/scratch/nagramix-12-other-audit/DownloadTCP-debug.log",
+      "log_sha256": "920d94665d57bf5872a40e9f106df0f95acaa95ce3ea56db4183287f08f22424"
+    },
+    {
+      "name": "DownloadTCP",
+      "mode": "optimized",
+      "status": "passed",
+      "returncode": 0,
+      "output": "Download/TCP production gates: 146",
+      "source_sha256": "beb479899b6e0118e79b6b58402fafe3630dc8135532bdf3fe0311418c732b04",
+      "seconds": 3.81,
+      "result_file": "/workspace/scratch/nagramix-12-other-audit/probes-DownloadTCP.json",
+      "fixture_path": "/workspace/scratch/nagramix-12-other-audit/DownloadTCP.swift",
+      "binary_log": "/workspace/scratch/nagramix-12-other-audit/DownloadTCP-optimized.log",
+      "log_sha256": "920d94665d57bf5872a40e9f106df0f95acaa95ce3ea56db4183287f08f22424"
+    },
+    {
+      "name": "PiP",
+      "mode": "debug",
+      "status": "passed",
+      "returncode": 0,
+      "output": "PiP policy checks: 84",
+      "source_sha256": "e77bbbda834b97d928a04dfac5eee828a69cbf4971837182bddf21cb88d205e1",
+      "seconds": 1.44,
+      "result_file": "/workspace/scratch/nagramix-12-other-audit/probes-DownloadTCP.json",
+      "fixture_path": "/workspace/scratch/nagramix-12-other-audit/PiP.swift",
+      "binary_log": "/workspace/scratch/nagramix-12-other-audit/PiP-debug.log",
+      "log_sha256": "4f432fcc0716fbd8d2d49df9d816104b4a92c519d1d156b622a65489d1527d88"
+    },
+    {
+      "name": "PiP",
+      "mode": "optimized",
+      "status": "passed",
+      "returncode": 0,
+      "output": "PiP policy checks: 84",
+      "source_sha256": "e77bbbda834b97d928a04dfac5eee828a69cbf4971837182bddf21cb88d205e1",
+      "seconds": 3.5,
+      "result_file": "/workspace/scratch/nagramix-12-other-audit/probes-DownloadTCP.json",
+      "fixture_path": "/workspace/scratch/nagramix-12-other-audit/PiP.swift",
+      "binary_log": "/workspace/scratch/nagramix-12-other-audit/PiP-optimized.log",
+      "log_sha256": "4f432fcc0716fbd8d2d49df9d816104b4a92c519d1d156b622a65489d1527d88"
+    },
+    {
+      "name": "CloudCodecs",
+      "mode": "debug",
+      "status": "passed",
+      "returncode": 0,
+      "output": "Actual provider request/response/settings codec smoke: 7; no outbound requests",
+      "source_sha256": "6fa215a72a1df01032e554ab37f379720d27bb3108cac1a4b241f8cf66b936ec",
+      "seconds": 2.58,
+      "result_file": "/workspace/scratch/nagramix-12-other-audit/probes-CloudCodecs.json",
+      "fixture_path": "/workspace/scratch/nagramix-12-other-audit/CloudCodecs.swift",
+      "binary_log": "/workspace/scratch/nagramix-12-other-audit/CloudCodecs-debug.log",
+      "log_sha256": "aa11e9f5dc817ae19f20cf394075d0607ef023989e23cef96cfd9a2e6000a85b"
+    },
+    {
+      "name": "CloudCodecs",
+      "mode": "optimized",
+      "status": "passed",
+      "returncode": 0,
+      "output": "Actual provider request/response/settings codec smoke: 7; no outbound requests",
+      "source_sha256": "6fa215a72a1df01032e554ab37f379720d27bb3108cac1a4b241f8cf66b936ec",
+      "seconds": 13.89,
+      "result_file": "/workspace/scratch/nagramix-12-other-audit/probes-CloudCodecs.json",
+      "fixture_path": "/workspace/scratch/nagramix-12-other-audit/CloudCodecs.swift",
+      "binary_log": "/workspace/scratch/nagramix-12-other-audit/CloudCodecs-optimized.log",
+      "log_sha256": "aa11e9f5dc817ae19f20cf394075d0607ef023989e23cef96cfd9a2e6000a85b"
+    },
+    {
+      "name": "ASRDefaults",
+      "mode": "debug",
+      "status": "passed",
+      "returncode": 0,
+      "output": "Transcription account defaults checks: 38",
+      "source_sha256": "036d40137a65d492188ff2a3488334253856163aeefedb418a70604abc49f804",
+      "seconds": 6.11,
+      "result_file": "/workspace/scratch/nagramix-12-other-audit/probes-CloudCodecs.json",
+      "fixture_path": "/workspace/scratch/nagramix-12-other-audit/ASRDefaults.swift",
+      "binary_log": "/workspace/scratch/nagramix-12-other-audit/ASRDefaults-debug.log",
+      "log_sha256": "b515ba1983e5c99bb10cad936399aeeaaf0d43ab727b6aea52dd6abae30f3049"
+    },
+    {
+      "name": "ASRDefaults",
+      "mode": "optimized",
+      "status": "passed",
+      "returncode": 0,
+      "output": "Transcription account defaults checks: 38",
+      "source_sha256": "036d40137a65d492188ff2a3488334253856163aeefedb418a70604abc49f804",
+      "seconds": 36.73,
+      "result_file": "/workspace/scratch/nagramix-12-other-audit/probes-CloudCodecs.json",
+      "fixture_path": "/workspace/scratch/nagramix-12-other-audit/ASRDefaults.swift",
+      "binary_log": "/workspace/scratch/nagramix-12-other-audit/ASRDefaults-optimized.log",
+      "log_sha256": "b515ba1983e5c99bb10cad936399aeeaaf0d43ab727b6aea52dd6abae30f3049"
+    },
+    {
+      "name": "ASRMaster",
+      "mode": "debug",
+      "status": "passed",
+      "returncode": 0,
+      "output": "Transcription master production checks: 56",
+      "source_sha256": "010bf090aee3ffc5259b0cefd2e6b91aee0b4ea5d89ff22a8670a96460268912",
+      "seconds": 1.47,
+      "result_file": "/workspace/scratch/nagramix-12-other-audit/probes-ASRMaster.json",
+      "fixture_path": "/workspace/scratch/nagramix-12-other-audit/ASRMaster.swift",
+      "binary_log": "/workspace/scratch/nagramix-12-other-audit/ASRMaster-debug.log",
+      "log_sha256": "df4222ee8a07b7d36945de1fb129c69872cf50c0c243069080b0df5992d52692"
+    },
+    {
+      "name": "ASRMaster",
+      "mode": "optimized",
+      "status": "passed",
+      "returncode": 0,
+      "output": "Transcription master production checks: 56",
+      "source_sha256": "010bf090aee3ffc5259b0cefd2e6b91aee0b4ea5d89ff22a8670a96460268912",
+      "seconds": 3.69,
+      "result_file": "/workspace/scratch/nagramix-12-other-audit/probes-ASRMaster.json",
+      "fixture_path": "/workspace/scratch/nagramix-12-other-audit/ASRMaster.swift",
+      "binary_log": "/workspace/scratch/nagramix-12-other-audit/ASRMaster-optimized.log",
+      "log_sha256": "df4222ee8a07b7d36945de1fb129c69872cf50c0c243069080b0df5992d52692"
+    }
+  ],
+  "checks_per_mode": {
+    "Fonts": 58,
+    "FontScreen": 5407,
+    "Typing": 311,
+    "SnowHolidays": 6933,
+    "DoHHistory": 52,
+    "TranslationDefaults": 58,
+    "ASR": 641,
+    "ProxyFailover": 87,
+    "RoundProfiles": 480,
+    "DownloadTCP": 146,
+    "PiP": 84,
+    "CloudCodecs": 7,
+    "ASRDefaults": 38,
+    "ASRMaster": 56
+  },
+  "total_checks_per_mode": 14358,
+  "source_suites": [
+    {
+      "name": "sdk_compatibility",
+      "returncode": 0,
+      "seconds": 33.57
+    },
+    {
+      "name": "camera",
+      "returncode": 0,
+      "seconds": 1.44
+    }
+  ],
+  "font_assets": [
+    {
+      "file": "submodules/Display/Resources/NagramiXFonts/PTAstraSans-Bold.ttf",
+      "sha256": "9f564f91cd4d42c0f6c81bec75027f4c7cc8a6ef9b589d03e6abeaae04802212",
+      "postscript": [
+        "PTAstraSans-Bold"
+      ],
+      "cyrillic": true
+    },
+    {
+      "file": "submodules/Display/Resources/NagramiXFonts/PTAstraSans-BoldItalic.ttf",
+      "sha256": "6b743709ae7b4d536e4342f4d5abed1081a47687aab5424b2814804825238104",
+      "postscript": [
+        "PTAstraSans-BoldItalic"
+      ],
+      "cyrillic": true
+    },
+    {
+      "file": "submodules/Display/Resources/NagramiXFonts/PTAstraSans-Italic.ttf",
+      "sha256": "33cdbc53605cb6381ccca73b93adbe25dad28dc555e88189c48a2370461f5475",
+      "postscript": [
+        "PTAstraSans-Italic"
+      ],
+      "cyrillic": true
+    },
+    {
+      "file": "submodules/Display/Resources/NagramiXFonts/PTAstraSans-Regular.ttf",
+      "sha256": "f37f34095ae62732ec9dfa0ee8ec5f78fdc7b0d25ccde94466ef843ff3b7446a",
+      "postscript": [
+        "PTAstraSans-Regular"
+      ],
+      "cyrillic": true
+    },
+    {
+      "file": "submodules/Display/Resources/NagramiXFonts/PTAstraSerif-Bold.ttf",
+      "sha256": "be947d21b85d8a027abedb3d1fc90c3ca025214bdbc55cc4fedd480627dce64e",
+      "postscript": [
+        "PTAstraSerif-Bold"
+      ],
+      "cyrillic": true
+    },
+    {
+      "file": "submodules/Display/Resources/NagramiXFonts/PTAstraSerif-BoldItalic.ttf",
+      "sha256": "0645df162402f685b3f518bd8d9c1ff54857bfd059606a4c48057ec409726941",
+      "postscript": [
+        "PTAstraSerif-BoldItalic"
+      ],
+      "cyrillic": true
+    },
+    {
+      "file": "submodules/Display/Resources/NagramiXFonts/PTAstraSerif-Italic.ttf",
+      "sha256": "6eeff477deaefed910381ea0a36f60b5a8c014bbc2d984480430547370bc71dd",
+      "postscript": [
+        "PTAstraSerif-Italic"
+      ],
+      "cyrillic": true
+    },
+    {
+      "file": "submodules/Display/Resources/NagramiXFonts/PTAstraSerif-Regular.ttf",
+      "sha256": "de7889ec8571e9cf61d7468d9eef1518818ceec12febb784c8b74445e828ee49",
+      "postscript": [
+        "PTAstraSerif-Regular"
+      ],
+      "cyrillic": true
+    },
+    {
+      "file": "submodules/Display/Resources/NagramiXFonts/Roboto-Black.ttf",
+      "sha256": "6ca9c892798579f5bf87a497bd9b9e087ecae16c75ee2209ae7bc86e27e8ff64",
+      "postscript": [
+        "Roboto-Black"
+      ],
+      "cyrillic": true
+    },
+    {
+      "file": "submodules/Display/Resources/NagramiXFonts/Roboto-BlackItalic.ttf",
+      "sha256": "5ac072b1f16adecb9ab44891f756bd689b5760a02c0c1b14f9b7afe2f68ebbe9",
+      "postscript": [
+        "Roboto-BlackItalic"
+      ],
+      "cyrillic": true
+    },
+    {
+      "file": "submodules/Display/Resources/NagramiXFonts/Roboto-Bold.ttf",
+      "sha256": "61f89f8db49261c2f6106e8dccc35df7b2f7ed909020db40a3fc905e95f99334",
+      "postscript": [
+        "Roboto-Bold"
+      ],
+      "cyrillic": true
+    },
+    {
+      "file": "submodules/Display/Resources/NagramiXFonts/Roboto-BoldItalic.ttf",
+      "sha256": "40083ed54338397cf49d2c49f59eddcd963a30fdb301813d4bd3abbb37a13d12",
+      "postscript": [
+        "Roboto-BoldItalic"
+      ],
+      "cyrillic": true
+    },
+    {
+      "file": "submodules/Display/Resources/NagramiXFonts/Roboto-Italic.ttf",
+      "sha256": "fa0b17bb4aaac4a1b2ee149dd4ca3b55e97d3077aa6ba9bb02541b316e7c46ce",
+      "postscript": [
+        "Roboto-Italic"
+      ],
+      "cyrillic": true
+    },
+    {
+      "file": "submodules/Display/Resources/NagramiXFonts/Roboto-Light.ttf",
+      "sha256": "028f843b1990ba46e2a1c4ef1b82729c4da9a946b0d9d8dbf59e623d1095e454",
+      "postscript": [
+        "Roboto-Light"
+      ],
+      "cyrillic": true
+    },
+    {
+      "file": "submodules/Display/Resources/NagramiXFonts/Roboto-LightItalic.ttf",
+      "sha256": "9806634e00cd65bfa5665cd6c443e0be53e485a1052ce06f0476b4b13e4e62b9",
+      "postscript": [
+        "Roboto-LightItalic"
+      ],
+      "cyrillic": true
+    },
+    {
+      "file": "submodules/Display/Resources/NagramiXFonts/Roboto-Medium.ttf",
+      "sha256": "2879a5ecb7fbfa13a7fc3e2cdd7fecbf73aa45e91b541dfdfa2c442eed0aac21",
+      "postscript": [
+        "Roboto-Medium"
+      ],
+      "cyrillic": true
+    },
+    {
+      "file": "submodules/Display/Resources/NagramiXFonts/Roboto-MediumItalic.ttf",
+      "sha256": "58465c79c1b3482e201ff6ef9250a5dd1a71b01ee1acab318800ccf79512ad37",
+      "postscript": [
+        "Roboto-MediumItalic"
+      ],
+      "cyrillic": true
+    },
+    {
+      "file": "submodules/Display/Resources/NagramiXFonts/Roboto-Regular.ttf",
+      "sha256": "56a45233d29f11b4dfb86d248e921939d115778f87325e7ae8cc108383d6664d",
+      "postscript": [
+        "Roboto-Regular"
+      ],
+      "cyrillic": true
+    },
+    {
+      "file": "submodules/Display/Resources/NagramiXFonts/Roboto-Thin.ttf",
+      "sha256": "4c0f29bd5bbc1097486a150894f33c547e4932db28bc09460450b1866f8ed2f3",
+      "postscript": [
+        "Roboto-Thin"
+      ],
+      "cyrillic": true
+    },
+    {
+      "file": "submodules/Display/Resources/NagramiXFonts/Roboto-ThinItalic.ttf",
+      "sha256": "c2a8794ba3c606b86a3619c21dbe7693e707edf7ae1cd13684375ec556373dd9",
+      "postscript": [
+        "Roboto-ThinItalic"
+      ],
+      "cyrillic": true
+    }
+  ],
+  "fixture_adapters": [
+    "Foundation/UserDefaults storage instances isolated; UIKit/IO/engine/clock/network/camera boundaries are bounded and disclosed, not full SDK/device.",
+    "Old standalone ASRMaster fixture expected removed hasTemporaryTranscript/let temporary; scratch adapter now extracts actual savedText/OFF handler/observer/gates before archive branch; archive eligibility boundary is covered separately by current ASR fixture.",
+    "Old ASR account-default tests used UserDefaults.standard while current retained-file fixture uses an isolated suite; adapted test storage to same suite, ran 38 defaults checks separately from the current 641-case retained-file suite.",
+    "Round profile fixture required actual current chatMediaEditorRoundVideoTuning; proxy fixture required current app lifecycle boundary. No production code, guard or warnings were weakened.",
+    "Cloud codecs use synthetic request/response data and a non-secret audit placeholder; no provider HTTP requests, account keys or quota were used."
+  ],
+  "pending": [
+    "Physical iPhone behavior/appearance across light/dark/RTL/large fonts, keyboard transitions and lifecycle",
+    "Real VOIP TCP/P2P packets, proxy/DoH IPv6/failover/VPN servers and measured download throughput",
+    "AVKit/WebKit PiP and actual camera formats/encoder output/FPS/heat/memory",
+    "Real Apple Translation/Speech language assets and quality, Whisper/Vosk inference/model downloads, Telegram Premium RPC and cloud provider credentials/quota/model availability",
+    "Full SDK validation for post-267 code remains pending; delivered IPA267 predates these fixes"
+  ],
+  "product_code_changed": false,
+  "native_changed": false,
+  "build_started": false,
+  "published": false,
+  "registry_status_changed": false,
+  "physical_device": "device_pending"
+}
