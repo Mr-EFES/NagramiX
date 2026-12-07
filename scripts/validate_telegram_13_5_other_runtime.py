@@ -6,11 +6,12 @@ from other_runtime_fixes import ROOT,HEADER,COMPONENT,PREFS,source_contract,prev
 from other_runtime_checks import snow_fixture,apple_fixture
 from validate_quick_format import block
 from validate_telegram_13_5_interface_settings import probe
+from voice_transcription_followup import previous_bytes as before_speech
 
 
 def validate(source,swiftc,report=None):
     plan=source_contract(source);before=previous_sources(source)
-    header=(source/HEADER).read_text();component=(source/COMPONENT).read_text();prefs=(source/PREFS).read_text()
+    header=(source/HEADER).read_text();component=(source/COMPONENT).read_text();prefs=before_speech(source, PREFS).decode()
     native=source/'submodules/TelegramUI/Components/ChatListHeaderComponent/Sources/ChatListNavigationBar.swift'
     assert 'public var edgeEffectBackgroundView: UIView' in native.read_text()
     assert 'import NagramiXCore' in header.splitlines() and 'import QuartzCore' in header.splitlines()
@@ -36,7 +37,7 @@ def validate(source,swiftc,report=None):
         assert block(prefs,marker)==block(before[PREFS].decode(),marker),marker
     # Existing catalogs/defaults/ASR engines are outside the patch; all strings reuse the 71-language lookup.
     with tempfile.TemporaryDirectory(prefix='other-runtime-') as name:
-        work=Path(name);snow=snow_fixture(source);apple=apple_fixture(source)
+        work=Path(name);snow=snow_fixture(source);apple=apple_fixture(source, prefs)
         runs=probe(swiftc,work,'V2HeaderSnow',snow)+probe(swiftc,work,'AppleLanguages',apple)
         negatives=[
             ('LostV2Bind',snow,'self.nagramiXSnowView.bind(to: background.superview ?? headerView, above: background)','_ = background','V2 header binds the actual emitter'),
@@ -49,7 +50,7 @@ def validate(source,swiftc,report=None):
         for label,code,old,new,diagnostic in negatives:
             assert code.count(old)==1,(label,code.count(old))
             runs+=probe(swiftc,work,label,code.replace(old,new,1),diagnostic)
-    result=dict(native_tree=plan['native_tree'],runs=runs,sdk='compile_pending',device='device_pending',scope='OTHER-01 and Other SCOPE-01',boundary='Real Snow settings/emitter/scheduler, actual V2 visibility/bind/exclusion bodies, actual ASR settings/UI sections/locale loader/select/install completion. UIKit hierarchy/CA, locale inventory, installation and account context are bounded adapters; no native SDK, Speech inference, device or network test.')
+    result=dict(native_tree=plan['native_tree'],runs=runs,sdk='compile_pending',device='device_pending',scope='OTHER-01 and historical Other SCOPE-01 checkpoint',boundary='Real Snow settings/emitter/scheduler, actual V2 visibility/bind/exclusion bodies, and the historical Apple settings that were visible in #275. Current single Apple choice is checked by the voice transcription follow-up. UIKit hierarchy/CA, locale inventory, installation and account context are bounded adapters.')
     if report:report.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n')
     return result
 

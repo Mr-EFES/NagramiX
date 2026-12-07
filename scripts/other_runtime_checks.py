@@ -1,6 +1,6 @@
 """Actual V2 snow and Apple language UI bodies, with bounded UIKit/OS adapters."""
 from validate_quick_format import block
-from other_runtime_fixes import ROOT, HEADER, COMPONENT, PREFS
+from other_runtime_fixes import ROOT, HEADER, COMPONENT
 
 
 def snow_fixture(source):
@@ -106,8 +106,7 @@ final class ComponentProbe {
     return code
 
 
-def apple_fixture(source):
-    text = (source / PREFS).read_text()
+def apple_fixture(source, text):
     sections = block(text, '    private func makeSections()')
     start = sections.index('        case .settings:')
     end = sections.index('        case .whisper:')

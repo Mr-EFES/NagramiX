@@ -293,6 +293,22 @@ def apply(source):
             or crash_plan['inputs'].keys() != crash_plan['outputs'].keys()):
         raise ValueError('Invalid Postbox single value checkpoint')
 
+    speech_plan = json.loads((PORT / 'voice-transcription-followup.json').read_text())
+    speech_patch = PORT / 'voice-transcription-followup.patch'
+    speech_paths = {
+        'submodules/NagramiXTranscription/Sources/Apple.swift',
+        'submodules/NagramiXTranscription/Sources/AppleAnalyzer.swift',
+        'submodules/NagramiXTranscription/Sources/Preferences.swift',
+        'submodules/NagramiXTranscription/Sources/Runtime.swift',
+        'submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift',
+        'submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift',
+    }
+    if (hashlib.sha256(speech_patch.read_bytes()).hexdigest() != speech_plan['patch_sha256']
+            or speech_plan['upstream_pin'] != plan['target_pin']
+            or set(speech_plan['inputs']) != speech_paths
+            or speech_plan['inputs'].keys() != speech_plan['outputs'].keys()):
+        raise ValueError('Invalid voice transcription checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -479,6 +495,13 @@ def apply(source):
         for name, expected in crash_plan['outputs'].items():
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
                 raise ValueError(f'Postbox single value output changed: {name}')
+        for name, expected in speech_plan['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Voice transcription input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(speech_patch), env=env)
+        for name, expected in speech_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Voice transcription output changed: {name}')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to

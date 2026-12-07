@@ -14,6 +14,7 @@ from validate_local_copy_delivery import execute
 from validate_retained_voice_transcription import fixture as retained_asr_fixture
 from archived_playlist_lifetime_runtime import fixture as playlist_fixture
 from doh_empty_action_runtime import library
+from voice_transcription_followup import previous_bytes as before_speech
 
 
 def structural(source):
@@ -21,7 +22,7 @@ def structural(source):
     before = previous_sources(source)
     from voice_file_export import previous_sources as before_voice_sources
     before_voice = before_voice_sources(source)
-    chat=before_voice[CHAT].decode();settings=(source/SETTINGS).read_text();runtime=(source/RUNTIME).read_text()
+    chat=before_voice[CHAT].decode();settings=(source/SETTINGS).read_text();runtime=before_speech(source, RUNTIME).decode()
     standalone='            var standalone = message.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute })'
     assert chat.count(standalone)==1
     assert chat.replace(standalone,'            var standalone = false',1).encode()==before[CHAT]
@@ -64,7 +65,8 @@ def structural(source):
     for filename in ['ChatMessageInteractiveFileNode','ChatMessageInteractiveInstantVideoNode']:
         path=source/f'submodules/TelegramUI/Components/Chat/{filename}/Sources/{filename}.swift'
         tap=block(path.read_text(),'    private func transcribe()')
-        assert tap.index('hasArchivedTranscript(')<tap.index('NagramiXTranscriptionRuntime.transcribe(')<tap.index('messages.transcribeAudio(')
+        server = 'NagramiXTranscriptionRuntime.transcribeTelegramMessage(' if filename == 'ChatMessageInteractiveFileNode' else 'messages.transcribeAudio('
+        assert tap.index('hasArchivedTranscript(')<tap.index('NagramiXTranscriptionRuntime.transcribe(')<tap.index(server)
     return plan,standalone
 
 
@@ -81,9 +83,19 @@ def routing_fixture(source,standalone):
 
 
 def asr_fixture(source):
-    # Keep the existing actual Runtime/Coordinator/archive/engine/provider/RPC
-    # tests. Only the newly required native ResourceData lease IO is adapted.
+    # Keep the actual Runtime/Coordinator/archive/engine/provider/RPC code.
     code=retained_asr_fixture(source)
+    apple = (source / 'submodules/NagramiXTranscription/Sources/Apple.swift').read_text()
+    code += '\nextension NagramiXTranscriptionApple {\n' + block(apple, '    static func recognitionLanguage(') + '\n}\n'
+    code += '''
+struct FixtureStringsComponent { let languageCode = "ru" }
+struct FixtureStrings { let primaryComponent = FixtureStringsComponent(); let baseLanguageCode = "en" }
+struct FixturePresentationData { let strings = FixtureStrings() }
+struct FixtureSharedContext {
+    var currentPresentationData: Atomic<FixturePresentationData> { Atomic(value: FixturePresentationData()) }
+}
+extension AccountContext { var sharedContext: FixtureSharedContext { FixtureSharedContext() } }
+'''
     # Selected context-menu action restarts; it does not toggle/cancel the job.
     marker='if menu {NagramiXTranscriptionRuntime.toggleContext(context:c,messageId:m.id)'
     assert code.count(marker)==1

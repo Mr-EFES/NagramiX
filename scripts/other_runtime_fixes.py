@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+from voice_transcription_followup import peel as peel_speech, previous_bytes as before_speech
 
 ROOT = Path(__file__).resolve().parents[1]
 STAGE = 'other-runtime-fixes'
@@ -26,13 +27,14 @@ def checked_plan():
 def source_contract(source):
     plan = checked_plan()
     for path, digest in plan['outputs'].items():
-        assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
+        assert hashlib.sha256(before_speech(source, path)).hexdigest() == digest, path
     return plan
 
 
 def reverse_other(source, env, paths=None):
     plan = checked_plan()
     selected = set(plan['outputs']) if paths is None else set(paths) & set(plan['outputs'])
+    peel_speech(source, env, selected)
     def git(*args):
         return subprocess.check_output(['git', *map(str, args)], cwd=source, env=env)
     changed = []
@@ -52,6 +54,7 @@ def reverse_other(source, env, paths=None):
 
 def peel_current_other(source, env, paths):
     plan = checked_plan()
+    peel_speech(source, env, set(paths) & plan['outputs'].keys())
     selected = []
     for path in sorted(set(paths) & set(plan['outputs'])):
         data = subprocess.check_output(['git', 'show', ':' + path], cwd=source, env=env)
@@ -62,7 +65,7 @@ def peel_current_other(source, env, paths):
 
 def previous_bytes(source, path):
     plan = checked_plan()
-    data = (source / path).read_bytes()
+    data = before_speech(source, path)
     if path not in plan['outputs']:
         return data
     digest = hashlib.sha256(data).hexdigest()
@@ -80,6 +83,7 @@ def previous_sources(source):
             return subprocess.check_output(['git', *map(str, args)], cwd=source, env=env)
         git('read-tree', '--empty')
         for path in plan['outputs']:
-            blob = git('hash-object', '-w', '--no-filters', '--', path).decode().strip()
+            data = before_speech(source, path)
+            blob = subprocess.check_output(['git', 'hash-object', '-w', '--stdin'], input=data, cwd=source, env=env).decode().strip()
             git('update-index', '--add', '--cacheinfo', '100644', blob, path)
         return reverse_other(source, env)

@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+from voice_transcription_followup import peel as peel_speech, previous_bytes as before_speech
 
 ROOT = Path(__file__).resolve().parents[1]
 STAGE = 'voice-file-export'
@@ -37,13 +38,15 @@ def source_contract(source):
     from interface_settings_v2 import previous_sources
     before_settings = previous_sources(source)
     for path, digest in plan['outputs'].items():
-        assert hashlib.sha256(before_settings.get(path, (source / path).read_bytes())).hexdigest() == digest, path
+        data = before_settings[path] if path in before_settings else before_speech(source, path)
+        assert hashlib.sha256(data).hexdigest() == digest, path
     return plan
 
 
 def reverse_voice(source, env, paths=None):
     plan = checked_plan()
     selected = set(plan['outputs']) if paths is None else set(paths) & set(plan['outputs'])
+    peel_speech(source, env, selected)
     def git(*args):
         return subprocess.check_output(['git', *map(str, args)], cwd=source, env=env)
     from interface_settings_v2 import peel_current_settings

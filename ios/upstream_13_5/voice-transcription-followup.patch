@@ -1,0 +1,536 @@
+diff --git a/submodules/NagramiXTranscription/Sources/Apple.swift b/submodules/NagramiXTranscription/Sources/Apple.swift
+index c17a35786d14183f4c73393311434074f51c0459..fbf28bbff9e8b4932580ef75dce43a9eb515b9e4 100644
+--- a/submodules/NagramiXTranscription/Sources/Apple.swift
++++ b/submodules/NagramiXTranscription/Sources/Apple.swift
+@@ -3,6 +3,15 @@ import Speech
+ 
+ // The legacy fallback also requires on-device recognition; no server fallback.
+ enum NagramiXTranscriptionApple {
++    static func recognitionLanguage(appLanguage: String?, systemLanguage: String) -> String {
++        let system = systemLanguage.replacingOccurrences(of: "_", with: "-")
++        let appCode = appLanguage?.replacingOccurrences(of: "_", with: "-").split(separator: "-").first
++        if appCode?.lowercased() == "ru" || system.split(separator: "-").first?.lowercased() == "ru" {
++            return "ru-RU"
++        }
++        return system
++    }
++
+     static var authorized: Bool {
+         #if compiler(>=6.2)
+         if #available(iOS 26.0, *), SpeechTranscriber.isAvailable { return true }
+diff --git a/submodules/NagramiXTranscription/Sources/AppleAnalyzer.swift b/submodules/NagramiXTranscription/Sources/AppleAnalyzer.swift
+index 7878a9992bd3a6df54631bd0941cedbc2399a76d..13a58dd9ecad468cad003880e48f8b3ec6d6d76b 100644
+--- a/submodules/NagramiXTranscription/Sources/AppleAnalyzer.swift
++++ b/submodules/NagramiXTranscription/Sources/AppleAnalyzer.swift
+@@ -10,24 +10,6 @@ enum NagramiXTranscriptionAnalyzer {
+         let requested = language.replacingOccurrences(of: "_", with: "-").lowercased()
+         return locales.first { $0.identifier.replacingOccurrences(of: "_", with: "-").lowercased() == requested }
+     }
+-    static func locales(completion: @escaping ([Locale], [Locale]) -> Void) {
+-        Task {
+-            guard SpeechTranscriber.isAvailable else { completion([], []); return }
+-            let available = await SpeechTranscriber.supportedLocales
+-            let installed = await SpeechTranscriber.installedLocales
+-            completion(available, installed)
+-        }
+-    }
+-    static func install(language: String, completion: @escaping (Result<String, NagramiXTranscriptionFailure>) -> Void) {
+-        Task {
+-            do {
+-                guard SpeechTranscriber.isAvailable, let locale = self.match(language, locales: await SpeechTranscriber.supportedLocales) else { throw NagramiXTranscriptionFailure.unavailable }
+-                let module = SpeechTranscriber(locale: locale, preset: .transcription)
+-                if let request = try await AssetInventory.assetInstallationRequest(supporting: [module]) { try await request.downloadAndInstall() }
+-                completion(.success("Язык Apple загружен. Распознавание выполняется на устройстве."))
+-            } catch { completion(.failure(error as? NagramiXTranscriptionFailure ?? .network)) }
+-        }
+-    }
+     static func transcribe(url: URL, language: String, automatic: Bool, cancellation: NagramiXTranscriptionCancellation,
+                            completion: @escaping (Result<String, NagramiXTranscriptionFailure>) -> Void) {
+         let task = Task {
+diff --git a/submodules/NagramiXTranscription/Sources/Preferences.swift b/submodules/NagramiXTranscription/Sources/Preferences.swift
+index 2a83a1adb5e8b8a906719eaa2951ac86a5319ae2..724a8931844e5712766be9dcc18309e3852f8700 100644
+--- a/submodules/NagramiXTranscription/Sources/Preferences.swift
++++ b/submodules/NagramiXTranscription/Sources/Preferences.swift
+@@ -12,9 +12,9 @@ import TelegramCore
+ import SwiftSignalKit
+ 
+ public final class NagramiXTranscriptionSettingsController: ViewController, UITableViewDataSource, UITableViewDelegate, UIPickerViewDataSource, UIPickerViewDelegate {
+-    private enum Page { case settings, apple, appleLanguages, whisper, whisperLanguages, vosk, voskLanguages, credential(NagramiXTranscriptionProvider), wheel(NagramiXTranscriptionProvider), license, voskLicense }
++    private enum Page { case settings, whisper, whisperLanguages, vosk, voskLanguages, credential(NagramiXTranscriptionProvider), wheel(NagramiXTranscriptionProvider), license, voskLicense }
+     private struct Row { let title: String; let subtitle: String?; let action: Action }
+-    private enum Action { case temperature, automatic, localFallback, unavailable, provider(NagramiXTranscriptionProvider), open(Page, String), language(String), appleLanguage(String), model(NagramiXWhisperModel), key, account, voskModel(String), voskLanguage(String), wheel, cloudConsent, website(String), license }
++    private enum Action { case temperature, automatic, localFallback, provider(NagramiXTranscriptionProvider), open(Page, String), language(String), model(NagramiXWhisperModel), key, account, voskModel(String), voskLanguage(String), wheel, cloudConsent, website(String), license }
+     private let context: AccountContext
+     private let presentationData: PresentationData
+     private let table = UITableView(frame: .zero, style: .insetGrouped)
+@@ -25,10 +25,6 @@ public final class NagramiXTranscriptionSettingsController: ViewController, UITa
+     private var observers: [NSObjectProtocol] = []
+     private let premiumDisposable = MetaDisposable()
+     private var isPremium = false
+-    private var appleSupported: [Locale] = []
+-    private var appleInstalled: Set<String> = []
+-    private var appleLoading: String?
+-    private var appleHasManagedDownloads = false
+     private var selectedModel = ""
+     private var catalogIdentity = ""
+     private var catalogModels: [String]?
+@@ -186,8 +182,6 @@ public final class NagramiXTranscriptionSettingsController: ViewController, UITa
+             controller.selectedModel = selectedModel ?? ""
+             controller.navigationItem.rightBarButtonItem = UIBarButtonItem(title: self.presentationData.strings.nagramiXUILocalized("Готово"), style: .done, target: controller, action: #selector(finishWheel))
+         }
+-        if case .apple = page { controller.loadAppleLocales() }
+-        if case .appleLanguages = page { controller.loadAppleLocales() }
+         if case .whisper = page { controller.monitorNetwork() }
+         if case .vosk = page { controller.monitorNetwork() }
+         self.push(controller)
+@@ -250,7 +244,7 @@ public final class NagramiXTranscriptionSettingsController: ViewController, UITa
+         self.present(picker, animated: true)
+     }
+     private func settingsChanged() {
+-        if case .apple = self.page { self.loadAppleLocales() } else { self.refresh() }
++        self.refresh()
+     }
+     private func monitorNetwork() {
+         let monitor = NWPathMonitor(); self.networkMonitor = monitor
+@@ -260,29 +254,16 @@ public final class NagramiXTranscriptionSettingsController: ViewController, UITa
+         }
+         monitor.start(queue: self.networkQueue)
+     }
+-    private func loadAppleLocales() {
+-        #if compiler(>=6.2)
+-        if #available(iOS 26.0, *), SpeechTranscriber.isAvailable {
+-            self.appleHasManagedDownloads = true
+-            NagramiXTranscriptionAnalyzer.locales { [weak self] available, installed in
+-                DispatchQueue.main.async { [weak self] in self?.appleSupported = available; self?.appleInstalled = Set(installed.map { $0.identifier }); self?.refresh() }
+-            }
+-            return
+-        }
+-        #endif
+-        self.appleHasManagedDownloads = false
+-        self.appleSupported = SFSpeechRecognizer.supportedLocales().filter { SFSpeechRecognizer(locale: $0)?.supportsOnDeviceRecognition == true }
+-        self.appleInstalled = Set(self.appleSupported.map { $0.identifier })
+-        self.refresh()
+-    }
+-    private func appleHas(_ code: String) -> Bool { self.appleInstalled.contains { $0.replacingOccurrences(of:"_",with:"-").lowercased() == code.replacingOccurrences(of:"_",with:"-").lowercased() } }
+     private func makeSections() -> [(String?, [Row])] {
+         let value = NagramiXTranscriptionSettings.configuration(accountId: self.context.account.id.int64)
+         switch self.page {
+         case .settings:
+             var local: [Row] = []; for provider in [NagramiXTranscriptionProvider.apple, .whisper, .vosk] {
+                 local.append(Row(title: provider.title, subtitle: nil, action: .provider(provider)))
+-                if value.provider == provider { local.append(Row(title: self.presentationData.strings.nagramiXUILocalized("Настройки ") + provider.title, subtitle: nil, action: .open(provider == .apple ? .apple : (provider == .vosk ? .vosk : .whisper), self.presentationData.strings.nagramiXUILocalized("Настройки ") + provider.title))) }
++                if value.provider == provider && provider != .apple {
++                    let title = self.presentationData.strings.nagramiXUILocalized("Настройки ") + provider.title
++                    local.append(Row(title: title, subtitle: nil, action: .open(provider == .vosk ? .vosk : .whisper, title)))
++                }
+             }
+             var cloud: [Row] = []; let providers: [NagramiXTranscriptionProvider] = [.gemini, .chatgpt, .grok, .cloudflare]
+             for provider in providers {
+@@ -290,12 +271,6 @@ public final class NagramiXTranscriptionSettingsController: ViewController, UITa
+                 if value.provider == provider { cloud.append(Row(title: self.presentationData.strings.nagramiXUILocalized("Настройки ") + provider.title, subtitle: nil, action: .open(.credential(provider), provider.title))) }
+             }
+             return [(nil,[Row(title: self.presentationData.strings.nagramiXUILocalized("Авторасшифровка"), subtitle:nil,action:.automatic), Row(title:self.presentationData.strings.nagramiXUILocalized("Резервный способ"),subtitle:nil,action:.localFallback)])] + (self.isPremium ? [("TELEGRAM",[Row(title:"Telegram Premium",subtitle:nil,action:.provider(.telegram))])] : []) + [(self.presentationData.strings.nagramiXUILocalized("НА УСТРОЙСТВЕ"),local), (self.presentationData.strings.nagramiXUILocalized("ЧЕРЕЗ ИНТЕРНЕТ"),cloud)]
+-        case .apple:
+-            let installed = self.appleSupported.filter { self.appleHas($0.identifier) }.map { Row(title: self.label($0.identifier), subtitle:self.appleHasManagedDownloads ? self.presentationData.strings.nagramiXUILocalized("Загружен") : self.presentationData.strings.nagramiXUILocalized("Доступен на устройстве"),action:.language($0.identifier)) }
+-            return [(self.presentationData.strings.nagramiXUILocalized("ЯЗЫК РЕЧИ"),[Row(title:self.presentationData.strings.nagramiXUILocalized("Автоопределение"),subtitle:self.presentationData.strings.nagramiXUILocalized("Не поддерживается Apple"),action:.unavailable),Row(title:self.label(value.language),subtitle:nil,action:.open(.appleLanguages,self.presentationData.strings.nagramiXUILocalized("Языки Apple")))]),(self.presentationData.strings.nagramiXUILocalized("ЯЗЫКИ APPLE"),installed + [Row(title:self.presentationData.strings.nagramiXUILocalized("Выбрать и загрузить язык"),subtitle:nil,action:.open(.appleLanguages,self.presentationData.strings.nagramiXUILocalized("Языки Apple")))])]
+-        case .appleLanguages:
+-            let ordered = self.appleSupported.sorted { self.label($0.identifier).localizedCaseInsensitiveCompare(self.label($1.identifier)) == .orderedAscending }
+-            return [(self.presentationData.strings.nagramiXUILocalized("ДОСТУПНЫЕ ЯЗЫКИ"),ordered.map { Row(title:self.label($0.identifier),subtitle:self.appleLoading == $0.identifier ? self.presentationData.strings.nagramiXUILocalized("Загрузка…") : (self.appleHas($0.identifier) ? (self.appleHasManagedDownloads ? self.presentationData.strings.nagramiXUILocalized("Загружен") : self.presentationData.strings.nagramiXUILocalized("Доступен на устройстве")) : self.presentationData.strings.nagramiXUILocalized("Загрузить")),action:.appleLanguage($0.identifier)) })]
+         case .whisper:
+             return [(self.presentationData.strings.nagramiXUILocalized("ЯЗЫК РЕЧИ"),[Row(title:self.label(value.whisperLanguage ?? value.language),subtitle:nil,action:.open(.whisperLanguages,self.presentationData.strings.nagramiXUILocalized("Язык речи")))]),(self.presentationData.strings.nagramiXUILocalized("МОДЕЛИ"),NagramiXLocalInferenceMemory.whisperModels.map { Row(title:self.whisperModelTitle($0),subtitle:self.localModelDownloadStatus(installed: NagramiXWhisperModels.shared.installed($0), progress: NagramiXWhisperModels.shared.downloadProgress($0), size: $0.size),action:.model($0)) }), (nil,[Row(title:self.presentationData.strings.nagramiXUILocalized("Лицензия Whisper"),subtitle:nil,action:.license)])]
+         case .vosk:
+@@ -333,7 +308,6 @@ public final class NagramiXTranscriptionSettingsController: ViewController, UITa
+     public func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? { return self.sections[section].0 }
+     public func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+         switch self.page {
+-        case .apple: return section == 0 ? self.presentationData.strings.nagramiXUILocalized("Для Apple выберите язык речи из доступных на устройстве.") : nil
+         case .whisper, .vosk: return nil
+         case .credential: return nil
+         default: return nil
+@@ -371,8 +345,6 @@ public final class NagramiXTranscriptionSettingsController: ViewController, UITa
+             let stack = UIStackView(arrangedSubviews: [label, slider]); stack.axis = .vertical; stack.spacing = 8; stack.translatesAutoresizingMaskIntoConstraints = false; cell.contentView.addSubview(stack)
+             NSLayoutConstraint.activate([stack.leadingAnchor.constraint(equalTo:cell.contentView.layoutMarginsGuide.leadingAnchor),stack.trailingAnchor.constraint(equalTo:cell.contentView.layoutMarginsGuide.trailingAnchor),stack.topAnchor.constraint(equalTo:cell.contentView.topAnchor,constant:15),stack.bottomAnchor.constraint(equalTo:cell.contentView.bottomAnchor,constant:-15)])
+             cell.selectionStyle = .none
+-        case .unavailable:
+-            cell.textLabel?.textColor = self.presentationData.theme.list.itemSecondaryTextColor; cell.selectionStyle = .none
+         case .automatic, .localFallback, .cloudConsent:
+             let toggle = UISwitch(); toggle.onTintColor = self.presentationData.theme.list.itemAccentColor
+             if case .automatic = row.action { toggle.isOn = value.automatic; toggle.tag = 1 }
+@@ -389,7 +361,6 @@ public final class NagramiXTranscriptionSettingsController: ViewController, UITa
+             if case .whisperLanguages = self.page { matches = selected.split(separator:"-").first == choice.split(separator:"-").first }
+             else { matches = selected == choice }
+             cell.accessoryType = matches ? .checkmark : .none
+-        case let .appleLanguage(code): cell.accessoryType = value.language.replacingOccurrences(of:"_",with:"-").lowercased() == code.replacingOccurrences(of:"_",with:"-").lowercased() && self.appleHas(code) ? .checkmark : .disclosureIndicator
+         case let .model(model):
+             self.configureLocalModelCell(cell)
+             cell.accessoryType = value.whisper == model && NagramiXWhisperModels.shared.installed(model) ? .checkmark : .none
+@@ -471,7 +442,7 @@ public final class NagramiXTranscriptionSettingsController: ViewController, UITa
+         switch action {
+         case let .provider(provider):
+             if provider == .telegram && !self.isPremium { return }
+-            NagramiXTranscriptionSettings.update { $0.usesAccountDefaultProvider = false; $0.provider = provider; if provider.cloud { $0.cloudAllowed[provider.rawValue] = true }; if provider == .apple && $0.language == "auto" { $0.language = Locale.current.identifier.replacingOccurrences(of: "_", with: "-") } }
++            NagramiXTranscriptionSettings.update { $0.usesAccountDefaultProvider = false; $0.provider = provider; if provider.cloud { $0.cloudAllowed[provider.rawValue] = true } }
+             if provider == .apple && SFSpeechRecognizer.authorizationStatus() == .notDetermined {
+                 #if compiler(>=6.2)
+                 if #available(iOS 26.0, *), SpeechTranscriber.isAvailable { return }
+@@ -505,7 +476,6 @@ public final class NagramiXTranscriptionSettingsController: ViewController, UITa
+         case let .language(code):
+             if case .whisperLanguages = self.page { NagramiXTranscriptionSettings.update { $0.whisperLanguage = code.replacingOccurrences(of:"_",with:"-") }; self.navigationController?.popViewController(animated:true) }
+             else { NagramiXTranscriptionSettings.update { $0.language = code.replacingOccurrences(of:"_",with:"-") } }
+-        case let .appleLanguage(code): self.selectApple(code)
+         case let .model(model):
+             if NagramiXWhisperModels.shared.isDownloading(model) { NagramiXWhisperModels.shared.downloadOrCancel(model) }
+             else if NagramiXWhisperModels.shared.installed(model) { NagramiXTranscriptionSettings.update { $0.whisper = model; if model.englishOnly { $0.language = "en" } } }
+@@ -513,33 +483,8 @@ public final class NagramiXTranscriptionSettingsController: ViewController, UITa
+         case .wheel:
+             if case let .credential(provider) = self.page { self.view.endEditing(true); self.loadCatalog(provider, openPicker: true) }
+         case .license: if case .whisper = self.page { _ = self.show(.license,self.presentationData.strings.nagramiXUILocalized("Лицензия Whisper")) }
+-        case .temperature, .automatic, .localFallback, .cloudConsent, .key, .account, .unavailable: break
+-        }
+-    }
+-    private func selectApple(_ code: String) {
+-        let configuration = NagramiXTranscriptionSettings.configuration(accountId: self.context.account.id.int64)
+-        guard configuration.enabled, configuration.provider == .apple else { return }
+-        if self.appleHas(code) { NagramiXTranscriptionSettings.update { $0.language = code.replacingOccurrences(of:"_",with:"-") }; self.navigationController?.popViewController(animated:true); return }
+-        #if compiler(>=6.2)
+-        if #available(iOS 26.0, *), SpeechTranscriber.isAvailable {
+-            guard self.appleLoading == nil else { return }; self.appleLoading = code; self.refresh()
+-            NagramiXTranscriptionAnalyzer.install(language:code) { [weak self] result in DispatchQueue.main.async { [weak self] in
+-                guard let self else { return }; self.appleLoading = nil
+-                switch result { case .success:
+-                    let current = NagramiXTranscriptionSettings.configuration(accountId: self.context.account.id.int64)
+-                    guard current.enabled, current.provider == .apple, current.revision == configuration.revision else {
+-                        self.loadAppleLocales()
+-                        return
+-                    }
+-                    NagramiXTranscriptionSettings.update { $0.language = code.replacingOccurrences(of:"_",with:"-") }
+-                    NotificationCenter.default.post(name: NagramiXTranscriptionSettings.changed, object: nil)
+-                    self.navigationController?.popViewController(animated:true)
+-                case let .failure(error): self.alert(error.text); self.refresh() }
+-            } }; return
++        case .temperature, .automatic, .localFallback, .cloudConsent, .key, .account: break
+         }
+-        #endif
+-        // Legacy recognizer manages any assets itself; only supported on-device locales are listed.
+-        NagramiXTranscriptionSettings.update { $0.language = code.replacingOccurrences(of:"_",with:"-") }; self.navigationController?.popViewController(animated:true)
+     }
+     private func download(_ model: NagramiXWhisperModel) {
+         let start = { NagramiXWhisperModels.shared.downloadOrCancel(model, activateWhenInstalled:true) }
+diff --git a/submodules/NagramiXTranscription/Sources/Runtime.swift b/submodules/NagramiXTranscription/Sources/Runtime.swift
+index bc401dc9206b2a6665bed263f94538af93e36f2e..68c37628d61a7e43fe5ddd7e6fda1b5483140e7a 100644
+--- a/submodules/NagramiXTranscription/Sources/Runtime.swift
++++ b/submodules/NagramiXTranscription/Sources/Runtime.swift
+@@ -2,6 +2,7 @@ import Foundation
+ import UIKit
+ import SwiftSignalKit
+ import TelegramCore
++import TelegramPresentationData
+ import AccountContext
+ 
+ public func nagramiXTranscriptionSettingsSignal() -> Signal<NagramiXTranscriptionConfiguration, NoError> {
+@@ -127,13 +128,23 @@ public enum NagramiXTranscriptionRuntime {
+                 }
+                 guard Self.canUseTelegram(message) else { return .single(.failure(.unavailableMedia)) }
+                 // Only ordinary live messages reach the native server RPC.
+-                return context.engine.messages.transcribeAudio(messageId: messageId)
+-                |> map { result in
+-                    switch result {
+-                    case .success: return .success("")
+-                    case .error: return .failure(.network)
+-                    }
++                return Self.transcribeTelegramMessage(context: context, messageId: messageId)
++            }
++        }
++    }
++
++    public static func transcribeTelegramMessage(context: AccountContext, messageId: EngineMessage.Id) -> Signal<Result<String, NagramiXTranscriptionFailure>, NoError> {
++        let configuration = NagramiXTranscriptionSettings.configuration(accountId: context.account.id.int64)
++        return context.engine.messages.transcribeAudio(messageId: messageId)
++        |> mapToSignal { result -> Signal<Result<String, NagramiXTranscriptionFailure>, NoError> in
++            switch result {
++            case .success:
++                return .single(.success(""))
++            case .error:
++                guard configuration.enabled, configuration.provider == .telegram, configuration.localFallback == true else {
++                    return .single(.failure(.network))
+                 }
++                return Self.transcribe(context: context, messageId: messageId, automatic: false, forceRefresh: true, recovering: configuration)
+             }
+         }
+     }
+@@ -146,12 +157,17 @@ public enum NagramiXTranscriptionRuntime {
+ 
+     private static func configuration(for message: EngineRawMessage, context: AccountContext? = nil) -> NagramiXTranscriptionConfiguration {
+         var configuration = context.map { NagramiXTranscriptionSettings.configuration(accountId: $0.account.id.int64) } ?? NagramiXTranscriptionSettings.current
+-        if configuration.provider == .apple && configuration.language == "auto" {
+-            configuration.language = Locale.current.identifier.replacingOccurrences(of: "_", with: "-")
++        if configuration.provider == .apple {
++            configuration.language = Self.appleLanguage(context: context)
+         }
+         return configuration
+     }
+ 
++    private static func appleLanguage(context: AccountContext?) -> String {
++        let appLanguage = context.map { $0.sharedContext.currentPresentationData.with { $0 }.strings.primaryComponent.languageCode }
++        return NagramiXTranscriptionApple.recognitionLanguage(appLanguage: appLanguage, systemLanguage: Locale.current.identifier)
++    }
++
+     public static func file(_ message: EngineRawMessage) -> TelegramMediaFile? {
+         let usesFile = nagramiXTranscriptionUsesFile(message)
+         if !usesFile {
+@@ -212,12 +228,20 @@ public enum NagramiXTranscriptionRuntime {
+         return text.text
+     }
+     public static func transcribe(context: AccountContext, messageId: EngineMessage.Id, automatic: Bool = false, forceRefresh: Bool = false) -> Signal<Result<String, NagramiXTranscriptionFailure>, NoError> {
++        return self.transcribe(context: context, messageId: messageId, automatic: automatic, forceRefresh: forceRefresh, recovering: nil)
++    }
++
++    private static func transcribe(context: AccountContext, messageId: EngineMessage.Id, automatic: Bool, forceRefresh: Bool, recovering: NagramiXTranscriptionConfiguration?) -> Signal<Result<String, NagramiXTranscriptionFailure>, NoError> {
+         _ = self.lifecycleObservers
+         return Signal { subscriber in
+             let bag = DisposableSet(); let consumer = MetaDisposable(); bag.add(consumer)
+             bag.add(context.engine.messages.nagramiXTranscriptionMessages([messageId]).start(next: { messages in
+                 guard let message = messages.first, let file = Self.file(message) else { subscriber.putNext(.failure(.unavailableMedia)); subscriber.putCompletion(); return }
+                 let config = Self.configuration(for: message, context: context)
++                let recoveringTelegram = recovering != nil
++                if let recovering, (!Self.canUseTelegram(message) || config.revision != recovering.revision || config.cacheTag != recovering.cacheTag) {
++                    subscriber.putNext(.failure(.cancelled)); subscriber.putCompletion(); return
++                }
+                 // A reused cell may still show the row as it was before the last archive write.
+                 // Resolve the saved text by ID before starting a new inline recognition.
+                 if config.enabled, !forceRefresh, !automatic,
+@@ -228,7 +252,7 @@ public enum NagramiXTranscriptionRuntime {
+                     return
+                 }
+                 let telegramFile = config.provider == .telegram && Self.canUseTelegramFile(message)
+-                guard config.enabled, config.provider != .telegram || telegramFile,
++                guard config.enabled, config.provider != .telegram || telegramFile || recoveringTelegram,
+                       !automatic || (!telegramFile && config.automatic && message.flags.contains(.Incoming)) else {
+                     subscriber.putNext(.failure(.disabled)); subscriber.putCompletion(); return
+                 }
+@@ -236,7 +260,8 @@ public enum NagramiXTranscriptionRuntime {
+                 if automatic, message.attributes.contains(where: { ($0 as? AudioTranscriptionMessageAttribute)?.text.isEmpty == false }) {
+                     subscriber.putNext(.success("")); subscriber.putCompletion(); return
+                 }
+-                guard (file.duration ?? 0) > 0, (file.duration ?? 0) <= 900 else { subscriber.putNext(.failure(.tooLarge)); subscriber.putCompletion(); return }
++                // Metadata may round short durations to zero; preparation measures the decoded audio.
++                guard (file.duration ?? 0) <= 900 else { subscriber.putNext(.failure(.tooLarge)); subscriber.putCompletion(); return }
+                 let resource = Self.identity(file, message: message)
+                 let originalTranscription = message.attributes.compactMap { $0 as? AudioTranscriptionMessageAttribute }.first
+                 let key = "\(context.account.peerId.toInt64()):\(message.id.peerId.toInt64()):\(message.id.namespace):\(message.id.id):\(resource):\(config.cacheTag)"
+@@ -271,7 +296,7 @@ public enum NagramiXTranscriptionRuntime {
+                                         }
+                                     }
+                                     // Retries use only already available local recognizers, never a paid cloud service.
+-                                    var candidates: [NagramiXTranscriptionProvider] = [config.provider]
++                                    var candidates: [NagramiXTranscriptionProvider] = recoveringTelegram ? [] : [config.provider]
+                                     if config.localFallback == true {
+                                         for provider in [NagramiXTranscriptionProvider.apple, .whisper, .vosk] where !candidates.contains(provider) { candidates.append(provider) }
+                                     }
+@@ -281,9 +306,14 @@ public enum NagramiXTranscriptionRuntime {
+                                         let provider = candidates[index]
+                                         let completed: (Result<String, NagramiXTranscriptionFailure>) -> Void = { result in
+                                             switch result {
+-                                            case .success: recognized(result)
++                                            case let .success(text):
++                                                if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
++                                                    attempt(index + 1, firstError: firstError ?? .noSpeech)
++                                                } else {
++                                                    recognized(result)
++                                                }
+                                             case let .failure(error):
+-                                                if error == .cancelled || error == .noSpeech || error == .tooLarge { recognized(.failure(error)); return }
++                                                if error == .cancelled || error == .tooLarge { recognized(.failure(error)); return }
+                                                 attempt(index + 1, firstError: firstError ?? error)
+                                             }
+                                         }
+@@ -292,9 +322,11 @@ public enum NagramiXTranscriptionRuntime {
+                                             Self.transcribeTelegramFile(context: context, message: message, media: media, config: config, token: token, completion: completed)
+                                         } else if provider == .apple {
+                                             // A fallback must not trigger a new permission prompt.
+-                                            guard (index == 0 && !automatic) || NagramiXTranscriptionApple.authorized else { completed(.failure(.permission)); return }
+-                                            guard NagramiXTranscriptionApple.available(config.language) else { completed(.failure(.unavailable)); return }
+-                                            NagramiXTranscriptionApple.transcribe(url: media.audio, language: config.language, automatic: automatic || index > 0, cancellation: token, completion: completed)
++                                            let isFallback = recoveringTelegram || index > 0
++                                            guard (!isFallback && !automatic) || NagramiXTranscriptionApple.authorized else { completed(.failure(.permission)); return }
++                                            let language = config.provider == .apple ? config.language : Self.appleLanguage(context: context)
++                                            guard NagramiXTranscriptionApple.available(language) else { completed(.failure(.unavailable)); return }
++                                            NagramiXTranscriptionApple.transcribe(url: media.audio, language: language, automatic: automatic || isFallback, cancellation: token, completion: completed)
+                                         } else if provider == .whisper {
+                                             guard NagramiXWhisperModels.shared.installed(config.whisper) else { completed(.failure(.missingModel)); return }
+                                             NagramiXTranscriptionWhisper.transcribe(media: media, configuration: config, cancellation: token, completion: completed)
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift
+index 39ff1afcdbff69bc3d3cc54d2331e761e8f9ffeb..70cfcfcdde9845b3910e21b59e92bced23545131 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift
+@@ -48,11 +48,19 @@ private struct FetchControls {
+ }
+ 
+ private func nagramiXDisplayedTranscription(_ message: EngineRawMessage, forced: TranscribedText?) -> TranscribedText? {
++    let result: TranscribedText?
+     if message.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute }) {
+         // The round-video node can still be passing the text from its previous layout.
+-        return transcribedText(message: EngineMessage(message))
++        result = transcribedText(message: EngineMessage(message))
++    } else {
++        result = forced ?? transcribedText(message: EngineMessage(message))
+     }
+-    return forced ?? transcribedText(message: EngineMessage(message))
++    if case let .success(text, isPending)? = result, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
++        // An acknowledgement without text is still pending. Show the progress
++        // button without opening an empty panel above the input bar.
++        return isPending ? nil : .error(.generic)
++    }
++    return result
+ }
+ 
+ private func nagramiXReadyForcedTranscript(_ value: TranscribedText?) -> Bool {
+@@ -578,7 +586,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode, ASGestureRecog
+             return
+         }
+         
+-        let transcriptionText = self.forcedAudioTranscriptionText ?? transcribedText(message: EngineMessage(message))
++        let transcriptionText = nagramiXDisplayedTranscription(message, forced: self.forcedAudioTranscriptionText)
+         // On the device (the speech settings, on by default without Premium) no trial is needed; the server's
+         // transcription passes the trial check first (here, or before the device hands a message to the server).
+         if transcriptionText == nil && !LocalMessageTranscription.isEnabled(context: context, peerId: message.id.peerId) && !self.serverTranscriptionAllowed() {
+@@ -591,7 +599,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode, ASGestureRecog
+         if case .expanded = self.audioTranscriptionState {
+             shouldExpandNow = true
+         } else {
+-            if let result = transcribedText(message: EngineMessage(message)) {
++            if let result = transcriptionText {
+                 shouldExpandNow = true
+                 
+                 if case let .success(_, isPending) = result {
+@@ -630,8 +638,8 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode, ASGestureRecog
+                             break
+                         case .cancelled:
+                             strongSelf.audioTranscriptionState = .collapsed
+-                            strongSelf.requestUpdateLayout(true)
+                         }
++                        strongSelf.requestUpdateLayout(true)
+                     })
+                 } else if context.sharedContext.immediateExperimentalUISettings.localTranscription {
+                     let appLocale = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode
+@@ -687,17 +695,30 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode, ASGestureRecog
+                         }
+                         strongSelf.transcribeDisposable?.dispose()
+                         strongSelf.transcribeDisposable = nil
++                        strongSelf.requestUpdateLayout(true)
+                     })
+                 } else {
+                     LocalMessageTranscription.forgetOnDevice(context: context, messageId: message.id)
+-                    self.transcribeDisposable = (context.engine.messages.transcribeAudio(messageId: message.id)
++                    let messageId = message.id
++                    self.transcribeDisposable = (NagramiXTranscriptionRuntime.transcribeTelegramMessage(context: context, messageId: messageId)
+                     |> deliverOnMainQueue).startStrict(next: { [weak self] result in
+-                        guard let strongSelf = self else {
++                        guard let strongSelf = self, let current = strongSelf.message, current.id == messageId else {
+                             return
+                         }
+                         strongSelf.transcribeDisposable?.dispose()
+                         strongSelf.transcribeDisposable = nil
+-                        
++                        if case let .failure(error) = result,
++                           error == .cancelled || nagramiXDisplayedTranscription(current, forced: strongSelf.forcedAudioTranscriptionText) == nil {
++                            strongSelf.audioTranscriptionState = .collapsed
++                            strongSelf.updateTranscriptionExpanded?(.collapsed)
++                            if error != .cancelled, let arguments = strongSelf.arguments {
++                                let strings = arguments.presentationData.strings
++                                let text = error == .network ? strings.Message_AudioTranscription_ErrorEmpty : strings.nagramiXUILocalized(error.text)
++                                arguments.controllerInteraction.displayUndo(.info(title: strings.nagramiXUILocalized("Расшифровка"), text: text, timeout: nil, customUndoText: nil))
++                            }
++                        }
++                        strongSelf.requestUpdateLayout(true)
++
+                         if let arguments = strongSelf.arguments, !arguments.associatedData.isPremium && !arguments.associatedData.alwaysDisplayTranscribeButton.providedByGroupBoost {
+                             Queue.mainQueue().after(0.1, {
+                                 let _ = strongSelf.presentAudioTranscriptionTooltip(finished: true)
+@@ -787,6 +808,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode, ASGestureRecog
+         
+         let currentMessage = self.message
+         let audioTranscriptionState = self.audioTranscriptionState
++        let isRequestActive = self.transcribeDisposable != nil
+         let forcedAudioTranscriptionText = self.forcedAudioTranscriptionText
+         let transcriptionDownloadProgress = self.transcriptionDownloadProgress
+         
+@@ -1027,11 +1049,12 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode, ASGestureRecog
+ 
+                 let transcribedText = nagramiXDisplayedTranscription(arguments.message, forced: forcedAudioTranscriptionText)
+                 
+-                switch audioTranscriptionState {
+-                case .inProgress:
+-                    if transcribedText != nil {
+-                        updatedAudioTranscriptionState = .expanded
+-                    }
++                switch (audioTranscriptionState, transcribedText) {
++                case (.inProgress, .error?) where isRequestActive:
++                    // A local retry can still replace the server's error.
++                    break
++                case (.inProgress, .some):
++                    updatedAudioTranscriptionState = .expanded
+                 default:
+                     break
+                 }
+@@ -1365,6 +1388,8 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode, ASGestureRecog
+                             strongSelf.presentationData = arguments.presentationData
+                             if strongSelf.message?.id != arguments.message.id {
+                                 strongSelf.nagramiXTranscriptionDisposable.set(nil); strongSelf.nagramiXTranscribingId = nil
++                                strongSelf.transcribeDisposable?.dispose()
++                                strongSelf.transcribeDisposable = nil
+                             }
+                             strongSelf.message = arguments.message
+                             strongSelf.arguments = arguments
+@@ -1607,17 +1632,12 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode, ASGestureRecog
+                                     waveformColor = messageTheme.mediaInactiveControlColor
+                                 }
+                                 
+-                                var isTranscriptionInProgress = false
+-                                if case .inProgress = effectiveAudioTranscriptionState {
+-                                    isTranscriptionInProgress = true
+-                                }
+-                                
+                                 let _ = waveformView.update(
+                                     transition: waveformTransition.withUserData(ComponentHostViewSkipSettingFrame()),
+                                     component: AnyComponent(AudioWaveformComponent(
+-                                        backgroundColor: isTranscriptionInProgress && !isViewOnceMessage ? messageTheme.mediaInactiveControlColor : waveformColor,
++                                        backgroundColor: waveformColor,
+                                         foregroundColor: messageTheme.mediaActiveControlColor,
+-                                        shimmerColor: isTranscriptionInProgress && !isViewOnceMessage ? messageTheme.mediaActiveControlColor : nil,
++                                        shimmerColor: nil,
+                                         style: .bottom,
+                                         samples: audioWaveform?.samples ?? Data(),
+                                         peak: audioWaveform?.peak ?? 0,
+diff --git a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+index 72f48d0ad9b380be0f9bb8da5ee076e45fb47a22..16cc390e08885acc6fb1308a2ffca6b5814da9d0 100644
+--- a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
++++ b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+@@ -1133,13 +1133,23 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+                     dismiss(.default)
+                     NagramiXTranscriptionRuntime.startContext(context: context, messageId: message.id) { result in
+                         switch result {
+-                        case .success:
+-                            let text = NagramiXTranscriptionSettings.configuration(accountId: context.account.id.int64).provider == .telegram && !NagramiXTranscriptionRuntime.handles(message, context: context) ? chatPresentationInterfaceState.strings.nagramiXUILocalized("Запрос отправлен. Результат появится у сообщения после обработки Telegram.") : chatPresentationInterfaceState.strings.nagramiXUILocalized("Готово. Нажмите →A у сообщения, чтобы открыть текст.")
++                        case let .success(transcript):
++                            let text = transcript.isEmpty ? chatPresentationInterfaceState.strings.nagramiXUILocalized("Запрос отправлен. Результат появится у сообщения после обработки Telegram.") : chatPresentationInterfaceState.strings.nagramiXUILocalized("Готово. Нажмите →A у сообщения, чтобы открыть текст.")
+                             controllerInteraction.displayUndo(.info(title: chatPresentationInterfaceState.strings.nagramiXUILocalized("Расшифровка"), text: chatPresentationInterfaceState.strings.nagramiXUILocalized(text), timeout: nil, customUndoText: nil))
+                         case let .failure(error):
+                             if error != .cancelled {
+-                                let text = error == .authorization && NagramiXTranscriptionSettings.configuration(accountId: context.account.id.int64).provider == .telegram ? chatPresentationInterfaceState.strings.nagramiXUILocalized("Для расшифровки через Telegram нужен Telegram Premium.") : error.text
+-                                controllerInteraction.displayUndo(.info(title: chatPresentationInterfaceState.strings.nagramiXUILocalized("Расшифровка"), text: chatPresentationInterfaceState.strings.nagramiXUILocalized(text), timeout: nil, customUndoText: nil))
++                                let strings = chatPresentationInterfaceState.strings
++                                let provider = NagramiXTranscriptionSettings.configuration(accountId: context.account.id.int64).provider
++                                let text: String
++                                switch (provider, error) {
++                                case (.telegram, .authorization):
++                                    text = strings.nagramiXUILocalized("Для расшифровки через Telegram нужен Telegram Premium.")
++                                case (.telegram, .network):
++                                    text = strings.Message_AudioTranscription_ErrorEmpty
++                                default:
++                                    text = strings.nagramiXUILocalized(error.text)
++                                }
++                                controllerInteraction.displayUndo(.info(title: strings.nagramiXUILocalized("Расшифровка"), text: text, timeout: nil, customUndoText: nil))
+                             }
+                         }
+                     }

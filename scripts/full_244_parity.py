@@ -3,6 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+from voice_transcription_followup import checked_plan as speech_plan, previous_bytes as before_speech, peel as peel_speech
 
 ROOT = Path(__file__).resolve().parents[1]
 STAGE = 'full-244-functional-parity'
@@ -35,7 +36,8 @@ def source_contract(source):
     for path, data in before_features_sources(source).items():
         before_deleted.setdefault(path, data)
     for path, digest in plan['outputs'].items():
-        assert hashlib.sha256(before_deleted.get(path, (source / path).read_bytes())).hexdigest() == digest, path
+        data = before_deleted[path] if path in before_deleted else before_speech(source, path)
+        assert hashlib.sha256(data).hexdigest() == digest, path
     return plan
 
 
@@ -79,6 +81,8 @@ def reference_coverage(source):
     from postbox_single_value_crash import previous_sources as before_crash_sources
     for path, data in before_crash_sources(source).items():
         before_startup.setdefault(path, data)
+    for path in speech_plan()['inputs'].keys() - before_startup.keys():
+        before_startup[path] = before_speech(source, path)
     # #244 predates ChatListV2: the old path ledger alone cannot prove that the
     # new 13.5 entry point still exposes its separate delete-without-block action.
     from validate_telegram_13_5_bot_delete import source_contract as bot_delete_contract
@@ -115,6 +119,7 @@ def reverse_parity(source, env, *, paths=None, already_reversed=False):
     plan = checked_plan()
     selected = list(plan['inputs'] if paths is None else paths)
     assert selected and set(selected) <= plan['inputs'].keys()
+    peel_speech(source, env, selected)
     def git(*args):
         return subprocess.check_output(['git', *map(str, args)], cwd=source, env=env)
     from features_runtime_fixes import peel_current_features

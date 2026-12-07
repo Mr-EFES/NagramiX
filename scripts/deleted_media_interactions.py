@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+from voice_transcription_followup import peel as peel_speech, previous_bytes as before_speech
 
 ROOT = Path(__file__).resolve().parents[1]
 STAGE = 'deleted-media-interactions'
@@ -29,13 +30,15 @@ def source_contract(source):
     from voice_file_export import previous_sources
     before_voice = previous_sources(source)
     for path, digest in plan['outputs'].items():
-        assert hashlib.sha256(before_voice.get(path, (source / path).read_bytes())).hexdigest() == digest, path
+        data = before_voice[path] if path in before_voice else before_speech(source, path)
+        assert hashlib.sha256(data).hexdigest() == digest, path
     return plan
 
 
 def reverse_deleted(source, env, paths=None):
     plan = checked_plan()
     selected = set(plan['outputs']) if paths is None else set(paths) & set(plan['outputs'])
+    peel_speech(source, env, selected)
     def git(*args):
         return subprocess.check_output(['git', *map(str, args)], cwd=source, env=env)
     from voice_file_export import reverse_voice

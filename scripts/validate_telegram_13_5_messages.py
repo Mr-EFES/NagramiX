@@ -31,6 +31,8 @@ from validate_telegram_13_5_deleted_media import validate as validate_deleted_me
 from voice_file_export import previous_sources as before_voice_sources, reverse_voice
 from proxy_button_v2 import previous_sources as before_proxy_sources, reverse_proxy
 from validate_telegram_13_5_voice_file_export import validate as validate_voice_file_export
+from validate_telegram_13_5_voice_transcription import validate as validate_voice_transcription
+from voice_transcription_followup import checked_plan as speech_plan, previous_bytes as before_speech, peel as peel_speech
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = 'submodules/TelegramCore/Sources/'
@@ -49,6 +51,7 @@ def previous_message_sources(source):
                                            env=env if private else None, input=data)
         tree = git('write-tree', private=False).decode().strip()
         git('read-tree', tree)
+        peel_speech(source, env, speech_plan()['inputs'])
         from other_runtime_fixes import reverse_other
         reverse_other(source, env)
         from features_runtime_fixes import reverse_features
@@ -255,7 +258,7 @@ def source_contract(source):
         expected = clipboard_plan['outputs'].get(path, expected)
         expected = interaction_plan['outputs'].get(path, expected)
         expected = parity_plan['outputs'].get(path, expected)
-        data = before_avatar.get(path, (source / path).read_bytes())
+        data = before_avatar[path] if path in before_avatar else before_speech(source, path)
         assert hashlib.sha256(data).hexdigest() == expected, path
     assert plan['reference_build'] == 244 and plan['reference_source'] == '325957002f33f94213a0117b0462b09fe50d081f'
     settings = (source / 'submodules/NagramiXCore/Sources/NagramiXTabSettings.swift').read_text()
@@ -408,6 +411,7 @@ final class Controller {
 
 def validate(source, swiftc):
     plan = source_contract(source)
+    validate_voice_transcription(source, swiftc)
     validate_avatar_preview(source, swiftc)
     validate_deleted_media(source, swiftc)
     validate_voice_file_export(source, swiftc)

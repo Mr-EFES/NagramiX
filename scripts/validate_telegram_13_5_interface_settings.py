@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 
 from interface_settings_v2 import ROOT, LOCATION, ENTRIES, PAGE, MENU, source_contract, previous_sources
+from voice_transcription_followup import previous_bytes as before_speech
 from original_video_mode_runtime import signal_library, SIGNALS
 from validate_quick_format import block
 from validate_local_copy_delivery import run
@@ -82,7 +83,7 @@ def probe(swiftc,work,name,code,diagnostic=None):
 
 def validate(source,swiftc):
     plan=source_contract(source);before=previous_sources(source)
-    page=(source/PAGE).read_text();menu=(source/MENU).read_text()
+    page=(source/PAGE).read_text();menu=before_speech(source, MENU).decode()
     old_menu=before[MENU].decode()
     new_gate='} else if (UserDefaults.standard.object(forKey: "nagramix.context.translate") as? Bool ?? true) && canTranslate {'
     assert menu.replace(new_gate,'} else if canTranslate {',1)==old_menu,'Changes beyond the single rich-menu visibility gate'
