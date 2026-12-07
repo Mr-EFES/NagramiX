@@ -182,6 +182,8 @@ def youtube_watch_checks(source, swiftc, work):
 
 
 def validate(source, swiftc):
+    from validate_telegram_13_5_tab_order import validate as validate_tab_order
+    validate_tab_order(source, swiftc)
     from validate_telegram_13_5_other_runtime import validate as validate_other_runtime
     validate_other_runtime(source, Path(swiftc))
     from validate_telegram_13_5_interface_settings import validate as validate_interface_settings
@@ -201,10 +203,6 @@ def validate(source, swiftc):
     ui = source / 'submodules/TelegramUI/Sources'
     tab_bar = (source / 'submodules/TabBarUI/Sources/TabBarContollerNode.swift').read_text()
     settings_screen = (source / 'submodules/SettingsUI/Sources/NagramiXSettingsController.swift').read_text()
-    root = (ui / 'TelegramRootController.swift').read_text()
-    tabs = block(root, 'private func nagramiXConfiguredControllers(')
-    assert 'if self.nagramiXShowNewsTab, !settings.hideNews, let newsController' in tabs
-    assert tabs.index('append(chatListController)') < tabs.index('append(newsController)') < tabs.index('append(accountSettingsController)')
     assert '.hideNews(settings.hideNews)' in settings_screen
     assert 'updateHideNews: { value in update { $0.hideNews = value } }' in settings_screen
     news_screen = source / 'submodules/TelegramUI/Components/News/NewsScreen'

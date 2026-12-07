@@ -411,7 +411,8 @@ def expected_nagramix_catalogs(version: str | None = None, *, source_commit: str
     if upstream_pin == PIN_135:
         # Older IPA files use the catalogs shipped by their own source commit.
         for filename, prefix in [('debug-localization.json', 'NagramiX.Debug.'), ('news-tab-localization.json', ''),
-                                 ('message-preview-localization.json', ''), ('voice-file-export-localization.json', '')]:
+                                 ('message-preview-localization.json', ''), ('voice-file-export-localization.json', ''),
+                                 ('tab-order-localization.json', '')]:
             path = 'ios/upstream_13_5/' + filename
             if source_commit is None:
                 labels = json.loads((ROOT / path).read_bytes())

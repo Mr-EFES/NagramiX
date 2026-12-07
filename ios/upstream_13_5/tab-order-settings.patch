@@ -1,0 +1,1771 @@
+diff --git a/submodules/NagramiXCore/Resources/af.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/af.lproj/Localizable.strings
+index 0e55e937aad89a336e47974d61a54fa9cd8cd89f..597cc948a1e49d1ce09da31387cc6174eb82c80b 100644
+--- a/submodules/NagramiXCore/Resources/af.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/af.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Stoor lêer";
++"NagramiX.TabOrder.Title" = "Oortjievolgorde";
++"NagramiX.TabOrder.Edit" = "Verander volgorde";
++"NagramiX.TabOrder.Reset" = "Herstel verstekvolgorde";
+diff --git a/submodules/NagramiXCore/Resources/am.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/am.lproj/Localizable.strings
+index 366f9077d645ec374f8935d3ab7efeaaf1911b70..b178b6e9addd5c4cc73b7bb0d014ec24bc4e82ae 100644
+--- a/submodules/NagramiXCore/Resources/am.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/am.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "ፋይል አስቀምጥ";
++"NagramiX.TabOrder.Title" = "የትሮች ቅደም ተከተል";
++"NagramiX.TabOrder.Edit" = "ቅደም ተከተልን ቀይር";
++"NagramiX.TabOrder.Reset" = "ወደ ነባሪው ቅደም ተከተል መልስ";
+diff --git a/submodules/NagramiXCore/Resources/ar.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/ar.lproj/Localizable.strings
+index 69b155a7eeb81c1c1f1d661f6c84e7425090395a..6f91487285fc2a7c309df7121494118006b62fac 100644
+--- a/submodules/NagramiXCore/Resources/ar.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/ar.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "حفظ الملف";
++"NagramiX.TabOrder.Title" = "ترتيب علامات التبويب";
++"NagramiX.TabOrder.Edit" = "تغيير الترتيب";
++"NagramiX.TabOrder.Reset" = "استعادة الترتيب الافتراضي";
+diff --git a/submodules/NagramiXCore/Resources/az.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/az.lproj/Localizable.strings
+index 4295418c4407821f56980eba18ce4eef002d1ad0..a65d0db96ba1f2f66242f6860684eefca5d7291e 100644
+--- a/submodules/NagramiXCore/Resources/az.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/az.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Faylı saxla";
++"NagramiX.TabOrder.Title" = "Tabların sırası";
++"NagramiX.TabOrder.Edit" = "Sıranı dəyiş";
++"NagramiX.TabOrder.Reset" = "Standart sıranı bərpa et";
+diff --git a/submodules/NagramiXCore/Resources/be.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/be.lproj/Localizable.strings
+index 6d34898ce7f88b2c997c4d240ba679d4c6ba7d70..484ea2a3cb95bc98c780058f071bdede5b1bdc58 100644
+--- a/submodules/NagramiXCore/Resources/be.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/be.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Захаваць файл";
++"NagramiX.TabOrder.Title" = "Парадак укладак";
++"NagramiX.TabOrder.Edit" = "Змяніць парадак";
++"NagramiX.TabOrder.Reset" = "Аднавіць прадвызначаны парадак";
+diff --git a/submodules/NagramiXCore/Resources/bg.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/bg.lproj/Localizable.strings
+index 308a8f9defeb3416c8954d22f13312d4ff9e8d0f..1aa06beb85b7525649483572756b3fef6be4f756 100644
+--- a/submodules/NagramiXCore/Resources/bg.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/bg.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Запазване на файл";
++"NagramiX.TabOrder.Title" = "Ред на разделите";
++"NagramiX.TabOrder.Edit" = "Промяна на реда";
++"NagramiX.TabOrder.Reset" = "Възстановяване на реда по подразбиране";
+diff --git a/submodules/NagramiXCore/Resources/bn.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/bn.lproj/Localizable.strings
+index d3c178adb77b6ee846e90366160834f65064aa76..2ee8437be6069b4a74a0e41002c1489734029d74 100644
+--- a/submodules/NagramiXCore/Resources/bn.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/bn.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "ফাইল সংরক্ষণ করুন";
++"NagramiX.TabOrder.Title" = "ট্যাবের ক্রম";
++"NagramiX.TabOrder.Edit" = "ক্রম পরিবর্তন করুন";
++"NagramiX.TabOrder.Reset" = "ডিফল্ট ক্রম ফিরিয়ে আনুন";
+diff --git a/submodules/NagramiXCore/Resources/ca.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/ca.lproj/Localizable.strings
+index 5da898763354f5c4a4ca63f67529679e89601ab0..f8749714cc5baf9b340c6d566a5aa6ffcec5e0e6 100644
+--- a/submodules/NagramiXCore/Resources/ca.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/ca.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Desa el fitxer";
++"NagramiX.TabOrder.Title" = "Ordre de les pestanyes";
++"NagramiX.TabOrder.Edit" = "Canvia l’ordre";
++"NagramiX.TabOrder.Reset" = "Restaura l’ordre predeterminat";
+diff --git a/submodules/NagramiXCore/Resources/cs.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/cs.lproj/Localizable.strings
+index ee93e3d4fa12448ace7cda25dd6ecd280d7fdff5..8bc874947d59c26e8d5a776d11ef30dc58d34393 100644
+--- a/submodules/NagramiXCore/Resources/cs.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/cs.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Uložit soubor";
++"NagramiX.TabOrder.Title" = "Pořadí záložek";
++"NagramiX.TabOrder.Edit" = "Změnit pořadí";
++"NagramiX.TabOrder.Reset" = "Obnovit výchozí pořadí";
+diff --git a/submodules/NagramiXCore/Resources/da.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/da.lproj/Localizable.strings
+index 782d4e83c62e9afaf3a82ada3201f7d5336977d9..6ed10062064fe03831e9db81b4df234123c8d4ef 100644
+--- a/submodules/NagramiXCore/Resources/da.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/da.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Gem fil";
++"NagramiX.TabOrder.Title" = "Fanerækkefølge";
++"NagramiX.TabOrder.Edit" = "Skift rækkefølge";
++"NagramiX.TabOrder.Reset" = "Gendan standardrækkefølgen";
+diff --git a/submodules/NagramiXCore/Resources/de.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/de.lproj/Localizable.strings
+index 7e11f6dcc8ef5380b47c65fa717e7723c95f5a7e..4a5b8d7fe058afe9be2b9bf241cd285c1e004707 100644
+--- a/submodules/NagramiXCore/Resources/de.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/de.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Datei speichern";
++"NagramiX.TabOrder.Title" = "Tab-Reihenfolge";
++"NagramiX.TabOrder.Edit" = "Reihenfolge ändern";
++"NagramiX.TabOrder.Reset" = "Standardreihenfolge wiederherstellen";
+diff --git a/submodules/NagramiXCore/Resources/el.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/el.lproj/Localizable.strings
+index e17b4ab270cb20a66cd34051d6db45f9a3936523..170a712f5a6a038b94896040336e8398ee7756df 100644
+--- a/submodules/NagramiXCore/Resources/el.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/el.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Αποθήκευση αρχείου";
++"NagramiX.TabOrder.Title" = "Σειρά καρτελών";
++"NagramiX.TabOrder.Edit" = "Αλλαγή σειράς";
++"NagramiX.TabOrder.Reset" = "Επαναφορά προεπιλεγμένης σειράς";
+diff --git a/submodules/NagramiXCore/Resources/en.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/en.lproj/Localizable.strings
+index 42903f05dc0a54825b86d87eb4ca9c7b66f70e52..95f3a2802d10c6cd818a062d23a1ed35b6c733fc 100644
+--- a/submodules/NagramiXCore/Resources/en.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/en.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Save file";
++"NagramiX.TabOrder.Title" = "Tab Order";
++"NagramiX.TabOrder.Edit" = "Change Order";
++"NagramiX.TabOrder.Reset" = "Restore Default Order";
+diff --git a/submodules/NagramiXCore/Resources/eo.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/eo.lproj/Localizable.strings
+index 19d69903646a563398e4b2ed3c0cad406ceb9571..9c5bc6fd6a64c8832803088f1afb78708c7a7431 100644
+--- a/submodules/NagramiXCore/Resources/eo.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/eo.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Konservi dosieron";
++"NagramiX.TabOrder.Title" = "Ordo de langetoj";
++"NagramiX.TabOrder.Edit" = "Ŝanĝi ordon";
++"NagramiX.TabOrder.Reset" = "Restarigi la defaŭltan ordon";
+diff --git a/submodules/NagramiXCore/Resources/es.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/es.lproj/Localizable.strings
+index 83035243298157a941299081308631ab3c6151ee..08b65812a87f4d134c1bd5fd1ebe9115b903c9ad 100644
+--- a/submodules/NagramiXCore/Resources/es.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/es.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Guardar archivo";
++"NagramiX.TabOrder.Title" = "Orden de las pestañas";
++"NagramiX.TabOrder.Edit" = "Cambiar el orden";
++"NagramiX.TabOrder.Reset" = "Restablecer el orden predeterminado";
+diff --git a/submodules/NagramiXCore/Resources/et.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/et.lproj/Localizable.strings
+index d7b44f0e76ca248285d3e5b536f606b1188bc1d5..4d5731c24d8ef903d05fef9e308b691ae7326604 100644
+--- a/submodules/NagramiXCore/Resources/et.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/et.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Salvesta fail";
++"NagramiX.TabOrder.Title" = "Vahekaartide järjekord";
++"NagramiX.TabOrder.Edit" = "Muuda järjekorda";
++"NagramiX.TabOrder.Reset" = "Taasta vaikejärjekord";
+diff --git a/submodules/NagramiXCore/Resources/eu.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/eu.lproj/Localizable.strings
+index ab9dcaccc789ff7c1d0c22b4361514412f2a7b87..2a2d71c175d7ff07e70400109743f225422d8c9d 100644
+--- a/submodules/NagramiXCore/Resources/eu.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/eu.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Gorde fitxategia";
++"NagramiX.TabOrder.Title" = "Fitxen ordena";
++"NagramiX.TabOrder.Edit" = "Aldatu ordena";
++"NagramiX.TabOrder.Reset" = "Berrezarri ordena lehenetsia";
+diff --git a/submodules/NagramiXCore/Resources/fa.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/fa.lproj/Localizable.strings
+index 0fa92284ecc997aaab5bc73cb18632a20076c641..5ee11bc490d194b062ce6366e1bc1773a2e0a622 100644
+--- a/submodules/NagramiXCore/Resources/fa.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/fa.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "ذخیرهٔ فایل";
++"NagramiX.TabOrder.Title" = "ترتیب زبانه‌ها";
++"NagramiX.TabOrder.Edit" = "تغییر ترتیب";
++"NagramiX.TabOrder.Reset" = "بازگرداندن ترتیب پیش‌فرض";
+diff --git a/submodules/NagramiXCore/Resources/fi.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/fi.lproj/Localizable.strings
+index 0e39638b28d1054bfebbf1819ef88e8b2706b3f9..3dc995088288db35c025b73f97e4375777adddda 100644
+--- a/submodules/NagramiXCore/Resources/fi.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/fi.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Tallenna tiedosto";
++"NagramiX.TabOrder.Title" = "Välilehtien järjestys";
++"NagramiX.TabOrder.Edit" = "Vaihda järjestystä";
++"NagramiX.TabOrder.Reset" = "Palauta oletusjärjestys";
+diff --git a/submodules/NagramiXCore/Resources/fil.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/fil.lproj/Localizable.strings
+index a98752432737e4e83a9829ac72ce273b3d2de554..1fa4fa2e3b7b558bd31f744fb7eec9eb32ca5999 100644
+--- a/submodules/NagramiXCore/Resources/fil.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/fil.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "I-save ang file";
++"NagramiX.TabOrder.Title" = "Ayos ng mga tab";
++"NagramiX.TabOrder.Edit" = "Baguhin ang ayos";
++"NagramiX.TabOrder.Reset" = "Ibalik ang orihinal na ayos";
+diff --git a/submodules/NagramiXCore/Resources/fr.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/fr.lproj/Localizable.strings
+index 00d9650a1581b687e73559e067b99b675075faef..ece1efa2084a40e6a07ba2a47457b7cd3c83b9a0 100644
+--- a/submodules/NagramiXCore/Resources/fr.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/fr.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Enregistrer le fichier";
++"NagramiX.TabOrder.Title" = "Ordre des onglets";
++"NagramiX.TabOrder.Edit" = "Modifier l’ordre";
++"NagramiX.TabOrder.Reset" = "Rétablir l’ordre par défaut";
+diff --git a/submodules/NagramiXCore/Resources/ga.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/ga.lproj/Localizable.strings
+index 956604391d62fd4ee26743d97eedb21ca44d06a4..64e432138b0e5386b16f65cc4c02870f3f34e65d 100644
+--- a/submodules/NagramiXCore/Resources/ga.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/ga.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Sábháil comhad";
++"NagramiX.TabOrder.Title" = "Ord na gcluaisíní";
++"NagramiX.TabOrder.Edit" = "Athraigh an t-ord";
++"NagramiX.TabOrder.Reset" = "Athchóirigh an t-ord réamhshocraithe";
+diff --git a/submodules/NagramiXCore/Resources/gl.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/gl.lproj/Localizable.strings
+index ecce1c20d13e12c9ac804b3ed09e8a86c6b4f7f2..ee65c30912d31ca3d4b847dd091cd8be6ed2b5a9 100644
+--- a/submodules/NagramiXCore/Resources/gl.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/gl.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Gardar ficheiro";
++"NagramiX.TabOrder.Title" = "Orde das lapelas";
++"NagramiX.TabOrder.Edit" = "Cambiar a orde";
++"NagramiX.TabOrder.Reset" = "Restaurar a orde predeterminada";
+diff --git a/submodules/NagramiXCore/Resources/gu.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/gu.lproj/Localizable.strings
+index a3795d287982f1b340c0d7d3b53782f330db76b4..20dec6cccdfc48c57a1434a2b506a8b2e77840ef 100644
+--- a/submodules/NagramiXCore/Resources/gu.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/gu.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "ફાઇલ સાચવો";
++"NagramiX.TabOrder.Title" = "ટૅબનો ક્રમ";
++"NagramiX.TabOrder.Edit" = "ક્રમ બદલો";
++"NagramiX.TabOrder.Reset" = "ડિફૉલ્ટ ક્રમ પુનઃસ્થાપિત કરો";
+diff --git a/submodules/NagramiXCore/Resources/he.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/he.lproj/Localizable.strings
+index b332f15ae4321016dda0d0b94eb5ae35a2850893..544750acdb1974c42941abb774929c47aee45f5f 100644
+--- a/submodules/NagramiXCore/Resources/he.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/he.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "שמירת קובץ";
++"NagramiX.TabOrder.Title" = "סדר הכרטיסיות";
++"NagramiX.TabOrder.Edit" = "שינוי הסדר";
++"NagramiX.TabOrder.Reset" = "שחזור סדר ברירת המחדל";
+diff --git a/submodules/NagramiXCore/Resources/hi.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/hi.lproj/Localizable.strings
+index a00cc4fd1f9d7c5be011c8814896ff3c763fdb5c..f84860aca440ff5c8d63d8b514048bc5686d5fe8 100644
+--- a/submodules/NagramiXCore/Resources/hi.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/hi.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "फ़ाइल सहेजें";
++"NagramiX.TabOrder.Title" = "टैब का क्रम";
++"NagramiX.TabOrder.Edit" = "क्रम बदलें";
++"NagramiX.TabOrder.Reset" = "डिफ़ॉल्ट क्रम बहाल करें";
+diff --git a/submodules/NagramiXCore/Resources/hr.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/hr.lproj/Localizable.strings
+index 373ca4cc40e0a67691d03edab86b7cc0013c3395..556b045181128ad290f19b0734740061f5e815b2 100644
+--- a/submodules/NagramiXCore/Resources/hr.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/hr.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Spremi datoteku";
++"NagramiX.TabOrder.Title" = "Redoslijed kartica";
++"NagramiX.TabOrder.Edit" = "Promijeni redoslijed";
++"NagramiX.TabOrder.Reset" = "Vrati zadani redoslijed";
+diff --git a/submodules/NagramiXCore/Resources/hu.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/hu.lproj/Localizable.strings
+index 602a0a20cea3f0303a7b67d91f6e089ac4051010..11138efb1809ad10edc7c8ee2036937e859f6968 100644
+--- a/submodules/NagramiXCore/Resources/hu.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/hu.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Fájl mentése";
++"NagramiX.TabOrder.Title" = "Lapok sorrendje";
++"NagramiX.TabOrder.Edit" = "Sorrend módosítása";
++"NagramiX.TabOrder.Reset" = "Alapértelmezett sorrend visszaállítása";
+diff --git a/submodules/NagramiXCore/Resources/hy.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/hy.lproj/Localizable.strings
+index f9f7b4ba53d0000a590557a19e8309f2a1a35bf8..a5bba60370d1ffc1a5bb6f04a799e8071938459c 100644
+--- a/submodules/NagramiXCore/Resources/hy.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/hy.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Պահպանել ֆայլը";
++"NagramiX.TabOrder.Title" = "Ներդիրների հերթականություն";
++"NagramiX.TabOrder.Edit" = "Փոխել հերթականությունը";
++"NagramiX.TabOrder.Reset" = "Վերականգնել լռելյայն հերթականությունը";
+diff --git a/submodules/NagramiXCore/Resources/id.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/id.lproj/Localizable.strings
+index 845091927b7ff0b33dc901bd8628c7627a4cda30..37adda6c988e5f4d08b9c114f1b76749115007ae 100644
+--- a/submodules/NagramiXCore/Resources/id.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/id.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Simpan berkas";
++"NagramiX.TabOrder.Title" = "Urutan Tab";
++"NagramiX.TabOrder.Edit" = "Ubah urutan";
++"NagramiX.TabOrder.Reset" = "Pulihkan urutan bawaan";
+diff --git a/submodules/NagramiXCore/Resources/it.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/it.lproj/Localizable.strings
+index f098bb843187c37c49d2e420f8635d35e6df2afa..7af9e183441a7dd2001b36fe60516e0f0ebe91ab 100644
+--- a/submodules/NagramiXCore/Resources/it.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/it.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Salva file";
++"NagramiX.TabOrder.Title" = "Ordine delle schede";
++"NagramiX.TabOrder.Edit" = "Cambia ordine";
++"NagramiX.TabOrder.Reset" = "Ripristina l’ordine predefinito";
+diff --git a/submodules/NagramiXCore/Resources/ja.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/ja.lproj/Localizable.strings
+index f53c8bde96b7290d575674f7ed31052d26b9c178..2b33b9c188dd5ec1d7974c1f5ce2568f3a66a423 100644
+--- a/submodules/NagramiXCore/Resources/ja.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/ja.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "ファイルを保存";
++"NagramiX.TabOrder.Title" = "タブの順序";
++"NagramiX.TabOrder.Edit" = "順序を変更";
++"NagramiX.TabOrder.Reset" = "既定の順序に戻す";
+diff --git a/submodules/NagramiXCore/Resources/ka.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/ka.lproj/Localizable.strings
+index d766e227d34dc05d6db626423829ed3c38e0d86e..271ed00402cd8042c5b5b15524d5d4b6f7b503e7 100644
+--- a/submodules/NagramiXCore/Resources/ka.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/ka.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "ფაილის შენახვა";
++"NagramiX.TabOrder.Title" = "ჩანართების რიგი";
++"NagramiX.TabOrder.Edit" = "რიგის შეცვლა";
++"NagramiX.TabOrder.Reset" = "ნაგულისხმევი რიგის აღდგენა";
+diff --git a/submodules/NagramiXCore/Resources/kk.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/kk.lproj/Localizable.strings
+index 8701a536b57d6b8d946d53c092ce1ebf54de5bb2..f661cc16d93e53a254ce8a8e032ab17efa323e4c 100644
+--- a/submodules/NagramiXCore/Resources/kk.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/kk.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Файлды сақтау";
++"NagramiX.TabOrder.Title" = "Қойындылар реті";
++"NagramiX.TabOrder.Edit" = "Ретін өзгерту";
++"NagramiX.TabOrder.Reset" = "Әдепкі ретті қалпына келтіру";
+diff --git a/submodules/NagramiXCore/Resources/km.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/km.lproj/Localizable.strings
+index 4cae5a8d51520e38b2090837f49c720624edafce..0c91e3ccf976eb4c3ab792f78321114c0ec6d2c8 100644
+--- a/submodules/NagramiXCore/Resources/km.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/km.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "រក្សាទុកឯកសារ";
++"NagramiX.TabOrder.Title" = "លំដាប់ផ្ទាំង";
++"NagramiX.TabOrder.Edit" = "ប្ដូរលំដាប់";
++"NagramiX.TabOrder.Reset" = "ស្ដារលំដាប់លំនាំដើម";
+diff --git a/submodules/NagramiXCore/Resources/kn.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/kn.lproj/Localizable.strings
+index 5277e044ed3632f149d49b031b07ef635dc3d43e..3e4f4c3c4547b886f6c09e4eace60c8b1d000215 100644
+--- a/submodules/NagramiXCore/Resources/kn.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/kn.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "ಫೈಲ್ ಉಳಿಸಿ";
++"NagramiX.TabOrder.Title" = "ಟ್ಯಾಬ್‌ಗಳ ಕ್ರಮ";
++"NagramiX.TabOrder.Edit" = "ಕ್ರಮ ಬದಲಿಸಿ";
++"NagramiX.TabOrder.Reset" = "ಡೀಫಾಲ್ಟ್ ಕ್ರಮ ಮರುಸ್ಥಾಪಿಸಿ";
+diff --git a/submodules/NagramiXCore/Resources/ko.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/ko.lproj/Localizable.strings
+index deae2ae22f963c0e99604ca9d27396020caf4ab8..8918ab443069de0fea33d5b22857221f889ab421 100644
+--- a/submodules/NagramiXCore/Resources/ko.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/ko.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "파일 저장";
++"NagramiX.TabOrder.Title" = "탭 순서";
++"NagramiX.TabOrder.Edit" = "순서 변경";
++"NagramiX.TabOrder.Reset" = "기본 순서로 되돌리기";
+diff --git a/submodules/NagramiXCore/Resources/lt.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/lt.lproj/Localizable.strings
+index 53830fa7a6cbcdffe8f7d6fcec54f3e06de1c027..faaa855cc9a279c974ded5a85883f52dfc1cfc24 100644
+--- a/submodules/NagramiXCore/Resources/lt.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/lt.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Išsaugoti failą";
++"NagramiX.TabOrder.Title" = "Skirtukų tvarka";
++"NagramiX.TabOrder.Edit" = "Keisti tvarką";
++"NagramiX.TabOrder.Reset" = "Atkurti numatytąją tvarką";
+diff --git a/submodules/NagramiXCore/Resources/lv.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/lv.lproj/Localizable.strings
+index 8286257019d42f813fc6ba5bbc1ba8d6b2bcaebf..e7af09911ee7a03aab181bc560e3455e96837652 100644
+--- a/submodules/NagramiXCore/Resources/lv.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/lv.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Saglabāt failu";
++"NagramiX.TabOrder.Title" = "Ciļņu secība";
++"NagramiX.TabOrder.Edit" = "Mainīt secību";
++"NagramiX.TabOrder.Reset" = "Atjaunot noklusējuma secību";
+diff --git a/submodules/NagramiXCore/Resources/ml.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/ml.lproj/Localizable.strings
+index 20902bf16f56a34df074daea6bd1385f31a84e26..af327db414c0e544751d71a6962f90cd5c671ca7 100644
+--- a/submodules/NagramiXCore/Resources/ml.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/ml.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "ഫയൽ സംരക്ഷിക്കുക";
++"NagramiX.TabOrder.Title" = "ടാബുകളുടെ ക്രമം";
++"NagramiX.TabOrder.Edit" = "ക്രമം മാറ്റുക";
++"NagramiX.TabOrder.Reset" = "സ്ഥിരസ്ഥിതി ക്രമം പുനഃസ്ഥാപിക്കുക";
+diff --git a/submodules/NagramiXCore/Resources/mr.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/mr.lproj/Localizable.strings
+index ce49584f771b1485ab02498f5bda4ec9253a295a..089b76e060f8ca81689150ac7563f06aea837249 100644
+--- a/submodules/NagramiXCore/Resources/mr.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/mr.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "फाइल जतन करा";
++"NagramiX.TabOrder.Title" = "टॅबचा क्रम";
++"NagramiX.TabOrder.Edit" = "क्रम बदला";
++"NagramiX.TabOrder.Reset" = "मूळ क्रम पुनर्संचयित करा";
+diff --git a/submodules/NagramiXCore/Resources/ms.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/ms.lproj/Localizable.strings
+index 0fabaa33c386f4c2d77eaf6635890da482628316..6b46e934d0eba52ce387f203f9794fa46ad54918 100644
+--- a/submodules/NagramiXCore/Resources/ms.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/ms.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Simpan fail";
++"NagramiX.TabOrder.Title" = "Susunan Tab";
++"NagramiX.TabOrder.Edit" = "Tukar susunan";
++"NagramiX.TabOrder.Reset" = "Pulihkan susunan lalai";
+diff --git a/submodules/NagramiXCore/Resources/mt.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/mt.lproj/Localizable.strings
+index 75e1c5c1ca700cd662fdb620aa41845dd43336f6..5e1aafbb89e00b97e33a87629b7738720d913c23 100644
+--- a/submodules/NagramiXCore/Resources/mt.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/mt.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Issejvja l-fajl";
++"NagramiX.TabOrder.Title" = "Ordni tat-tabs";
++"NagramiX.TabOrder.Edit" = "Ibdel l-ordni";
++"NagramiX.TabOrder.Reset" = "Irrestawra l-ordni predefinit";
+diff --git a/submodules/NagramiXCore/Resources/my.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/my.lproj/Localizable.strings
+index 6897434cd703e890adc379e4ac5053b577816036..bcb2e6164ddec355a86627cdba206da3eda3b801 100644
+--- a/submodules/NagramiXCore/Resources/my.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/my.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "ဖိုင်သိမ်းရန်";
++"NagramiX.TabOrder.Title" = "တက်ဘ်အစီအစဉ်";
++"NagramiX.TabOrder.Edit" = "အစီအစဉ် ပြောင်းရန်";
++"NagramiX.TabOrder.Reset" = "မူလအစီအစဉ် ပြန်ထားရန်";
+diff --git a/submodules/NagramiXCore/Resources/nb.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/nb.lproj/Localizable.strings
+index b062c261eac015cce1fc2bd83a49fd572254a939..8c0610c62e8dfe467aed50fb4bf4c481529fee15 100644
+--- a/submodules/NagramiXCore/Resources/nb.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/nb.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Lagre fil";
++"NagramiX.TabOrder.Title" = "Fanerekkefølge";
++"NagramiX.TabOrder.Edit" = "Endre rekkefølge";
++"NagramiX.TabOrder.Reset" = "Gjenopprett standardrekkefølgen";
+diff --git a/submodules/NagramiXCore/Resources/ne.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/ne.lproj/Localizable.strings
+index 0800fc16e757bbe5f1e59a773b58e322e51192bd..a3a5a1a001b715ab856fb89c3f800c3df5288c24 100644
+--- a/submodules/NagramiXCore/Resources/ne.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/ne.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "फाइल सुरक्षित गर्नुहोस्";
++"NagramiX.TabOrder.Title" = "ट्याबहरूको क्रम";
++"NagramiX.TabOrder.Edit" = "क्रम बदल्नुहोस्";
++"NagramiX.TabOrder.Reset" = "पूर्वनिर्धारित क्रम पुनर्स्थापित गर्नुहोस्";
+diff --git a/submodules/NagramiXCore/Resources/nl.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/nl.lproj/Localizable.strings
+index a8a671901be7eed0ddc1fa09b7205eab6a719b05..22a407f3eb87bd167d676910e14e8158105a2d86 100644
+--- a/submodules/NagramiXCore/Resources/nl.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/nl.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Bestand opslaan";
++"NagramiX.TabOrder.Title" = "Volgorde van tabbladen";
++"NagramiX.TabOrder.Edit" = "Volgorde wijzigen";
++"NagramiX.TabOrder.Reset" = "Standaardvolgorde herstellen";
+diff --git a/submodules/NagramiXCore/Resources/or.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/or.lproj/Localizable.strings
+index c2b6f2f98675a82dbe4b35f956dc5b0181fd925e..d286d75a29552eb544b74e87ac29e6aafc159530 100644
+--- a/submodules/NagramiXCore/Resources/or.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/or.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "ଫାଇଲ୍ ସେଭ୍ କରନ୍ତୁ";
++"NagramiX.TabOrder.Title" = "ଟ୍ୟାବ୍‌ର କ୍ରମ";
++"NagramiX.TabOrder.Edit" = "କ୍ରମ ବଦଳାନ୍ତୁ";
++"NagramiX.TabOrder.Reset" = "ଡିଫଲ୍ଟ କ୍ରମ ପୁନଃସ୍ଥାପନ କରନ୍ତୁ";
+diff --git a/submodules/NagramiXCore/Resources/pl.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/pl.lproj/Localizable.strings
+index 9c38c6348a19503c20bdd826e433e0cf71ff03ad..4ccc59ef5839a13a763c60b2a37d3896399c8fc3 100644
+--- a/submodules/NagramiXCore/Resources/pl.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/pl.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Zapisz plik";
++"NagramiX.TabOrder.Title" = "Kolejność kart";
++"NagramiX.TabOrder.Edit" = "Zmień kolejność";
++"NagramiX.TabOrder.Reset" = "Przywróć domyślną kolejność";
+diff --git a/submodules/NagramiXCore/Resources/pt-br.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/pt-br.lproj/Localizable.strings
+index 2359168ad17e4d34a0ceda53f4c42c9d2786f884..40608f0e3bba50a2deb1222db2d6b4be81c5b206 100644
+--- a/submodules/NagramiXCore/Resources/pt-br.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/pt-br.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Salvar arquivo";
++"NagramiX.TabOrder.Title" = "Ordem das abas";
++"NagramiX.TabOrder.Edit" = "Alterar ordem";
++"NagramiX.TabOrder.Reset" = "Restaurar ordem padrão";
+diff --git a/submodules/NagramiXCore/Resources/pt-pt.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/pt-pt.lproj/Localizable.strings
+index d5f752be12098441039b2250358b6272fa54d3ae..b4b89a45afb39ba81bf36603d4432f16cc8075a2 100644
+--- a/submodules/NagramiXCore/Resources/pt-pt.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/pt-pt.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Guardar ficheiro";
++"NagramiX.TabOrder.Title" = "Ordem dos separadores";
++"NagramiX.TabOrder.Edit" = "Alterar a ordem";
++"NagramiX.TabOrder.Reset" = "Repor a ordem predefinida";
+diff --git a/submodules/NagramiXCore/Resources/ro.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/ro.lproj/Localizable.strings
+index ba75ca819fcf93a870cd4ff2b9f67f3ba2059d1a..e0393a5d07890ec89d69f3721b6e75b51549dcb0 100644
+--- a/submodules/NagramiXCore/Resources/ro.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/ro.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Salvează fișierul";
++"NagramiX.TabOrder.Title" = "Ordinea filelor";
++"NagramiX.TabOrder.Edit" = "Schimbă ordinea";
++"NagramiX.TabOrder.Reset" = "Restabilește ordinea implicită";
+diff --git a/submodules/NagramiXCore/Resources/ru.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/ru.lproj/Localizable.strings
+index 3006a6538c6f071945ccb6ff591aacdb30b0a4cc..2528187a43b84e18d07610b36a4d650b0ad7bb8b 100644
+--- a/submodules/NagramiXCore/Resources/ru.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/ru.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Сохранить файл";
++"NagramiX.TabOrder.Title" = "Порядок вкладок";
++"NagramiX.TabOrder.Edit" = "Изменить порядок";
++"NagramiX.TabOrder.Reset" = "Сбросить порядок по умолчанию";
+diff --git a/submodules/NagramiXCore/Resources/sk.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/sk.lproj/Localizable.strings
+index d57c162f1a07ca5aa8ae429693452593d42b67b1..6d171b8eabc6d2b65e180411702cb485efae78d7 100644
+--- a/submodules/NagramiXCore/Resources/sk.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/sk.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Uložiť súbor";
++"NagramiX.TabOrder.Title" = "Poradie kariet";
++"NagramiX.TabOrder.Edit" = "Zmeniť poradie";
++"NagramiX.TabOrder.Reset" = "Obnoviť predvolené poradie";
+diff --git a/submodules/NagramiXCore/Resources/sl.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/sl.lproj/Localizable.strings
+index 52ef892c4f27398cafe2f5aa6870c11c7848f6fe..e231c992713ac477a5617521f87508b61d425cda 100644
+--- a/submodules/NagramiXCore/Resources/sl.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/sl.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Shrani datoteko";
++"NagramiX.TabOrder.Title" = "Vrstni red zavihkov";
++"NagramiX.TabOrder.Edit" = "Spremeni vrstni red";
++"NagramiX.TabOrder.Reset" = "Obnovi privzeti vrstni red";
+diff --git a/submodules/NagramiXCore/Resources/sq.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/sq.lproj/Localizable.strings
+index dcd9af3682d902542083f6ef6c97fc39e77c359e..d37bef16b9e2c83a2f57b9bcc9018e360f05f15b 100644
+--- a/submodules/NagramiXCore/Resources/sq.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/sq.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Ruaj skedarin";
++"NagramiX.TabOrder.Title" = "Renditja e skedave";
++"NagramiX.TabOrder.Edit" = "Ndrysho renditjen";
++"NagramiX.TabOrder.Reset" = "Rikthe renditjen e parazgjedhur";
+diff --git a/submodules/NagramiXCore/Resources/sr.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/sr.lproj/Localizable.strings
+index 7c7c632fbbb5b8a935845012e20011441151704e..2eeece29271c7fc124682971e5958767722e2569 100644
+--- a/submodules/NagramiXCore/Resources/sr.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/sr.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Сачувај датотеку";
++"NagramiX.TabOrder.Title" = "Редослед картица";
++"NagramiX.TabOrder.Edit" = "Промени редослед";
++"NagramiX.TabOrder.Reset" = "Врати подразумевани редослед";
+diff --git a/submodules/NagramiXCore/Resources/sv.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/sv.lproj/Localizable.strings
+index 29cdd39847fff6e4981e94bcf53ec01103e61829..37e72d3be5d6085e744267b0cc4630d8c145b247 100644
+--- a/submodules/NagramiXCore/Resources/sv.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/sv.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Spara fil";
++"NagramiX.TabOrder.Title" = "Flikordning";
++"NagramiX.TabOrder.Edit" = "Ändra ordning";
++"NagramiX.TabOrder.Reset" = "Återställ standardordningen";
+diff --git a/submodules/NagramiXCore/Resources/sw.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/sw.lproj/Localizable.strings
+index 2d565839618d875ee01e520edc69351d4d0498fd..09072fdb747d14fd786563e848023b30935f23da 100644
+--- a/submodules/NagramiXCore/Resources/sw.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/sw.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Hifadhi faili";
++"NagramiX.TabOrder.Title" = "Mpangilio wa vichupo";
++"NagramiX.TabOrder.Edit" = "Badilisha mpangilio";
++"NagramiX.TabOrder.Reset" = "Rejesha mpangilio chaguomsingi";
+diff --git a/submodules/NagramiXCore/Resources/ta.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/ta.lproj/Localizable.strings
+index db6eed911a2ac4dd2ae5b94568500b653f6449d2..b97b188c369694cd9d4b2acf431164d10047ccea 100644
+--- a/submodules/NagramiXCore/Resources/ta.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/ta.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "கோப்பைச் சேமி";
++"NagramiX.TabOrder.Title" = "தாவல்களின் வரிசை";
++"NagramiX.TabOrder.Edit" = "வரிசையை மாற்றவும்";
++"NagramiX.TabOrder.Reset" = "இயல்புநிலை வரிசையை மீட்டமைக்கவும்";
+diff --git a/submodules/NagramiXCore/Resources/te.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/te.lproj/Localizable.strings
+index 0d86004a82d0ec132a6ac1d10bc8b80d5d72fbfc..51e451f38e770a937a7248af69b71358e87c7814 100644
+--- a/submodules/NagramiXCore/Resources/te.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/te.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "ఫైల్‌ను సేవ్ చేయి";
++"NagramiX.TabOrder.Title" = "ట్యాబ్‌ల క్రమం";
++"NagramiX.TabOrder.Edit" = "క్రమాన్ని మార్చండి";
++"NagramiX.TabOrder.Reset" = "డిఫాల్ట్ క్రమాన్ని పునరుద్ధరించండి";
+diff --git a/submodules/NagramiXCore/Resources/tg.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/tg.lproj/Localizable.strings
+index 7166f725a28c1298ec69a06dbf7022319f6df6d9..ba559dc58628a55c1f3e3385e9f27e3aae83f41f 100644
+--- a/submodules/NagramiXCore/Resources/tg.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/tg.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Сабт кардани файл";
++"NagramiX.TabOrder.Title" = "Тартиби варақаҳо";
++"NagramiX.TabOrder.Edit" = "Тағйир додани тартиб";
++"NagramiX.TabOrder.Reset" = "Барқарор кардани тартиби пешфарз";
+diff --git a/submodules/NagramiXCore/Resources/th.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/th.lproj/Localizable.strings
+index 0d8e54cb194929b9ca16e8ca56fb25f975e88d1a..21e3ce6483fb7ab29397e19d917dc161cb793acc 100644
+--- a/submodules/NagramiXCore/Resources/th.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/th.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "บันทึกไฟล์";
++"NagramiX.TabOrder.Title" = "ลำดับแท็บ";
++"NagramiX.TabOrder.Edit" = "เปลี่ยนลำดับ";
++"NagramiX.TabOrder.Reset" = "คืนค่าลำดับเริ่มต้น";
+diff --git a/submodules/NagramiXCore/Resources/tk.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/tk.lproj/Localizable.strings
+index f2ec59cc61b86cdb5ecca11121c56d0ca258d82a..2aa983ff1a4cd68defba52380a3bab006313ee74 100644
+--- a/submodules/NagramiXCore/Resources/tk.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/tk.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Faýly ýatda sakla";
++"NagramiX.TabOrder.Title" = "Salgylaryň tertibi";
++"NagramiX.TabOrder.Edit" = "Tertibi üýtget";
++"NagramiX.TabOrder.Reset" = "Deslapky tertibi dikelt";
+diff --git a/submodules/NagramiXCore/Resources/tr.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/tr.lproj/Localizable.strings
+index 2523c91604bf48cfd95bda94483c95d3aa1566d7..891454eed9145ec0e9ad6eeedf8929bf34ac98e4 100644
+--- a/submodules/NagramiXCore/Resources/tr.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/tr.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Dosyayı kaydet";
++"NagramiX.TabOrder.Title" = "Sekme sırası";
++"NagramiX.TabOrder.Edit" = "Sırayı değiştir";
++"NagramiX.TabOrder.Reset" = "Varsayılan sırayı geri yükle";
+diff --git a/submodules/NagramiXCore/Resources/uk.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/uk.lproj/Localizable.strings
+index e2582ed3644dea3fa61424f14617c71206984ab6..2c80cabc99f46bc4080877b489c1b593e6a105ed 100644
+--- a/submodules/NagramiXCore/Resources/uk.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/uk.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Зберегти файл";
++"NagramiX.TabOrder.Title" = "Порядок вкладок";
++"NagramiX.TabOrder.Edit" = "Змінити порядок";
++"NagramiX.TabOrder.Reset" = "Відновити типовий порядок";
+diff --git a/submodules/NagramiXCore/Resources/ur.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/ur.lproj/Localizable.strings
+index a0354c2ee1540747bb4f375b1a437da59a549664..e8366a4df68dd2ddf74b3d3a4bfb20c206c36ee2 100644
+--- a/submodules/NagramiXCore/Resources/ur.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/ur.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "فائل محفوظ کریں";
++"NagramiX.TabOrder.Title" = "ٹیبز کی ترتیب";
++"NagramiX.TabOrder.Edit" = "ترتیب بدلیں";
++"NagramiX.TabOrder.Reset" = "پہلے سے طے شدہ ترتیب بحال کریں";
+diff --git a/submodules/NagramiXCore/Resources/uz.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/uz.lproj/Localizable.strings
+index aea453300fb6f4b7aad772fa76a77544352479e2..3ce7f13b8f459a4cdeb572108990939b38d73bc1 100644
+--- a/submodules/NagramiXCore/Resources/uz.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/uz.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Faylni saqlash";
++"NagramiX.TabOrder.Title" = "Varaqlar tartibi";
++"NagramiX.TabOrder.Edit" = "Tartibni o‘zgartirish";
++"NagramiX.TabOrder.Reset" = "Standart tartibni tiklash";
+diff --git a/submodules/NagramiXCore/Resources/vi.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/vi.lproj/Localizable.strings
+index 9c2392f4d538ae3554f72af983e88f533d2a1f1c..ecce1bd6a354923ab3bc0c5ebb76abacb32fd2bb 100644
+--- a/submodules/NagramiXCore/Resources/vi.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/vi.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "Lưu tệp";
++"NagramiX.TabOrder.Title" = "Thứ tự các thẻ";
++"NagramiX.TabOrder.Edit" = "Thay đổi thứ tự";
++"NagramiX.TabOrder.Reset" = "Khôi phục thứ tự mặc định";
+diff --git a/submodules/NagramiXCore/Resources/zh-hans.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/zh-hans.lproj/Localizable.strings
+index b333882c87e32056efd372577ddeffdf7a47bb7b..0c261090909d65b9f1ce427c2fba8353e8d28446 100644
+--- a/submodules/NagramiXCore/Resources/zh-hans.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/zh-hans.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "保存文件";
++"NagramiX.TabOrder.Title" = "标签页顺序";
++"NagramiX.TabOrder.Edit" = "更改顺序";
++"NagramiX.TabOrder.Reset" = "恢复默认顺序";
+diff --git a/submodules/NagramiXCore/Resources/zh-hant.lproj/Localizable.strings b/submodules/NagramiXCore/Resources/zh-hant.lproj/Localizable.strings
+index 825c2425d2fc0490ab3ccf0449f70719b74130d2..26a44952ceb707c7dafc02c6a553756cc14326ce 100644
+--- a/submodules/NagramiXCore/Resources/zh-hant.lproj/Localizable.strings
++++ b/submodules/NagramiXCore/Resources/zh-hant.lproj/Localizable.strings
+@@ -797 +797,4 @@
+ "NagramiX.Archive.SaveFile" = "儲存檔案";
++"NagramiX.TabOrder.Title" = "分頁順序";
++"NagramiX.TabOrder.Edit" = "更改順序";
++"NagramiX.TabOrder.Reset" = "恢復預設順序";
+diff --git a/submodules/NagramiXCore/Sources/NagramiXTabOrder.swift b/submodules/NagramiXCore/Sources/NagramiXTabOrder.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..96c03f901b63cc78d16906f32fde6f0e06e1c53d
+--- /dev/null
++++ b/submodules/NagramiXCore/Sources/NagramiXTabOrder.swift
+@@ -0,0 +1,78 @@
++import Foundation
++
++public enum NagramiXRootTab: String, CaseIterable {
++    case contacts
++    case calls
++    case chats
++    case news
++    case settings
++}
++
++public enum NagramiXTabOrder {
++    private static let key = "nagramix.tabs.order"
++
++    public static let defaultOrder: [NagramiXRootTab] = [.contacts, .calls, .chats, .news, .settings]
++
++    public static func current(in defaults: UserDefaults = .standard) -> [NagramiXRootTab] {
++        let saved = defaults.stringArray(forKey: self.key) ?? []
++        return self.normalized(saved.compactMap(NagramiXRootTab.init(rawValue:)))
++    }
++
++    public static func apply(_ order: [NagramiXRootTab], in defaults: UserDefaults = .standard, notifications: NotificationCenter = .default) {
++        let order = self.normalized(order)
++        guard order != self.current(in: defaults) else { return }
++        if order == self.defaultOrder {
++            defaults.removeObject(forKey: self.key)
++        } else {
++            defaults.set(order.map(\.rawValue), forKey: self.key)
++        }
++        notifications.post(name: NagramiXTabSettings.changedNotification, object: nil)
++    }
++
++    public static func visible(_ order: [NagramiXRootTab], settings: NagramiXTabSettings, newsAvailable: Bool) -> [NagramiXRootTab] {
++        return order.filter { tab in
++            switch tab {
++            case .contacts: return !settings.hideContacts
++            case .calls: return !settings.hideCalls
++            case .news: return newsAvailable && !settings.hideNews
++            case .chats, .settings: return true
++            }
++        }
++    }
++
++    fileprivate static func normalized(_ order: [NagramiXRootTab]) -> [NagramiXRootTab] {
++        var seen = Set<NagramiXRootTab>()
++        return (order + self.defaultOrder).filter { seen.insert($0).inserted }
++    }
++}
++
++public struct NagramiXTabOrderDraft {
++    public private(set) var order: [NagramiXRootTab]
++    private var applied: [NagramiXRootTab]
++
++    public init(order: [NagramiXRootTab]) {
++        self.applied = NagramiXTabOrder.normalized(order)
++        self.order = self.applied
++    }
++
++    public var canApply: Bool { self.order != self.applied }
++    public var canReset: Bool { self.order != NagramiXTabOrder.defaultOrder }
++
++    public mutating func move(from source: Int, to destination: Int) {
++        guard source != destination, self.order.indices.contains(source), self.order.indices.contains(destination) else { return }
++        let tab = self.order.remove(at: source)
++        self.order.insert(tab, at: destination)
++    }
++
++    public mutating func reset() {
++        self.order = NagramiXTabOrder.defaultOrder
++    }
++
++    public mutating func synchronize(_ current: [NagramiXRootTab]) {
++        let keepDraft = self.canApply
++        self.applied = NagramiXTabOrder.normalized(current)
++        if !keepDraft {
++            self.order = self.applied
++        }
++    }
++}
+diff --git a/submodules/SettingsUI/BUILD b/submodules/SettingsUI/BUILD
+index 4d6921a9b860cb839790423d9da4a3c6b0f7bef8..cd942dfb8297b8d29ac716a22dea998701b06440 100644
+--- a/submodules/SettingsUI/BUILD
++++ b/submodules/SettingsUI/BUILD
+@@ -143,2 +143,4 @@ swift_library(
+         "//submodules/TelegramUI/Components/ButtonComponent",
++        "//submodules/TelegramUI/Components/GlassBackgroundComponent",
++        "//submodules/TelegramUI/Components/News/NewsFeedSupport",
+         "//submodules/TelegramUI/Components/SliderComponent",
+diff --git a/submodules/SettingsUI/Sources/NagramiXPercentageItem.swift b/submodules/SettingsUI/Sources/NagramiXPercentageItem.swift
+index 01be524d312ea22ca25188764a5a38ab826f8fbe..955146718a1f5ccee52753ab97fe68992e23bd54 100644
+--- a/submodules/SettingsUI/Sources/NagramiXPercentageItem.swift
++++ b/submodules/SettingsUI/Sources/NagramiXPercentageItem.swift
+@@ -15,2 +15,3 @@ class NagramiXPercentageItem: ListViewItem, ItemListItem {
+     let presentationData: ItemListPresentationData
++    let icon: UIImage?
+     let title: String
+@@ -21,4 +22,5 @@ class NagramiXPercentageItem: ListViewItem, ItemListItem {
+ 
+-    init(presentationData: ItemListPresentationData, title: String, value: Int, sectionId: ItemListSectionId, updated: @escaping (Int) -> Void) {
++    init(presentationData: ItemListPresentationData, icon: UIImage? = nil, title: String, value: Int, sectionId: ItemListSectionId, updated: @escaping (Int) -> Void) {
+         self.presentationData = presentationData
++        self.icon = icon
+         self.title = title
+@@ -70,2 +72,3 @@ class NagramiXPercentageItemNode: ListViewItemNode {
+     private var sliderView: NagramiXPercentageSliderView?
++    private let iconView = UIImageView()
+     private let minimumLabel = UILabel()
+@@ -113,2 +116,4 @@ class NagramiXPercentageItemNode: ListViewItemNode {
+         self.view.addSubview(sliderView)
++        self.iconView.isAccessibilityElement = false
++        self.view.addSubview(self.iconView)
+         self.view.addSubview(self.minimumLabel)
+@@ -138,6 +143,9 @@ class NagramiXPercentageItemNode: ListViewItemNode {
+         let right = geometry.right
+-        let sideWidth = min((right - left) / 3.0, 90.0 * fontScale)
+-        self.minimumLabel.frame = CGRect(x: left, y: 8.0, width: sideWidth, height: labelHeight)
++        let iconInset: CGFloat = item.icon == nil ? 0.0 : 35.0
++        self.iconView.image = item.icon
++        self.iconView.frame = CGRect(x: left, y: 8.0 + floor((labelHeight - 27.0) * 0.5), width: 27.0, height: 27.0)
++        let sideWidth = min(max(0.0, right - left - iconInset) / 3.0, 90.0 * fontScale)
++        self.minimumLabel.frame = CGRect(x: left + iconInset, y: 8.0, width: sideWidth, height: labelHeight)
+         self.maximumLabel.frame = CGRect(x: right - sideWidth, y: 8.0, width: sideWidth, height: labelHeight)
+-        self.valueLabel.frame = CGRect(x: left + sideWidth, y: 8.0, width: max(1.0, right - left - sideWidth * 2.0), height: labelHeight)
++        self.valueLabel.frame = CGRect(x: left + iconInset + sideWidth, y: 8.0, width: max(1.0, right - left - iconInset - sideWidth * 2.0), height: labelHeight)
+         sliderView.backgroundColor = item.theme.list.itemBlocksBackgroundColor
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsController.swift b/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
+index bfd63c1ef940d9fca875ddbb982d80b9fd065295..50b995424e4f00444787f500d755c321c0a2acdc 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
+@@ -19,13 +19,2 @@ import NagramiXTranscription
+ 
+-private func nagramiXFontSettingsIcon(color: UIColor) -> UIImage? {
+-    guard let symbol = UIImage(systemName: "textformat") else {
+-        return nil
+-    }
+-    // ASImageNode reads the bitmap. Resolve the SF Symbol and its theme color
+-    // through UIKit drawing before passing it to the layer-backed icon node.
+-    return UIGraphicsImageRenderer(size: symbol.size).image { _ in
+-        symbol.withTintColor(color, renderingMode: .alwaysOriginal).draw(in: CGRect(origin: .zero, size: symbol.size))
+-    }
+-}
+-
+ private struct NagramiXSettingsControllerArguments {
+@@ -39,2 +28,3 @@ private struct NagramiXSettingsControllerArguments {
+     let openFonts: () -> Void
++    let openTabOrder: () -> Void
+     let updateTranscription: (Bool) -> Void
+@@ -216,2 +206,3 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+     case tabsHeader
++    case tabOrder
+     case wideTabBar(Bool)
+@@ -351,3 +342,3 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+             return .interface
+-        case .tabsHeader, .wideTabBar, .hideContacts, .hideCalls, .hideNews, .showProxyButton, .showAdvertising, .chatsHeader, .wideChannelPosts, .deletionEffect, .disableNextSwipe, .showChannelBottomPanel, .channelBottomPanelInfo, .hideReactions, .hideReactionsInfo, .hideGreetingSticker, .hideGreetingStickerInfo, .hidePremiumOffers, .chatActionsOnHold, .chatActionsOnHoldInfo, .unreadChatsFirst, .compactChatList, .numberRounding, .compactChatListInfo,
++        case .tabsHeader, .tabOrder, .wideTabBar, .hideContacts, .hideCalls, .hideNews, .showProxyButton, .showAdvertising, .chatsHeader, .wideChannelPosts, .deletionEffect, .disableNextSwipe, .showChannelBottomPanel, .channelBottomPanelInfo, .hideReactions, .hideReactionsInfo, .hideGreetingSticker, .hideGreetingStickerInfo, .hidePremiumOffers, .chatActionsOnHold, .chatActionsOnHoldInfo, .unreadChatsFirst, .compactChatList, .numberRounding, .compactChatListInfo,
+                 .profilesHeader, .showExactLastSeen, .showExactLastSeenInfo, .showProfileIds, .showRegistrationDate, .showMutualContactIcon,
+@@ -385,3 +376,3 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+             return sectionId
+-        case .tabsHeader, .wideTabBar, .hideContacts, .hideCalls, .hideNews, .showProxyButton, .showAdvertising:
++        case .tabsHeader, .tabOrder, .wideTabBar, .hideContacts, .hideCalls, .hideNews, .showProxyButton, .showAdvertising:
+             return NagramiXSettingsSection.tabs.rawValue
+@@ -452,2 +443,3 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case .tabsHeader: return 0
++        case .tabOrder: return 6210
+         case .wideTabBar: return 165
+@@ -570,2 +562,3 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+             switch entry {
++            case .tabOrder: return 1
+             case .wideTabBar: return 5
+@@ -655,4 +648,112 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+ 
++    private var glyph: NagramiXSettingsGlyph? {
++        switch self {
++        case .tabOrder: return .symbol("arrow.up.arrow.down", fallback: "arrow.up.arrow.down.circle")
++        case .wideTabBar: return .wideTabs
++        case .hideContacts: return .symbol("person.crop.circle", fallback: "person")
++        case .hideCalls: return .symbol("phone", fallback: "phone.fill")
++        case .hideNews: return .symbol("newspaper", fallback: "doc.text")
++        case .showProxyButton: return .symbol("shield", fallback: "lock.shield")
++        case .showAdvertising: return .symbol("percent", fallback: "tag")
++        case .wideChannelPosts: return .symbol("arrow.left.and.right.square", fallback: "rectangle")
++        case .showChannelBottomPanel: return .channelPanel
++        case .hideReactions: return .symbol("face.smiling", fallback: "hand.thumbsup")
++        case .hideGreetingSticker: return .symbol("hand.wave", fallback: "hand.raised")
++        case .hidePremiumOffers: return .symbol("sparkles", fallback: "star")
++        case .chatActionsOnHold: return .symbol("hand.tap", fallback: "hand.point.up")
++        case .disableNextSwipe: return .symbol("arrow.left.and.right", fallback: "arrow.right")
++        case .deletionEffect: return .symbol("wand.and.stars", fallback: "sparkles")
++        case .unreadChatsFirst: return .symbol("list.bullet.indent", fallback: "arrow.up")
++        case .compactChatList: return .symbol("list.bullet", fallback: "line.3.horizontal")
++        case .numberRounding: return .symbol("number", fallback: "number.circle")
++        case .showExactLastSeen: return .symbol("clock", fallback: "clock.fill")
++        case .showProfileIds: return .symbol("person.text.rectangle", fallback: "person.crop.rectangle")
++        case .showRegistrationDate: return .symbol("calendar", fallback: "calendar.circle")
++        case .showMutualContactIcon: return .symbol("person.2", fallback: "person")
++        case .showForwardWithoutAuthor: return .symbol("arrowshape.turn.up.right", fallback: "arrow.right")
++        case .showBroadcastMessages: return .symbol("megaphone", fallback: "speaker.wave.2")
++        case .showSelectByAuthor: return .symbol("person.crop.circle.badge.checkmark", fallback: "person.crop.circle")
++        case .contextTranscribe: return .symbol("waveform", fallback: "mic")
++        case .contextTranslate: return .symbol("character.bubble", fallback: "globe")
++        case .useRearCameraForVideoMessages: return .symbol("camera", fallback: "camera.fill")
++        case .selfieCountdown: return .symbol("timer", fallback: "clock")
++        case .keepMusicPlayingWhileRecording: return .symbol("music.note", fallback: "music.note.list")
++        case .viewOnceRecording: return .symbol("1.circle", fallback: "circle.dashed")
++        case .backgroundVideoPlayback: return .symbol("speaker.wave.2", fallback: "speaker")
++        case .originalVideos: return .symbol("film", fallback: "video")
++        case .roundVideo: return .symbol("play.circle", fallback: "play")
++        case .hideStories: return .symbol("circle.slash", fallback: "eye.slash")
++        case .storyCameraSwipeEnabled: return .symbol("hand.draw", fallback: "hand.point.right")
++        case .confirmStoryViewing: return .symbol("eye", fallback: "eye.fill")
++        case .enableStoryRepost: return .symbol("repeat", fallback: "arrow.2.squarepath")
++        case .downloadStories: return .symbol("arrow.down.to.line", fallback: "arrow.down")
++        case .doubleTapEdit: return .symbol("square.and.pencil", fallback: "pencil")
++        case .voiceAutoplay: return .symbol("play.square.stack", fallback: "play.circle")
++        case .autoMuteNewChannels: return .symbol("bell.slash", fallback: "speaker.slash")
++        case .autoRevealSpoilers: return .symbol("eye.circle", fallback: "eye")
++        case .quickFormatting: return .symbol("text.alignleft", fallback: "textformat")
++        case .sendSilently: return .symbol("paperplane", fallback: "arrow.up.right")
++        case .antiCaps: return .symbol("textformat.abc", fallback: "textformat")
++        case .hideBlockedMessages: return .symbol("person.crop.circle.badge.xmark", fallback: "person.crop.circle")
++        case .messageEditHistory: return .symbol("clock.arrow.circlepath", fallback: "clock")
++        case .previewMessages: return .symbol("text.bubble", fallback: "bubble.left")
++        case .saveTemporaryMessages: return .symbol("hourglass", fallback: "timer")
++        case .showDeletedMessages: return .symbol("trash", fallback: "trash.circle")
++        case .deletedMessageLabel: return .symbol("tag", fallback: "tag.fill")
++        case .clearMessageArchive: return .symbol("archivebox", fallback: "tray")
++        case .readAllLocally: return .symbol("iphone", fallback: "display")
++        case .readAllOnServer: return .symbol("icloud.and.arrow.up", fallback: "icloud")
++        case .readLocally: return .symbol("book", fallback: "book.closed")
++        case .confirmOutgoingCalls: return .symbol("phone.badge.checkmark", fallback: "phone.arrow.up.right")
++        case .skipCallRating: return .symbol("star.slash", fallback: "star")
++        case .highQualityPhotos: return .symbol("photo", fallback: "camera")
++        case .photoQuality: return .symbol("slider.horizontal.3", fallback: "line.3.horizontal.decrease")
++        case .anonymousStickers: return .symbol("face.smiling.inverse", fallback: "face.smiling")
++        case .stickerSize: return .symbol("arrow.up.left.and.arrow.down.right", fallback: "arrow.left.and.right")
++        case .showStickerTime: return .symbol("clock.badge.checkmark", fallback: "clock")
++        case .fontsEnabled: return .symbol("textformat", fallback: "textformat.alt")
++        case .fontsOptions: return .symbol("textformat.size", fallback: "textformat")
++        case .inputEffectsEnabled: return .symbol("keyboard", fallback: "sparkles")
++        case .inputEffectsPreset: return .symbol("waveform.path", fallback: "waveform")
++        case .snowEnabled: return .symbol("snowflake", fallback: "sparkles")
++        case .snowInChats: return .symbol("bubble.left.and.bubble.right", fallback: "bubble.left")
++        case .snowDensity: return .symbol("square.stack.3d.up", fallback: "square.stack")
++        case .forceTcpCalls: return .symbol("cable.connector", fallback: "link")
++        case .videoPiPSwipe: return .symbol("pip", fallback: "rectangle.on.rectangle")
++        case .proxySettings: return .symbol("lock.shield", fallback: "shield")
++        case .proxyDns: return .symbol("server.rack", fallback: "network")
++        case .proxyAutoSwitch: return .symbol("arrow.triangle.2.circlepath", fallback: "repeat")
++        case .proxyCheckAll: return .symbol("checkmark.shield", fallback: "checkmark.circle")
++        case .proxyAvoidVPN: return .symbol("shield.slash", fallback: "shield")
++        case .downloadAcceleration: return .symbol("bolt", fallback: "bolt.fill")
++        case .downloadAccelerationMode: return .symbol("speedometer", fallback: "gauge.badge.plus")
++        case .roundQuality: return .symbol("camera.aperture", fallback: "video.circle")
++        case .roundQualityOptions: return .symbol("slider.horizontal.3", fallback: "line.3.horizontal.decrease")
++        case .translationEnabled: return .symbol("character.bubble", fallback: "globe")
++        case .translationOptions: return .symbol("book.closed", fallback: "book")
++        case .transcriptionEnabled: return .symbol("waveform", fallback: "mic")
++        case .transcriptionOptions: return .symbol("captions.bubble", fallback: "text.bubble")
++        case let .privacyToggle(option, _):
++            switch option {
++            case .storyReads: return .symbol("eye.slash", fallback: "eye")
++            case .online: return .symbol("person.crop.circle.badge.minus", fallback: "person.crop.circle")
++            case .typing: return .symbol("ellipsis.bubble", fallback: "ellipsis")
++            case .readOnAction: return .symbol("checkmark.circle", fallback: "checkmark")
++            case .screenshotBypass: return .symbol("viewfinder", fallback: "square.dashed")
++            }
++        case let .inputEffectsParameter(option, _):
++            switch option {
++            case .intensity: return .symbol("waveform.path.ecg", fallback: "waveform")
++            case .speed: return .symbol("speedometer", fallback: "timer")
++            case .scale: return .symbol("arrow.up.left.and.arrow.down.right", fallback: "plus.magnifyingglass")
++            case .offset: return .symbol("arrow.left.and.right", fallback: "arrow.right")
++            case .glow: return .symbol("sparkle", fallback: "sparkles")
++            }
++        default: return nil
++        }
++    }
++
+     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
+         let arguments = arguments as! NagramiXSettingsControllerArguments
++        let icon = self.glyph?.image(theme: presentationData.theme)
+         switch self {
+@@ -661,5 +762,5 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case let .privacyToggle(option, value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXPrivacyText(option.rawValue), value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { arguments.updatePrivacyOption(option, $0) })
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXPrivacyText(option.rawValue), value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { arguments.updatePrivacyOption(option, $0) })
+         case let .readLocally(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXReadModeText("Local"), value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { arguments.updateReadMode(.local, $0) })
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXReadModeText("Local"), value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { arguments.updateReadMode(.local, $0) })
+         case let .search(query, _):
+@@ -672,14 +773,16 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+             return ItemListSectionHeaderItem(presentationData: presentationData, text: presentationData.strings.nagramiXTabsHeader.uppercased(), sectionId: self.section)
++        case .tabOrder:
++            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXLocalized("NagramiX.TabOrder.Title"), label: "", sectionId: self.section, style: .blocks, action: arguments.openTabOrder)
+         case let .wideTabBar(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXWideTabBar, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateWideTabBar)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXWideTabBar, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateWideTabBar)
+         case let .hideNews(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXHideNewsTab, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateHideNews)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXHideNewsTab, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateHideNews)
+         case let .hideContacts(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXHideContactsTab, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateHideContacts)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXHideContactsTab, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateHideContacts)
+         case let .hideCalls(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXHideCallsTab, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateHideCalls)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXHideCallsTab, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateHideCalls)
+         case let .showProxyButton(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXShowProxyButton, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateShowProxyButton)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXShowProxyButton, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateShowProxyButton)
+         case let .showAdvertising(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXShowAdvertising, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateShowAdvertising)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXShowAdvertising, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateShowAdvertising)
+         case .chatsHeader:
+@@ -687,5 +790,5 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case let .wideChannelPosts(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXWideChannelPosts, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateWideChannelPosts)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXWideChannelPosts, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateWideChannelPosts)
+         case let .showChannelBottomPanel(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXChannelBottomPanel, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateShowChannelBottomPanel)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXChannelBottomPanel, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateShowChannelBottomPanel)
+         case .channelBottomPanelInfo:
+@@ -693,3 +796,3 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case let .doubleTapEdit(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXDoubleTapEdit, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateDoubleTapEdit)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXDoubleTapEdit, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateDoubleTapEdit)
+         case .doubleTapEditInfo:
+@@ -697,3 +800,3 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case let .hideReactions(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXHideReactions, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateHideReactions)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXHideReactions, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateHideReactions)
+         case .hideReactionsInfo:
+@@ -701,5 +804,5 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case let .hideGreetingSticker(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXHideGreetingSticker, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateHideGreetingSticker)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXHideGreetingSticker, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateHideGreetingSticker)
+         case let .hidePremiumOffers(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXHidePremiumOffers, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateHidePremiumOffers)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXHidePremiumOffers, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateHidePremiumOffers)
+         case .hideGreetingStickerInfo:
+@@ -707,7 +810,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case let .deletionEffect(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXDeletionEffect, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateDeletionEffect)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXDeletionEffect, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateDeletionEffect)
+         case let .disableNextSwipe(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXDisableNextSwipe, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateDisableNextSwipe)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXDisableNextSwipe, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateDisableNextSwipe)
+         case let .chatActionsOnHold(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXChatActionsOnHold, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateChatActionsOnHold)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXChatActionsOnHold, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateChatActionsOnHold)
+         case .chatActionsOnHoldInfo:
+@@ -715,7 +818,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case let .unreadChatsFirst(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXUnreadChatsFirst, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateUnreadChatsFirst)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXUnreadChatsFirst, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateUnreadChatsFirst)
+         case let .compactChatList(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXCompactChatList, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateCompactChatList)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXCompactChatList, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateCompactChatList)
+         case let .numberRounding(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXNumberRounding, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateNumberRounding)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXNumberRounding, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateNumberRounding)
+         case .compactChatListInfo:
+@@ -725,3 +828,3 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case let .showForwardWithoutAuthor(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXForwardWithoutAuthorSetting, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateShowForwardWithoutAuthor)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXForwardWithoutAuthorSetting, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateShowForwardWithoutAuthor)
+         case .forwardWithoutAuthorInfo:
+@@ -729,3 +832,3 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case let .showBroadcastMessages(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXBroadcastMessagesSetting, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateShowBroadcastMessages)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXBroadcastMessagesSetting, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateShowBroadcastMessages)
+         case .broadcastMessagesInfo:
+@@ -733,7 +836,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case let .contextTranscribe(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXUILocalized("Расшифровать"), value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateContextTranscribe)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXUILocalized("Расшифровать"), value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateContextTranscribe)
+         case let .contextTranslate(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.Conversation_ContextMenuTranslate, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateContextTranslate)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.Conversation_ContextMenuTranslate, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateContextTranslate)
+         case let .showSelectByAuthor(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXSelectFromAuthorSetting, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateShowSelectByAuthor)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXSelectFromAuthorSetting, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateShowSelectByAuthor)
+         case .selectByAuthorInfo:
+@@ -743,3 +846,3 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case let .selfieCountdown(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXSelfieCountdown, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateSelfieCountdown)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXSelfieCountdown, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateSelfieCountdown)
+         case .snowHeader:
+@@ -747,7 +850,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case let .snowEnabled(enabled):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXLocalized("NagramiX.Atmosphere.Snowfall"), value: enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateSnow)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXLocalized("NagramiX.Atmosphere.Snowfall"), value: enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateSnow)
+         case let .snowInChats(enabled):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXLocalized("NagramiX.Atmosphere.InChats"), value: enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateSnowInChats)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXLocalized("NagramiX.Atmosphere.InChats"), value: enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateSnowInChats)
+         case let .snowDensity(value):
+-            return NagramiXSnowDensityItem(presentationData: presentationData, title: presentationData.strings.nagramiXLocalized("NagramiX.Atmosphere.Density"), value: value, sectionId: self.section, updated: arguments.updateSnowDensity)
++            return NagramiXSnowDensityItem(presentationData: presentationData, icon: icon, title: presentationData.strings.nagramiXLocalized("NagramiX.Atmosphere.Density"), value: value, sectionId: self.section, updated: arguments.updateSnowDensity)
+         case .inputEffectsHeader:
+@@ -755,5 +858,5 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case let .inputEffectsEnabled(enabled):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXLocalized("NagramiX.InputEffects.Enabled"), value: enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateInputEffects)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXLocalized("NagramiX.InputEffects.Enabled"), value: enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateInputEffects)
+         case let .inputEffectsPreset(preset):
+-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXLocalized("NagramiX.InputEffects.Effect"), label: presentationData.strings.nagramiXLocalized(preset.localizationKey), labelStyle: .detailText, sectionId: self.section, style: .blocks, action: arguments.openInputEffect)
++            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXLocalized("NagramiX.InputEffects.Effect"), label: presentationData.strings.nagramiXLocalized(preset.localizationKey), labelStyle: .detailText, sectionId: self.section, style: .blocks, action: arguments.openInputEffect)
+         case let .inputEffectsParameterHeader(parameter):
+@@ -761,3 +864,3 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case let .inputEffectsParameter(parameter, value):
+-            return NagramiXPercentageItem(presentationData: presentationData, title: presentationData.strings.nagramiXLocalized(parameter.localizationKey), value: value, sectionId: self.section, updated: { arguments.updateInputParameter(parameter, $0) })
++            return NagramiXPercentageItem(presentationData: presentationData, icon: icon, title: presentationData.strings.nagramiXLocalized(parameter.localizationKey), value: value, sectionId: self.section, updated: { arguments.updateInputParameter(parameter, $0) })
+         case .fontsHeader:
+@@ -765,5 +868,5 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case let .fontsEnabled(enabled):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXLocalized("NagramiX.Fonts.Title"), value: enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateFonts)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXLocalized("NagramiX.Fonts.Title"), value: enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateFonts)
+         case let .fontsOptions(id):
+-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXLocalized("NagramiX.Fonts.Selected"), label: nagramiXFontTitle(NagramiXFontEntry.entry(id), strings: presentationData.strings), labelStyle: .detailText, sectionId: self.section, style: .blocks, action: arguments.openFonts)
++            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXLocalized("NagramiX.Fonts.Selected"), label: nagramiXFontTitle(NagramiXFontEntry.entry(id), strings: presentationData.strings), labelStyle: .detailText, sectionId: self.section, style: .blocks, action: arguments.openFonts)
+         case .transcriptionHeader:
+@@ -771,5 +874,5 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case let .transcriptionEnabled(enabled):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXUILocalized("Расшифровка сообщений"), value: enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateTranscription)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXUILocalized("Расшифровка сообщений"), value: enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateTranscription)
+         case let .transcriptionOptions(provider):
+-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXUILocalized("Настройки расшифровки"), label: presentationData.strings.nagramiXUILocalized(provider.title), sectionId: self.section, style: .blocks, action: arguments.openTranscription)
++            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXUILocalized("Настройки расшифровки"), label: presentationData.strings.nagramiXUILocalized(provider.title), sectionId: self.section, style: .blocks, action: arguments.openTranscription)
+         case .translationHeader:
+@@ -777,5 +880,5 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case let .translationEnabled(enabled):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXUILocalized("Перевод сообщений"), value: enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateTranslation)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXUILocalized("Перевод сообщений"), value: enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateTranslation)
+         case let .translationOptions(provider):
+-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXUILocalized("Настройки перевода"), label: presentationData.strings.nagramiXUILocalized(provider.settingsTitle), sectionId: self.section, style: .blocks, action: arguments.openTranslation)
++            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXUILocalized("Настройки перевода"), label: presentationData.strings.nagramiXUILocalized(provider.settingsTitle), sectionId: self.section, style: .blocks, action: arguments.openTranslation)
+         case .roundQualityHeader:
+@@ -783,11 +886,11 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case let .roundQuality(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXUILocalized("Качественные кружки"), value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.roundQualityChanged)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXUILocalized("Качественные кружки"), value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.roundQualityChanged)
+         case let .roundQualityOptions(quality):
+-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXUILocalized("Настройка кружков"), label: nagramiXRoundQualityTitle(quality, strings: presentationData.strings), labelStyle: .detailText, sectionId: self.section, style: .blocks, action: arguments.openRoundQuality)
++            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXUILocalized("Настройка кружков"), label: nagramiXRoundQualityTitle(quality, strings: presentationData.strings), labelStyle: .detailText, sectionId: self.section, style: .blocks, action: arguments.openRoundQuality)
+         case let .useRearCameraForVideoMessages(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXUseRearCamera, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateUseRearCameraForVideoMessages)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXUseRearCamera, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateUseRearCameraForVideoMessages)
+         case let .keepMusicPlayingWhileRecording(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXKeepMusicPlayingWhileRecording, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateKeepMusicPlayingWhileRecording)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXKeepMusicPlayingWhileRecording, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateKeepMusicPlayingWhileRecording)
+         case let .viewOnceRecording(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXViewOnceRecording, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateViewOnceRecording)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXViewOnceRecording, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateViewOnceRecording)
+         case .keepMusicPlayingWhileRecordingInfo:
+@@ -797,7 +900,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case let .backgroundVideoPlayback(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXBackgroundVideoPlayback, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateBackgroundVideoPlayback)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXBackgroundVideoPlayback, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateBackgroundVideoPlayback)
+         case let .roundVideo(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXRoundVideoTitle, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateRoundVideo)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXRoundVideoTitle, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateRoundVideo)
+         case let .originalVideos(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXOriginalVideos, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateOriginalVideos)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXOriginalVideos, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateOriginalVideos)
+         case .backgroundVideoPlaybackInfo:
+@@ -807,5 +910,5 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case let .downloadAcceleration(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXDownloadAcceleration, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateDownloadAcceleration)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXDownloadAcceleration, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateDownloadAcceleration)
+         case let .downloadAccelerationMode(mode):
+-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXDownloadAccelerationMode, label: nagramiXDownloadModeTitle(mode, strings: presentationData.strings), sectionId: self.section, style: .blocks, action: arguments.openDownloadAccelerationMode)
++            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXDownloadAccelerationMode, label: nagramiXDownloadModeTitle(mode, strings: presentationData.strings), sectionId: self.section, style: .blocks, action: arguments.openDownloadAccelerationMode)
+         case .downloadAccelerationInfo:
+@@ -815,3 +918,3 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case let .videoPiPSwipe(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXVideoPiPSwipe, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateVideoPiPSwipe)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXVideoPiPSwipe, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateVideoPiPSwipe)
+         case .videoPiPSwipeInfo:
+@@ -821,11 +924,11 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case let .hideStories(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXHideStories, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateHideStories)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXHideStories, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateHideStories)
+         case let .storyCameraSwipeEnabled(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXStoryCameraSwipeEnabled, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateStoryCameraSwipeEnabled)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXStoryCameraSwipeEnabled, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateStoryCameraSwipeEnabled)
+         case let .confirmStoryViewing(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXConfirmStoryViewing, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateConfirmStoryViewing)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXConfirmStoryViewing, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateConfirmStoryViewing)
+         case let .downloadStories(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXDownloadStories, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateDownloadStories)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXDownloadStories, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateDownloadStories)
+         case let .enableStoryRepost(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXEnableStoryRepost, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateEnableStoryRepost)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXEnableStoryRepost, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateEnableStoryRepost)
+         case .profilesHeader:
+@@ -833,3 +936,3 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case let .showExactLastSeen(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXShowExactLastSeen, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateShowExactLastSeen)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXShowExactLastSeen, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateShowExactLastSeen)
+         case .showExactLastSeenInfo:
+@@ -837,7 +940,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case let .showProfileIds(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXShowProfileIds, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateShowProfileIds)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXShowProfileIds, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateShowProfileIds)
+         case let .showRegistrationDate(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXShowRegistrationDate, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateShowRegistrationDate)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXShowRegistrationDate, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateShowRegistrationDate)
+         case let .showMutualContactIcon(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXShowMutualContactIcon, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateShowMutualContactIcon)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXShowMutualContactIcon, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateShowMutualContactIcon)
+         case .callsHeader, .otherCallsHeader:
+@@ -845,7 +948,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case let .confirmOutgoingCalls(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXConfirmOutgoingCalls, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateConfirmOutgoingCalls)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXConfirmOutgoingCalls, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateConfirmOutgoingCalls)
+         case let .skipCallRating(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXSkipCallRating, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateSkipCallRating)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXSkipCallRating, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateSkipCallRating)
+         case let .forceTcpCalls(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXForceTcpCalls, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateForceTcpCalls)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXForceTcpCalls, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateForceTcpCalls)
+         case .forceTcpCallsInfo:
+@@ -855,3 +958,3 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case let .autoMuteNewChannels(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXAutoMuteNewChannels, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateAutoMuteNewChannels)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXAutoMuteNewChannels, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateAutoMuteNewChannels)
+         case .autoMuteNewChannelsInfo:
+@@ -859,15 +962,15 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case let .anonymousStickers(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXAnonymousStickers, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateAnonymousStickers)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXAnonymousStickers, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateAnonymousStickers)
+         case let .hideBlockedMessages(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXHideBlockedMessages, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateHideBlockedMessages)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXHideBlockedMessages, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateHideBlockedMessages)
+         case let .sendSilently(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXSendSilently, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateSendSilently)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXSendSilently, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateSendSilently)
+         case let .quickFormatting(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXQuickFormatting, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateQuickFormatting)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXQuickFormatting, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateQuickFormatting)
+         case let .autoRevealSpoilers(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXAutoRevealSpoilers, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateAutoRevealSpoilers)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXAutoRevealSpoilers, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateAutoRevealSpoilers)
+         case let .antiCaps(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXAntiCaps, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateAntiCaps)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXAntiCaps, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateAntiCaps)
+         case let .voiceAutoplay(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXVoiceAutoplay, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateVoiceAutoplay)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXVoiceAutoplay, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateVoiceAutoplay)
+         case .voiceAutoplayInfo:
+@@ -875,5 +978,5 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case let .previewMessages(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXLocalized("NagramiX.Settings.Messages.Preview"), value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updatePreviewMessages)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXLocalized("NagramiX.Settings.Messages.Preview"), value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updatePreviewMessages)
+         case let .saveTemporaryMessages(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXLocalized("NagramiX.Settings.Messages.Temporary"), value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateSaveTemporaryMessages)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXLocalized("NagramiX.Settings.Messages.Temporary"), value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateSaveTemporaryMessages)
+         case .temporaryMessagesInfo:
+@@ -881,3 +984,3 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case let .showDeletedMessages(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXDeletedMessages, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateShowDeletedMessages)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXDeletedMessages, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateShowDeletedMessages)
+         case .showDeletedMessagesInfo:
+@@ -885,5 +988,5 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case let .deletedMessageLabel(label):
+-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXDeletedMessageLabel, label: label.isEmpty ? presentationData.strings.nagramiXDeleted : label, sectionId: self.section, style: .blocks, action: arguments.editDeletedMessageLabel)
++            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXDeletedMessageLabel, label: label.isEmpty ? presentationData.strings.nagramiXDeleted : label, sectionId: self.section, style: .blocks, action: arguments.editDeletedMessageLabel)
+         case let .messageEditHistory(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXMessageEditHistory, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateMessageEditHistory)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXMessageEditHistory, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateMessageEditHistory)
+         case .messageEditHistoryInfo:
+@@ -893,3 +996,3 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+             return ItemListDisclosureItem(
+-                presentationData: presentationData, systemStyle: .glass, title: title,
++                presentationData: presentationData, systemStyle: .glass, icon: icon, title: title,
+                 attributedTitle: NSAttributedString(string: title, font: Font.regular(presentationData.fontSize.itemListBaseFontSize), textColor: presentationData.theme.list.itemPrimaryTextColor),
+@@ -899,3 +1002,3 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case .clearMessageArchive:
+-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXClearMessageArchive, label: "", sectionId: self.section, style: .blocks, action: arguments.clearMessageArchive)
++            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXClearMessageArchive, label: "", sectionId: self.section, style: .blocks, action: arguments.clearMessageArchive)
+         case .messageArchiveInfo:
+@@ -907,3 +1010,3 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case let .photoQuality(value):
+-            return NagramiXPercentageItem(presentationData: presentationData, title: presentationData.strings.nagramiXPhotoQuality, value: value, sectionId: self.section, updated: arguments.updatePhotoQuality)
++            return NagramiXPercentageItem(presentationData: presentationData, icon: icon, title: presentationData.strings.nagramiXPhotoQuality, value: value, sectionId: self.section, updated: arguments.updatePhotoQuality)
+         case .photoQualityInfo:
+@@ -911,3 +1014,3 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case let .highQualityPhotos(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXHighQualityPhotos, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateHighQualityPhotos)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXHighQualityPhotos, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateHighQualityPhotos)
+         case .stickersHeader:
+@@ -917,5 +1020,5 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case let .stickerSize(value):
+-            return NagramiXPercentageItem(presentationData: presentationData, title: presentationData.strings.nagramiXStickerSize, value: value, sectionId: self.section, updated: arguments.updateStickerSize)
++            return NagramiXPercentageItem(presentationData: presentationData, icon: icon, title: presentationData.strings.nagramiXStickerSize, value: value, sectionId: self.section, updated: arguments.updateStickerSize)
+         case let .showStickerTime(value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXShowStickerTime, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateShowStickerTime)
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXShowStickerTime, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateShowStickerTime)
+         case .stickerSizeInfo:
+@@ -923,11 +1026,11 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case .proxySettings:
+-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXProxySettings, label: "", sectionId: self.section, style: .blocks, action: arguments.openProxySettings)
++            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXProxySettings, label: "", sectionId: self.section, style: .blocks, action: arguments.openProxySettings)
+         case .proxyDns:
+-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXDns, label: "", sectionId: self.section, style: .blocks, action: arguments.openProxySettings)
++            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXDns, label: "", sectionId: self.section, style: .blocks, action: arguments.openProxySettings)
+         case .proxyAutoSwitch:
+-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXProxyAutoSwitch, label: "", sectionId: self.section, style: .blocks, action: arguments.openProxySettings)
++            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXProxyAutoSwitch, label: "", sectionId: self.section, style: .blocks, action: arguments.openProxySettings)
+         case .proxyCheckAll:
+-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXProxyCheckAll, label: "", sectionId: self.section, style: .blocks, action: arguments.openProxySettings)
++            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXProxyCheckAll, label: "", sectionId: self.section, style: .blocks, action: arguments.openProxySettings)
+         case .proxyAvoidVPN:
+-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXAvoidProxyWithVPN, attributedTitle: NSAttributedString(string: presentationData.strings.nagramiXAvoidProxyWithVPN, font: Font.regular(presentationData.fontSize.itemListBaseFontSize), textColor: presentationData.theme.list.itemPrimaryTextColor), label: "", sectionId: self.section, style: .blocks, action: arguments.openProxySettings)
++            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXAvoidProxyWithVPN, attributedTitle: NSAttributedString(string: presentationData.strings.nagramiXAvoidProxyWithVPN, font: Font.regular(presentationData.fontSize.itemListBaseFontSize), textColor: presentationData.theme.list.itemPrimaryTextColor), label: "", sectionId: self.section, style: .blocks, action: arguments.openProxySettings)
+         }
+@@ -999,2 +1102,3 @@ private extension NagramiXSettingsEntry {
+         case .tabsHeader: return strings.nagramiXTabsHeader
++        case .tabOrder: return strings.nagramiXLocalized("NagramiX.TabOrder.Title")
+         case .wideTabBar: return strings.nagramiXWideTabBar
+@@ -1287,3 +1391,3 @@ private func nagramiXAllSettingsEntries(settings: NagramiXTabSettings, privacy:
+     return [
+-        .tabsHeader, .wideTabBar(settings.wideTabBar), .hideContacts(settings.hideContacts), .hideCalls(settings.hideCalls), .hideNews(settings.hideNews),
++        .tabsHeader, .tabOrder, .wideTabBar(settings.wideTabBar), .hideContacts(settings.hideContacts), .hideCalls(settings.hideCalls), .hideNews(settings.hideNews),
+         .showProxyButton(settings.showProxyButton),
+@@ -1474,2 +1578,3 @@ public func nagramiXSettingsController(context: AccountContext) -> ViewControlle
+         openFonts: { pushControllerImpl?(NagramiXFontsController(context: context)) },
++        openTabOrder: { pushControllerImpl?(NagramiXTabOrderController(context: context)) },
+         updateTranscription: { enabled in NagramiXTranscriptionSettings.update { $0.enabled = enabled } },
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsGlyph.swift b/submodules/SettingsUI/Sources/NagramiXSettingsGlyph.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..b05fe43b6edf741d3444f6be29289324a888e0ad
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsGlyph.swift
+@@ -0,0 +1,60 @@
++import UIKit
++import TelegramPresentationData
++
++enum NagramiXSettingsGlyph {
++    case symbol(String, fallback: String)
++    case wideTabs
++    case channelPanel
++
++    private static let cache = NSCache<NSString, UIImage>()
++
++    func image(theme: PresentationTheme) -> UIImage {
++        let color = theme.list.itemPrimaryTextColor
++        let accent = theme.list.itemAccentColor
++        let name: String
++        switch self {
++        case let .symbol(symbol, fallback): name = symbol + "/" + fallback
++        case .wideTabs: name = "wideTabs"
++        case .channelPanel: name = "channelPanel"
++        }
++        let key = (name + "/" + color.description + "/" + accent.description) as NSString
++        if let cached = Self.cache.object(forKey: key) { return cached }
++
++        let size = CGSize(width: 27.0, height: 27.0)
++        let image = UIGraphicsImageRenderer(size: size).image { _ in
++            accent.withAlphaComponent(0.13).setFill()
++            UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 8.0).fill()
++            let ink = color.withAlphaComponent(0.88)
++            ink.setStroke()
++            ink.setFill()
++            switch self {
++            case let .symbol(symbol, fallback):
++                let config = UIImage.SymbolConfiguration(pointSize: 16.0, weight: .regular)
++                let glyph = UIImage(systemName: symbol, withConfiguration: config)
++                    ?? UIImage(systemName: fallback, withConfiguration: config)
++                    ?? UIImage(systemName: "gearshape", withConfiguration: config)
++                if let glyph, glyph.size.width > 0.0, glyph.size.height > 0.0 {
++                    let scale = min(19.0 / glyph.size.width, 18.0 / glyph.size.height)
++                    let width = glyph.size.width * scale
++                    let height = glyph.size.height * scale
++                    glyph.withTintColor(ink, renderingMode: .alwaysOriginal).draw(in: CGRect(x: (size.width - width) * 0.5, y: (size.height - height) * 0.5, width: width, height: height))
++                }
++            case .wideTabs:
++                let outline = UIBezierPath(roundedRect: CGRect(x: 4.0, y: 8.5, width: 19.0, height: 10.0), cornerRadius: 4.0)
++                outline.lineWidth = 1.4
++                outline.stroke()
++                for x in [9.0, 13.5, 18.0] {
++                    UIBezierPath(ovalIn: CGRect(x: x - 0.8, y: 12.7, width: 1.6, height: 1.6)).fill()
++                }
++            case .channelPanel:
++                let outline = UIBezierPath(roundedRect: CGRect(x: 5.0, y: 5.0, width: 17.0, height: 17.0), cornerRadius: 3.0)
++                outline.lineWidth = 1.4
++                outline.move(to: CGPoint(x: 5.5, y: 16.5))
++                outline.addLine(to: CGPoint(x: 21.5, y: 16.5))
++                outline.stroke()
++            }
++        }
++        Self.cache.setObject(image, forKey: key)
++        return image
++    }
++}
+diff --git a/submodules/SettingsUI/Sources/NagramiXSnowDensityItem.swift b/submodules/SettingsUI/Sources/NagramiXSnowDensityItem.swift
+index 5bf0b08e142016d014119c4f64d2969b1f535117..67cf3588b14c77f9aefc4a89c671d10ecbc43526 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSnowDensityItem.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSnowDensityItem.swift
+@@ -14,2 +14,3 @@ class NagramiXSnowDensityItem: ListViewItem, ItemListItem {
+     let presentationData: ItemListPresentationData
++    let icon: UIImage?
+     let title: String
+@@ -20,4 +21,5 @@ class NagramiXSnowDensityItem: ListViewItem, ItemListItem {
+ 
+-    init(presentationData: ItemListPresentationData, title: String, value: Int, sectionId: ItemListSectionId, updated: @escaping (Int) -> Void) {
++    init(presentationData: ItemListPresentationData, icon: UIImage? = nil, title: String, value: Int, sectionId: ItemListSectionId, updated: @escaping (Int) -> Void) {
+         self.presentationData = presentationData
++        self.icon = icon
+         self.title = title
+@@ -70,2 +72,3 @@ class NagramiXSnowDensityItemNode: ListViewItemNode {
+     private let titleLabel = UILabel()
++    private let iconView = UIImageView()
+     private let minimumLabel = UILabel()
+@@ -115,2 +118,4 @@ class NagramiXSnowDensityItemNode: ListViewItemNode {
+         self.view.addSubview(self.titleLabel)
++        self.iconView.isAccessibilityElement = false
++        self.view.addSubview(self.iconView)
+         self.view.addSubview(self.minimumLabel)
+@@ -131,6 +136,7 @@ class NagramiXSnowDensityItemNode: ListViewItemNode {
+         let valueWidth = ceil(("100%" as NSString).size(withAttributes: [.font: Font.regular(17.0 * scale)]).width)
+-        let stacked = valueWidth + 96.0 * scale > available
+-        let width = stacked ? available : max(1.0, available - valueWidth - 8.0)
++        let stacked = valueWidth + 96.0 * scale + (item.icon == nil ? 0.0 : 35.0) > available
++        let iconInset: CGFloat = item.icon == nil ? 0.0 : 35.0
++        let width = max(1.0, available - iconInset - (stacked ? 0.0 : valueWidth + 8.0))
+         let size = (item.title as NSString).boundingRect(with: CGSize(width: width, height: CGFloat.greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: Font.regular(17.0 * scale)], context: nil).size
+-        return max(ceil(24.0 * scale), ceil(size.height)) + (stacked ? ceil(24.0 * scale) + 4.0 : 0.0)
++        return max(item.icon == nil ? 0.0 : 27.0, ceil(24.0 * scale), ceil(size.height)) + (stacked ? ceil(24.0 * scale) + 4.0 : 0.0)
+     }
+@@ -146,3 +152,3 @@ class NagramiXSnowDensityItemNode: ListViewItemNode {
+         let valueWidth = min(available, ceil(("100%" as NSString).size(withAttributes: [.font: Font.regular(17.0 * scale)]).width))
+-        let stacked = valueWidth + 96.0 * scale > available
++        let stacked = valueWidth + 96.0 * scale + (item.icon == nil ? 0.0 : 35.0) > available
+         let titleHeight = height - (stacked ? ceil(24.0 * scale) + 4.0 : 0.0)
+@@ -151,3 +157,6 @@ class NagramiXSnowDensityItemNode: ListViewItemNode {
+         self.titleLabel.textColor = item.theme.list.itemPrimaryTextColor
+-        self.titleLabel.frame = CGRect(x: left, y: 8.0, width: stacked ? available : max(1.0, available - valueWidth - 8.0), height: titleHeight)
++        let iconInset: CGFloat = item.icon == nil ? 0.0 : 35.0
++        self.iconView.image = item.icon
++        self.iconView.frame = CGRect(x: left, y: 8.0 + floor((titleHeight - 27.0) * 0.5), width: 27.0, height: 27.0)
++        self.titleLabel.frame = CGRect(x: left + iconInset, y: 8.0, width: max(1.0, available - iconInset - (stacked ? 0.0 : valueWidth + 8.0)), height: titleHeight)
+         self.valueLabel.font = self.titleLabel.font
+diff --git a/submodules/SettingsUI/Sources/NagramiXTabOrderController.swift b/submodules/SettingsUI/Sources/NagramiXTabOrderController.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..0d1362a0ecf77061ba2af95848f7f683a62e1e9b
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/NagramiXTabOrderController.swift
+@@ -0,0 +1,343 @@
++import UIKit
++import AsyncDisplayKit
++import AccountContext
++import AppBundle
++import Display
++import GlassBackgroundComponent
++import NagramiXCore
++import NewsFeedSupport
++import PresentationDataUtils
++import SwiftSignalKit
++import TelegramCore
++import TelegramPresentationData
++
++private extension NagramiXRootTab {
++    func title(_ strings: PresentationStrings) -> String {
++        switch self {
++        case .contacts: return strings.Contacts_Title
++        case .calls: return strings.Calls_TabTitle
++        case .chats: return strings.DialogList_Title
++        case .news: return strings.News_Title
++        case .settings: return strings.Settings_Title
++        }
++    }
++
++    var icon: UIImage? {
++        let name: String
++        switch self {
++        case .contacts: name = "IconContacts"
++        case .calls: name = "IconCalls"
++        case .chats: name = "IconChats"
++        case .news: name = "IconNews"
++        case .settings: name = "IconSettings"
++        }
++        let base = "Chat List/Tabs/"
++        let holiday = self != .news && useSpecialTabBarIcons() ? UIImage(bundleImageName: base + "Holiday/" + name) : nil
++        return (holiday ?? UIImage(bundleImageName: base + name))?.withRenderingMode(.alwaysTemplate)
++    }
++}
++
++final class NagramiXTabOrderController: ViewController, UITableViewDataSource, UITableViewDelegate {
++    private var presentation: PresentationData
++    private var draft = NagramiXTabOrderDraft(order: NagramiXTabOrder.current())
++    private var settings = NagramiXTabSettings.current
++    private var newsAvailable: Bool
++    private var validLayout: ContainerViewLayout?
++    private let presentationDisposable = MetaDisposable()
++    private let newsDisposable = MetaDisposable()
++    private var settingsObserver: NSObjectProtocol?
++
++    private let scrollView = UIScrollView()
++    private let previewLabel = UILabel()
++    private let previewGlass = GlassBackgroundView(frame: .zero)
++    private let previewStack = UIStackView()
++    private let orderLabel = UILabel()
++    private let tableView = UITableView(frame: .zero, style: .plain)
++    private let resetButton = UIButton(type: .system)
++    private var previewOrder: [NagramiXRootTab] = []
++    private var reorderedTab: NagramiXRootTab?
++
++    init(context: AccountContext) {
++        self.presentation = context.sharedContext.currentPresentationData.with { $0 }
++        self.newsAvailable = isNewsFeedEnabled(appConfiguration: context.currentAppConfiguration.with { $0 }, isPremium: context.isPremium)
++        super.init(navigationBarPresentationData: NavigationBarPresentationData(presentationData: self.presentation))
++
++        self.scrollView.contentInsetAdjustmentBehavior = .never
++        self.previewLabel.numberOfLines = 0
++        self.orderLabel.numberOfLines = 0
++        self.previewLabel.accessibilityTraits = .header
++        self.orderLabel.accessibilityTraits = .header
++
++        self.previewStack.axis = .horizontal
++        self.previewStack.distribution = .fillEqually
++        self.previewStack.semanticContentAttribute = .forceLeftToRight
++        self.previewGlass.contentView.addSubview(self.previewStack)
++
++        self.tableView.contentInsetAdjustmentBehavior = .never
++        self.tableView.isScrollEnabled = false
++        self.tableView.allowsSelection = false
++        self.tableView.layer.cornerRadius = 20.0
++        self.tableView.clipsToBounds = true
++        self.tableView.separatorInset = UIEdgeInsets(top: 0.0, left: 55.0, bottom: 0.0, right: 0.0)
++        self.tableView.dataSource = self
++        self.tableView.delegate = self
++        self.tableView.setEditing(true, animated: false)
++        self.tableView.register(UITableViewCell.self, forCellReuseIdentifier: "tab")
++
++        self.resetButton.layer.cornerRadius = 21.0
++        self.resetButton.titleLabel?.numberOfLines = 0
++        self.resetButton.titleLabel?.textAlignment = .center
++        self.resetButton.addTarget(self, action: #selector(self.resetTapped), for: .touchUpInside)
++
++        self.settingsObserver = NotificationCenter.default.addObserver(forName: NagramiXTabSettings.changedNotification, object: nil, queue: .main) { [weak self] _ in
++            guard let self else { return }
++            let previous = self.draft.order
++            self.draft.synchronize(NagramiXTabOrder.current())
++            self.settings = NagramiXTabSettings.current
++            if previous != self.draft.order {
++                self.reorderedTab = nil
++                self.tableView.reloadData()
++            }
++            self.updateControls()
++        }
++        self.presentationDisposable.set((context.sharedContext.presentationData |> deliverOnMainQueue).start(next: { [weak self] value in
++            guard let self else { return }
++            self.presentation = value
++            self.navigationBar?.updatePresentationData(NavigationBarPresentationData(presentationData: value), transition: .immediate)
++            self.refresh()
++        }))
++        let premium = context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
++        |> map { peer -> Bool in peer?.isPremium ?? false }
++        self.newsDisposable.set((combineLatest(context.appConfiguration, premium)
++        |> map { configuration, isPremium in isNewsFeedEnabled(appConfiguration: configuration, isPremium: isPremium) }
++        |> distinctUntilChanged
++        |> deliverOnMainQueue).start(next: { [weak self] value in
++            guard let self, self.newsAvailable != value else { return }
++            self.newsAvailable = value
++            self.updateControls()
++        }))
++    }
++
++    required init(coder: NSCoder) {
++        fatalError("init(coder:) has not been implemented")
++    }
++
++    deinit {
++        self.presentationDisposable.dispose()
++        self.newsDisposable.dispose()
++        if let settingsObserver = self.settingsObserver {
++            NotificationCenter.default.removeObserver(settingsObserver)
++        }
++    }
++
++    override func loadDisplayNode() {
++        self.displayNode = ASDisplayNode()
++        self.displayNode.view.addSubview(self.scrollView)
++        for view in [self.previewLabel, self.previewGlass, self.orderLabel, self.tableView, self.resetButton] {
++            self.scrollView.addSubview(view)
++        }
++        self.displayNodeDidLoad()
++        self.refresh()
++    }
++
++    override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
++        super.containerLayoutUpdated(layout, transition: transition)
++        self.validLayout = layout
++        self.arrange()
++    }
++
++    private func refresh() {
++        let theme = self.presentation.theme
++        let strings = self.presentation.strings
++        self.statusBar.statusBarStyle = theme.rootController.statusBarStyle.style
++        self.title = strings.nagramiXLocalized("NagramiX.TabOrder.Title")
++        self.previewLabel.text = strings.nagramiXLocalized("NagramiX.Fonts.Preview")
++        self.orderLabel.text = strings.nagramiXLocalized("NagramiX.TabOrder.Edit")
++        let font = Font.medium(max(14.0, self.presentation.listsFontSize.itemListBaseFontSize - 2.0))
++        for label in [self.previewLabel, self.orderLabel] {
++            label.font = font
++            label.textColor = theme.list.itemSecondaryTextColor
++        }
++        self.tableView.separatorColor = theme.list.itemBlocksSeparatorColor
++        self.tableView.backgroundColor = theme.list.itemBlocksBackgroundColor
++        self.resetButton.setTitle(strings.nagramiXLocalized("NagramiX.TabOrder.Reset"), for: .normal)
++        self.resetButton.setTitleColor(theme.list.itemAccentColor, for: .normal)
++        self.resetButton.setTitleColor(theme.list.itemSecondaryTextColor, for: .disabled)
++        self.resetButton.titleLabel?.font = Font.medium(self.presentation.listsFontSize.itemListBaseFontSize)
++        if self.isNodeLoaded {
++            self.displayNode.backgroundColor = theme.list.blocksBackgroundColor
++        }
++        self.previewOrder.removeAll()
++        self.tableView.reloadData()
++        self.updateControls()
++    }
++
++    private func updateControls() {
++        let applyItem = UIBarButtonItem(title: self.presentation.strings.Theme_Context_Apply, style: .plain, target: self, action: #selector(self.applyTapped))
++        applyItem.isEnabled = self.draft.canApply
++        applyItem.staysInRow = true
++        self.navigationItem.rightBarButtonItem = applyItem
++
++        self.resetButton.isEnabled = self.draft.canReset
++        let theme = self.presentation.theme
++        self.resetButton.backgroundColor = self.draft.canReset
++            ? theme.list.itemAccentColor.withAlphaComponent(0.13)
++            : theme.list.itemBlocksBackgroundColor
++        self.updatePreview()
++        self.arrange()
++    }
++
++    private func updatePreview() {
++        let order = NagramiXTabOrder.visible(self.draft.order, settings: self.settings, newsAvailable: self.newsAvailable)
++        guard self.previewOrder != order else { return }
++        self.previewOrder = order
++        for view in self.previewStack.arrangedSubviews {
++            self.previewStack.removeArrangedSubview(view)
++            view.removeFromSuperview()
++        }
++        let theme = self.presentation.theme
++        let barTheme = theme.rootController.tabBar
++        for tab in order {
++            let selected = tab == .settings
++            let icon = UIImageView(image: tab.icon)
++            icon.contentMode = .scaleAspectFit
++            icon.tintColor = selected ? barTheme.selectedIconColor : barTheme.iconColor
++            icon.heightAnchor.constraint(equalToConstant: 23.0).isActive = true
++            icon.widthAnchor.constraint(equalToConstant: 28.0).isActive = true
++
++            let label = UILabel()
++            label.text = tab.title(self.presentation.strings)
++            label.textColor = selected ? barTheme.selectedIconColor : barTheme.iconColor
++            label.font = Font.medium(11.0)
++            label.adjustsFontSizeToFitWidth = true
++            label.minimumScaleFactor = 0.7
++            label.textAlignment = .center
++
++            let item = UIStackView(arrangedSubviews: [icon, label])
++            item.axis = .vertical
++            item.alignment = .center
++            item.spacing = 2.0
++            let wrapper = UIStackView(arrangedSubviews: [item])
++            wrapper.axis = .horizontal
++            wrapper.alignment = .center
++            wrapper.distribution = .fill
++            wrapper.isLayoutMarginsRelativeArrangement = true
++            wrapper.layoutMargins = UIEdgeInsets(top: 0.0, left: 3.0, bottom: 0.0, right: 3.0)
++            label.widthAnchor.constraint(lessThanOrEqualTo: wrapper.layoutMarginsGuide.widthAnchor).isActive = true
++            wrapper.layer.cornerRadius = 23.0
++            if selected {
++                wrapper.backgroundColor = barTheme.selectedIconColor.withAlphaComponent(0.14)
++            }
++            wrapper.isAccessibilityElement = true
++            wrapper.accessibilityLabel = label.text
++            if selected { wrapper.accessibilityTraits = .selected }
++            self.previewStack.addArrangedSubview(wrapper)
++        }
++    }
++
++    private func arrange() {
++        guard let layout = self.validLayout else { return }
++        let top = self.navigationLayout(layout: layout).navigationFrame.maxY
++        let bottom = max(layout.intrinsicInsets.bottom, layout.safeInsets.bottom)
++        let inset = max(18.0, max(layout.safeInsets.left, layout.safeInsets.right) + 12.0)
++        let width = max(1.0, layout.size.width - 2.0 * inset)
++        self.scrollView.frame = CGRect(x: 0.0, y: top, width: layout.size.width, height: max(0.0, layout.size.height - top - bottom))
++        let labelWidth = max(1.0, width - 18.0)
++        let labelLimit = CGSize(width: labelWidth, height: .greatestFiniteMagnitude)
++        var y: CGFloat = 14.0
++
++        let previewLabelHeight = ceil(self.previewLabel.sizeThatFits(labelLimit).height)
++        self.previewLabel.frame = CGRect(x: inset + 9.0, y: y, width: labelWidth, height: previewLabelHeight)
++        y += previewLabelHeight + 10.0
++        let previewWidth = self.settings.wideTabBar ? width : min(width, CGFloat(self.previewOrder.count) * 73.0 + 8.0)
++        let previewSize = CGSize(width: previewWidth, height: 57.0)
++        self.previewGlass.frame = CGRect(x: floor((layout.size.width - previewWidth) * 0.5), y: y, width: previewWidth, height: previewSize.height)
++        self.previewGlass.update(size: previewSize, cornerRadius: 28.5, isDark: self.presentation.theme.overallDarkAppearance, tintColor: .init(kind: .panel), transition: .immediate)
++        self.previewStack.frame = CGRect(origin: .zero, size: previewSize).insetBy(dx: 4.0, dy: 4.0)
++        y += previewSize.height + 24.0
++
++        let orderLabelHeight = ceil(self.orderLabel.sizeThatFits(labelLimit).height)
++        self.orderLabel.frame = CGRect(x: inset + 9.0, y: y, width: labelWidth, height: orderLabelHeight)
++        y += orderLabelHeight + 9.0
++        let font = Font.regular(self.presentation.listsFontSize.itemListBaseFontSize)
++        let titleWidth = max(1.0, width - 112.0)
++        let maxTextHeight = self.draft.order.map { tab in
++            (tab.title(self.presentation.strings) as NSString).boundingRect(
++                with: CGSize(width: titleWidth, height: .greatestFiniteMagnitude),
++                options: [.usesLineFragmentOrigin, .usesFontLeading],
++                attributes: [.font: font],
++                context: nil
++            ).height
++        }.max() ?? font.lineHeight
++        self.tableView.rowHeight = max(50.0, ceil(maxTextHeight) + 18.0)
++        let listHeight = self.tableView.rowHeight * CGFloat(self.draft.order.count)
++        self.tableView.frame = CGRect(x: inset, y: y, width: width, height: listHeight)
++        y += listHeight + 18.0
++
++        let resetLimit = CGSize(width: max(1.0, width - 24.0), height: .greatestFiniteMagnitude)
++        let resetHeight = max(45.0, ceil(self.resetButton.titleLabel?.sizeThatFits(resetLimit).height ?? 0.0) + 18.0)
++        self.resetButton.frame = CGRect(x: inset, y: y, width: width, height: resetHeight)
++        self.scrollView.contentSize = CGSize(width: layout.size.width, height: y + resetHeight + 20.0)
++    }
++
++    @objc private func resetTapped() {
++        guard self.draft.canReset else { return }
++        self.draft.reset()
++        self.reorderedTab = nil
++        self.tableView.reloadData()
++        self.updateControls()
++    }
++
++    @objc private func applyTapped() {
++        guard self.draft.canApply else { return }
++        NagramiXTabOrder.apply(self.draft.order)
++        self.draft.synchronize(NagramiXTabOrder.current())
++        self.updateControls()
++    }
++
++    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
++        return self.draft.order.count
++    }
++
++    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
++        let cell = tableView.dequeueReusableCell(withIdentifier: "tab", for: indexPath)
++        let tab = self.draft.order[indexPath.row]
++        let theme = self.presentation.theme
++        var content = cell.defaultContentConfiguration()
++        content.text = tab.title(self.presentation.strings)
++        content.textProperties.font = Font.regular(self.presentation.listsFontSize.itemListBaseFontSize)
++        content.textProperties.numberOfLines = 0
++        let highlighted = self.reorderedTab == tab
++        content.textProperties.color = theme.list.itemPrimaryTextColor
++        content.image = tab.icon
++        content.imageProperties.tintColor = highlighted ? theme.list.itemAccentColor : theme.list.itemPrimaryTextColor
++        content.imageProperties.maximumSize = CGSize(width: 26.0, height: 26.0)
++        cell.contentConfiguration = content
++        cell.backgroundColor = highlighted ? theme.list.itemAccentColor.withAlphaComponent(0.14) : .clear
++        cell.tintColor = theme.list.itemAccentColor
++        cell.selectionStyle = .none
++        cell.showsReorderControl = true
++        return cell
++    }
++
++    func tableView(_ tableView: UITableView, editingStyleForRowAt indexPath: IndexPath) -> UITableViewCell.EditingStyle {
++        return .none
++    }
++
++    func tableView(_ tableView: UITableView, shouldIndentWhileEditingRowAt indexPath: IndexPath) -> Bool {
++        return false
++    }
++
++    func tableView(_ tableView: UITableView, canMoveRowAt indexPath: IndexPath) -> Bool {
++        return true
++    }
++
++    func tableView(_ tableView: UITableView, moveRowAt sourceIndexPath: IndexPath, to destinationIndexPath: IndexPath) {
++        guard sourceIndexPath != destinationIndexPath else { return }
++        self.reorderedTab = self.draft.order[sourceIndexPath.row]
++        self.draft.move(from: sourceIndexPath.row, to: destinationIndexPath.row)
++        self.updateControls()
++        // The table already moved the row. Refresh its tint after that animation commits.
++        DispatchQueue.main.async { [weak self] in self?.tableView.reloadData() }
++    }
++}
+diff --git a/submodules/TelegramUI/Sources/TelegramRootController.swift b/submodules/TelegramUI/Sources/TelegramRootController.swift
+index 3538de73a97b3484ebe7e80df4e7c9fdae3f09c0..0584e682f725c4de2a984d024ab4a5b9d68321dd 100644
+--- a/submodules/TelegramUI/Sources/TelegramRootController.swift
++++ b/submodules/TelegramUI/Sources/TelegramRootController.swift
+@@ -237,20 +237,14 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
+         }
+-        let settings = NagramiXTabSettings.current
+-        var controllers: [ViewController] = []
+-        if !settings.hideContacts, let contactsController = self.contactsController {
+-            controllers.append(contactsController)
+-        }
+-        if !settings.hideCalls, let callListController = self.callListController {
+-            controllers.append(callListController)
+-        }
+-        if let chatListController = self.chatListController {
+-            controllers.append(chatListController)
+-        }
+-        if self.nagramiXShowNewsTab, !settings.hideNews, let newsController = self.newsController {
+-            controllers.append(newsController)
+-        }
+-        if let accountSettingsController = self.accountSettingsController {
+-            controllers.append(accountSettingsController)
+-        }
+-        return controllers
++        var available: [NagramiXRootTab: ViewController] = [:]
++        available[.contacts] = self.contactsController
++        available[.calls] = self.callListController
++        available[.chats] = self.chatListController
++        available[.news] = self.newsController
++        available[.settings] = self.accountSettingsController
++        let tabs = NagramiXTabOrder.visible(
++            NagramiXTabOrder.current(),
++            settings: NagramiXTabSettings.current,
++            newsAvailable: self.nagramiXShowNewsTab
++        )
++        return tabs.compactMap { available[$0] }
+     }

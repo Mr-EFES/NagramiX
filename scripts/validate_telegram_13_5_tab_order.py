@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Check all setting glyph routes and the live tab order's draft and storage."""
+import argparse
+import hashlib
+import itertools
+import json
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+from tab_order_settings import PORT, checked_plan, previous_bytes
+from validate_local_copy_delivery import execute
+from validate_quick_format import block
+from validate_localization_standard import strings
+
+CORE = 'submodules/NagramiXCore/Sources/NagramiXTabOrder.swift'
+SETTINGS = 'submodules/SettingsUI/Sources/NagramiXSettingsController.swift'
+SCREEN = 'submodules/SettingsUI/Sources/NagramiXTabOrderController.swift'
+ROOT_UI = 'submodules/TelegramUI/Sources/TelegramRootController.swift'
+
+
+def validate(source, swiftc):
+    plan = checked_plan()
+    localizations = json.loads((PORT / 'tab-order-localization.json').read_text())
+    languages = set(localizations['NagramiX.TabOrder.Title'])
+    assert len(languages) == 71 and all(set(values) == languages for values in localizations.values())
+    assert localizations['NagramiX.TabOrder.Reset']['ru'] == 'Сбросить порядок по умолчанию'
+    for code in languages:
+        catalog = strings(source / f'submodules/NagramiXCore/Resources/{code}.lproj/Localizable.strings')
+        assert all(catalog[key] == values[code] for key, values in localizations.items()), code
+
+    ui = (source / SETTINGS).read_text()
+    glyphs = block(ui, 'private var glyph: NagramiXSettingsGlyph?')
+    item = block(ui, 'func item(presentationData:')
+    prior = block(previous_bytes(source, SETTINGS).decode(), 'func item(presentationData:')
+    switch_regex = r'^        case (?:let )?\.(\w+)[^\n]*:\n\s*return (ItemListSwitchItem\([^\n]*\))'
+    switches = dict(re.findall(switch_regex, item, re.M))
+    assert len(switches) == 67 and 'privacyToggle' in switches
+    assert {key: value.replace(', icon: icon', '', 1) for key, value in switches.items()} == dict(re.findall(switch_regex, prior, re.M))
+    assert all(f'.{case}' in glyphs for case in switches)
+    privacy = block(glyphs, 'case let .privacyToggle(option, _)')
+    assert set(re.findall(r'case \.(\w+):', privacy)) == {'storyReads', 'online', 'typing', 'readOnAction', 'screenshotBypass'}
+    assert all('icon: icon' in value for value in switches.values())
+    assert '.tabsHeader, .tabOrder, .wideTabBar(' in ui
+    assert ui.index('case .tabOrder: return 1\n') < ui.index('case .wideTabBar: return 5\n')
+    assert 'NagramiXTabOrderController(context: context)' in ui
+
+    root = (source / ROOT_UI).read_text()
+    apply = block(root, 'private func applyNagramiXTabSettings()')
+    bar = block(root, 'private func nagramiXConfiguredControllers()')
+    for scenario in ('private func softRestartNagramiXTabInterface()', 'public func addRootControllers('):
+        assert 'self.nagramiXConfiguredControllers()' in block(root, scenario)
+    assert 'self.nagramiXConfiguredControllers()' in apply
+    assert 'firstIndex(where: { $0 === self.chatListController })' in apply
+    assert all(f'available[.{tab}]' in bar for tab in ('contacts', 'calls', 'chats', 'news', 'settings'))
+    assert 'newsAvailable: self.nagramiXShowNewsTab' in bar
+    assert 'tabs.compactMap { available[$0] }' in bar
+    assert 'append(' not in bar
+    controller = (source / SCREEN).read_text()
+    assert 'NagramiXTabOrder.visible(self.draft.order,' in controller
+    nav = block(controller, 'private func updateControls()')
+    assert 'Theme_Context_Apply, style: .plain' in nav
+    assert 'applyItem.staysInRow = true' in nav
+    assert 'navigationItem.rightBarButtonItem = applyItem' in nav
+    assert 'applyItem.isEnabled = self.draft.canApply' in nav
+    assert 'NagramiXTabOrder.apply(self.draft.order)' in block(controller, '@objc private func applyTapped()')
+    assert controller.count('NagramiXTabOrder.apply(') == 1
+    assert 'self.draft.reset()' in block(controller, '@objc private func resetTapped()')
+    assert 'self.draft.move(' in block(controller, 'func tableView(_ tableView: UITableView, moveRowAt')
+    assert controller.index('self.previewGlass.frame =') < controller.index('self.tableView.frame =') < controller.index('self.resetButton.frame =')
+    assert 'cell.showsReorderControl = true' in controller
+
+    paths = [path for path in plan['outputs'] if path.endswith('.swift')]
+    subprocess.run([str(swiftc), '-frontend', '-parse', *[str(source / path) for path in paths]], check=True)
+    for path, digest in plan['outputs'].items():
+        assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
+
+    permutations = list(itertools.permutations(('contacts', 'calls', 'chats', 'news', 'settings')))
+    swift_orders = ',\n'.join('[' + ', '.join('.' + key for key in group) + ']' for group in permutations)
+    probe = (Path(__file__).with_name('tests') / 'NagramiXTabOrder.swift').read_text().replace('// ACTUAL_STATE', (source / CORE).read_text()).replace('// ALL_PERMUTATIONS', swift_orders)
+    with tempfile.TemporaryDirectory(prefix='nagramix-tab-order-') as name:
+        work = Path(name)
+        runs = execute(swiftc, work, 'TabOrder', probe)
+        for result in runs:
+            print(result['mode'], result['output'], flush=True)
+    icon_count = len(switches) + len(re.findall(r'case \.', privacy)) - 1
+    print(f'{icon_count} semantic switch icons, 71 catalogs, {len(paths)} production Swift files parsed', flush=True)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--source', required=True, type=Path)
+    parser.add_argument('--swiftc', required=True)
+    args = parser.parse_args()
+    validate(args.source, args.swiftc)

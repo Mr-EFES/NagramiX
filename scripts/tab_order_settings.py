@@ -1,0 +1,61 @@
+"""Verify and, where needed, read sources before the tab order settings layer."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+PORT = ROOT / 'ios/upstream_13_5'
+PATCH = PORT / 'tab-order-settings.patch'
+
+
+def checked_plan():
+    plan = json.loads((PORT / 'tab-order-settings.json').read_bytes())
+    assert plan['upstream_pin'] == '4334a025cfdfcbf10ed5d98d5f07914797e7c19f'
+    assert plan['inputs'].keys() == plan['outputs'].keys()
+    assert hashlib.sha256(PATCH.read_bytes()).hexdigest() == plan['patch_sha256']
+    assert hashlib.sha256((PORT / 'tab-order-localization.json').read_bytes()).hexdigest() == plan['localization_sha256']
+    return plan
+
+
+def peel(source, env, paths):
+    plan = checked_plan()
+    selected = set(paths) & plan['outputs'].keys()
+    if not selected:
+        return {}
+
+    def git(*args):
+        return subprocess.check_output(['git', *map(str, args)], cwd=source, env=env)
+
+    changed = [
+        path for path in sorted(selected)
+        if git('ls-files', '--', path)
+        and hashlib.sha256(git('show', ':' + path)).hexdigest() == plan['outputs'][path]
+    ]
+    if changed:
+        git('apply', '--cached', '--reverse', '--whitespace=nowarn',
+            *['--include=' + path for path in changed], PATCH)
+    previous = {}
+    for path in changed:
+        if plan['inputs'][path] is None:
+            assert not git('ls-files', '--', path), path
+        else:
+            data = git('show', ':' + path)
+            assert hashlib.sha256(data).hexdigest() == plan['inputs'][path], path
+            previous[path] = data
+    return previous
+
+
+def previous_bytes(source, path):
+    data = (source / path).read_bytes()
+    plan = checked_plan()
+    if path not in plan['outputs'] or hashlib.sha256(data).hexdigest() == plan['inputs'][path]:
+        return data
+    assert hashlib.sha256(data).hexdigest() == plan['outputs'][path] and plan['inputs'][path] is not None, path
+    with tempfile.TemporaryDirectory(prefix='before-tab-order-settings-') as name:
+        env = dict(os.environ, GIT_INDEX_FILE=str(Path(name) / 'index'))
+        blob = subprocess.check_output(['git', 'hash-object', '-w', '--stdin'], input=data, cwd=source, env=env).decode().strip()
+        subprocess.run(['git', 'update-index', '--add', '--cacheinfo', '100644', blob, path], cwd=source, env=env, check=True)
+        return peel(source, env, [path])[path]

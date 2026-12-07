@@ -328,6 +328,29 @@ def apply(source):
             or replacement_plan['inputs'].keys() != replacement_plan['outputs'].keys()):
         raise ValueError('Invalid unified attachment replacement checkpoint')
 
+    tab_order_plan = json.loads((PORT / "tab-order-settings.json").read_text())
+    tab_order_patch = PORT / "tab-order-settings.patch"
+    tab_order_localization = PORT / "tab-order-localization.json"
+    tab_order_labels = json.loads(tab_order_localization.read_text())
+    tab_order_paths = {
+        'submodules/NagramiXCore/Sources/NagramiXTabOrder.swift',
+        'submodules/SettingsUI/BUILD',
+        'submodules/SettingsUI/Sources/NagramiXPercentageItem.swift',
+        'submodules/SettingsUI/Sources/NagramiXSettingsController.swift',
+        'submodules/SettingsUI/Sources/NagramiXSettingsGlyph.swift',
+        'submodules/SettingsUI/Sources/NagramiXSnowDensityItem.swift',
+        'submodules/SettingsUI/Sources/NagramiXTabOrderController.swift',
+        'submodules/TelegramUI/Sources/TelegramRootController.swift',
+    } | {f"submodules/NagramiXCore/Resources/{code}.lproj/Localizable.strings" for code in language_codes}
+    if (hashlib.sha256(tab_order_patch.read_bytes()).hexdigest() != tab_order_plan["patch_sha256"]
+            or hashlib.sha256(tab_order_localization.read_bytes()).hexdigest() != tab_order_plan["localization_sha256"]
+            or tab_order_plan["upstream_pin"] != plan["target_pin"]
+            or set(tab_order_plan["inputs"]) != tab_order_paths
+            or tab_order_plan["inputs"].keys() != tab_order_plan["outputs"].keys()
+            or set(tab_order_labels) != {"NagramiX.TabOrder.Title", "NagramiX.TabOrder.Edit", "NagramiX.TabOrder.Reset"}
+            or any(set(values) != language_codes or not all(v.strip() for v in values.values()) for values in tab_order_labels.values())):
+        raise ValueError("Invalid tab order settings checkpoint")
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -528,6 +551,16 @@ def apply(source):
         for name, expected in replacement_plan['outputs'].items():
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
                 raise ValueError(f'Attachment replacement output changed: {name}')
+        for name, expected in tab_order_plan["inputs"].items():
+            if expected is None:
+                if git("ls-files", "--", name, env=env):
+                    raise ValueError(f"Tab order settings path already exists: {name}")
+            elif hashlib.sha256(git("show", ":" + name, env=env)).hexdigest() != expected:
+                raise ValueError(f"Tab order settings input changed: {name}")
+        git("apply", "--cached", "--whitespace=nowarn", str(tab_order_patch), env=env)
+        for name, expected in tab_order_plan["outputs"].items():
+            if hashlib.sha256(git("show", ":" + name, env=env)).hexdigest() != expected:
+                raise ValueError(f"Tab order settings output changed: {name}")
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to

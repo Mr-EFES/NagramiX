@@ -438,7 +438,7 @@ class CatalogTests(unittest.TestCase):
             for code, value in translations.items():
                 expected[code]['NagramiX.Debug.' + label] = value
         for filename in ('news-tab-localization.json', 'message-preview-localization.json',
-                         'voice-file-export-localization.json'):
+                         'voice-file-export-localization.json', 'tab-order-localization.json'):
             for key, translations in json.loads((port / filename).read_text()).items():
                 for code, value in translations.items():
                     expected[code][key] = value
@@ -446,12 +446,13 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(expected['ru']['NagramiX.Tabs.HideNewsAction'], 'Скрыть вкладку Новости')
         self.assertEqual(expected['ru']['NagramiX.Settings.Messages.Preview'], 'Предпросмотр сообщений')
         self.assertEqual(expected['ru']['NagramiX.Archive.SaveFile'], 'Сохранить файл')
+        self.assertEqual(expected['ru']['NagramiX.TabOrder.Reset'], 'Сбросить порядок по умолчанию')
         self.assertIn('NagramiX.Settings.Messages.Temporary', expected['ru'])
         self.assertIn('NagramiX.Settings.Messages.TemporaryInfo', expected['ru'])
-        self.assertTrue(all(len(values) == 784 for values in expected.values()))
+        self.assertTrue(all(len(values) == 787 for values in expected.values()))
         with self.archive(expected) as archive:
             self.assertEqual(validate_settings_localizations(archive, PREFIX, version, upstream_pin=PIN_135), 71)
-        for missing_key in ('NagramiX.Tabs.HideNewsAction', 'NagramiX.Archive.SaveFile'):
+        for missing_key in ('NagramiX.Tabs.HideNewsAction', 'NagramiX.Archive.SaveFile', 'NagramiX.TabOrder.Reset'):
             with self.subTest(missing_key=missing_key):
                 def omit_key(code, values):
                     if code == 'ru':

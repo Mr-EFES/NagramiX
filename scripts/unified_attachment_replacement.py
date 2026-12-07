@@ -6,6 +6,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from tab_order_settings import peel as peel_tab_order, previous_bytes as before_tab_order
+
 ROOT = Path(__file__).resolve().parents[1]
 STAGE = 'unified-attachment-replacement'
 PORT = ROOT / 'ios/upstream_13_5'
@@ -22,7 +24,9 @@ def checked_plan():
 
 def peel(source, env, paths=None):
     plan = checked_plan()
-    selected = plan['outputs'].keys() if paths is None else set(paths) & plan['outputs'].keys()
+    paths = plan['outputs'].keys() if paths is None else paths
+    peel_tab_order(source, env, paths)
+    selected = set(paths) & plan['outputs'].keys()
 
     def git(*args):
         return subprocess.check_output(['git', *map(str, args)], cwd=source, env=env)
@@ -43,7 +47,7 @@ def peel(source, env, paths=None):
 
 
 def previous_bytes(source, path):
-    data = (source / path).read_bytes()
+    data = before_tab_order(source, path)
     plan = checked_plan()
     if path not in plan['outputs'] or hashlib.sha256(data).hexdigest() == plan['inputs'][path]:
         return data
