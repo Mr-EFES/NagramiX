@@ -64,7 +64,11 @@ struct Content { var allMedia:[Int]=[] }
 struct InputState { var inputText=NSAttributedString(string:"");var content=Content() }
 struct EditMessage { var inputState=InputState();var disableUrlPreviews=Set<String>() }
 struct InterfaceState { var composeInputState=InputState();var editMessage:EditMessage?;var composeDisableUrlPreviews=Set<String>() }
-enum ChatEditInterfaceMessageStateContent:Equatable { case plaintext, media(mediaOptions:Int) }
+struct MessageMediaEditingOptions: OptionSet {
+    let rawValue: Int32
+    static let file = Self(rawValue: 1 << 1)
+}
+enum ChatEditInterfaceMessageStateContent:Equatable { case plaintext, media(mediaOptions:MessageMediaEditingOptions) }
 struct ChatEditInterfaceMessageState { let content:ChatEditInterfaceMessageStateContent;let mediaReference:Int? }
 struct ChatPresentationInterfaceState {
     struct UrlPreview { let url:String;let webPage:TelegramMediaWebpage;var positionBelowText:Bool;var largeMedia:Bool? }
@@ -78,4 +82,6 @@ final class PreviewController {
     var urlPreviewQueryState:(UrlPreviewState?,Disposable)?
     var editingUrlPreviewQueryState:(UrlPreviewState?,Disposable)?
 }
-func messageMediaEditingOptions(message:EngineRawMessage)->Int{1}
+func messageMediaEditingOptions(message: EngineRawMessage) -> MessageMediaEditingOptions {
+    return message.media.contains { $0 is FileMedia } ? .file : []
+}

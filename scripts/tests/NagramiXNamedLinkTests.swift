@@ -54,9 +54,14 @@
     let saved=SaveAdapter(state).preview(state.interfaceState.editMessage!)
     check(saved.0==sourceNamed && (saved.1==nil)==sourceNamed,"edit save explicitly disables card while retaining ordinary behavior")
     if sourceNamed {
-     let message=EngineRawMessage(media:[TelegramMediaWebpage(),FileMedia()],attributes:[TextEntitiesMessageAttribute(entities:[entity])])
-     let reopened=updatedChatEditInterfaceMessageState(context:AccountContext(),state:state,message:message)
-     check(reopened.0.editingUrlPreview==nil,"reopening old copied/forwarded post cannot seed its old card")
+     for hasFile in [false, true] {
+      let media: [Media] = hasFile ? [TelegramMediaWebpage(), FileMedia()] : [TelegramMediaWebpage()]
+      let message=EngineRawMessage(media:media,attributes:[TextEntitiesMessageAttribute(entities:[entity])])
+      let reopened=updatedChatEditInterfaceMessageState(context:AccountContext(),state:state,message:message)
+      check(reopened.0.editingUrlPreview==nil,"reopening old copied/forwarded post cannot seed its old card")
+      let expected: ChatEditInterfaceMessageStateContent = hasFile ? .media(mediaOptions: .file) : .plaintext
+      check(reopened.0.editMessageState?.content == expected,"preview suppression keeps the attachment editing mode")
+     }
     }
    }
   }
