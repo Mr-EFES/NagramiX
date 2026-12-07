@@ -1,0 +1,13 @@
+diff --git a/submodules/ChatListUI/Sources/Node/ChatListItem.swift b/submodules/ChatListUI/Sources/Node/ChatListItem.swift
+index 86ebdc9e3eedcb86a4d3856ca717ab8eba569c4f..81e1a7b49b9e6c7625fb11b8e9b4967a55f70ac8 100644
+--- a/submodules/ChatListUI/Sources/Node/ChatListItem.swift
++++ b/submodules/ChatListUI/Sources/Node/ChatListItem.swift
+@@ -542,7 +542,7 @@ public class ChatListItem: ListViewItem {
+     }
+     public let index: EngineChatList.Item.Index
+     public let content: ChatListItemContent
+-    let editing: Bool
++    public let editing: Bool
+     let hasActiveRevealControls: Bool
+     let selected: Bool
+     let enabledContextActions: EnabledContextActions?

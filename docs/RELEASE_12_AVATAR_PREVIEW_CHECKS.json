@@ -175,5 +175,58 @@
       ],
       "source_unchanged": true
     }
+  },
+  "ios_sdk_build_273_follow_up": {
+    "checked_at_utc": "2026-12-07T04:21:16.954763+00:00",
+    "version": "1.2",
+    "native_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+    "previous_native_tree": "5c2b2c8a03ec84463f0afac1c9620e65f899a868",
+    "native_tree": "a5d0381bcbe6fc5995b17dbdbd3dbe2b7135ef7e",
+    "failed_source": "16bc58e7c34689d954ea3eca632e19b874f0cc93",
+    "failed_build": 273,
+    "failed_run": 47716523672,
+    "failed_job": 146315326854,
+    "job_log_sha256": "adff249093be9d9a0f2ba5847f1b0ce386621e8f0ad0472bc63cb4425f1b0337",
+    "job_log_bytes": 4105140,
+    "apple_source_checks_before_compilation": 12,
+    "compiler_error": "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenRowActions.swift:287:25: error: 'editing' is inaccessible due to 'internal' protection level",
+    "native_changed_paths": [
+      "submodules/ChatListUI/Sources/Node/ChatListItem.swift"
+    ],
+    "overlay": "sdk-avatar-row-editing",
+    "patch_sha256": "d20df61a39103e11240d03e9f41365c04410c466f5238bedb1b1ee9d05af8c09",
+    "overlay_replay": "passed",
+    "corrupt_overlay_inputs_outputs_and_patch": "rejected before native writes",
+    "avatar_fixtures": [
+      {
+        "name": "AvatarPreviewV2",
+        "mode": "debug",
+        "exit_code": 0,
+        "output": "avatar V2 production checks: 34"
+      },
+      {
+        "name": "AvatarPreviewV2",
+        "mode": "optimized",
+        "exit_code": 0,
+        "output": "avatar V2 production checks: 34"
+      }
+    ],
+    "avatar_semantic_negatives": 10,
+    "cross_module_check": "passed; original internal declaration reproduced the #273 error",
+    "host_messages_with_relative_source": "passed",
+    "changed_paths": [
+      "ios/apply_telegram_13_5.py",
+      "ios/upstream_13_5/sdk-avatar-row-editing.json",
+      "ios/upstream_13_5/sdk-avatar-row-editing.patch",
+      "scripts/avatar_preview_v2.py",
+      "scripts/validate_telegram_13_5_avatar_preview.py"
+    ],
+    "apple_workflow_mode": {
+      "input": "sdk_checks_only",
+      "job": "apple_sdk_checks",
+      "shared_checks": 12
+    },
+    "full_ios_sdk_compile": "pending",
+    "device": "pending"
   }
 }

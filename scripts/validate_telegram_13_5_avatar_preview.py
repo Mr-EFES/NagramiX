@@ -22,8 +22,13 @@ def bodies(source):
     node, item, host, row = [(source / p).read_text() for p in (NODE, ITEM, HOST, ROW)]
     public = '    public var nagramiXOpenChatWithoutReadReceipts: ((ChatListItem) -> Void)?'
     assert public in node and node.replace(public, public.replace('public ', ''), 1).encode() == before[NODE]
+    editing = '    public let editing: Bool'
+    previous_editing = '    let editing: Bool'
+    assert editing in item.splitlines() and previous_editing in before[ITEM].decode().splitlines()
     bridge = block(host, '        nodeInteraction.nagramiXOpenChatWithoutReadReceipts =')
     route = block(row, '        host.nagramiXOpenChatWithoutReadReceipts =')
+    editing_guard = '!item.editing'
+    assert f'{editing_guard}, let peer = peerData.peer.peer' in route
     legacy = block((source / 'submodules/ChatListUI/Sources/ChatListController.swift').read_text(), '        self.chatListDisplayNode.mainContainerNode.nagramiXOpenChatWithoutReadReceipts =')
     normalized = route.replace('host.nagramiXOpenChatWithoutReadReceipts = { [weak self, weak host]', 'self.chatListDisplayNode.mainContainerNode.nagramiXOpenChatWithoutReadReceipts = { [weak self]')
     normalized = normalized.replace('guard let self, let host,', 'guard let self,').replace('next: { [weak self, weak host]', 'next: { [weak self]')
@@ -52,7 +57,7 @@ def bodies(source):
     load = (source / UI / 'Chat/ChatControllerLoadDisplayNode.swift').read_text()
     assert 'nagramiXCommitReadOnlyPreview(reply:' in load and 'nagramiXPendingPreviewReply' in load
     assert 'active.nagramiXKeepFullChatForPreviewReply = true' in commit
-    return plan, public, {
+    return plan, (public, editing, previous_editing, editing_guard), {
         'BRIDGE': bridge,
         'ROUTE': route,
         'ELIGIBILITY': block(item, 'var nagramiXCanOpenAvatarWithoutReadReceipts:'),
@@ -64,24 +69,39 @@ def bodies(source):
     }
 
 
-def public_boundary(public, swiftc, work):
-    """Use the real declaration across separate modules, not just same-file access."""
+def public_boundary(declarations, swiftc, work):
+    """Check the exact callback and row access across the ChatListUI module boundary."""
+    public, editing, previous_editing, editing_guard = declarations
     producer = work / 'ChatListUI.swift'
-    producer.write_text('public final class ChatListItem {}\npublic final class ChatListNodeInteraction {\n' + public + '\n public init() {}\n}\n')
-    consumer = work / 'Consumer.swift'
-    consumer.write_text('import ChatListUI\nfunc connect(_ interaction: ChatListNodeInteraction) { interaction.nagramiXOpenChatWithoutReadReceipts = { _ in } }\n')
+    module = f'''public final class ChatListItem {{
+{editing}
+    public init(editing: Bool) {{ self.editing = editing }}
+}}
+public final class ChatListNodeInteraction {{
+{public}
+    public init() {{}}
+}}
+'''
+    producer.write_text(module)
+    consumer = work / 'ChatListV2Screen.swift'
+    consumer.write_text(f'''import ChatListUI
+func connect(_ interaction: ChatListNodeInteraction) {{ interaction.{CALLBACK} = {{ _ in }} }}
+func canPreview(_ item: ChatListItem) -> Bool {{ {editing_guard} }}
+''')
     flags = [str(swiftc), '-swift-version', '5', '-warnings-as-errors', '-module-cache-path', str(work / 'cache')]
-    command = [*flags, '-emit-module', '-module-name', 'ChatListUI', str(producer), '-emit-module-path', str(work / 'ChatListUI.swiftmodule')]
-    subprocess.run(command, check=True)
-    subprocess.run([*flags, '-typecheck', '-I', str(work), str(consumer)], check=True)
-    producer.write_text(producer.read_text().replace('public var ' + CALLBACK, 'var ' + CALLBACK))
-    subprocess.run(command, check=True)
-    result = subprocess.run([*flags, '-typecheck', '-I', str(work), str(consumer)], capture_output=True, text=True)
-    assert result.returncode != 0 and 'internal' in result.stderr and CALLBACK in result.stderr
+    emit = [*flags, '-emit-module', '-module-name', 'ChatListUI', str(producer), '-emit-module-path', str(work / 'ChatListUI.swiftmodule')]
+    check = [*flags, '-typecheck', '-module-name', 'ChatListV2Screen', '-I', str(work), str(consumer)]
+    subprocess.run(emit, check=True)
+    subprocess.run(check, check=True)
+    for exposed, internal, member in ((public, public.replace('public ', '', 1), CALLBACK), (editing, previous_editing, 'editing')):
+        producer.write_text(module.replace(exposed, internal, 1))
+        subprocess.run(emit, check=True)
+        result = subprocess.run(check, capture_output=True, text=True)
+        assert result.returncode != 0 and f"'{member}' is inaccessible due to 'internal' protection level" in result.stderr, result.stderr
 
 
 def validate(source, swiftc):
-    plan, public, parts = bodies(source)
+    plan, declarations, parts = bodies(source)
     template = (ROOT / 'scripts/tests/NagramiXAvatarPreviewV2.swift').read_text()
     for marker, body in parts.items():
         assert template.count('// ' + marker) == 1, marker
@@ -89,7 +109,7 @@ def validate(source, swiftc):
     with tempfile.TemporaryDirectory(prefix='avatar-preview-v2-') as name:
         work = Path(name)
         runs = execute(swiftc, work, 'AvatarPreviewV2', template)
-        public_boundary(public, swiftc, work)
+        public_boundary(declarations, swiftc, work)
         mutations = {
             'MissingBridge': template.replace(parts['BRIDGE'], 'nodeInteraction.nagramiXOpenChatWithoutReadReceipts = nil'),
             'SnapshotBeforeBinding': template.replace(parts['BRIDGE'], 'nodeInteraction.nagramiXOpenChatWithoutReadReceipts = self.nagramiXOpenChatWithoutReadReceipts'),
@@ -112,6 +132,7 @@ def validate(source, swiftc):
             subprocess.run([str(swiftc), '-frontend', '-parse', str(source / path)], check=True)
     report = {'stage': 'avatar-message-preview-v2', 'native_tree': plan['native_tree'], 'runs': runs, 'semantic_negatives': negatives,
               'public_callback_cross_module': 'passed; internal-only declaration rejected',
+              'row_editing_cross_module': 'passed; original internal declaration reproduced the #273 error',
               'previous_244_route_body': 'unchanged except V2 host lifetime/filter and existing clearRowHighlight API',
               'input_panel_guards': 5, 'swift_parse_files': 4, 'settings_default': 'fresh ON; existing persisted OFF retained',
               'sdk': 'compile_pending', 'device': 'device_pending',

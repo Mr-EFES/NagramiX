@@ -162,6 +162,15 @@ def apply(source):
             or avatar_plan['inputs'].keys() != avatar_plan['outputs'].keys()):
         raise ValueError('Invalid V2 avatar preview checkpoint')
 
+    avatar_item = 'submodules/ChatListUI/Sources/Node/ChatListItem.swift'
+    avatar_editing_plan = json.loads((PORT / 'sdk-avatar-row-editing.json').read_text())
+    avatar_editing_patch = PORT / 'sdk-avatar-row-editing.patch'
+    if (hashlib.sha256(avatar_editing_patch.read_bytes()).hexdigest() != avatar_editing_plan['patch_sha256']
+            or avatar_editing_plan['upstream_pin'] != plan['target_pin']
+            or avatar_editing_plan['inputs'] != {avatar_item: avatar_plan['outputs'][avatar_item]}
+            or set(avatar_editing_plan['outputs']) != {avatar_item}):
+        raise ValueError('Invalid V2 avatar row editing checkpoint')
+
     deleted_plan = json.loads((PORT / 'deleted-media-interactions.json').read_text())
     deleted_patch = PORT / 'deleted-media-interactions.patch'
     deleted_paths = {
@@ -404,6 +413,9 @@ def apply(source):
         for name, expected in avatar_plan['outputs'].items():
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
                 raise ValueError(f'V2 avatar preview output changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(avatar_editing_patch), env=env)
+        if hashlib.sha256(git('show', ':' + avatar_item, env=env)).hexdigest() != avatar_editing_plan['outputs'][avatar_item]:
+            raise ValueError(f'V2 avatar row editing output changed: {avatar_item}')
         for name, expected in deleted_plan['inputs'].items():
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
                 raise ValueError(f'Deleted media interaction input changed: {name}')

@@ -1,0 +1,11 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "failed_build": 273,
+  "inputs": {
+    "submodules/ChatListUI/Sources/Node/ChatListItem.swift": "7893c2d0b76ee82cbcd73502f0556b84abed5e464a442ff695f364f265504ac6"
+  },
+  "outputs": {
+    "submodules/ChatListUI/Sources/Node/ChatListItem.swift": "3897ce0694932c76c5386e27d468f5c7c649af371aba1bef9c70eebb37590108"
+  },
+  "patch_sha256": "d20df61a39103e11240d03e9f41365c04410c466f5238bedb1b1ee9d05af8c09"
+}

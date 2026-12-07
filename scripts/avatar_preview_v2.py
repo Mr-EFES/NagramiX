@@ -8,6 +8,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 STAGE = 'avatar-message-preview-v2'
+EDITING_STAGE = 'sdk-avatar-row-editing'
 NODE = 'submodules/ChatListUI/Sources/Node/ChatListNode.swift'
 ITEM = 'submodules/ChatListUI/Sources/Node/ChatListItem.swift'
 HOST = 'submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2PageInteractionHost.swift'
@@ -24,17 +25,30 @@ def checked_plan():
     return plan
 
 
+def checked_editing_plan(avatar_plan):
+    port = ROOT / 'ios/upstream_13_5'
+    plan = json.loads((port / (EDITING_STAGE + '.json')).read_text())
+    assert plan['upstream_pin'] == avatar_plan['upstream_pin']
+    assert plan['inputs'] == {ITEM: avatar_plan['outputs'][ITEM]} and set(plan['outputs']) == {ITEM}
+    assert hashlib.sha256((port / (EDITING_STAGE + '.patch')).read_bytes()).hexdigest() == plan['patch_sha256']
+    return plan
+
+
 def source_contract(source):
     plan = checked_plan()
-    for path, digest in plan['outputs'].items():
+    editing_plan = checked_editing_plan(plan)
+    for path, digest in (plan['outputs'] | editing_plan['outputs']).items():
         assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
     return plan
 
 
 def reverse_avatar(source, env):
     plan = checked_plan()
+    editing_plan = checked_editing_plan(plan)
     def git(*args):
         return subprocess.check_output(['git', *map(str, args)], cwd=source, env=env)
+    assert hashlib.sha256(git('show', ':' + ITEM)).hexdigest() == editing_plan['outputs'][ITEM], ITEM
+    git('apply', '--cached', '--reverse', '--whitespace=nowarn', ROOT / 'ios/upstream_13_5' / (EDITING_STAGE + '.patch'))
     for path, digest in plan['outputs'].items():
         assert hashlib.sha256(git('show', ':' + path)).hexdigest() == digest, path
     git('apply', '--cached', '--reverse', '--whitespace=nowarn', ROOT / 'ios/upstream_13_5' / (STAGE + '.patch'))
