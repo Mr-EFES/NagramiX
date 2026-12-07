@@ -9,6 +9,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 PORT = ROOT / 'ios/upstream_13_5'
 PATCH = PORT / 'tab-order-settings.patch'
+NEWS_PATCH = PORT / 'tab-order-news-configuration.patch'
+SCREEN = 'submodules/SettingsUI/Sources/NagramiXTabOrderController.swift'
 
 
 def checked_plan():
@@ -20,6 +22,16 @@ def checked_plan():
     return plan
 
 
+def checked_news_plan(tab_order):
+    plan = json.loads(NEWS_PATCH.with_suffix('.json').read_bytes())
+    assert plan['upstream_pin'] == tab_order['upstream_pin']
+    assert plan['base_tree'] == tab_order['native_tree']
+    assert plan['inputs'] == {SCREEN: tab_order['outputs'][SCREEN]}
+    assert set(plan['outputs']) == {SCREEN}
+    assert hashlib.sha256(NEWS_PATCH.read_bytes()).hexdigest() == plan['patch_sha256']
+    return plan
+
+
 def peel(source, env, paths):
     plan = checked_plan()
     selected = set(paths) & plan['outputs'].keys()
@@ -28,6 +40,12 @@ def peel(source, env, paths):
 
     def git(*args):
         return subprocess.check_output(['git', *map(str, args)], cwd=source, env=env)
+
+    if SCREEN in selected and git('ls-files', '--', SCREEN):
+        news_plan = checked_news_plan(plan)
+        if hashlib.sha256(git('show', ':' + SCREEN)).hexdigest() == news_plan['outputs'][SCREEN]:
+            git('apply', '--cached', '--reverse', '--whitespace=nowarn', NEWS_PATCH)
+            assert hashlib.sha256(git('show', ':' + SCREEN)).hexdigest() == news_plan['inputs'][SCREEN]
 
     changed = [
         path for path in sorted(selected)

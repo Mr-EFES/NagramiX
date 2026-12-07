@@ -351,6 +351,16 @@ def apply(source):
             or any(set(values) != language_codes or not all(v.strip() for v in values.values()) for values in tab_order_labels.values())):
         raise ValueError("Invalid tab order settings checkpoint")
 
+    tab_news_plan = json.loads((PORT / "tab-order-news-configuration.json").read_text())
+    tab_news_patch = PORT / "tab-order-news-configuration.patch"
+    tab_news_screen = "submodules/SettingsUI/Sources/NagramiXTabOrderController.swift"
+    if (hashlib.sha256(tab_news_patch.read_bytes()).hexdigest() != tab_news_plan["patch_sha256"]
+            or tab_news_plan["upstream_pin"] != plan["target_pin"]
+            or tab_news_plan["base_tree"] != tab_order_plan["native_tree"]
+            or tab_news_plan["inputs"] != {tab_news_screen: tab_order_plan["outputs"][tab_news_screen]}
+            or set(tab_news_plan["outputs"]) != {tab_news_screen}):
+        raise ValueError("Invalid tab order news configuration checkpoint")
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -561,6 +571,9 @@ def apply(source):
         for name, expected in tab_order_plan["outputs"].items():
             if hashlib.sha256(git("show", ":" + name, env=env)).hexdigest() != expected:
                 raise ValueError(f"Tab order settings output changed: {name}")
+        git("apply", "--cached", "--whitespace=nowarn", str(tab_news_patch), env=env)
+        if hashlib.sha256(git("show", ":" + tab_news_screen, env=env)).hexdigest() != tab_news_plan["outputs"][tab_news_screen]:
+            raise ValueError(f"Tab order news configuration output changed: {tab_news_screen}")
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to

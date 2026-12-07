@@ -9,15 +9,58 @@ import re
 import subprocess
 import tempfile
 
-from tab_order_settings import PORT, checked_plan, previous_bytes
+from doh_empty_action_runtime import library
+from tab_order_settings import PORT, SCREEN, checked_news_plan, checked_plan, previous_bytes
 from validate_local_copy_delivery import execute
 from validate_quick_format import block
 from validate_localization_standard import strings
 
 CORE = 'submodules/NagramiXCore/Sources/NagramiXTabOrder.swift'
 SETTINGS = 'submodules/SettingsUI/Sources/NagramiXSettingsController.swift'
-SCREEN = 'submodules/SettingsUI/Sources/NagramiXTabOrderController.swift'
 ROOT_UI = 'submodules/TelegramUI/Sources/TelegramRootController.swift'
+
+
+def check_news_observation(source, swiftc, work, controller):
+    account = (source / 'submodules/AccountContext/Sources/AccountContext.swift').read_text()
+    protocol = block(account, 'public protocol AccountContext: AnyObject {')
+    account_members = '\n'.join(line.strip() for line in protocol.splitlines()
+                                if re.match(r'\s*var (engine|account):', line))
+    assert account_members.splitlines() == ['var account: Account { get }', 'var engine: TelegramEngine { get }']
+    engine_data = source / 'submodules/TelegramCore/Sources/TelegramEngine/Data'
+    configuration = block((engine_data / 'ConfigurationData.swift').read_text(),
+                          'public struct App: TelegramEngineDataItem, PostboxViewDataItem {')
+    peers = block((engine_data / 'PeersData.swift').read_text(),
+                  'public struct Peer: TelegramEngineDataItem, TelegramEngineMapKeyDataItem, PostboxViewDataItem {')
+    subscribe = block((engine_data / 'TelegramEngineData.swift').read_text(),
+                      'public func subscribe<\n            T0: TelegramEngineDataItem,\n            T1: TelegramEngineDataItem\n')
+    result_line = r'public typealias Result = [^\n]+'
+    peer_init = re.search(r'public init\(id: EnginePeer\.Id\)', peers).group(0)
+    assert 'public init()' in configuration
+    news = source / 'submodules/TelegramUI/Components/News/NewsFeedSupport/Sources/NewsFeedConfiguration.swift'
+    eligibility = '\n'.join(line for line in news.read_text().splitlines() if not line.startswith('import '))
+    start = controller.index('        let newsInputs = context.engine.data.subscribe(')
+    end = controller.index('\n    }\n\n    required init(coder:', start)
+    replacements = {
+        'APP_RESULT': re.search(result_line, configuration).group(0),
+        'PEER_RESULT': re.search(result_line, peers).group(0),
+        'PEER_INIT': peer_init + ' {}',
+        'SUBSCRIBE_HEADER': subscribe.split('{', 1)[0].strip(),
+        'ACCOUNT_CONTEXT': account_members,
+        'OBSERVER': controller[start:end],
+    }
+    fixture = (Path(__file__).with_name('tests') / 'NagramiXTabOrderNews.swift').read_text()
+    for key, value in replacements.items():
+        fixture = fixture.replace('// ' + key, value)
+    code = '\n'.join((library(source), eligibility, fixture))
+    for result in execute(swiftc, work, 'TabOrderNews', code):
+        print(result['mode'], result['output'], flush=True)
+    old = work / 'TabOrderNews277.swift'
+    old.write_text(code + '\nfunc originalAccess(_ context: AccountContext) { _ = context.appConfiguration }\n')
+    rejected = subprocess.run([str(swiftc), '-swift-version', '5', '-parse-as-library', '-warnings-as-errors',
+                               '-module-cache-path', str(work / 'cache'), '-typecheck', str(old)],
+                              text=True, capture_output=True)
+    assert rejected.returncode != 0 and "has no member 'appConfiguration'" in rejected.stderr, rejected.stderr
+    print('Original №277 AccountContext member access rejected by Swift', flush=True)
 
 
 def validate(source, swiftc):
@@ -73,7 +116,7 @@ def validate(source, swiftc):
 
     paths = [path for path in plan['outputs'] if path.endswith('.swift')]
     subprocess.run([str(swiftc), '-frontend', '-parse', *[str(source / path) for path in paths]], check=True)
-    for path, digest in plan['outputs'].items():
+    for path, digest in (plan['outputs'] | checked_news_plan(plan)['outputs']).items():
         assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
 
     permutations = list(itertools.permutations(('contacts', 'calls', 'chats', 'news', 'settings')))
@@ -84,6 +127,7 @@ def validate(source, swiftc):
         runs = execute(swiftc, work, 'TabOrder', probe)
         for result in runs:
             print(result['mode'], result['output'], flush=True)
+        check_news_observation(source, swiftc, work, controller)
     icon_count = len(switches) + len(re.findall(r'case \.', privacy)) - 1
     print(f'{icon_count} semantic switch icons, 71 catalogs, {len(paths)} production Swift files parsed', flush=True)
 

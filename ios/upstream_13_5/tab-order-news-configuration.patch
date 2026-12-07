@@ -1,0 +1,21 @@
+diff --git a/submodules/SettingsUI/Sources/NagramiXTabOrderController.swift b/submodules/SettingsUI/Sources/NagramiXTabOrderController.swift
+index 0d1362a0ecf77061ba2af95848f7f683a62e1e9b..d3a3c09365c76d386f04ee3d938b7cb78f20ab48 100644
+--- a/submodules/SettingsUI/Sources/NagramiXTabOrderController.swift
++++ b/submodules/SettingsUI/Sources/NagramiXTabOrderController.swift
+@@ -107,8 +107,12 @@ final class NagramiXTabOrderController: ViewController, UITableViewDataSource, U
+             self.refresh()
+         }))
+-        let premium = context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
+-        |> map { peer -> Bool in peer?.isPremium ?? false }
+-        self.newsDisposable.set((combineLatest(context.appConfiguration, premium)
+-        |> map { configuration, isPremium in isNewsFeedEnabled(appConfiguration: configuration, isPremium: isPremium) }
++        let newsInputs = context.engine.data.subscribe(
++            TelegramEngine.EngineData.Item.Configuration.App(),
++            TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId)
++        )
++        self.newsDisposable.set((newsInputs
++        |> map { configuration, peer in
++            isNewsFeedEnabled(appConfiguration: configuration, isPremium: peer?.isPremium ?? false)
++        }
+         |> distinctUntilChanged
+         |> deliverOnMainQueue).start(next: { [weak self] value in
