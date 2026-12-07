@@ -14,6 +14,7 @@ from validate_local_copy_delivery import execute
 from validate_retained_voice_transcription import fixture as retained_asr_fixture
 from archived_playlist_lifetime_runtime import fixture as playlist_fixture
 from doh_empty_action_runtime import library
+from tab_order_settings import previous_bytes as before_tab_order
 from voice_transcription_followup import previous_bytes as before_speech
 
 
@@ -26,7 +27,10 @@ def structural(source):
     standalone='            var standalone = message.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute })'
     assert chat.count(standalone)==1
     assert chat.replace(standalone,'            var standalone = false',1).encode()==before[CHAT]
-    assert settings.replace('        .saveTemporaryMessages(settings.saveTemporaryMessages),','        .saveTemporaryMessages(settings.saveTemporaryMessages),\n        .temporaryMessagesInfo,',1).encode()==before[SETTINGS]
+    settings_at_archive_stage = before_tab_order(source, SETTINGS).decode()
+    temporary_row = '        .saveTemporaryMessages(settings.saveTemporaryMessages),'
+    restored_settings = settings_at_archive_stage.replace(temporary_row, temporary_row + '\n        .temporaryMessagesInfo,', 1)
+    assert restored_settings.encode() == before[SETTINGS]
     entries=function_block(settings,'private func nagramiXAllSettingsEntries(')
     group=entries[entries.index('.messagesHeader,'):entries.index('.privacyHeader,')]
     order=['doubleTapEdit','voiceAutoplay','autoMuteNewChannels','autoRevealSpoilers','quickFormatting','sendSilently','antiCaps','hideBlockedMessages','messageEditHistory','previewMessages','saveTemporaryMessages','showDeletedMessages','deletedMessageLabel','clearMessageArchive','readAllLocally','readAllOnServer']
