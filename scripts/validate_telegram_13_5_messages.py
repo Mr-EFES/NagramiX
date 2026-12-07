@@ -51,6 +51,8 @@ def previous_message_sources(source):
                                            env=env if private else None, input=data)
         tree = git('write-tree', private=False).decode().strip()
         git('read-tree', tree)
+        from unified_attachment_replacement import peel as peel_replacement
+        peel_replacement(source, env)
         peel_speech(source, env, speech_plan()['inputs'])
         from other_runtime_fixes import reverse_other
         reverse_other(source, env)

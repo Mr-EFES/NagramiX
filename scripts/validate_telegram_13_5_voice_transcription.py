@@ -9,6 +9,7 @@ import tempfile
 
 from validate_local_copy_delivery import execute
 from validate_quick_format import block
+from unified_attachment_replacement import previous_bytes as before_attachment_replacement
 from voice_transcription_followup import checked_plan, previous_bytes
 
 ASR = 'submodules/NagramiXTranscription/Sources/'
@@ -184,7 +185,7 @@ func providerOrder(_ config: Configuration, recoveringTelegram: Bool) -> [Provid
 def validate(source, swiftc):
     plan = checked_plan()
     for path, digest in plan['outputs'].items():
-        assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
+        assert hashlib.sha256(before_attachment_replacement(source, path)).hexdigest() == digest, path
         subprocess.run([str(swiftc), '-frontend', '-parse', str(source / path)], check=True)
     with tempfile.TemporaryDirectory(prefix='voice-transcription-followup-') as name:
         work = Path(name)

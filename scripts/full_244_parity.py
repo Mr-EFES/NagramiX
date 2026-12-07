@@ -3,6 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+from unified_attachment_replacement import peel as peel_replacement
 from voice_transcription_followup import checked_plan as speech_plan, previous_bytes as before_speech, peel as peel_speech
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -119,6 +120,7 @@ def reverse_parity(source, env, *, paths=None, already_reversed=False):
     plan = checked_plan()
     selected = list(plan['inputs'] if paths is None else paths)
     assert selected and set(selected) <= plan['inputs'].keys()
+    peel_replacement(source, env, selected)
     peel_speech(source, env, selected)
     def git(*args):
         return subprocess.check_output(['git', *map(str, args)], cwd=source, env=env)

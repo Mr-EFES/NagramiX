@@ -6,6 +6,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from unified_attachment_replacement import peel as peel_attachment_replacement, previous_bytes as before_attachment_replacement
+
 ROOT = Path(__file__).resolve().parents[1]
 STAGE = 'voice-transcription-followup'
 PORT = ROOT / 'ios/upstream_13_5'
@@ -21,6 +23,7 @@ def checked_plan():
 
 
 def peel(source, env, paths):
+    peel_attachment_replacement(source, env, paths)
     plan = checked_plan()
 
     def git(*args):
@@ -38,7 +41,7 @@ def peel(source, env, paths):
 
 
 def previous_bytes(source, path):
-    data = (source / path).read_bytes()
+    data = before_attachment_replacement(source, path)
     plan = checked_plan()
     if path not in plan['outputs']:
         return data

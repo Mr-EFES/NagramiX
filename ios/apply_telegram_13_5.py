@@ -309,6 +309,25 @@ def apply(source):
             or speech_plan['inputs'].keys() != speech_plan['outputs'].keys()):
         raise ValueError('Invalid voice transcription checkpoint')
 
+    replacement_plan = json.loads((PORT / 'unified-attachment-replacement.json').read_text())
+    replacement_patch = PORT / 'unified-attachment-replacement.patch'
+    replacement_paths = {
+        'submodules/TelegramUI/Components/Chat/ChatInputMessageAccessoryPanel/Sources/ChatInputMessageAccessoryPanel.swift',
+        'submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift',
+        'submodules/TelegramUI/Components/RichTextAttachmentScreen/Sources/RichTextAttachmentScreen.swift',
+        'submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift',
+        'submodules/TelegramUI/Sources/ChatController.swift',
+        'submodules/TelegramUI/Sources/ChatControllerNode.swift',
+        'submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift',
+        'submodules/TelegramUI/Sources/ChatInterfaceStateAccessoryPanels.swift',
+        'submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift',
+    }
+    if (hashlib.sha256(replacement_patch.read_bytes()).hexdigest() != replacement_plan['patch_sha256']
+            or replacement_plan['upstream_pin'] != plan['target_pin']
+            or set(replacement_plan['inputs']) != replacement_paths
+            or replacement_plan['inputs'].keys() != replacement_plan['outputs'].keys()):
+        raise ValueError('Invalid unified attachment replacement checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -502,6 +521,13 @@ def apply(source):
         for name, expected in speech_plan['outputs'].items():
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
                 raise ValueError(f'Voice transcription output changed: {name}')
+        for name, expected in replacement_plan['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Attachment replacement input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(replacement_patch), env=env)
+        for name, expected in replacement_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Attachment replacement output changed: {name}')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to
