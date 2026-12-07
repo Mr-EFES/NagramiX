@@ -56,10 +56,14 @@ def check_free_content(source, swiftc, work):
     fixture = (fixtures / 'NagramiXScreenshotBypassTests.swift').read_text()
     # The final 1.0.7 policy also permits capture of available temporary media.
     fixture = fixture.replace('mask == 0', 'mask & 12 == 0')
-    blocks = re.findall(r'case let \.privacyToggle\(option, _\):\s+switch option \{(.*?)\n\s+\}', ui, re.S)
-    assert len(blocks) == 2
+    privacy_switch = r'case let \.privacyToggle\(option, _\):\s+switch option \{(.*?)\n\s+\}'
+    settings_methods = (
+        ('productionPrivacyStableId', 'var stableId: Int32 {'),
+        ('productionPrivacyPosition', 'func position(_ entry: NagramiXSettingsEntry) -> Int32 {'),
+    )
     ui_methods = []
-    for name, body in zip(('productionPrivacyStableId', 'productionPrivacyPosition'), blocks):
+    for name, declaration in settings_methods:
+        body, = re.findall(privacy_switch, block(ui, declaration), re.S)
         ui_methods.append('func ' + name + '(_ option: NagramiXPrivacySettings.Option) -> Int32 { switch option {' + body + '\n} }')
     ui_code = '\n'.join(ui_methods)
     capture_policy = block(policy, 'public func nagramiXShouldNotifyScreenCapture(')
