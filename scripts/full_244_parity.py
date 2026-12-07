@@ -3,7 +3,8 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
-from unified_attachment_replacement import peel as peel_replacement
+from tab_order_settings import checked_plan as tab_order_plan
+from unified_attachment_replacement import checked_plan as replacement_plan, peel as peel_replacement
 from voice_transcription_followup import checked_plan as speech_plan, previous_bytes as before_speech, peel as peel_speech
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -82,7 +83,9 @@ def reference_coverage(source):
     from postbox_single_value_crash import previous_sources as before_crash_sources
     for path, data in before_crash_sources(source).items():
         before_startup.setdefault(path, data)
-    for path in speech_plan()['inputs'].keys() - before_startup.keys():
+    controlled_paths = {row['reference_path'] for row in contract['controlled_paths'] if row['target_sha256'] is not None}
+    recent_paths = speech_plan()['inputs'].keys() | replacement_plan()['inputs'].keys() | tab_order_plan()['inputs'].keys()
+    for path in sorted((controlled_paths & recent_paths) - before_startup.keys()):
         before_startup[path] = before_speech(source, path)
     # #244 predates ChatListV2: the old path ledger alone cannot prove that the
     # new 13.5 entry point still exposes its separate delete-without-block action.
