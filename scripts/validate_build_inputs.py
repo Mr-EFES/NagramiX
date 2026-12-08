@@ -21,16 +21,23 @@ def check_apple_sdk_mode(text):
     for name in ('preflight', 'source_checks', 'build', 'release'):
         require(re.search(r'^    if: \$\{\{ (?:always\(\) && !cancelled\(\) && )?!inputs\.sdk_checks_only && ', jobs.get(name, ''), re.M),
                 'Проверка Apple Swift не должна запускать обычное задание: ' + name)
-    diagnostic = jobs.get('apple_sdk_checks', '')
-    require(diagnostic.startswith('    if: ${{ inputs.sdk_checks_only }}\n    runs-on: xcode-27\n'),
-            'Ожидался отдельный режим проверки на закреплённом Apple runner')
-    steps = diagnostic.partition('    steps:\n')[2].strip().splitlines()
-    expected = ['owner', 'checkout', 'release_upstream', 'credentials', 'telegram', 'dependencies',
-                'upstream_version', 'xcode', 'node', 'native_inputs', 'release_overlay', 'final_sdk_checks']
-    require([line.strip() for line in steps] == ['- *' + name for name in expected],
-            'Режим проверки должен повторять подготовку и итоговые тесты без сборки IPA')
-    require('      - &final_sdk_checks\n        name: Проверить итоговые исходники SDK\n' in jobs['build'],
-            'Обычная сборка и Apple-проверка должны вызывать один итоговый этап')
+    sdk = jobs.get('apple_sdk_checks', '')
+    require(sdk.startswith("    if: ${{ inputs.sdk_checks_only || inputs.artifact_run_id == '' }}\n")
+            and '    runs-on: xcode-27\n' in sdk and '\n    needs:' not in sdk,
+            'Итоговые проверки должны стартовать параллельно на Apple runner')
+    step_headers = re.findall(r'^      - (.+)$', sdk, re.M)
+    expected = ['*owner', '*checkout', '&release_upstream', '*credentials', '*telegram', '*dependencies',
+                '*upstream_version', '*xcode', '*node', '*native_inputs', '&release_overlay',
+                'name: Проверить итоговые исходники SDK', 'name: Зафиксировать проверенные исходники SDK']
+    require(step_headers == expected and 'native_tree: ${{ steps.verified_sources.outputs.native_tree }}' in sdk,
+            'Задание Apple должно завершиться проверкой SDK и фиксацией дерева исходников')
+    build = jobs['build']
+    require(build.startswith('    needs: [preflight, source_checks, apple_sdk_checks]\n'
+                             "    if: ${{ !inputs.sdk_checks_only && inputs.artifact_run_id == '' }}\n"),
+            'Сборка IPA должна ждать все обязательные проверки')
+    require('VERIFIED_NATIVE_TREE: ${{ needs.apple_sdk_checks.outputs.native_tree }}' in build
+            and 'if [[ "$native_tree" != "$VERIFIED_NATIVE_TREE" ]]; then' in build,
+            'Сборка IPA должна сверить проверенное дерево')
 
 
 def workflow_contract(text):

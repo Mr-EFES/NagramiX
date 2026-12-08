@@ -261,6 +261,7 @@ jobs:
     timeout-minutes: 360
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
         checkpoint: [foundation, wide_channel_post_consistency, recording_start_recovery, file_caption_wire_spacing]
     env: *apple_env
@@ -861,25 +862,16 @@ jobs:
           python3 scripts/validate_localization_standard.py --source Telegram-iOS --swiftc "$(xcrun --find swiftc)" --final-upstream-13-2
           python3 Telegram-iOS/build-system/Make/PostboxImportCheck.py Telegram-iOS
 
-  build:
-    needs: [preflight, source_checks]
-    if: ${{ !inputs.sdk_checks_only && inputs.artifact_run_id == '' }}
+  apple_sdk_checks:
+    if: ${{ inputs.sdk_checks_only || inputs.artifact_run_id == '' }}
     outputs:
-      version: ${{ steps.provenance.outputs.version }}
+      native_tree: ${{ steps.verified_sources.outputs.native_tree }}
     runs-on: xcode-27
-    timeout-minutes: 360
+    timeout-minutes: 180
     env: *apple_env
     steps:
       - *owner
       - *checkout
-      - name: Подготовить чистую SDK-сборку
-        if: ${{ inputs.clean_build || inputs.publish_release }}
-        shell: bash
-        run: |
-          test "$BAZEL_CACHE" = "$GITHUB_WORKSPACE/.bazel-cache"
-          rm -rf -- "$BAZEL_CACHE"
-          mkdir -p "$BAZEL_CACHE"
-
       - &release_upstream
         name: Загрузить закреплённую базу выпуска
         id: upstream
@@ -897,7 +889,6 @@ jobs:
       - *xcode
       - *node
       - *native_inputs
-      - *metal
 
       - &release_overlay
         name: Применить NagramiX к Telegram iOS 13.5
@@ -906,8 +897,7 @@ jobs:
           python3 ios/apply_telegram_13_5.py --source Telegram-iOS \
             --configuration "$RUNNER_TEMP/nagramix-configuration.json"
 
-      - &final_sdk_checks
-        name: Проверить итоговые исходники SDK
+      - name: Проверить итоговые исходники SDK
         shell: bash
         run: |
           export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
@@ -935,6 +925,57 @@ jobs:
           nagramix_sdk_check python3 scripts/validate_profile_expansion_labels.py --native-13-5 Telegram-iOS --swiftc "$swiftc"
           nagramix_sdk_check python3 Telegram-iOS/build-system/Make/PostboxImportCheck.py Telegram-iOS
           test "$nagramix_sdk_checks_failed" -eq 0
+
+      - name: Зафиксировать проверенные исходники SDK
+        id: verified_sources
+        shell: bash
+        run: |
+          git -C Telegram-iOS diff --quiet --ignore-submodules=dirty
+          native_tree="$(git -C Telegram-iOS write-tree)"
+          echo "native_tree=$native_tree" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: [preflight, source_checks, apple_sdk_checks]
+    if: ${{ !inputs.sdk_checks_only && inputs.artifact_run_id == '' }}
+    outputs:
+      version: ${{ steps.provenance.outputs.version }}
+    runs-on: xcode-27
+    timeout-minutes: 360
+    env: *apple_env
+    steps:
+      - *owner
+      - *checkout
+      - name: Подготовить чистую SDK-сборку
+        if: ${{ inputs.clean_build || inputs.publish_release }}
+        shell: bash
+        run: |
+          test "$BAZEL_CACHE" = "$GITHUB_WORKSPACE/.bazel-cache"
+          rm -rf -- "$BAZEL_CACHE"
+          mkdir -p "$BAZEL_CACHE"
+
+      - *release_upstream
+      - *credentials
+      - *telegram
+      - *dependencies
+      - *upstream_version
+      - *xcode
+      - *node
+      - *native_inputs
+      - *release_overlay
+
+      - name: Сверить проверенные исходники SDK
+        env:
+          VERIFIED_NATIVE_TREE: ${{ needs.apple_sdk_checks.outputs.native_tree }}
+        shell: bash
+        run: |
+          git -C Telegram-iOS diff --quiet --ignore-submodules=dirty
+          native_tree="$(git -C Telegram-iOS write-tree)"
+          if [[ "$native_tree" != "$VERIFIED_NATIVE_TREE" ]]; then
+            echo '::error::Исходники iOS отличаются от прошедших итоговые проверки SDK.'
+            exit 1
+          fi
+
+      - *metal
 
       - name: Восстановить кеш Bazel
         if: ${{ !inputs.clean_build && !inputs.publish_release }}
@@ -1131,22 +1172,3 @@ jobs:
           print("python3 scripts/publish_owner_release.py --source-run-id " + os.environ["SOURCE_RUN_ID"] + " --artifact-zip /путь/к/скачанному.zip" + suffix)
           print("```")
           PY
-
-  apple_sdk_checks:
-    if: ${{ inputs.sdk_checks_only }}
-    runs-on: xcode-27
-    timeout-minutes: 180
-    env: *apple_env
-    steps:
-      - *owner
-      - *checkout
-      - *release_upstream
-      - *credentials
-      - *telegram
-      - *dependencies
-      - *upstream_version
-      - *xcode
-      - *node
-      - *native_inputs
-      - *release_overlay
-      - *final_sdk_checks

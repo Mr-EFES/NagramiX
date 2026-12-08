@@ -14,23 +14,31 @@ ROOT=Path(__file__).resolve().parents[1]
 
 
 def check_workers(text):
-    checks = text.split('\n  source_checks:\n', 1)[1].split('\n  build:\n', 1)[0]
+    checks = text.split('\n  source_checks:\n', 1)[1].split('\n  apple_sdk_checks:\n', 1)[0]
+    sdk = text.split('\n  apple_sdk_checks:\n', 1)[1].split('\n  build:\n', 1)[0]
     build = text.split('\n  build:\n', 1)[1].split('\n  release:\n', 1)[0]
-    assert '    needs: [preflight, source_checks]\n' in build
-    assert 'continue-on-error:' not in checks + build
-    apply = build.index('python3 ios/apply_telegram_13_5.py --source Telegram-iOS')
+    assert '    needs: [preflight, source_checks, apple_sdk_checks]\n' in build
+    assert '    needs:' not in sdk
+    assert 'continue-on-error:' not in checks + sdk + build
+    apply = sdk.index('python3 ios/apply_telegram_13_5.py --source Telegram-iOS')
+    mark_verified = sdk.index('echo "native_tree=$native_tree" >> "$GITHUB_OUTPUT"')
     compile_device = build.index('--configuration=release_arm64')
     expected_checks = (
         'validate_custom_member_references.py', 'validate_native_string_references.py',
         'validate_localization_standard.py', 'validate_telegram_13_5_editors.py',
         'validate_telegram_13_5_interface.py', 'validate_telegram_13_5_archive.py',
-        'validate_telegram_13_5_messages.py',
-        'validate_telegram_13_5_media.py', 'PostboxImportCheck.py',
+        'validate_telegram_13_5_messages.py', 'validate_telegram_13_5_camera.py',
+        'validate_telegram_13_5_sdk_compatibility.py', 'validate_telegram_13_5_media.py',
+        'validate_profile_expansion_labels.py', 'PostboxImportCheck.py',
     )
     for name in expected_checks:
-        assert apply < build.index(name) < compile_device, name
-    assert '--final-upstream-13-5' in build[apply:compile_device]
-    assert 'echo "ref=$TELEGRAM_IOS_REF"' in build
+        assert name in sdk and apply < sdk.index(name) < mark_verified, name
+        assert name not in build, name
+    assert '--final-upstream-13-5' in sdk[apply:mark_verified]
+    assert apply < sdk.index('test "$nagramix_sdk_checks_failed" -eq 0') < mark_verified
+    assert 'echo "ref=$TELEGRAM_IOS_REF"' in sdk
+    verify_tree = build.index('if [[ "$native_tree" != "$VERIFIED_NATIVE_TREE" ]]')
+    assert build.index('      - *release_overlay\n') < verify_tree < compile_device
     assert 'ios/apply_overlay.py' not in build and 'apply_source_prefix.py' not in build
     assert 'run: &base_overlay |' in checks and 'ios/apply_overlay.py' in checks
     assert 'FIRST_STAGE: ${{ matrix.checkpoint }}' in checks
@@ -108,7 +116,7 @@ def check(text):
     assert len(early_checks)==5 and all(line.endswith(' || nagramix_pre_sdk_failed=1') for line in early_checks)
     assert early.rstrip().endswith('test "$nagramix_pre_sdk_failed" -eq 0'), 'Any early failure must block overlay and SDK'
     assert 'pre-sdk-failed-checks.json' in text and 'nagramix-test-failures/' in text
-    end=text.index('      - name: Восстановить кеш Bazel\n',start)
+    end=text.index('\n  apple_sdk_checks:\n',start)
     source=text[start:end]
     verify_stage_validation_order(source)
     option=re.search(r'^      extended_patch_tests:\n(.*?)(?=^      \w+:)',text,re.M|re.S).group(1)
@@ -263,7 +271,7 @@ def check(text):
 
 def main():
     text=(ROOT/'.github/workflows/build-unsigned-ipa.yml').read_text();report=check(text)
-    for old, new in (('needs: [preflight, source_checks]', 'needs: preflight'),
+    for old, new in (('needs: [preflight, source_checks, apple_sdk_checks]', 'needs: [preflight, source_checks]'),
                      ("if: matrix.checkpoint == 'recording_start_recovery'", "if: false"),
                      ('foundation, wide_channel_post_consistency, recording_start_recovery', 'foundation, recording_start_recovery')):
         try: check_workers(text.replace(old, new, 1))

@@ -23,11 +23,16 @@ class BuildInputsTests(unittest.TestCase):
             with self.subTest(gate=gate), self.assertRaises(SystemExit):
                 checks.workflow_contract(self.workflow.replace(gate, gate.removeprefix('!inputs.sdk_checks_only && '), 1))
 
-    def test_sdk_checks_must_share_final_step_and_end_there(self):
-        for change in (self.workflow.replace('      - *final_sdk_checks\n', '      - *release_overlay\n'),
-                       self.workflow + '      - run: make ipa\n'):
-            with self.assertRaises(SystemExit):
-                checks.workflow_contract(change)
+    def test_sdk_checks_must_gate_packaging(self):
+        for original, replacement in (
+            ('needs: [preflight, source_checks, apple_sdk_checks]', 'needs: [preflight, source_checks]'),
+            ('inputs.sdk_checks_only || inputs.artifact_run_id', 'inputs.sdk_checks_only && inputs.artifact_run_id'),
+            ('name: Проверить итоговые исходники SDK', 'run: echo skipped'),
+            ('\n  build:\n', '      - run: make ipa\n\n  build:\n'),
+            ('if [[ "$native_tree" != "$VERIFIED_NATIVE_TREE" ]]; then', 'if false; then'),
+        ):
+            with self.subTest(original=original), self.assertRaises(SystemExit):
+                checks.workflow_contract(self.workflow.replace(original, replacement, 1))
 
     def test_wrong_case_refused(self):
         with tempfile.TemporaryDirectory() as folder:
