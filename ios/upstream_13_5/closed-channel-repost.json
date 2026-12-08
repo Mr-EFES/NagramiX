@@ -1,0 +1,12 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "7cab88852f0356528eec5bc4537bb21620d30111",
+  "patch_sha256": "fe807e402b50429abdcfcb72432fb5cb99216a06098821529b9d21b3f28f7e88",
+  "inputs": {
+    "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift": "94326bc26c9dda78115ce3c3e9b88206696349ed0f4e231747baea2ac5921b03"
+  },
+  "outputs": {
+    "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift": "6264762e0029efb6f6b173414473fcdc3c2d8f865ddeca68e7300c2977309a43"
+  },
+  "native_tree": "ec7585eedabe2ca207e3a49d0e5342f84df74374"
+}

@@ -387,6 +387,16 @@ def apply(source):
             or retained_audio_plan['inputs'].keys() != retained_audio_plan['outputs'].keys()):
         raise ValueError('Invalid retained audio transcription checkpoint')
 
+    closed_channel_patch = PORT / 'closed-channel-repost.patch'
+    closed_channel_plan = json.loads(closed_channel_patch.with_suffix('.json').read_text())
+    context_menu = 'submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift'
+    if (hashlib.sha256(closed_channel_patch.read_bytes()).hexdigest() != closed_channel_plan['patch_sha256']
+            or closed_channel_plan['upstream_pin'] != plan['target_pin']
+            or closed_channel_plan['base_tree'] != retained_audio_plan['native_tree']
+            or closed_channel_plan['inputs'] != {context_menu: retained_audio_plan['outputs'][context_menu]}
+            or set(closed_channel_plan['outputs']) != {context_menu}):
+        raise ValueError('Invalid closed channel repost checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -610,6 +620,9 @@ def apply(source):
         for name, expected in retained_audio_plan['outputs'].items():
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
                 raise ValueError(f'Retained audio output changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(closed_channel_patch), env=env)
+        if hashlib.sha256(git('show', ':' + context_menu, env=env)).hexdigest() != closed_channel_plan['outputs'][context_menu]:
+            raise ValueError(f'Closed channel repost output changed: {context_menu}')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to

@@ -1,0 +1,48 @@
+diff --git a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+index 05054490273100726e21da9fda077567790cc3cc..25ade8d87e17de824640dbe3c887004807480366 100644
+--- a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
++++ b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+@@ -515,7 +515,7 @@ private func ephemeralReplacementContextMenuItems(chatPresentationInterfaceState
+ 
+         if let replacementMessage {
+             let isForwardingDisabled = (replacementMessage.attributes.first(where: { $0 is EphemeralMessageAttribute }) as? EphemeralMessageAttribute)?.isForwardingDisabled ?? false
+-            if !isForwardingDisabled && !isCopyProtected && !replacementMessage.nagramiXRequiresFreeContentCopy && !replacementMessage.containsSecretMedia && !replacementMessage.media.contains(where: { $0 is TelegramMediaAction || $0 is TelegramMediaExpiredContent }) {
++            if nagramiXAllowsRepostFromChannel(replacementMessage) && !isForwardingDisabled && !isCopyProtected && !replacementMessage.nagramiXRequiresFreeContentCopy && !replacementMessage.containsSecretMedia && !replacementMessage.media.contains(where: { $0 is TelegramMediaAction || $0 is TelegramMediaExpiredContent }) {
+                 actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.nagramiXForwardWithAuthor, icon: { theme in
+                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.actionSheet.primaryTextColor)
+                 }, action: { _, f in
+@@ -2105,7 +2105,8 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+ 
+         let selectedMessages = nagramiXContextTransferMessages(message, messages: messages, selectAll: selectAll, isImage: isImage)
+         let transferMessages = selectedMessages.map { context.account.nagramiXMessageArchive.replayCopyForInteraction(id: $0.id, liveMessage: $0) ?? $0 }
+-        let canRepostNatively = data.messageActions.options.contains(.forward) && !isCopyProtected && transferMessages.allSatisfy({ message in
++        let allowsRepost = transferMessages.allSatisfy(nagramiXAllowsRepostFromChannel)
++        let canRepostNatively = allowsRepost && data.messageActions.options.contains(.forward) && !isCopyProtected && transferMessages.allSatisfy({ message in
+             message.id.namespace == Namespaces.Message.Cloud && !message.containsSecretMedia && !message.nagramiXRequiresFreeContentCopy
+                 && !message.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute })
+         })
+@@ -2116,7 +2117,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+                 interfaceInteraction.forwardMessages(selectedMessages)
+                 finish(.dismissWithoutContent)
+             })))
+-        } else if nagramiXCanCopyMessagesAsNew(transferMessages, accountPeerId: context.account.peerId),
++        } else if allowsRepost, nagramiXCanCopyMessagesAsNew(transferMessages, accountPeerId: context.account.peerId),
+                   !transferMessages.contains(where: { $0.nagramiXAllowsOwnViewOnceCopy(accountPeerId: context.account.peerId) }) {
+             actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.nagramiXForwardWithAuthor, icon: { theme in
+                 generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.actionSheet.primaryTextColor)
+@@ -4484,6 +4485,15 @@ private final class ChatRateTranscriptionContextItemNode: ASDisplayNode, Context
+     }
+ }
+ 
++private func nagramiXAllowsRepostFromChannel(_ message: EngineRawMessage) -> Bool {
++    guard message.id.peerId.namespace == Namespaces.Peer.CloudChannel else { return true }
++    guard let channel = message.peers[message.id.peerId] as? TelegramChannel else { return false }
++    if case .broadcast = channel.info {
++        return !(channel.addressName ?? "").isEmpty
++    }
++    return true
++}
++
+ private func nagramiXContextTransferMessages(_ message: EngineRawMessage, messages: [EngineRawMessage], selectAll: Bool, isImage: Bool) -> [EngineRawMessage] {
+     if selectAll || isImage { return messages.isEmpty ? [message] : messages }
+     guard let key = message.groupingKey else { return [message] }

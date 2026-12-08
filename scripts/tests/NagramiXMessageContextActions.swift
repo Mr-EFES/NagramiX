@@ -103,5 +103,6 @@ private func checkMessageContextActions(_ message: Message, sibling: Message, ot
     NagramiXTabSettings.current.showBroadcastMessages = false
     precondition(items(text, [text]).map(\.text) == Array(keys.prefix(2)))
     NagramiXTabSettings.current.showBroadcastMessages = true
+    // CLOSED_CHANNEL_REPOST
     print("Message context menu: titles, icons, recipients, albums, settings and permissions passed")
 }

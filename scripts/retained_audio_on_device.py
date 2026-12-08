@@ -8,6 +8,7 @@ import tempfile
 
 PORT = Path(__file__).resolve().parents[1] / 'ios/upstream_13_5'
 PATCH = PORT / 'retained-audio-on-device.patch'
+CLOSED_CHANNEL_PATCH = PORT / 'closed-channel-repost.patch'
 
 
 def checked_plan():
@@ -19,28 +20,43 @@ def checked_plan():
     return plan
 
 
+def checked_closed_channel_plan(retained_audio):
+    plan = json.loads(CLOSED_CHANNEL_PATCH.with_suffix('.json').read_text())
+    assert plan['upstream_pin'] == retained_audio['upstream_pin'] and plan['base_tree'] == retained_audio['native_tree']
+    assert plan['inputs'] and plan['inputs'].keys() == plan['outputs'].keys()
+    assert all(retained_audio['outputs'][path] == digest for path, digest in plan['inputs'].items())
+    assert hashlib.sha256(CLOSED_CHANNEL_PATCH.read_bytes()).hexdigest() == plan['patch_sha256']
+    return plan
+
+
 def peel(source, env, paths):
-    plan = checked_plan()
+    retained_audio = checked_plan()
+    closed_channel = checked_closed_channel_plan(retained_audio)
 
     def git(*args):
         return subprocess.check_output(['git', *map(str, args)], cwd=source, env=env)
 
-    selected = [path for path in sorted(set(paths) & plan['outputs'].keys())
-                if git('ls-files', '--', path)
-                and hashlib.sha256(git('show', ':' + path)).hexdigest() == plan['outputs'][path]]
-    if selected:
-        git('apply', '--cached', '--reverse', '--whitespace=nowarn',
-            *['--include=' + path for path in selected], PATCH)
-    previous = {path: git('show', ':' + path) for path in selected}
-    for path, data in previous.items():
-        assert hashlib.sha256(data).hexdigest() == plan['inputs'][path], path
+    previous = {}
+    requested = set(paths)
+    for plan, patch in ((closed_channel, CLOSED_CHANNEL_PATCH), (retained_audio, PATCH)):
+        selected = [path for path in sorted(requested & plan['outputs'].keys())
+                    if git('ls-files', '--', path)
+                    and hashlib.sha256(git('show', ':' + path)).hexdigest() == plan['outputs'][path]]
+        if selected:
+            git('apply', '--cached', '--reverse', '--whitespace=nowarn',
+                *['--include=' + path for path in selected], patch)
+        for path in selected:
+            data = git('show', ':' + path)
+            assert hashlib.sha256(data).hexdigest() == plan['inputs'][path], path
+            previous[path] = data
     return previous
 
 
 def previous_bytes(source, path):
     data = (source / path).read_bytes()
     plan = checked_plan()
-    if hashlib.sha256(data).hexdigest() != plan['outputs'].get(path):
+    closed_channel = checked_closed_channel_plan(plan)
+    if hashlib.sha256(data).hexdigest() not in (closed_channel['outputs'].get(path), plan['outputs'].get(path)):
         return data
     with tempfile.TemporaryDirectory(prefix='before-retained-audio-') as name:
         env = dict(os.environ, GIT_INDEX_FILE=str(Path(name) / 'index'))

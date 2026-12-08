@@ -258,6 +258,53 @@ def validate(source, swiftc):
     if restored_messages:
         from validate_telegram_13_5_messages import context_actions_fixture
         parity, menu_test = context_actions_fixture(parity, menu_test)
+    repost_helper = 'private func nagramiXAllowsRepostFromChannel('
+    if repost_helper in menu:
+        assert 'if nagramiXAllowsRepostFromChannel(replacementMessage)' in replacement
+        parity = parity.replace('struct PeerId: Equatable', 'struct PeerId: Hashable')
+        parity = parity.replace('var ordinary = true', 'var peers: [PeerId: Any] = [:]\n    var text = ""\n    var ordinary = true')
+        parity = parity.replace('static let CloudGroup = 5', 'static let CloudGroup = 5; static let CloudChannel = 6')
+        parity = parity.replace('class TelegramChannel {}', '''class TelegramChannel {
+    enum Info { case broadcast, group }
+    var info: Info = .broadcast
+    var addressName: String?
+}''')
+        parity += '\n' + block(menu, repost_helper) + '\n'
+        menu_test = menu_test.replace('    var sent: [[MessageId]] = []', '    var sent: [[MessageId]] = []\n    var sentText: [[String]] = []')
+        menu_test = menu_test.replace('sent.append(messages.map(\\.id))', 'sent.append(messages.map(\\.id)); sentText.append(messages.map(\\.text))')
+        menu_test = menu_test.replace('    // CLOSED_CHANNEL_REPOST', '''    let channelId = PeerId(namespace: Namespaces.Peer.CloudChannel)
+    let channel = TelegramChannel()
+    var privatePost = Message(id: .init(peerId: channelId, namespace: Namespaces.Message.Cloud, id: 21))
+    privatePost.peers[channelId] = channel
+    privatePost.text = "Подпись альбома"
+    var privatePhoto = Message(id: .init(peerId: channelId, namespace: Namespaces.Message.Cloud, id: 22))
+    privatePhoto.peers[channelId] = channel
+    let copyActions = Array(keys.dropFirst())
+    let privateMenu = items(privatePhoto, [privatePost, privatePhoto])
+    precondition(privateMenu.map(\\.text) == copyActions, "private broadcast cannot use native repost")
+    FreeContentProbe.enabled = true
+    privatePost.nagramiXRequiresFreeContentCopy = true
+    privatePhoto.nagramiXRequiresFreeContentCopy = true
+    let protectedChannelMenu = items(privatePhoto, [privatePost, privatePhoto], protected: true)
+    precondition(protectedChannelMenu.map(\\.text) == copyActions, "protected private broadcast cannot use signed repost")
+    for action in protectedChannelMenu { action.action?(nil) { _ in } }
+    precondition(Array(calls.suffix(2)) == ["single", "broadcast"])
+    precondition(Array(sent.suffix(2)) == Array(repeating: [privatePost.id, privatePhoto.id], count: 2))
+    precondition(Array(sentText.suffix(2)) == Array(repeating: ["Подпись альбома", ""], count: 2))
+    FreeContentProbe.enabled = false
+    precondition(items(privatePhoto, [privatePost, privatePhoto], protected: true).isEmpty)
+    privatePost.nagramiXRequiresFreeContentCopy = false
+    privatePhoto.nagramiXRequiresFreeContentCopy = false
+    precondition(items(text, [text, privatePost], all: true).map(\\.text) == copyActions)
+    privatePost.peers = [:]
+    precondition(items(privatePost, [privatePost]).map(\\.text) == copyActions)
+    privatePost.peers[channelId] = channel
+    channel.addressName = "public_channel"
+    precondition(items(privatePost, [privatePost]).map(\\.text) == keys)
+    channel.addressName = nil
+    channel.info = .group
+    precondition(items(privatePost, [privatePost]).map(\\.text) == keys)
+    print("Closed channel menu: native and signed repost hidden, both copies receive the whole album and caption")''')
     parity += (menu_test.replace('// TRANSFER_ACTIONS', transfer)
                .replace('// ACTION_TITLES', '\n'.join(getters))
                .replace('// TRANSFER_SELECTION', block(menu, 'private func nagramiXContextTransferMessages(')))
