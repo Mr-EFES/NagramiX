@@ -10,8 +10,11 @@ func expectLease(_ value:Bool,_ label:String){guard value else {fputs("FAIL ASR 
 protocol MessageAttribute {}
 struct NagramiXArchivedMessageAttribute:MessageAttribute {}
 struct MessageId {let peerId:Int64}
-struct Message {let id=MessageId(peerId:7);var attributes:[MessageAttribute]=[]}
+struct Message {let id=MessageId(peerId:7);var attributes:[MessageAttribute]=[];var temporary=false}
 typealias EngineRawMessage = Message
+func nagramiXTranscriptionUsesFile(_ message:Message)->Bool {
+ message.temporary || message.attributes.contains { $0 is NagramiXArchivedMessageAttribute }
+}
 struct MessageReference {init(_ message:Message){}}
 struct ResourceId {let value:String}
 class Resource {let id=ResourceId(value:"audio")}

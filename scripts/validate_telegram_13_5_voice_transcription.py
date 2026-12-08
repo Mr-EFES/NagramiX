@@ -84,7 +84,7 @@ def recognition_fixture(source):
     assert 'guard (file.duration ?? 0) <= 900' in runtime
     assert 'if error == .cancelled || error == .tooLarge' in runtime
     assert 'automatic: automatic || isFallback' in runtime
-    assert 'let isFallback = recoveringTelegram || index > 0' in runtime
+    assert 'let isFallback = fileOnly || recoveringTelegram || index > 0' in runtime
     assert 'config.revision != recovering.revision || config.cacheTag != recovering.cacheTag' in runtime
     menu = (source / MENU).read_text()
     assert 'case let .success(transcript):\n                            let text = transcript.isEmpty ?' in menu
@@ -145,7 +145,7 @@ enum Runtime {
 enum NagramiXTranscriptionApple {
 ''' + language + '''
 }
-func providerOrder(_ config: Configuration, recoveringTelegram: Bool) -> [Provider] {
+func providerOrder(_ config: Configuration, recoveringTelegram: Bool, fileOnly: Bool = false) -> [Provider] {
 ''' + candidates + '''
     return candidates
 }
@@ -170,13 +170,15 @@ func providerOrder(_ config: Configuration, recoveringTelegram: Bool) -> [Provid
         precondition(Runtime.transcribeTelegramMessage(context: failed, messageId: 1).value == .success("привет"))
         precondition(providerOrder(.init(provider: .telegram, localFallback: true), recoveringTelegram: true) == [.apple, .whisper, .vosk])
         precondition(providerOrder(.init(provider: .chatgpt, localFallback: true), recoveringTelegram: false) == [.chatgpt, .apple, .whisper, .vosk])
+        precondition(providerOrder(.init(provider: .chatgpt, localFallback: true), recoveringTelegram: false, fileOnly: true) == [.apple, .whisper, .vosk])
+        precondition(providerOrder(.init(provider: .telegram, localFallback: false), recoveringTelegram: false, fileOnly: true).isEmpty)
         NagramiXTranscriptionSettings.value = .init(provider: .telegram, localFallback: false)
         precondition(Runtime.transcribeTelegramMessage(context: failed, messageId: 1).value == .failure(.network))
         NagramiXTranscriptionSettings.value = .init(enabled: false, provider: .telegram, localFallback: true)
         precondition(Runtime.transcribeTelegramMessage(context: failed, messageId: 1).value == .failure(.network))
         NagramiXTranscriptionSettings.value = .init(provider: .chatgpt, localFallback: true)
         precondition(Runtime.transcribeTelegramMessage(context: failed, messageId: 1).value == .failure(.network))
-        print("Voice recognition routing and Apple settings: 22 checks")
+        print("Voice recognition routing and Apple settings: 24 checks")
     }
 }
 '''

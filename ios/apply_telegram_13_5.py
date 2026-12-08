@@ -371,6 +371,22 @@ def apply(source):
             or set(edit_controller_plan['outputs']) != {accessory_panel}):
         raise ValueError('Invalid attachment replacement controller API checkpoint')
 
+    retained_audio_patch = PORT / 'retained-audio-on-device.patch'
+    retained_audio_plan = json.loads(retained_audio_patch.with_suffix('.json').read_text())
+    retained_audio_paths = {
+        'submodules/NagramiXTranscription/BUILD',
+        'submodules/NagramiXTranscription/Sources/Runtime.swift',
+        'submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift',
+        *{f'submodules/TelegramUI/Components/Chat/{node}/Sources/{node}.swift'
+          for node in ('ChatMessageInteractiveFileNode', 'ChatMessageInteractiveInstantVideoNode')},
+    }
+    if (hashlib.sha256(retained_audio_patch.read_bytes()).hexdigest() != retained_audio_plan['patch_sha256']
+            or retained_audio_plan['upstream_pin'] != plan['target_pin']
+            or retained_audio_plan['base_tree'] != edit_controller_plan['native_tree']
+            or set(retained_audio_plan['inputs']) != retained_audio_paths
+            or retained_audio_plan['inputs'].keys() != retained_audio_plan['outputs'].keys()):
+        raise ValueError('Invalid retained audio transcription checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -587,6 +603,13 @@ def apply(source):
         git('apply', '--cached', '--whitespace=nowarn', str(edit_controller_patch), env=env)
         if hashlib.sha256(git('show', ':' + accessory_panel, env=env)).hexdigest() != edit_controller_plan['outputs'][accessory_panel]:
             raise ValueError(f'Attachment replacement controller API output changed: {accessory_panel}')
+        for name, expected in retained_audio_plan['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Retained audio input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(retained_audio_patch), env=env)
+        for name, expected in retained_audio_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Retained audio output changed: {name}')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to

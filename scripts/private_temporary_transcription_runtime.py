@@ -1,5 +1,6 @@
 """Собрать production Runtime/Engine/RPC с явными границами I/O и Postbox."""
 from pathlib import Path
+from retained_audio_on_device import previous_bytes as before_retained_audio
 from validate_quick_format import block
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -72,7 +73,7 @@ def fixture(source):
         '    func nagramiXTranscriptionMessages(', '    func nagramiXUpdateTranscriptionAttributes(')) + '\n}'
     settings = clean((source / 'submodules/NagramiXTranscription/Sources/Settings.swift').read_text())
     coordinator = clean((source / 'submodules/NagramiXTranscription/Sources/Coordinator.swift').read_text())
-    runtime = clean((source / R).read_text())
+    runtime = clean(before_retained_audio(source, R).decode())
     native = clean((source / T).read_text())
     return '\n'.join(('import Foundation\nimport CoreFoundation', boundary, ADAPTER, settings, coordinator, policy, engine, runtime, native,
                       (ROOT / 'scripts/tests/NagramiXPrivateTemporaryTranscriptionTests.swift').read_text()))

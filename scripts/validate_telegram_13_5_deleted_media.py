@@ -12,6 +12,7 @@ from validate_quick_format import block
 from validate_temporary_interaction_send import function_block
 from validate_local_copy_delivery import execute
 from validate_retained_voice_transcription import fixture as retained_asr_fixture
+from private_temporary_transcription_runtime import clean
 from archived_playlist_lifetime_runtime import fixture as playlist_fixture
 from doh_empty_action_runtime import library
 from tab_order_settings import previous_bytes as before_tab_order
@@ -60,6 +61,8 @@ def structural(source):
     assert 'return self.mediaResourceData.lease(fileName: fileName)' in resource
     assert 'deinit {\n        self.release()' in (source/'submodules/Postbox/Sources/MediaBoxContent.swift').read_text()
     menu=(source/MENU).read_text()
+    assert 'localAudio || chatPresentationInterfaceState.isPremium ||' in menu
+    assert 'NagramiXTranscriptionRuntime.startContext(context: context, messageId: message.id)' in menu
     archived_menu=block(menu,'        if archivedAttribute != nil && !nagramiXTemporaryActions {')
     assert hashlib.sha256(archived_menu.encode()).hexdigest()==plan['reference_menu_body_sha256']
     assert menu.count('storeChatMessageTextInPasteboard(')==15
@@ -69,8 +72,12 @@ def structural(source):
     for filename in ['ChatMessageInteractiveFileNode','ChatMessageInteractiveInstantVideoNode']:
         path=source/f'submodules/TelegramUI/Components/Chat/{filename}/Sources/{filename}.swift'
         tap=block(path.read_text(),'    private func transcribe()')
-        server = 'NagramiXTranscriptionRuntime.transcribeTelegramMessage(' if filename == 'ChatMessageInteractiveFileNode' else 'messages.transcribeAudio('
+        server = 'NagramiXTranscriptionRuntime.transcribeTelegramMessage('
         assert tap.index('hasArchivedTranscript(')<tap.index('NagramiXTranscriptionRuntime.transcribe(')<tap.index(server)
+        if filename == 'ChatMessageInteractiveInstantVideoNode':
+            assert 'if nagramiXPersistentFileTranscription || nagramiXHandlesTranscription || item.context.isPremium {' in path.read_text()
+            assert 'let prefersTelegram = item.context.isPremium && NagramiXTranscriptionRuntime.canUseTelegram(item.message)' in tap
+            assert 'let nativeOnDevice = !prefersTelegram && LocalMessageTranscription.isEnabled(' in tap
     return plan,standalone
 
 
@@ -149,6 +156,14 @@ def lease_fixture(source):
     return code+'\n'+(ROOT/'scripts/tests/NagramiXTranscriptionSourceLease.swift').read_text().replace('// LOAD',load)
 
 
+def on_device_fixture(source):
+    code = asr_fixture(source).replace('@main struct PremiumFileTranscriptionChecks', 'struct PremiumFileTranscriptionChecks')
+    marker = 'enum NagramiXTranscriptionRuntime'
+    new_runtime = clean(block((source / RUNTIME).read_text(), 'public ' + marker))
+    return (code.replace(block(code, marker), new_runtime, 1) + '\n'
+            + (ROOT / 'scripts/tests/NagramiXRetainedOnDeviceTranscription.swift').read_text())
+
+
 def validate(source,swiftc):
     plan,standalone=structural(source)
     with tempfile.TemporaryDirectory(prefix='deleted-media-13-5-') as name:
@@ -167,6 +182,7 @@ def validate(source,swiftc):
             result=subprocess.run([str(binary)],capture_output=True,text=True);assert result.returncode==91 and 'FAIL deleted media:' in result.stderr
             negatives.append({'mode':'optimized' if optimized else 'debug','rejected':result.stderr.strip()})
         results+=execute(swiftc,work,'RetainedASR13_5',asr_fixture(source))
+        results+=execute(swiftc,work,'RetainedOnDeviceASR13_5',on_device_fixture(source))
         results+=execute(swiftc,work,'RetainedPlaylist13_5',playlist_fixture(source))
         leased=lease_fixture(source)
         results+=execute(swiftc,work,'PlaintextASRSource',leased)

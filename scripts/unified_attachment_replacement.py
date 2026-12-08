@@ -8,6 +8,7 @@ import tempfile
 
 from tab_order_settings import checked_news_plan, checked_plan as checked_tab_order_plan
 from tab_order_settings import peel as peel_tab_order, previous_bytes as before_tab_order
+from retained_audio_on_device import peel as peel_retained_audio, previous_bytes as before_retained_audio
 
 ROOT = Path(__file__).resolve().parents[1]
 STAGE = 'unified-attachment-replacement'
@@ -38,6 +39,7 @@ def checked_controller_plan(unified):
 def peel(source, env, paths=None):
     plan = checked_plan()
     paths = plan['outputs'].keys() if paths is None else paths
+    peel_retained_audio(source, env, paths)
     peel_tab_order(source, env, paths)
     selected = set(paths) & plan['outputs'].keys()
 
@@ -66,7 +68,9 @@ def peel(source, env, paths=None):
 
 
 def previous_bytes(source, path):
-    data = before_tab_order(source, path)
+    data = before_retained_audio(source, path)
+    if path in checked_tab_order_plan()['outputs']:
+        data = before_tab_order(source, path)
     plan = checked_plan()
     if path not in plan['outputs'] or hashlib.sha256(data).hexdigest() == plan['inputs'][path]:
         return data

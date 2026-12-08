@@ -1,0 +1,391 @@
+diff --git a/submodules/NagramiXTranscription/BUILD b/submodules/NagramiXTranscription/BUILD
+index d6ac6f981a9a05f60977e453c739c11ad914bc8a..baf9319633af2e72defcf3da44ebc193e582841b 100644
+--- a/submodules/NagramiXTranscription/BUILD
++++ b/submodules/NagramiXTranscription/BUILD
+@@ -12,6 +12,8 @@ swift_library(
+         "//submodules/TelegramPresentationData", "//submodules/ItemListUI",
+         "//submodules/AccountContext", "//submodules/TelegramCore",
+         "//submodules/MediaPlayer:UniversalMediaPlayer",
++        "//submodules/TelegramUI/Components/Chat/ChatInputDictation",
++        "//submodules/TelegramUI/Components/Chat/ChatInputDictationEngine",
+         "//submodules/NagramiXTranscription/Whisper:NagramiXWhisper",
+         "//submodules/NagramiXTranscription/Vosk:NagramiXVosk",
+         "//third-party/ZipArchive:ZipArchive",
+diff --git a/submodules/NagramiXTranscription/Sources/Runtime.swift b/submodules/NagramiXTranscription/Sources/Runtime.swift
+index 68c37628d61a7e43fe5ddd7e6fda1b5483140e7a..9e24bbfbd434220c8e15d8ef2fbcd0a787120ae8 100644
+--- a/submodules/NagramiXTranscription/Sources/Runtime.swift
++++ b/submodules/NagramiXTranscription/Sources/Runtime.swift
+@@ -4,6 +4,8 @@ import SwiftSignalKit
+ import TelegramCore
+ import TelegramPresentationData
+ import AccountContext
++import ChatInputDictation
++import ChatInputDictationEngine
+ 
+ public func nagramiXTranscriptionSettingsSignal() -> Signal<NagramiXTranscriptionConfiguration, NoError> {
+     Signal { subscriber in
+@@ -91,8 +93,8 @@ public enum NagramiXTranscriptionRuntime {
+     }
+ 
+     private static func contextTranscribe(context: AccountContext, messageId: EngineMessage.Id) -> Signal<Result<String, NagramiXTranscriptionFailure>, NoError> {
+-        // Resolve before selecting the transport. Temporary media uses the
+-        // uploaded-audio RPC; its original ID never reaches Telegram ASR.
++        // Resolve before choosing the transport. A saved or temporary file
++        // stays on the device even if the account prefers a server provider.
+         return context.engine.messages.nagramiXTranscriptionMessages([messageId])
+         |> mapToSignal { messages -> Signal<Result<String, NagramiXTranscriptionFailure>, NoError> in
+             guard let message = messages.first, Self.file(message) != nil else { return .single(.failure(.unavailableMedia)) }
+@@ -123,7 +125,7 @@ public enum NagramiXTranscriptionRuntime {
+                 let current = NagramiXTranscriptionSettings.configuration(accountId: context.account.id.int64)
+                 guard current.enabled, current.provider == .telegram, current.revision == configuration.revision else { return .single(.failure(.cancelled)) }
+                 guard let message = messages.first else { return .single(.failure(.unavailableMedia)) }
+-                if Self.canUseTelegramFile(message) {
++                if nagramiXTranscriptionUsesFile(message) {
+                     return Self.transcribe(context: context, messageId: messageId, forceRefresh: true)
+                 }
+                 guard Self.canUseTelegram(message) else { return .single(.failure(.unavailableMedia)) }
+@@ -152,7 +154,7 @@ public enum NagramiXTranscriptionRuntime {
+     public static func handlesContext(_ message: EngineRawMessage, context: AccountContext? = nil) -> Bool {
+         let configuration = self.configuration(for: message, context: context)
+         return configuration.enabled && self.file(message) != nil
+-            && (configuration.provider != .telegram || self.canUseTelegram(message) || self.canUseTelegramFile(message))
++            && (configuration.provider != .telegram || self.canUseTelegram(message) || nagramiXTranscriptionUsesFile(message))
+     }
+ 
+     private static func configuration(for message: EngineRawMessage, context: AccountContext? = nil) -> NagramiXTranscriptionConfiguration {
+@@ -203,14 +205,9 @@ public enum NagramiXTranscriptionRuntime {
+     public static func isArchivedVoice(_ message: EngineRawMessage) -> Bool {
+         return self.file(message) != nil && message.attributes.contains { $0 is NagramiXArchivedMessageAttribute }
+     }
+-    private static func canUseTelegramFile(_ message: EngineRawMessage) -> Bool {
+-        // A global Premium preference must not export decrypted secret-chat audio.
+-        return message.id.peerId.namespace != Namespaces.Peer.SecretChat
+-            && nagramiXTranscriptionUsesFile(message)
+-    }
+     public static func handles(_ message: EngineRawMessage, context: AccountContext? = nil) -> Bool {
+         let config = self.configuration(for: message, context: context)
+-        return config.enabled && self.file(message) != nil && (config.provider != .telegram || self.canUseTelegramFile(message))
++        return config.enabled && self.file(message) != nil && (config.provider != .telegram || nagramiXTranscriptionUsesFile(message))
+     }
+     private static func identity(_ file: TelegramMediaFile, message: EngineRawMessage) -> String {
+         // Archive capture replaces the resource but preserves the Telegram file ID.
+@@ -251,9 +248,9 @@ public enum NagramiXTranscriptionRuntime {
+                     subscriber.putCompletion()
+                     return
+                 }
+-                let telegramFile = config.provider == .telegram && Self.canUseTelegramFile(message)
+-                guard config.enabled, config.provider != .telegram || telegramFile || recoveringTelegram,
+-                      !automatic || (!telegramFile && config.automatic && message.flags.contains(.Incoming)) else {
++                let fileOnly = nagramiXTranscriptionUsesFile(message)
++                guard config.enabled, config.provider != .telegram || fileOnly || recoveringTelegram,
++                      !automatic || (!fileOnly && config.automatic && message.flags.contains(.Incoming)) else {
+                     subscriber.putNext(.failure(.disabled)); subscriber.putCompletion(); return
+                 }
+                 if !forceRefresh, let cached = Self.cached(message, context: context) { subscriber.putNext(.success(cached)); subscriber.putCompletion(); return }
+@@ -295,8 +292,9 @@ public enum NagramiXTranscriptionRuntime {
+                                             }))
+                                         }
+                                     }
+-                                    // Retries use only already available local recognizers, never a paid cloud service.
+-                                    var candidates: [NagramiXTranscriptionProvider] = recoveringTelegram ? [] : [config.provider]
++                                    // A copied recording tries Telegram's on-device model first. Any enabled
++                                    // fallback is limited to ready on-device recognizers.
++                                    var candidates: [NagramiXTranscriptionProvider] = (fileOnly || recoveringTelegram) ? [] : [config.provider]
+                                     if config.localFallback == true {
+                                         for provider in [NagramiXTranscriptionProvider.apple, .whisper, .vosk] where !candidates.contains(provider) { candidates.append(provider) }
+                                     }
+@@ -317,12 +315,9 @@ public enum NagramiXTranscriptionRuntime {
+                                                 attempt(index + 1, firstError: firstError ?? error)
+                                             }
+                                         }
+-                                        if provider == .telegram {
+-                                            guard Self.canUseTelegramFile(message), !automatic else { completed(.failure(.unavailableMedia)); return }
+-                                            Self.transcribeTelegramFile(context: context, message: message, media: media, config: config, token: token, completion: completed)
+-                                        } else if provider == .apple {
++                                        if provider == .apple {
+                                             // A fallback must not trigger a new permission prompt.
+-                                            let isFallback = recoveringTelegram || index > 0
++                                            let isFallback = fileOnly || recoveringTelegram || index > 0
+                                             guard (!isFallback && !automatic) || NagramiXTranscriptionApple.authorized else { completed(.failure(.permission)); return }
+                                             let language = config.provider == .apple ? config.language : Self.appleLanguage(context: context)
+                                             guard NagramiXTranscriptionApple.available(language) else { completed(.failure(.unavailable)); return }
+@@ -333,7 +328,7 @@ public enum NagramiXTranscriptionRuntime {
+                                         } else if provider == .vosk {
+                                             guard NagramiXTranscriptionVosk.available(config) else { completed(.failure(.missingModel)); return }
+                                             NagramiXTranscriptionVosk.transcribe(media: media, configuration: config, cancellation: token, completion: completed)
+-                                        } else if index == 0 && provider.cloud {
++                                        } else if !fileOnly && index == 0 && provider.cloud {
+                                             guard let key = NagramiXTranscriptionKeys.read(provider), !key.isEmpty else { completed(.failure(.missingKey)); return }
+                                             DispatchQueue.global(qos: .utility).async {
+                                                 do {
+@@ -344,7 +339,18 @@ public enum NagramiXTranscriptionRuntime {
+                                             }
+                                         } else { completed(.failure(.unavailable)) }
+                                     }
+-                                    attempt(0, firstError: nil)
++                                    if fileOnly {
++                                        Self.transcribeOnDevice(context: context, media: media, token: token) { result in
++                                            switch result {
++                                            case .success, .failure(.cancelled), .failure(.tooLarge):
++                                                recognized(result)
++                                            case let .failure(error):
++                                                attempt(0, firstError: error)
++                                            }
++                                        }
++                                    } else {
++                                        attempt(0, firstError: nil)
++                                    }
+                                 }
+                             }
+                         }
+@@ -355,43 +361,49 @@ public enum NagramiXTranscriptionRuntime {
+             return bag
+         }
+     }
+-    private static func transcribeTelegramFile(context: AccountContext, message: EngineRawMessage, media: NagramiXTranscriptionMedia, config: NagramiXTranscriptionConfiguration, token: NagramiXTranscriptionCancellation, completion: @escaping (Result<String, NagramiXTranscriptionFailure>) -> Void) {
+-        let bag = DisposableSet()
+-        let once = NagramiXTranscriptionOnce()
+-        let finish: (Result<String, NagramiXTranscriptionFailure>) -> Void = { result in
+-            guard once.take() else { return }
+-            bag.dispose()
+-            completion(result)
+-        }
+-        let timeout = DispatchWorkItem { finish(.failure(.network)) }
+-        bag.add(ActionDisposable { timeout.cancel() })
+-        token.add { finish(.failure(.cancelled)) }
+-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 120, execute: timeout)
+-        DispatchQueue.global(qos: .utility).async {
+-            guard Self.valid(config, token, message: message, context: context), Self.canUseTelegramFile(message) else { finish(.failure(.cancelled)); return }
+-            bag.add((context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
+-            |> take(1)
+-            |> mapToSignal { peer -> Signal<Result<String, EngineAudioFileTranscriptionError>, NoError> in
+-                guard Self.valid(config, token, message: message, context: context), Self.canUseTelegramFile(message) else { return .single(.failure(.cancelled)) }
+-                guard peer?.isPremium == true else { return .single(.failure(.premiumRequired)) }
+-                return context.engine.messages.nagramiXTranscribeAudioFile(path: media.audio.path, isAllowed: {
+-                    Self.valid(config, token, message: message, context: context) && Self.canUseTelegramFile(message)
+-                })
+-            }).start(next: { result in
+-                guard Self.valid(config, token, message: message, context: context), Self.canUseTelegramFile(message) else { finish(.failure(.cancelled)); return }
+-                finish(result.mapError { error -> NagramiXTranscriptionFailure in
+-                    switch error {
+-                    case .cancelled: return .cancelled
+-                    case .premiumRequired: return .premiumRequired
+-                    case .quota: return .quota
+-                    case .tooLarge: return .tooLarge
+-                    case .noSpeech: return .noSpeech
+-                    case .unavailable: return .unavailableMedia
+-                    case .invalidResponse: return .invalidResponse
+-                    case .network: return .network
++    private static func transcribeOnDevice(context: AccountContext, media: NagramiXTranscriptionMedia, token: NagramiXTranscriptionCancellation, completion: @escaping (Result<String, NagramiXTranscriptionFailure>) -> Void) {
++        DispatchQueue.main.async {
++            guard !token.cancelled else { completion(.failure(.cancelled)); return }
++            guard ChatInputDictationModels.isOfferedOnDevice(context: context) else {
++                completion(.failure(.missingModel))
++                return
++            }
++            DispatchQueue.global(qos: .userInitiated).async {
++                guard !token.cancelled else { completion(.failure(.cancelled)); return }
++                guard let samples = MessageAudioDecoder.decode(url: media.audio) else {
++                    completion(.failure(.unavailableMedia))
++                    return
++                }
++                DispatchQueue.main.async {
++                    guard !token.cancelled else { completion(.failure(.cancelled)); return }
++                    // Use the ref-counted model hold shared by independent consumers of tinyasr.
++                    ChatInputDictationModels.holdModelsForStory()
++                    let recognition = ChatInputDictationModels.makeMessageTranscriber(context: context, log: { _ in })
++                    token.add {
++                        recognition.transcriber.cancel()
++                        recognition.cancelPreparation()
+                     }
+-                })
+-            }))
++                    recognition.transcriber.transcribe(samples, callbackQueue: .main, downloadProgress: { _ in }, update: { _ in }, completion: { outcome in
++                        ChatInputDictationModels.releaseStoryModelsWhenIdle()
++                        guard !token.cancelled else { completion(.failure(.cancelled)); return }
++                        switch outcome {
++                        case let .transcribed(_, text, _):
++                            let result = text.trimmingCharacters(in: .whitespacesAndNewlines)
++                            completion(result.isEmpty ? .failure(.noSpeech) : .success(result))
++                        case .server(.noSpeech):
++                            completion(.failure(.noSpeech))
++                        case .server(.noModel), .server(.otherLanguage(_)):
++                            completion(.failure(.missingModel))
++                        case .server(.tooLong):
++                            completion(.failure(.tooLarge))
++                        case .server(.failed):
++                            completion(.failure(.unavailableMedia))
++                        case .cancelled:
++                            completion(.failure(.cancelled))
++                        }
++                    })
++                }
++            }
+         }
+     }
+ 
+@@ -409,8 +421,8 @@ public enum NagramiXTranscriptionRuntime {
+         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 120, execute: timeout)
+         bag.add(ActionDisposable { timeout.cancel() })
+         token.add { finish(.failure(.cancelled)) }
+-        let retained = message.attributes.contains { $0 is NagramiXArchivedMessageAttribute }
+-        if retained, let local = file.resource as? LocalFileReferenceMediaResource {
++        let fileOnly = nagramiXTranscriptionUsesFile(message)
++        if fileOnly, let local = file.resource as? LocalFileReferenceMediaResource {
+             let path = local.localFilePath
+             if let info = try? FileManager.default.attributesOfItem(atPath: path),
+                info[.type] as? FileAttributeType == .typeRegular, let size = (info[.size] as? NSNumber)?.int64Value,
+@@ -419,11 +431,11 @@ public enum NagramiXTranscriptionRuntime {
+                 return
+             }
+         }
+-        if !automatic && !retained {
++        if !automatic && !fileOnly {
+             bag.add(context.engine.resources.fetch(reference: .media(media: .message(message: MessageReference(message), media: file), resource: file.resource), userLocation: .peer(message.id.peerId), userContentType: .audioVideoMessage).start(error: { _ in finish(.failure(.network)) }))
+         }
+         let data = context.engine.resources.data(id: EngineMediaResource.Id(file.resource.id))
+-        let ready = automatic || retained ? (data |> take(1)) : (data |> filter { $0.isComplete } |> take(1))
++        let ready = automatic || fileOnly ? (data |> take(1)) : (data |> filter { $0.isComplete } |> take(1))
+         bag.add(ready.start(next: { value in
+             // 13.5 ResourceData.path is encrypted storage, not decoder input.
+             guard value.isComplete, value.availableSize > 0, let lease = value.lease(fileName: "audio") else {
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift
+index 70cfcfcdde9845b3910e21b59e92bced23545131..62940b71b54904261b4f9dcf3bc160808c802b6b 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift
+@@ -1060,8 +1060,10 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode, ASGestureRecog
+                 }
+                 
+                 let currentTime = Int32(Date().timeIntervalSince1970)
+-                if retainedAudio, case .locked = audioTranscriptionState {
+-                    updatedAudioTranscriptionState = .collapsed
++                if retainedAudio {
++                    if case .locked = audioTranscriptionState {
++                        updatedAudioTranscriptionState = .collapsed
++                    }
+                 } else if LocalMessageTranscription.isLockedByTrialCooldown(context: arguments.context, message: EngineMessage(arguments.message), hasText: transcribedText != nil, cooldownUntil: arguments.associatedData.audioTranscriptionTrial.cooldownUntilTime, now: currentTime) {
+                     updatedAudioTranscriptionState = .locked
+                 }
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift
+index 3ef0e0354381eb42636772bfe358c1a4abb822a1..25bf866d2beaee55b77670bd3285aea26dc394c5 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift
+@@ -369,6 +369,7 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+             }
+             
+             let nagramiXPersistentFileTranscription = NagramiXTranscriptionRuntime.showsRetainedTranscriptionButton(item.message, isPreview: item.presentationData.isPreview)
++            let nagramiXHandlesTranscription = NagramiXTranscriptionRuntime.handles(item.message, context: item.context)
+             let isViewOnceMessage = nagramiXIsViewOnceMessage(item.message)
+             let requiresDisposableViewOnce = isViewOnceMessage && !nagramiXCanUseTemporaryMediaActions(item.message)
+             
+@@ -717,8 +718,10 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+             }
+             
+             let currentTime = Int32(Date().timeIntervalSince1970)
+-            if nagramiXPersistentFileTranscription, case .locked = audioTranscriptionState {
+-                updatedAudioTranscriptionState = .collapsed
++            if nagramiXPersistentFileTranscription || nagramiXHandlesTranscription || item.context.isPremium {
++                if case .locked = audioTranscriptionState {
++                    updatedAudioTranscriptionState = .collapsed
++                }
+             } else if LocalMessageTranscription.isLockedByTrialCooldown(context: item.context, message: EngineMessage(item.message), hasText: transcribedText != nil, cooldownUntil: item.associatedData.audioTranscriptionTrial.cooldownUntilTime, now: currentTime) {
+                 updatedAudioTranscriptionState = .locked
+             }
+@@ -732,6 +735,8 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+                 if let strongSelf = self {
+                     if strongSelf.item?.message.id != item.message.id {
+                         strongSelf.nagramiXTranscriptionDisposable.set(nil); strongSelf.nagramiXTranscribingId = nil
++                        strongSelf.transcribeDisposable?.dispose()
++                        strongSelf.transcribeDisposable = nil
+                     }
+                     strongSelf.item = item
+                     strongSelf.videoFrame = displayVideoFrame
+@@ -982,7 +987,7 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+                         }
+                     }
+                     
+-                    if nagramiXPersistentFileTranscription || (statusDisplayType == .free && !item.presentationData.isPreview && NagramiXTranscriptionRuntime.handles(item.message, context: item.context)) { displayTranscribe = true }
++                    if nagramiXPersistentFileTranscription || (statusDisplayType == .free && !item.presentationData.isPreview && nagramiXHandlesTranscription) { displayTranscribe = true }
+                     if !NagramiXTranscriptionRuntime.requestsEnabled {
+                         displayTranscribe = displayTranscribe && NagramiXTranscriptionRuntime.hasReadyTranscript(item.message)
+                     }
+@@ -2111,9 +2116,12 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+         }
+         
+         let transcriptionText = transcribedText(message: EngineMessage(item.message))
++        let prefersTelegram = item.context.isPremium && NagramiXTranscriptionRuntime.canUseTelegram(item.message)
++            && NagramiXTranscriptionSettings.configuration(accountId: item.context.account.id.int64).provider == .telegram
++        let nativeOnDevice = !prefersTelegram && LocalMessageTranscription.isEnabled(context: item.context, peerId: item.message.id.peerId)
+         // On the device (the speech settings, on by default without Premium) no trial is needed; the server's
+         // transcription passes the trial check first (here, or before the device hands a message to the server).
+-        if transcriptionText == nil && !LocalMessageTranscription.isEnabled(context: item.context, peerId: item.message.id.peerId) && !self.serverTranscriptionAllowed() {
++        if transcriptionText == nil && !nativeOnDevice && !self.serverTranscriptionAllowed() {
+             return
+         }
+         
+@@ -2133,7 +2141,7 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+                 }
+                 // Made the other way than the switch says now: made anew the new way (the guide of 2026-11-24, §8.3). Asked
+                 // only when nothing starts anyway (the server's question shows Premium's tooltip).
+-                if !shouldBeginTranscription, LocalMessageTranscription.makesAnew(EngineMessage(item.message), context: item.context, serverAllowed: self.serverTranscriptionAllowed()) {
++                if !shouldBeginTranscription, !prefersTelegram, LocalMessageTranscription.makesAnew(EngineMessage(item.message), context: item.context, serverAllowed: self.serverTranscriptionAllowed()) {
+                     shouldBeginTranscription = true
+                 }
+             } else {
+@@ -2147,7 +2155,7 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+                 self.audioTranscriptionState = .inProgress
+                 self.requestUpdateLayout(true)
+                 
+-                if LocalMessageTranscription.isEnabled(context: item.context, peerId: item.message.id.peerId) {
++                if nativeOnDevice {
+                     // On the device with tinyasr, never the server (the user, 2026-11-24; a secret chat always): a message the device doesn't
+                     // write keeps why, which the bubble says. The job outlives this node (the bubble's file node asking
+                     // for the same message joins it).
+@@ -2168,15 +2176,25 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+                     })
+                 } else {
+                     LocalMessageTranscription.forgetOnDevice(context: item.context, messageId: item.message.id)
+-                    self.transcribeDisposable = (item.context.engine.messages.transcribeAudio(messageId: item.message.id)
++                    let messageId = item.message.id
++                    self.transcribeDisposable = (NagramiXTranscriptionRuntime.transcribeTelegramMessage(context: item.context, messageId: messageId)
+                     |> deliverOnMainQueue).startStrict(next: { [weak self] result in
+-                        guard let strongSelf = self else {
++                        guard let strongSelf = self, let current = strongSelf.item, current.message.id == messageId else {
+                             return
+                         }
+                         strongSelf.transcribeDisposable?.dispose()
+                         strongSelf.transcribeDisposable = nil
+-                        
+-                        if let item = strongSelf.item, !item.associatedData.isPremium && !item.associatedData.alwaysDisplayTranscribeButton.providedByGroupBoost {
++                        if case let .failure(error) = result {
++                            strongSelf.audioTranscriptionState = .collapsed
++                            strongSelf.requestUpdateLayout(true)
++                            strongSelf.updateTranscriptionExpanded?(.collapsed)
++                            if error != .cancelled {
++                                let strings = current.context.sharedContext.currentPresentationData.with { $0 }.strings
++                                let text = error == .network ? strings.Message_AudioTranscription_ErrorEmpty : strings.nagramiXUILocalized(error.text)
++                                current.controllerInteraction.displayUndo(.info(title: strings.nagramiXUILocalized("Расшифровка"), text: text, timeout: nil, customUndoText: nil))
++                            }
++                        }
++                        if !current.associatedData.isPremium && !current.associatedData.alwaysDisplayTranscribeButton.providedByGroupBoost {
+                             Queue.mainQueue().after(0.1, {
+                                 let _ = strongSelf.presentAudioTranscriptionTooltip(finished: true)
+                             })
+diff --git a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+index c0c54c86779e9c577a3e706caacedb02327fdba4..05054490273100726e21da9fda077567790cc3cc 100644
+--- a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
++++ b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+@@ -1141,10 +1141,11 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+         }
+ 
+         var transcriptionActions: [ContextMenuItem] = []
+-        let archivedAudio = message.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute }) && nagramiXTranscriptionUsesFile(message)
++        let localAudio = nagramiXTranscriptionUsesFile(message)
++        let archivedAudio = localAudio && message.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute })
+         let showTranscribe = UserDefaults.standard.object(forKey: "nagramix.context.transcribe") as? Bool ?? true
+         if showTranscribe, NagramiXTranscriptionRuntime.handlesContext(message, context: context),
+-           archivedAudio || chatPresentationInterfaceState.isPremium || NagramiXTranscriptionSettings.configuration(accountId: context.account.id.int64).provider != .telegram {
++           localAudio || chatPresentationInterfaceState.isPremium || NagramiXTranscriptionSettings.configuration(accountId: context.account.id.int64).provider != .telegram {
+             let cancel = NagramiXTranscriptionRuntime.cancelContextAction(context: context, messageId: message.id)
+             if archivedAudio || cancel == nil {
+                 transcriptionActions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.nagramiXUILocalized("Расшифровать"), icon: { theme in
