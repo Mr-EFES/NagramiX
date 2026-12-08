@@ -6,12 +6,15 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from tab_order_settings import checked_news_plan, checked_plan as checked_tab_order_plan
 from tab_order_settings import peel as peel_tab_order, previous_bytes as before_tab_order
 
 ROOT = Path(__file__).resolve().parents[1]
 STAGE = 'unified-attachment-replacement'
 PORT = ROOT / 'ios/upstream_13_5'
 PATCH = PORT / (STAGE + '.patch')
+CONTROLLER_PATCH = PORT / 'attachment-replacement-controller-api.patch'
+ACCESSORY_PANEL = 'submodules/TelegramUI/Sources/ChatInterfaceStateAccessoryPanels.swift'
 
 
 def checked_plan():
@@ -19,6 +22,16 @@ def checked_plan():
     assert plan['upstream_pin'] == '4334a025cfdfcbf10ed5d98d5f07914797e7c19f'
     assert plan['inputs'] and plan['inputs'].keys() == plan['outputs'].keys()
     assert hashlib.sha256(PATCH.read_bytes()).hexdigest() == plan['patch_sha256']
+    return plan
+
+
+def checked_controller_plan(unified):
+    plan = json.loads(CONTROLLER_PATCH.with_suffix('.json').read_text())
+    assert plan['upstream_pin'] == unified['upstream_pin']
+    assert plan['base_tree'] == checked_news_plan(checked_tab_order_plan())['native_tree']
+    assert plan['inputs'] == {ACCESSORY_PANEL: unified['outputs'][ACCESSORY_PANEL]}
+    assert set(plan['outputs']) == {ACCESSORY_PANEL}
+    assert hashlib.sha256(CONTROLLER_PATCH.read_bytes()).hexdigest() == plan['patch_sha256']
     return plan
 
 
@@ -32,6 +45,12 @@ def peel(source, env, paths=None):
         return subprocess.check_output(['git', *map(str, args)], cwd=source, env=env)
 
     current = {path: git('show', ':' + path) for path in sorted(selected)}
+    if ACCESSORY_PANEL in current:
+        controller_plan = checked_controller_plan(plan)
+        if hashlib.sha256(current[ACCESSORY_PANEL]).hexdigest() == controller_plan['outputs'][ACCESSORY_PANEL]:
+            git('apply', '--cached', '--reverse', '--whitespace=nowarn', CONTROLLER_PATCH)
+            current[ACCESSORY_PANEL] = git('show', ':' + ACCESSORY_PANEL)
+            assert hashlib.sha256(current[ACCESSORY_PANEL]).hexdigest() == controller_plan['inputs'][ACCESSORY_PANEL]
     changed = []
     for path, data in current.items():
         digest = hashlib.sha256(data).hexdigest()
@@ -51,7 +70,10 @@ def previous_bytes(source, path):
     plan = checked_plan()
     if path not in plan['outputs'] or hashlib.sha256(data).hexdigest() == plan['inputs'][path]:
         return data
-    assert hashlib.sha256(data).hexdigest() == plan['outputs'][path], path
+    expected = {plan['outputs'][path]}
+    if path == ACCESSORY_PANEL:
+        expected.add(checked_controller_plan(plan)['outputs'][path])
+    assert hashlib.sha256(data).hexdigest() in expected, path
     with tempfile.TemporaryDirectory(prefix='before-attachment-replacement-') as name:
         env = dict(os.environ, GIT_INDEX_FILE=str(Path(name) / 'index'))
         blob = subprocess.check_output(['git', 'hash-object', '-w', '--stdin'], input=data, cwd=source, env=env).decode().strip()

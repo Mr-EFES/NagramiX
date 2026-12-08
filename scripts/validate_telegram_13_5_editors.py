@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the Telegram 13.5 chat editor callback and attachment handoffs."""
 import argparse
+import hashlib
 from pathlib import Path
 import tempfile
 import subprocess
@@ -12,10 +13,51 @@ from validate_quick_format import block
 from validate_release_095_apple_preflight import canonical_projection
 from validate_edit_callback_capture import validate_callbacks
 from validate_local_copy_delivery import execute
-from unified_attachment_replacement import checked_plan
+from unified_attachment_replacement import ACCESSORY_PANEL, checked_controller_plan, checked_plan
 
 
 UI = 'submodules/TelegramUI/'
+
+
+def check_accessory_controller_api(source, swiftc, work, panel, expanded, controller):
+    plan = checked_controller_plan(checked_plan())
+    assert hashlib.sha256((source / ACCESSORY_PANEL).read_bytes()).hexdigest() == plan['outputs'][ACCESSORY_PANEL]
+    contract = (source / 'submodules/AccountContext/Sources/ChatController.swift').read_text()
+    interface = (source / 'submodules/ChatPresentationInterfaceState/Sources/ChatPanelInterfaceInteraction.swift').read_text()
+    node = (source / (UI + 'Sources/ChatControllerNode.swift')).read_text()
+    assert 'private weak var controller: ChatControllerImpl?' in node
+    assert 'var presentationInterfaceState: ChatPresentationInterfaceState' in controller
+    assert 'public final class ChatControllerImpl: TelegramBaseController, ChatController,' in controller
+    declaration = next(line.strip() for line in contract.splitlines() if line.startswith('public protocol ChatController:'))
+    assert all(member not in block(contract, declaration) for member in ('nagramiXPresentAttachmentReplacement', 'nagramiXDiscardAttachmentReplacement', 'var presentationInterfaceState:'))
+    composer_call, = (line.strip().removeprefix('if let panel = ').removesuffix(' {') for line in panel.splitlines()
+                      if 'if let panel = nagramiXEditAccessoryPanel(' in line)
+    expanded_call, = (line.strip().removeprefix('guard let panel = ').removesuffix(' else { return nil }')
+                      for line in expanded.splitlines() if 'guard let panel = nagramiXEditAccessoryPanel(' in line)
+    members = [next(line.strip() for line in interface.splitlines() if f'public let {name}:' in line)
+               for name in ('chatController', 'navigateToMessage', 'setupEditMessage')]
+    replacements = {
+        'CHAT_PROTOCOL': declaration + '}',
+        'INTERACTION_MEMBERS': '\n    '.join(line.removeprefix('public ') for line in members),
+        'PRESENT_HEADER': block(controller, 'func nagramiXPresentAttachmentReplacement(').split(' {', 1)[0],
+        'DISCARD_HEADER': block(controller, 'func nagramiXDiscardAttachmentReplacement(').split(' {', 1)[0],
+        'ACCESSORY': block(panel, 'func nagramiXEditAccessoryPanel('),
+        'COMPOSER_CALL': 'return ' + composer_call,
+        'EXPANDED_CALL': 'return ' + expanded_call,
+    }
+    code = (Path(__file__).with_name('tests') / 'NagramiXEditAccessoryController.swift').read_text()
+    for key, value in replacements.items():
+        code = code.replace('// ' + key, value)
+    for result in execute(swiftc, work, 'EditAccessoryController', code):
+        print(result['mode'], result['output'], flush=True)
+    old = work / 'EditAccessoryController279.swift'
+    old.write_text(code.replace('controller: ChatControllerImpl?, interfaceInteraction:', 'controller: ChatController?, interfaceInteraction:')
+                   .replace('chatController() as? ChatControllerImpl', 'chatController() as? ChatController'))
+    rejected = subprocess.run([str(swiftc), '-swift-version', '5', '-parse-as-library', '-warnings-as-errors',
+                               '-module-cache-path', str(work / 'cache'), '-typecheck', str(old)], capture_output=True, text=True)
+    assert rejected.returncode != 0, 'The original №279 protocol boundary unexpectedly compiled'
+    assert all(f"has no member '{member}'" in rejected.stderr for member in ('nagramiXPresentAttachmentReplacement', 'presentationInterfaceState')), rejected.stderr
+    print('Original №279 diagnostics reproduced for both members of ChatController', flush=True)
 
 
 def validate_attachment_replacement(source, swiftc, work):
@@ -30,6 +72,8 @@ def validate_attachment_replacement(source, swiftc, work):
     screen = read('Components/RichTextAttachmentScreen/Sources/RichTextAttachmentScreen.swift')
     bubble = read('Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift')
     card = read('Components/Chat/ChatInputMessageAccessoryPanel/Sources/ChatInputMessageAccessoryPanel.swift')
+
+    check_accessory_controller_api(source, swiftc, work, panel, expanded, controller)
 
     # The same action, state and card are used by both supported edit entry points.
     assert 'nagramiXEditAccessoryPanel(' in block(panel, 'func textInputAccessoryPanel(')

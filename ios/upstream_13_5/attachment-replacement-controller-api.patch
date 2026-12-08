@@ -1,0 +1,14 @@
+diff --git a/submodules/TelegramUI/Sources/ChatInterfaceStateAccessoryPanels.swift b/submodules/TelegramUI/Sources/ChatInterfaceStateAccessoryPanels.swift
+index 6406fbe0fa25d89b9ad17aa33eee99f7a1472a10..d802bbda98afc1d2b1205ba7c177cfbecd8c9117 100644
+--- a/submodules/TelegramUI/Sources/ChatInterfaceStateAccessoryPanels.swift
++++ b/submodules/TelegramUI/Sources/ChatInterfaceStateAccessoryPanels.swift
+@@ -34,3 +34,3 @@ private enum TextInputAccessoryPanelKey: Hashable {
+ 
+-func nagramiXEditAccessoryPanel(context: AccountContext, state: ChatPresentationInterfaceState, controller: ChatController?, interfaceInteraction: ChatPanelInterfaceInteraction?, isExpanded: Bool = false) -> ChatInputMessageAccessoryPanel? {
++func nagramiXEditAccessoryPanel(context: AccountContext, state: ChatPresentationInterfaceState, controller: ChatControllerImpl?, interfaceInteraction: ChatPanelInterfaceInteraction?, isExpanded: Bool = false) -> ChatInputMessageAccessoryPanel? {
+     guard let edit = state.interfaceState.editMessage, state.interfaceState.postSuggestionState == nil else { return nil }
+@@ -116,3 +116,3 @@ func textInputAccessoryPanel(
+         
+-        if let panel = nagramiXEditAccessoryPanel(context: context, state: chatPresentationInterfaceState, controller: interfaceInteraction?.chatController() as? ChatController, interfaceInteraction: interfaceInteraction) {
++        if let panel = nagramiXEditAccessoryPanel(context: context, state: chatPresentationInterfaceState, controller: interfaceInteraction?.chatController() as? ChatControllerImpl, interfaceInteraction: interfaceInteraction) {
+             candidates.append(ChatTextInputAccessoryPanelCandidate(key: TextInputAccessoryPanelKey.edit(editMessage.messageId), panel: AnyComponentWithIdentity(id: "edit", component: AnyComponent(panel))))

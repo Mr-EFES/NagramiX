@@ -361,6 +361,16 @@ def apply(source):
             or set(tab_news_plan["outputs"]) != {tab_news_screen}):
         raise ValueError("Invalid tab order news configuration checkpoint")
 
+    edit_controller_plan = json.loads((PORT / 'attachment-replacement-controller-api.json').read_text())
+    edit_controller_patch = PORT / 'attachment-replacement-controller-api.patch'
+    accessory_panel = 'submodules/TelegramUI/Sources/ChatInterfaceStateAccessoryPanels.swift'
+    if (hashlib.sha256(edit_controller_patch.read_bytes()).hexdigest() != edit_controller_plan['patch_sha256']
+            or edit_controller_plan['upstream_pin'] != plan['target_pin']
+            or edit_controller_plan['base_tree'] != tab_news_plan['native_tree']
+            or edit_controller_plan['inputs'] != {accessory_panel: replacement_plan['outputs'][accessory_panel]}
+            or set(edit_controller_plan['outputs']) != {accessory_panel}):
+        raise ValueError('Invalid attachment replacement controller API checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -574,6 +584,9 @@ def apply(source):
         git("apply", "--cached", "--whitespace=nowarn", str(tab_news_patch), env=env)
         if hashlib.sha256(git("show", ":" + tab_news_screen, env=env)).hexdigest() != tab_news_plan["outputs"][tab_news_screen]:
             raise ValueError(f"Tab order news configuration output changed: {tab_news_screen}")
+        git('apply', '--cached', '--whitespace=nowarn', str(edit_controller_patch), env=env)
+        if hashlib.sha256(git('show', ':' + accessory_panel, env=env)).hexdigest() != edit_controller_plan['outputs'][accessory_panel]:
+            raise ValueError(f'Attachment replacement controller API output changed: {accessory_panel}')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to
