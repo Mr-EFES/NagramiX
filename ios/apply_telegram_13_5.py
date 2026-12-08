@@ -397,6 +397,20 @@ def apply(source):
             or set(closed_channel_plan['outputs']) != {context_menu}):
         raise ValueError('Invalid closed channel repost checkpoint')
 
+    settings_v2_patch = PORT / 'settings-v2-nagramix-position.patch'
+    settings_v2_plan = json.loads(settings_v2_patch.with_suffix('.json').read_text())
+    settings_v2_paths = {
+        'submodules/TelegramUI/Components/Settings/SettingsModel/Sources/SettingsRows.swift',
+        'submodules/TelegramUI/Components/Settings/SettingsModel/Tests/SettingsModelTests.swift',
+        'submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsRowViews.swift',
+    }
+    if (hashlib.sha256(settings_v2_patch.read_bytes()).hexdigest() != settings_v2_plan['patch_sha256']
+            or settings_v2_plan['upstream_pin'] != plan['target_pin']
+            or settings_v2_plan['base_tree'] != closed_channel_plan['native_tree']
+            or set(settings_v2_plan['inputs']) != settings_v2_paths
+            or settings_v2_plan['inputs'].keys() != settings_v2_plan['outputs'].keys()):
+        raise ValueError('Invalid Settings V2 NagramiX placement checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -623,6 +637,13 @@ def apply(source):
         git('apply', '--cached', '--whitespace=nowarn', str(closed_channel_patch), env=env)
         if hashlib.sha256(git('show', ':' + context_menu, env=env)).hexdigest() != closed_channel_plan['outputs'][context_menu]:
             raise ValueError(f'Closed channel repost output changed: {context_menu}')
+        for name, expected in settings_v2_plan['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Settings V2 input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(settings_v2_patch), env=env)
+        for name, expected in settings_v2_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Settings V2 output changed: {name}')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to

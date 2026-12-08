@@ -1,0 +1,74 @@
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsRowViews.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsRowViews.swift
+index 7bfeb1107f22d8c9cbda93e3f32824faa4e3cb08..6b852626be1e223c16f5b0a6a508abbf8fe4ed93 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsRowViews.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsRowViews.swift
+@@ -217,7 +217,7 @@ enum SettingsRowBuilder {
+                 case .appearance:
+                     cardRows.append(disclosure("appearance", icon: PresentationResourcesSettings.appearance, title: strings.Settings_Appearance, destination: .appearance))
+                 case .nagramiX:
+-                    cardRows.append(disclosure("nagramix", icon: nil, title: strings.nagramiXSettingsTitle, destination: .nagramiX))
++                    cardRows.append(disclosure("nagramix", icon: PresentationResourcesSettings.nagramiXSettings, title: strings.nagramiXSettingsTitle, destination: .nagramiX))
+                 case let .powerSaving(isOn):
+                     cardRows.append(disclosure("powerSaving", icon: PresentationResourcesSettings.powerSaving, title: strings.Settings_PowerSaving, value: .text(isOn ? strings.Settings_PowerSavingOn : strings.Settings_PowerSavingOff), destination: .powerSaving))
+                 case .language:
+diff --git a/submodules/TelegramUI/Components/Settings/SettingsModel/Sources/SettingsRows.swift b/submodules/TelegramUI/Components/Settings/SettingsModel/Sources/SettingsRows.swift
+index 8327137140e217b6098463dc5d649c166e8194af..70b8332cd4467cb06439a3a859951ccadffd1401 100644
+--- a/submodules/TelegramUI/Components/Settings/SettingsModel/Sources/SettingsRows.swift
++++ b/submodules/TelegramUI/Components/Settings/SettingsModel/Sources/SettingsRows.swift
+@@ -5,7 +5,9 @@ import Foundation
+ public enum SettingsSection: Int, CaseIterable {
+     case edit
+     case phone
+-    case accounts
++    // Keep the existing section IDs while placing this section above accounts.
++    case nagramiX = 12
++    case accounts = 2
+     case myProfile
+     case wallet
+     case proxy
+@@ -192,6 +194,7 @@ public func settingsSections(_ f: SettingsFacts) -> [(section: SettingsSection,
+     if let suggestion = f.suggestion {
+         rows[.phone] = [.suggestion(suggestion)]
+     }
++    rows[.nagramiX] = [.nagramiX]
+     if !f.otherAccounts.isEmpty {
+         rows[.accounts] = f.otherAccounts.map(SettingsRow.account) + [.addAccount]
+     }
+@@ -212,7 +215,7 @@ public func settingsSections(_ f: SettingsFacts) -> [(section: SettingsSection,
+     shortcuts.append(.chatFolders)
+     rows[.shortcuts] = shortcuts
+ 
+-    rows[.advanced] = [.notifications(warning: f.notificationsWarning), .privacy, .dataAndStorage, .appearance, .nagramiX, .powerSaving(isOn: f.powerSavingOn), .language]
++    rows[.advanced] = [.notifications(warning: f.notificationsWarning), .privacy, .dataAndStorage, .appearance, .powerSaving(isOn: f.powerSavingOn), .language]
+ 
+     var payment: [SettingsRow] = []
+     let showsPremium = !f.premiumDisabled || f.contextIsPremium
+diff --git a/submodules/TelegramUI/Components/Settings/SettingsModel/Tests/SettingsModelTests.swift b/submodules/TelegramUI/Components/Settings/SettingsModel/Tests/SettingsModelTests.swift
+index 06ae9389a77c8a65b3218a26f06ae6281d096dab..ec836515e90f0e36a4162caf368bda0a425c00fd 100644
+--- a/submodules/TelegramUI/Components/Settings/SettingsModel/Tests/SettingsModelTests.swift
++++ b/submodules/TelegramUI/Components/Settings/SettingsModel/Tests/SettingsModelTests.swift
+@@ -159,12 +159,23 @@ final class SettingsModelTests: XCTestCase {
+         XCTAssertEqual(memory.remembered(accountId: 2), false)
+     }
+ 
++    func testNagramiXCardKeepsItsPositionWithOrWithoutAccounts() {
++        var f = self.facts()
++        XCTAssertEqual(self.rows(f, in: .nagramiX), [.nagramiX])
++        XCTAssertEqual(Array(settingsSections(f).prefix(3).map(\.section)), [.edit, .nagramiX, .myProfile])
++        f.otherAccounts = [SettingsAccount(id: 7, unread: 0)]
++        XCTAssertEqual(Array(settingsSections(f).prefix(4).map(\.section)), [.edit, .nagramiX, .accounts, .myProfile])
++        XCTAssertEqual(SettingsSection.accounts.rawValue, 2)
++        XCTAssertEqual(SettingsSection.myProfile.rawValue, 3)
++        XCTAssertEqual(SettingsSection.support.rawValue, 11)
++    }
++
+     func testSectionsInTodaysOrderWithoutEmptyOnes() {
+         var f = self.facts()
+         f.suggestion = .setupPassword
+         f.hasPassport = true
+         let sections = settingsSections(f).map(\.section)
+-        XCTAssertEqual(sections, [.edit, .phone, .myProfile, .shortcuts, .advanced, .payment, .extra, .support])
++        XCTAssertEqual(sections, [.edit, .phone, .nagramiX, .myProfile, .shortcuts, .advanced, .payment, .extra, .support])
+         XCTAssertEqual(self.rows(f, in: .myProfile), [.myProfile])
+         XCTAssertEqual(self.rows(f, in: .support), [.askQuestion, .faq, .features])
+     }

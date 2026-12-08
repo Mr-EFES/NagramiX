@@ -181,6 +181,44 @@ def youtube_watch_checks(source, swiftc, work):
     return execute(swiftc, work, 'YoutubeWatchSignIn', controller + (tests / 'NagramiXYoutubeWatchSignIn.swift').read_text())
 
 
+def settings_v2_entry_test(source):
+    components = source / 'submodules/TelegramUI/Components'
+    legacy = (components / 'PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift').read_text()
+    legacy_order = block(legacy, 'enum SettingsSection:')
+    assert 'case phone\n    case nagramix\n    case myProfile' in legacy_order
+    assert 'text: presentationData.strings.nagramiXSettingsTitle, icon: PresentationResourcesSettings.nagramiXSettings' in legacy
+    views = components / 'PeerInfo/ProfileScreen/Sources/Settings'
+    rows = (views / 'SettingsRowViews.swift').read_text()
+    actions = (views / 'SettingsActions.swift').read_text()
+    assert 'disclosure("nagramix", icon: PresentationResourcesSettings.nagramiXSettings, title: strings.nagramiXSettingsTitle, destination: .nagramiX)' in rows
+    assert 'case .nagramiX:\n            self.trimPush(nagramiXSettingsController(context: context))' in actions
+    model = (components / 'Settings/SettingsModel/Sources/SettingsRows.swift').read_text()
+    return model + '''
+@main struct SettingsEntryChecks {
+    static func main() {
+        for showSuggestion in [false, true] {
+            for otherAccounts in [false, true] {
+                var facts = SettingsFacts()
+                facts.suggestion = showSuggestion ? .validatePhone : nil
+                facts.otherAccounts = otherAccounts ? [SettingsAccount(id: 7, unread: 2)] : []
+                let sections = settingsSections(facts)
+                var prefix: [SettingsSection] = [.edit]
+                if showSuggestion { prefix.append(.phone) }
+                prefix.append(.nagramiX)
+                if otherAccounts { prefix.append(.accounts) }
+                prefix.append(.myProfile)
+                precondition(Array(sections.map(\\.section).prefix(prefix.count)) == prefix)
+                precondition(sections.filter({ $0.rows.contains(.nagramiX) }).map(\\.section) == [.nagramiX])
+                precondition(sections.first(where: { $0.section == .nagramiX })?.rows == [.nagramiX])
+            }
+        }
+        precondition(SettingsSection.myProfile.rawValue == 3 && SettingsSection.support.rawValue == 11)
+        print("Settings V2 NagramiX card placement and stable IDs passed in four section layouts")
+    }
+}
+'''
+
+
 def validate(source, swiftc):
     from validate_telegram_13_5_tab_order import validate as validate_tab_order
     validate_tab_order(source, swiftc)
@@ -323,6 +361,7 @@ def validate(source, swiftc):
     assert 'nagramiXSnowView.bind(to:' in layout
     with tempfile.TemporaryDirectory(prefix='nagramix-13-5-interface-') as name:
         checks = execute(swiftc, Path(name), 'InterfaceUpgrade', code)
+        checks += execute(swiftc, Path(name), 'SettingsEntryV2', settings_v2_entry_test(source))
         checks += execute(swiftc, Path(name), 'ChatActionParity', parity)
         checks += execute(swiftc, Path(name), 'CompactChatListRefresh', compact_chat_list_test(source))
         checks += execute(swiftc, Path(name), 'ProfileV2Metadata', profile_metadata_test(source))

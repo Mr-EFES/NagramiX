@@ -1,0 +1,16 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "ec7585eedabe2ca207e3a49d0e5342f84df74374",
+  "patch_sha256": "905e7c10bcf0eee82cf7f1917fe4d586d54929f589bb881bdc8a147297b3482e",
+  "inputs": {
+    "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsRowViews.swift": "1116e513824ea6be526bc3dc2a96352775bb15dfb61b5de51e30e86f5946b2b8",
+    "submodules/TelegramUI/Components/Settings/SettingsModel/Sources/SettingsRows.swift": "5aff73b0ac1bc3ae283d7b018a13aad8e5637ecabbf90e7993052be66122ad2a",
+    "submodules/TelegramUI/Components/Settings/SettingsModel/Tests/SettingsModelTests.swift": "a3ecb7270c648d5a870adbcc3e0ef03d9d3d34ad9d1801f647179db9d628f1b3"
+  },
+  "outputs": {
+    "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsRowViews.swift": "a8955e6e828e20dc2c34e7191d105a0e6ed950787d3df30e608a8e047ad6acbf",
+    "submodules/TelegramUI/Components/Settings/SettingsModel/Sources/SettingsRows.swift": "585dd25c42db69f41a329117bb3629814302a55c89bf76e5231eba6667fe743c",
+    "submodules/TelegramUI/Components/Settings/SettingsModel/Tests/SettingsModelTests.swift": "19c2736b63a3e489546b770f96c106fbbaed84a54ea08edaa57266cd3888da9e"
+  },
+  "native_tree": "4a1251a7b1ff79e1943dbf4d53f83381c22b1d53"
+}
