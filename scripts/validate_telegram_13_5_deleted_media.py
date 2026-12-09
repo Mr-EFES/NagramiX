@@ -223,6 +223,9 @@ def round_button_fixture(source):
     hit_test = block(host, 'override public func hitTest(_ point: CGPoint, with event: UIEvent?)').replace('public ', '')
     return '''
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 struct UIEvent {}
 class UIView: Equatable {
