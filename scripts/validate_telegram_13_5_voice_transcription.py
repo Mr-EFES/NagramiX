@@ -84,7 +84,6 @@ def recognition_fixture(source):
     assert 'guard (file.duration ?? 0) <= 900' in runtime
     assert 'if error == .cancelled || error == .tooLarge' in runtime
     assert 'automatic: automatic || isFallback' in runtime
-    assert 'let isFallback = fileOnly || recoveringTelegram || index > 0' in runtime
     assert 'config.revision != recovering.revision || config.cacheTag != recovering.cacheTag' in runtime
     menu = (source / MENU).read_text()
     assert 'case let .success(transcript):\n                            let text = transcript.isEmpty ?' in menu
@@ -93,6 +92,9 @@ def recognition_fixture(source):
     language = block(apple, '    static func recognitionLanguage(')
     locale_from_account = block(runtime, '    private static func appleLanguage(').replace('private static func', 'static func', 1)
     route = block(runtime, '    public static func transcribeTelegramMessage(')
+    runtime_lines = runtime.splitlines()
+    model_policy = next(line.strip() for line in runtime_lines if line.lstrip().startswith('let useOnDeviceModel = '))
+    fallback_policy = next(line.strip() for line in runtime_lines if line.lstrip().startswith('let isFallback = '))
     candidates = runtime[runtime.index('                                    var candidates:'):runtime.index('                                    func attempt(')]
     return '''import Foundation
 enum Provider: String { case apple, whisper, vosk, telegram, chatgpt; var title: String { rawValue } }
@@ -145,9 +147,13 @@ enum Runtime {
 enum NagramiXTranscriptionApple {
 ''' + language + '''
 }
-func providerOrder(_ config: Configuration, recoveringTelegram: Bool, fileOnly: Bool = false) -> [Provider] {
-''' + candidates + '''
+func providerOrder(_ config: Configuration, recoveringTelegram: Bool, fileOnly: Bool = false, onDeviceRound: Bool = false) -> [Provider] {
+    ''' + model_policy + '\n' + candidates + '''
     return candidates
+}
+func appleUsesFallback(fileOnly: Bool = false, onDeviceRound: Bool = false, recoveringTelegram: Bool = false, index: Int = 0) -> Bool {
+    ''' + model_policy + '\n    ' + fallback_policy + '''
+    return isFallback
 }
 @main struct VoiceRecognitionChecks {
     static func main() {
@@ -172,13 +178,20 @@ func providerOrder(_ config: Configuration, recoveringTelegram: Bool, fileOnly: 
         precondition(providerOrder(.init(provider: .chatgpt, localFallback: true), recoveringTelegram: false) == [.chatgpt, .apple, .whisper, .vosk])
         precondition(providerOrder(.init(provider: .chatgpt, localFallback: true), recoveringTelegram: false, fileOnly: true) == [.apple, .whisper, .vosk])
         precondition(providerOrder(.init(provider: .telegram, localFallback: false), recoveringTelegram: false, fileOnly: true).isEmpty)
+        precondition(providerOrder(.init(provider: .telegram, localFallback: true), recoveringTelegram: false, onDeviceRound: true) == [.apple, .whisper, .vosk])
+        precondition(providerOrder(.init(provider: .telegram, localFallback: false), recoveringTelegram: false, onDeviceRound: true).isEmpty)
+        precondition(!appleUsesFallback())
+        precondition(appleUsesFallback(fileOnly: true))
+        precondition(appleUsesFallback(onDeviceRound: true))
+        precondition(appleUsesFallback(recoveringTelegram: true))
+        precondition(appleUsesFallback(index: 1))
         NagramiXTranscriptionSettings.value = .init(provider: .telegram, localFallback: false)
         precondition(Runtime.transcribeTelegramMessage(context: failed, messageId: 1).value == .failure(.network))
         NagramiXTranscriptionSettings.value = .init(enabled: false, provider: .telegram, localFallback: true)
         precondition(Runtime.transcribeTelegramMessage(context: failed, messageId: 1).value == .failure(.network))
         NagramiXTranscriptionSettings.value = .init(provider: .chatgpt, localFallback: true)
         precondition(Runtime.transcribeTelegramMessage(context: failed, messageId: 1).value == .failure(.network))
-        print("Voice recognition routing and Apple settings: 24 checks")
+        print("Voice recognition routing and Apple settings: 31 checks")
     }
 }
 '''
