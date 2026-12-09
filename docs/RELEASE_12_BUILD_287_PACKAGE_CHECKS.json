@@ -1,0 +1,202 @@
+{
+  "version": "1.2",
+  "build_number": 287,
+  "status": "native_compile_passed/package_verified/device_pending",
+  "source_commit": "ca1e4cdd8dedf729afd18122d8f77e24fdf89db3",
+  "native_tree": "c4bf159cba2b3f9aa7369684f84eca6656a29d23",
+  "telegram_ios": {
+    "version": "13.5",
+    "commit": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f"
+  },
+  "workflow_run_id": 48266738864,
+  "workflow_url": "https://github.com/Mr-EFES/NagramiX/actions/runs/48266738864",
+  "run_attempt": 1,
+  "completed_at_utc": "2026-12-09T13:42:47Z",
+  "jobs": [
+    {
+      "id": 148173987118,
+      "name": "preflight",
+      "conclusion": "success"
+    },
+    {
+      "id": 148173987415,
+      "name": "source_checks (file_caption_wire_spacing)",
+      "conclusion": "success"
+    },
+    {
+      "id": 148173987437,
+      "name": "source_checks (foundation)",
+      "conclusion": "success"
+    },
+    {
+      "id": 148173987485,
+      "name": "apple_sdk_checks",
+      "conclusion": "success"
+    },
+    {
+      "id": 148173987533,
+      "name": "source_checks (recording_start_recovery)",
+      "conclusion": "success"
+    },
+    {
+      "id": 148173987534,
+      "name": "source_checks (wide_channel_post_consistency)",
+      "conclusion": "success"
+    },
+    {
+      "id": 148227046201,
+      "name": "build",
+      "conclusion": "success"
+    }
+  ],
+  "skipped_jobs": [
+    {
+      "id": 148343121833,
+      "name": "Проверить IPA для публикации Mr_EFES",
+      "conclusion": "skipped"
+    }
+  ],
+  "workflow_inputs": {
+    "clean_build": true,
+    "sdk_checks_only": false,
+    "extended_patch_tests": false,
+    "publish_release": false,
+    "prerelease": false,
+    "artifact_run_id": ""
+  },
+  "apple_source_checks": {
+    "run": 48266738864,
+    "job": 148173987485,
+    "source": "ca1e4cdd8dedf729afd18122d8f77e24fdf89db3",
+    "url": "https://github.com/Mr-EFES/NagramiX/actions/runs/48266738864/job/148173987485",
+    "checks": [
+      {
+        "time": "2026-12-09T09:07:47.3000720Z",
+        "check": "scripts/validate_custom_member_references.py"
+      },
+      {
+        "time": "2026-12-09T09:08:06.6715660Z",
+        "check": "scripts/validate_native_string_references.py"
+      },
+      {
+        "time": "2026-12-09T09:08:41.3560740Z",
+        "check": "scripts/validate_localization_standard.py"
+      },
+      {
+        "time": "2026-12-09T09:09:54.1759790Z",
+        "check": "scripts/validate_telegram_13_5_editors.py"
+      },
+      {
+        "time": "2026-12-09T09:17:51.2372860Z",
+        "check": "scripts/validate_telegram_13_5_interface.py"
+      },
+      {
+        "time": "2026-12-09T09:18:45.7782760Z",
+        "check": "scripts/validate_telegram_13_5_archive.py"
+      },
+      {
+        "time": "2026-12-09T09:29:00.5371660Z",
+        "check": "scripts/validate_telegram_13_5_messages.py"
+      },
+      {
+        "time": "2026-12-09T09:29:01.7582000Z",
+        "check": "scripts/validate_telegram_13_5_camera.py"
+      },
+      {
+        "time": "2026-12-09T09:30:02.5133890Z",
+        "check": "scripts/validate_telegram_13_5_sdk_compatibility.py"
+      },
+      {
+        "time": "2026-12-09T09:32:16.2465580Z",
+        "check": "scripts/validate_telegram_13_5_media.py"
+      },
+      {
+        "time": "2026-12-09T09:32:24.5850120Z",
+        "check": "scripts/validate_profile_expansion_labels.py"
+      },
+      {
+        "time": "2026-12-09T09:32:27.6037580Z",
+        "check": "Telegram-iOS/build-system/Make/PostboxImportCheck.py"
+      }
+    ],
+    "round_audio_mp4_modes": [
+      "debug",
+      "optimized"
+    ],
+    "round_button_checks": [
+      {
+        "mode": "debug",
+        "output": "Round transcription button: eight eligibility, four result state and four touch checks"
+      },
+      {
+        "mode": "optimized",
+        "output": "Round transcription button: eight eligibility, four result state and four touch checks"
+      }
+    ],
+    "round_asr_checks": [
+      {
+        "mode": "debug",
+        "output": "Round ASR: both entry points, 40 archive cases, pending-to-final Telegram text and local recognition without the device model passed"
+      },
+      {
+        "mode": "optimized",
+        "output": "Round ASR: both entry points, 40 archive cases, pending-to-final Telegram text and local recognition without the device model passed"
+      }
+    ],
+    "passed": 12
+  },
+  "build_source_tree_check": {
+    "job": 148227046201,
+    "conclusion": "success",
+    "matched_native_tree": "c4bf159cba2b3f9aa7369684f84eca6656a29d23"
+  },
+  "actions_artifact": {
+    "id": 16291915106,
+    "name": "NagramiX-1.2-unsigned-arm64",
+    "size_in_bytes": 106165320,
+    "digest": "sha256:6dc92b4fd372e63f1bafc821d5923a8f68186dd92c9d7526c3bc33e8c2a3b1f7",
+    "created_at": "2026-12-09T13:42:29Z",
+    "expires_at": "2026-12-23T13:42:23Z"
+  },
+  "package_files": {
+    "NagramiX-1.2-unsigned.ipa": {
+      "size": 106558053,
+      "digest": "sha256:f6c90358ce1d9554f89342e6e3f686f87dc5afc2a684419ec827ac317894a22a"
+    },
+    "BUILD-PROVENANCE.txt": {
+      "size": 217,
+      "digest": "sha256:a3e3b91cd19106858cbf0dbe225ee8b8e77ff081707a479aa002e6fed533d8c3"
+    },
+    "SHA256SUMS": {
+      "size": 92,
+      "digest": "sha256:8610a6f386644b9d615f7b2ba0fca1661dcce21b7e2850fbae51fe0fa8d0d8bd"
+    }
+  },
+  "build_provenance": [
+    "NagramiX version: 1.2",
+    "NagramiX commit: ca1e4cdd8dedf729afd18122d8f77e24fdf89db3",
+    "Telegram-iOS commit: 4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+    "Workflow run: https://github.com/Mr-EFES/NagramiX/actions/runs/48266738864"
+  ],
+  "sha256sums": [
+    "f6c90358ce1d9554f89342e6e3f686f87dc5afc2a684419ec827ac317894a22a  NagramiX-1.2-unsigned.ipa"
+  ],
+  "ipa": {
+    "bundle_id": "com.nagramix.ios",
+    "version": "1.2",
+    "build": "287",
+    "minimum_ios": "15.0",
+    "architecture": "arm64",
+    "platform": "iPhoneOS",
+    "unsigned": true,
+    "embedded_provisioning_profiles": 0,
+    "executables_checked": 7,
+    "languages": 71,
+    "settings_and_debug_keys_per_language": 787,
+    "ringtones": 31,
+    "app_icons": 8
+  },
+  "publication": "disabled",
+  "verified_at_utc": "2026-12-09T13:44:49.336466+00:00",
+  "device": "device_pending"
+}
