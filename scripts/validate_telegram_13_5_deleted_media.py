@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 from deleted_media_interactions import ROOT, CHAT, RUNTIME, SETTINGS, MENU, source_contract, previous_sources
@@ -17,10 +18,13 @@ from archived_playlist_lifetime_runtime import fixture as playlist_fixture
 from doh_empty_action_runtime import library
 from tab_order_settings import previous_bytes as before_tab_order
 from voice_transcription_followup import previous_bytes as before_speech
+from retained_audio_on_device import checked_round_video_plan
 
 
 def structural(source):
     plan = source_contract(source)
+    for path, digest in checked_round_video_plan()['outputs'].items():
+        assert hashlib.sha256((source/path).read_bytes()).hexdigest() == digest, path
     before = previous_sources(source)
     from voice_file_export import previous_sources as before_voice_sources
     before_voice = before_voice_sources(source)
@@ -75,9 +79,19 @@ def structural(source):
         server = 'NagramiXTranscriptionRuntime.transcribeTelegramMessage('
         assert tap.index('hasArchivedTranscript(')<tap.index('NagramiXTranscriptionRuntime.transcribe(')<tap.index(server)
         if filename == 'ChatMessageInteractiveInstantVideoNode':
-            assert 'if nagramiXPersistentFileTranscription || nagramiXHandlesTranscription || item.context.isPremium {' in path.read_text()
+            node = path.read_text()
+            assert 'if offersRoundTranscription {' in node
+            assert 'if displayTranscribe, let transcribeButtonBlurColor {' in node
+            assert 'updateAlpha(layer: audioTranscriptionButton.layer, alpha: 1.0, completion: nil)' in node
+            assert node.count('.view.bringSubviewToFront(button)') == 2
+            assert 'self.updateTranscriptionText?(self.audioTranscriptionText)' in tap
             assert 'let prefersTelegram = item.context.isPremium && NagramiXTranscriptionRuntime.canUseTelegram(item.message)' in tap
             assert 'let nativeOnDevice = !prefersTelegram && LocalMessageTranscription.isEnabled(' in tap
+    assert 'NagramiXTranscriptionRuntime.handlesRoundOnDevice(message, context: context)' in menu
+    media = (source/'submodules/NagramiXTranscription/Sources/MediaPreparation.swift').read_text()
+    assert 'self.isRoundVideo ? "video.mp4" : "source"' in media
+    assert media.index('try self.extractRoundAudio(') < media.index('let source = SoftwareAudioSource(')
+    assert 'try AVAudioFile(forReading: source)' in media and 'try output.write(from: buffer)' in media
     return plan,standalone
 
 
@@ -158,10 +172,93 @@ def lease_fixture(source):
 
 def on_device_fixture(source):
     code = asr_fixture(source).replace('@main struct PremiumFileTranscriptionChecks', 'struct PremiumFileTranscriptionChecks')
+    fixture = block(code, 'struct PremiumFileTranscriptionChecks')
+    code = code.replace(fixture, fixture.replace(block(fixture, ' static func main() {'), ''), 1)
     marker = 'enum NagramiXTranscriptionRuntime'
     new_runtime = clean(block((source / RUNTIME).read_text(), 'public ' + marker))
+    code = code.replace('cancellation:NagramiXTranscriptionCancellation,completion:@escaping(Result<NagramiXTranscriptionMedia,',
+                        'cancellation:NagramiXTranscriptionCancellation,isRoundVideo:Bool,completion:@escaping(Result<NagramiXTranscriptionMedia,')
+    code = code.replace('fixtureInputPath=path;preparations+=1', 'fixtureInputPath=path;fixtureRoundVideo=isRoundVideo;preparations+=1')
+    code += '\nvar fixtureRoundVideo = false\nextension AccountContext { var isPremium: Bool { engine.data.premium } }\n'
     return (code.replace(block(code, marker), new_runtime, 1) + '\n'
             + (ROOT / 'scripts/tests/NagramiXRetainedOnDeviceTranscription.swift').read_text())
+
+
+def round_button_fixture(source):
+    node = 'ChatMessageInteractiveInstantVideoNode'
+    text = (source/f'submodules/TelegramUI/Components/Chat/{node}/Sources/{node}.swift').read_text()
+    start = text.index('let offersRoundTranscription =')
+    offer = text[start:text.index('let isViewOnceMessage', start)].strip().replace('item.presentationData.isPreview', 'isPreview')
+    start = text.index('displayTranscribe = displayTranscribe || offersRoundTranscription')
+    visibility = text[start:text.index('if displayTranscribe,', start)].strip().replace('NagramiXTranscriptionRuntime.requestsEnabled', 'requestsEnabled')
+    return '''
+func visible(_ isPreview: Bool, _ nagramiXPersistentFileTranscription: Bool, _ nagramiXHandlesTranscription: Bool,
+             _ canUsePremiumTranscription: Bool, _ hasReadyTranscript: Bool, _ requestsEnabled: Bool,
+             native: Bool = false) -> Bool {
+    var displayTranscribe = native
+    // OFFER
+    // VISIBILITY
+    return displayTranscribe
+}
+@main struct RoundTranscriptionButtonChecks {
+    static func main() {
+        precondition(visible(false, false, false, true, false, true), "ordinary Premium round")
+        precondition(visible(false, false, true, false, false, true), "ordinary round with a selected local provider")
+        precondition(visible(false, true, false, false, false, true), "one-time or archived round with local audio")
+        precondition(!visible(false, true, true, true, false, false), "disabled recognition with no result")
+        precondition(visible(false, false, false, false, true, false), "read the saved transcript when recognition is off")
+        precondition(!visible(true, true, true, true, true, true), "no control in a preview")
+        precondition(!visible(false, false, false, false, false, true), "unavailable source")
+        precondition(visible(false, false, false, false, false, true, native: true), "preserve native eligible sources")
+        print("Round transcription button: eight eligibility paths")
+    }
+}
+'''.replace('// OFFER', offer).replace('// VISIBILITY', visibility)
+
+
+def round_audio_fixture(source):
+    media = (source/'submodules/NagramiXTranscription/Sources/MediaPreparation.swift').read_text()
+    extraction = function_block(media, 'private func extractRoundAudio(').removeprefix('private ')
+    writer = function_block(media, 'private func writeRoundAudio(')
+    fixture = json.dumps(str(ROOT/'scripts/tests/fixtures/round-transcription-avc-aac.mp4'))
+    return '''
+import Foundation
+import AVFoundation
+
+enum NagramiXTranscriptionFailure: Error { case unavailableMedia, tooLarge, cancelled }
+final class RoundAudioExtractor {
+    struct Cancellation { var cancelled = false }
+    var cancellation = Cancellation()
+    // EXTRACTION
+    // WRITER
+}
+@main struct RoundAudioExtractionChecks {
+    static func main() throws {
+        let source = URL(fileURLWithPath: FIXTURE_PATH)
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: path, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: path) }
+        let destination = path.appendingPathComponent("audio.m4a")
+        let extractor = RoundAudioExtractor()
+        try extractor.extractRoundAudio(from: source, to: destination)
+        let audio = try AVAudioFile(forReading: destination)
+        precondition(audio.length > 20000 && audio.length < 40000)
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: audio.processingFormat, frameCapacity: 8192) else {
+            preconditionFailure("round audio buffer unavailable")
+        }
+        try audio.read(into: buffer)
+        guard let samples = buffer.floatChannelData?[0] else { preconditionFailure("round audio unavailable") }
+        precondition(UnsafeBufferPointer(start: samples, count: Int(buffer.frameLength)).contains { abs($0) > 0.02 })
+        extractor.cancellation.cancelled = true
+        do {
+            try extractor.extractRoundAudio(from: source, to: path.appendingPathComponent("cancelled.m4a"))
+            preconditionFailure("cancelled round wrote audio")
+        } catch NagramiXTranscriptionFailure.cancelled {
+            print("Apple AVFoundation extracted audible AAC from a real H.264/AAC MP4 and honored cancellation")
+        }
+    }
+}
+'''.replace('// EXTRACTION', extraction).replace('// WRITER', writer).replace('FIXTURE_PATH', fixture)
 
 
 def validate(source,swiftc):
@@ -183,6 +280,9 @@ def validate(source,swiftc):
             negatives.append({'mode':'optimized' if optimized else 'debug','rejected':result.stderr.strip()})
         results+=execute(swiftc,work,'RetainedASR13_5',asr_fixture(source))
         results+=execute(swiftc,work,'RetainedOnDeviceASR13_5',on_device_fixture(source))
+        results+=execute(swiftc,work,'RoundTranscriptionButton',round_button_fixture(source))
+        if sys.platform == 'darwin':
+            results+=execute(swiftc,work,'RoundAudioExtraction',round_audio_fixture(source))
         results+=execute(swiftc,work,'RetainedPlaylist13_5',playlist_fixture(source))
         leased=lease_fixture(source)
         results+=execute(swiftc,work,'PlaintextASRSource',leased)

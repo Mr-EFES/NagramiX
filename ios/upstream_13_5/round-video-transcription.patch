@@ -1,0 +1,315 @@
+diff --git a/submodules/NagramiXTranscription/Sources/Runtime.swift b/submodules/NagramiXTranscription/Sources/Runtime.swift
+--- a/submodules/NagramiXTranscription/Sources/Runtime.swift
++++ b/submodules/NagramiXTranscription/Sources/Runtime.swift
+@@ -205,9 +205,16 @@
+     public static func isArchivedVoice(_ message: EngineRawMessage) -> Bool {
+         return self.file(message) != nil && message.attributes.contains { $0 is NagramiXArchivedMessageAttribute }
+     }
++    public static func handlesRoundOnDevice(_ message: EngineRawMessage, context: AccountContext) -> Bool {
++        guard !context.isPremium, self.file(message)?.isInstantVideo == true, self.canUseTelegram(message) else { return false }
++        let configuration = self.configuration(for: message, context: context)
++        return configuration.enabled && configuration.provider == .telegram
++            && ChatInputDictationModels.speechSettings.transcribesLocally(isPremium: false)
++    }
+     public static func handles(_ message: EngineRawMessage, context: AccountContext? = nil) -> Bool {
+         let config = self.configuration(for: message, context: context)
+-        return config.enabled && self.file(message) != nil && (config.provider != .telegram || nagramiXTranscriptionUsesFile(message))
++        return config.enabled && self.file(message) != nil && (config.provider != .telegram || nagramiXTranscriptionUsesFile(message)
++            || context.map { self.handlesRoundOnDevice(message, context: $0) } == true)
+     }
+     private static func identity(_ file: TelegramMediaFile, message: EngineRawMessage) -> String {
+         // Archive capture replaces the resource but preserves the Telegram file ID.
+@@ -249,7 +256,9 @@
+                     return
+                 }
+                 let fileOnly = nagramiXTranscriptionUsesFile(message)
+-                guard config.enabled, config.provider != .telegram || fileOnly || recoveringTelegram,
++                let onDeviceRound = !recoveringTelegram && Self.handlesRoundOnDevice(message, context: context)
++                let useOnDeviceModel = fileOnly || onDeviceRound
++                guard config.enabled, config.provider != .telegram || useOnDeviceModel || recoveringTelegram,
+                       !automatic || (!fileOnly && config.automatic && message.flags.contains(.Incoming)) else {
+                     subscriber.putNext(.failure(.disabled)); subscriber.putCompletion(); return
+                 }
+@@ -271,7 +280,7 @@
+                         switch loaded {
+                         case let .failure(error): finish(.failure(error))
+                         case let .success(source):
+-                            NagramiXTranscriptionMedia.prepare(path: source.path, cancellation: token) { prepared in
++                            NagramiXTranscriptionMedia.prepare(path: source.path, cancellation: token, isRoundVideo: file.isInstantVideo) { prepared in
+                                 // The decoder copies into its own lease. Keep the native
+                                 // plaintext source alive until that copy has completed.
+                                 defer { source.release() }
+@@ -292,9 +301,8 @@
+                                             }))
+                                         }
+                                     }
+-                                    // A copied recording tries Telegram's on-device model first. Any enabled
+-                                    // fallback is limited to ready on-device recognizers.
+-                                    var candidates: [NagramiXTranscriptionProvider] = (fileOnly || recoveringTelegram) ? [] : [config.provider]
++                                    // Retained recordings and locally transcribed rounds use the device model.
++                                    var candidates: [NagramiXTranscriptionProvider] = (useOnDeviceModel || recoveringTelegram) ? [] : [config.provider]
+                                     if config.localFallback == true {
+                                         for provider in [NagramiXTranscriptionProvider.apple, .whisper, .vosk] where !candidates.contains(provider) { candidates.append(provider) }
+                                     }
+@@ -317,7 +325,7 @@
+                                         }
+                                         if provider == .apple {
+                                             // A fallback must not trigger a new permission prompt.
+-                                            let isFallback = fileOnly || recoveringTelegram || index > 0
++                                            let isFallback = useOnDeviceModel || recoveringTelegram || index > 0
+                                             guard (!isFallback && !automatic) || NagramiXTranscriptionApple.authorized else { completed(.failure(.permission)); return }
+                                             let language = config.provider == .apple ? config.language : Self.appleLanguage(context: context)
+                                             guard NagramiXTranscriptionApple.available(language) else { completed(.failure(.unavailable)); return }
+@@ -328,7 +336,7 @@
+                                         } else if provider == .vosk {
+                                             guard NagramiXTranscriptionVosk.available(config) else { completed(.failure(.missingModel)); return }
+                                             NagramiXTranscriptionVosk.transcribe(media: media, configuration: config, cancellation: token, completion: completed)
+-                                        } else if !fileOnly && index == 0 && provider.cloud {
++                                        } else if !useOnDeviceModel && !recoveringTelegram && index == 0 && provider.cloud {
+                                             guard let key = NagramiXTranscriptionKeys.read(provider), !key.isEmpty else { completed(.failure(.missingKey)); return }
+                                             DispatchQueue.global(qos: .utility).async {
+                                                 do {
+@@ -339,7 +347,7 @@
+                                             }
+                                         } else { completed(.failure(.unavailable)) }
+                                     }
+-                                    if fileOnly {
++                                    if useOnDeviceModel {
+                                         Self.transcribeOnDevice(context: context, media: media, token: token) { result in
+                                             switch result {
+                                             case .success, .failure(.cancelled), .failure(.tooLarge):
+@@ -438,7 +446,8 @@
+         let ready = automatic || fileOnly ? (data |> take(1)) : (data |> filter { $0.isComplete } |> take(1))
+         bag.add(ready.start(next: { value in
+             // 13.5 ResourceData.path is encrypted storage, not decoder input.
+-            guard value.isComplete, value.availableSize > 0, let lease = value.lease(fileName: "audio") else {
++            let fileName = file.isInstantVideo ? "video.mp4" : "audio"
++            guard value.isComplete, value.availableSize > 0, let lease = value.lease(fileName: fileName) else {
+                 finish(.failure(.unavailableMedia))
+                 return
+             }
+diff --git a/submodules/NagramiXTranscription/Sources/MediaPreparation.swift b/submodules/NagramiXTranscription/Sources/MediaPreparation.swift
+--- a/submodules/NagramiXTranscription/Sources/MediaPreparation.swift
++++ b/submodules/NagramiXTranscription/Sources/MediaPreparation.swift
+@@ -10,9 +10,9 @@
+         try FileManager.default.createDirectory(at: self.directory, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+     }
+     deinit { try? FileManager.default.removeItem(at: self.directory) }
+-    static func prepare(path: String, cancellation: NagramiXTranscriptionCancellation,
++    static func prepare(path: String, cancellation: NagramiXTranscriptionCancellation, isRoundVideo: Bool,
+                         completion: @escaping (Result<NagramiXTranscriptionMedia, NagramiXTranscriptionFailure>) -> Void) {
+-        let job = NagramiXAudioPreparation(path: path, cancellation: cancellation, completion: completion)
++        let job = NagramiXAudioPreparation(path: path, cancellation: cancellation, isRoundVideo: isRoundVideo, completion: completion)
+         job.queue.async { job.start() }
+     }
+     /// Decode once to a temporary file and map it for native inference. Avoid
+@@ -72,6 +72,7 @@
+     let queue = DispatchQueue(label: "NagramiXTranscription.AudioPreparation", qos: .utility)
+     private let path: String
+     private let cancellation: NagramiXTranscriptionCancellation
++    private let isRoundVideo: Bool
+     private let completion: (Result<NagramiXTranscriptionMedia, NagramiXTranscriptionFailure>) -> Void
+     private var lease: NagramiXTranscriptionMedia?
+     private var source: SoftwareAudioSource?
+@@ -81,8 +82,8 @@
+     private var duration: Double = 0
+     private let deadline = Date().addingTimeInterval(180)
+     private var finished = false
+-    init(path: String, cancellation: NagramiXTranscriptionCancellation, completion: @escaping (Result<NagramiXTranscriptionMedia, NagramiXTranscriptionFailure>) -> Void) {
+-        self.path = path; self.cancellation = cancellation; self.completion = completion
++    init(path: String, cancellation: NagramiXTranscriptionCancellation, isRoundVideo: Bool, completion: @escaping (Result<NagramiXTranscriptionMedia, NagramiXTranscriptionFailure>) -> Void) {
++        self.path = path; self.cancellation = cancellation; self.isRoundVideo = isRoundVideo; self.completion = completion
+     }
+     func start() {
+         do {
+@@ -90,9 +91,23 @@
+             let bytes = (try FileManager.default.attributesOfItem(atPath: self.path)[.size] as? NSNumber)?.int64Value ?? 0
+             guard bytes > 0, bytes <= 100_000_000 else { throw NagramiXTranscriptionFailure.tooLarge }
+             let lease = try NagramiXTranscriptionMedia(); self.lease = lease
+-            let sourceURL = lease.directory.appendingPathComponent("source")
++            let sourceURL = lease.directory.appendingPathComponent(self.isRoundVideo ? "video.mp4" : "source")
+             try FileManager.default.copyItem(at: URL(fileURLWithPath: self.path), to: sourceURL)
+             guard !self.cancellation.cancelled else { throw NagramiXTranscriptionFailure.cancelled }
++            if self.isRoundVideo {
++                do {
++                    try self.extractRoundAudio(from: sourceURL, to: lease.audio)
++                    self.finished = true
++                    self.completion(.success(lease))
++                    return
++                } catch {
++                    if self.cancellation.cancelled { throw NagramiXTranscriptionFailure.cancelled }
++                    if (error as? NagramiXTranscriptionFailure) == .tooLarge { throw error }
++                    if FileManager.default.fileExists(atPath: lease.audio.path) {
++                        try FileManager.default.removeItem(at: lease.audio)
++                    }
++                }
++            }
+             let source = SoftwareAudioSource(path: sourceURL.path); self.source = source
+             guard source.hasStream else { throw NagramiXTranscriptionFailure.unavailableMedia }
+             let writer = try AVAssetWriter(outputURL: lease.audio, fileType: .m4a); self.writer = writer
+@@ -106,6 +121,29 @@
+             timer.setEventHandler { self.check() }; timer.resume()
+             input.requestMediaDataWhenReady(on: self.queue) { [weak self] in self?.feed() }
+         } catch { self.finish(error as? NagramiXTranscriptionFailure ?? .storage) }
++    }
++    private func extractRoundAudio(from source: URL, to destination: URL) throws {
++        let input = try AVAudioFile(forReading: source)
++        let format = input.processingFormat
++        guard format.sampleRate.isFinite, format.sampleRate > 0, input.length > 0 else { throw NagramiXTranscriptionFailure.unavailableMedia }
++        guard Double(input.length) <= format.sampleRate * 900 else { throw NagramiXTranscriptionFailure.tooLarge }
++        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 8192) else { throw NagramiXTranscriptionFailure.unavailableMedia }
++        try self.writeRoundAudio(input: input, buffer: buffer, to: destination)
++        let size = (try FileManager.default.attributesOfItem(atPath: destination.path)[.size] as? NSNumber)?.int64Value ?? 0
++        guard size > 0 else { throw NagramiXTranscriptionFailure.unavailableMedia }
++        guard size <= 25_000_000 else { throw NagramiXTranscriptionFailure.tooLarge }
++    }
++    private func writeRoundAudio(input: AVAudioFile, buffer: AVAudioPCMBuffer, to destination: URL) throws {
++        let format = buffer.format
++        let settings: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: format.sampleRate, AVNumberOfChannelsKey: Int(format.channelCount)]
++        let output = try AVAudioFile(forWriting: destination, settings: settings, commonFormat: format.commonFormat, interleaved: format.isInterleaved)
++        while input.framePosition < input.length {
++            guard !self.cancellation.cancelled else { throw NagramiXTranscriptionFailure.cancelled }
++            try input.read(into: buffer)
++            guard buffer.frameLength > 0 else { throw NagramiXTranscriptionFailure.unavailableMedia }
++            try output.write(from: buffer)
++        }
++        guard !self.cancellation.cancelled else { throw NagramiXTranscriptionFailure.cancelled }
+     }
+     private func check() {
+         if self.cancellation.cancelled { self.finish(.cancelled) }
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift
+@@ -370,6 +370,10 @@
+             
+             let nagramiXPersistentFileTranscription = NagramiXTranscriptionRuntime.showsRetainedTranscriptionButton(item.message, isPreview: item.presentationData.isPreview)
+             let nagramiXHandlesTranscription = NagramiXTranscriptionRuntime.handles(item.message, context: item.context)
++            let hasReadyTranscript = NagramiXTranscriptionRuntime.hasReadyTranscript(item.message)
++            let canUsePremiumTranscription = item.context.isPremium && NagramiXTranscriptionRuntime.canUseTelegram(item.message)
++            let offersRoundTranscription = !item.presentationData.isPreview
++                && (nagramiXPersistentFileTranscription || nagramiXHandlesTranscription || canUsePremiumTranscription || hasReadyTranscript)
+             let isViewOnceMessage = nagramiXIsViewOnceMessage(item.message)
+             let requiresDisposableViewOnce = isViewOnceMessage && !nagramiXCanUseTemporaryMediaActions(item.message)
+             
+@@ -718,7 +722,7 @@
+             }
+             
+             let currentTime = Int32(Date().timeIntervalSince1970)
+-            if nagramiXPersistentFileTranscription || nagramiXHandlesTranscription || item.context.isPremium {
++            if offersRoundTranscription {
+                 if case .locked = audioTranscriptionState {
+                     updatedAudioTranscriptionState = .collapsed
+                 }
+@@ -815,7 +819,7 @@
+                             durationBlurColor = isBubblelessDurationGlass ? (.clear, false) : transcribeButtonBlurColor
+                         case .bubble:
+                             durationBlurColor = nil
+-                            if nagramiXPersistentFileTranscription {
++                            if offersRoundTranscription {
+                                 transcribeButtonBlurColor = (selectDateFillStaticColor(theme: theme.theme, wallpaper: theme.wallpaper), item.controllerInteraction.enableFullTranslucency && dateFillNeedsBlur(theme: theme.theme, wallpaper: theme.wallpaper))
+                             } else {
+                                 transcribeButtonBlurColor = nil
+@@ -987,9 +991,9 @@
+                         }
+                     }
+                     
+-                    if nagramiXPersistentFileTranscription || (statusDisplayType == .free && !item.presentationData.isPreview && nagramiXHandlesTranscription) { displayTranscribe = true }
++                    displayTranscribe = displayTranscribe || offersRoundTranscription
+                     if !NagramiXTranscriptionRuntime.requestsEnabled {
+-                        displayTranscribe = displayTranscribe && NagramiXTranscriptionRuntime.hasReadyTranscript(item.message)
++                        displayTranscribe = displayTranscribe && hasReadyTranscript
+                     }
+ 
+                     if displayTranscribe, let transcribeButtonBlurColor {
+@@ -1032,20 +1036,15 @@
+                             }
+                         }
+                         
+-                        if nagramiXPersistentFileTranscription {
+-                            audioTranscriptionButtonFrame.origin.x = max(displayVideoFrame.minX, min(displayVideoFrame.maxX - audioTranscriptionButtonFrame.width, audioTranscriptionButtonFrame.minX))
+-                            audioTranscriptionButtonFrame.origin.y = max(displayVideoFrame.minY, min(displayVideoFrame.maxY - audioTranscriptionButtonFrame.height, audioTranscriptionButtonFrame.minY))
+-                        }
++                        audioTranscriptionButtonFrame.origin.x = max(displayVideoFrame.minX, min(displayVideoFrame.maxX - audioTranscriptionButtonFrame.width, audioTranscriptionButtonFrame.minX))
++                        audioTranscriptionButtonFrame.origin.y = max(displayVideoFrame.minY, min(displayVideoFrame.maxY - audioTranscriptionButtonFrame.height, audioTranscriptionButtonFrame.minY))
+                         if animation.isAnimated && added {
+                             audioTranscriptionButton.layer.frame = audioTranscriptionButtonFrame
+                             audioTranscriptionButton.layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.2)
+                         } else {
+                             animation.animator.updateFrame(layer: audioTranscriptionButton.layer, frame: audioTranscriptionButtonFrame, completion: nil)
+                         }
+-                        animation.animator.updateAlpha(layer: audioTranscriptionButton.layer, alpha: nagramiXPersistentFileTranscription || scaleProgress.isZero ? 1.0 : 0.0, completion: nil)
+-                        if !scaleProgress.isZero && !nagramiXPersistentFileTranscription {
+-                            displayTranscribe = false
+-                        }
++                        animation.animator.updateAlpha(layer: audioTranscriptionButton.layer, alpha: 1.0, completion: nil)
+                     } else {
+                         if let audioTranscriptionButton = strongSelf.audioTranscriptionButton {
+                             strongSelf.audioTranscriptionButton = nil
+@@ -1313,6 +1312,9 @@
+                     }
+                     
+                     strongSelf.updateHeaderAccessoriesAlpha(scaleProgress.isZero ? 1.0 : 0.0)
++                    if let button = strongSelf.audioTranscriptionButton {
++                        strongSelf.view.bringSubviewToFront(button)
++                    }
+                 }
+             })
+         }
+@@ -1610,10 +1612,6 @@
+                 }
+                 self.addSubnode(playbackStatusNode)
+                 
+-                if let audioTranscriptionButton = self.audioTranscriptionButton {
+-                    audioTranscriptionButton.superview?.bringSubviewToFront(audioTranscriptionButton)
+-                }
+-                
+                 self.playbackStatusNode = playbackStatusNode
+             }
+             let playbackStatusFrame = videoFrame.insetBy(dx: 1.5, dy: 1.5)
+@@ -1668,6 +1666,9 @@
+                 self.dustNode = nil
+                 dustNode.removeFromSupernode()
+             }
++        }
++        if let button = self.audioTranscriptionButton {
++            self.view.bringSubviewToFront(button)
+         }
+     }
+     
+@@ -2054,7 +2055,8 @@
+     }
+ 
+     private func transcribe() {
+-        guard let item = self.item, LocalMessageTranscription.isTranscribable(item.message.id) || NagramiXTranscriptionRuntime.isArchivedVoice(item.message) else {
++        guard let item = self.item,
++              LocalMessageTranscription.isTranscribable(item.message.id) || NagramiXTranscriptionRuntime.file(item.message)?.isInstantVideo == true else {
+             return
+         }
+         
+@@ -2099,7 +2101,12 @@
+                     guard let self, self.nagramiXTranscribingId == id else { return }
+                     self.nagramiXTranscribingId = nil; self.nagramiXTranscriptionDisposable.set(nil)
+                     switch result {
+-                    case .success: self.audioTranscriptionState = .expanded
++                    case let .success(text):
++                        self.audioTranscriptionState = .expanded
++                        if !text.isEmpty {
++                            self.audioTranscriptionText = .success(text: text, isPending: false)
++                            self.updateTranscriptionText?(self.audioTranscriptionText)
++                        }
+                     case let .failure(error):
+                         self.audioTranscriptionState = .collapsed
+                         if error != .cancelled { item.controllerInteraction.displayUndo(.info(title: item.context.sharedContext.currentPresentationData.with({ $0 }).strings.nagramiXUILocalized("Расшифровка"), text: item.context.sharedContext.currentPresentationData.with({ $0 }).strings.nagramiXUILocalized(error.text), timeout: nil, customUndoText: nil)) }
+diff --git a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+--- a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
++++ b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+@@ -1145,7 +1145,8 @@
+         let archivedAudio = localAudio && message.attributes.contains(where: { $0 is NagramiXArchivedMessageAttribute })
+         let showTranscribe = UserDefaults.standard.object(forKey: "nagramix.context.transcribe") as? Bool ?? true
+         if showTranscribe, NagramiXTranscriptionRuntime.handlesContext(message, context: context),
+-           localAudio || chatPresentationInterfaceState.isPremium || NagramiXTranscriptionSettings.configuration(accountId: context.account.id.int64).provider != .telegram {
++           localAudio || chatPresentationInterfaceState.isPremium || NagramiXTranscriptionRuntime.handlesRoundOnDevice(message, context: context)
++            || NagramiXTranscriptionSettings.configuration(accountId: context.account.id.int64).provider != .telegram {
+             let cancel = NagramiXTranscriptionRuntime.cancelContextAction(context: context, messageId: message.id)
+             if archivedAudio || cancel == nil {
+                 transcriptionActions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.nagramiXUILocalized("Расшифровать"), icon: { theme in

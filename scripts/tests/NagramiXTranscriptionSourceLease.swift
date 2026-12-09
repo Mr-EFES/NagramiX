@@ -22,7 +22,7 @@ final class LocalFileReferenceMediaResource:Resource {
  let localFilePath:String;let size:Int64?
  init(_ path:String,_ size:Int64?){self.localFilePath=path;self.size=size}
 }
-struct TelegramMediaFile {let resource:Resource}
+struct TelegramMediaFile {let resource:Resource;var isInstantVideo=false}
 enum NagramiXTranscriptionFailure:Error {case network,cancelled,unavailableMedia}
 enum FetchError:Error {case missing}
 enum Reference {case media(media:Media,resource:Resource);enum Media{case message(message:MessageReference,media:TelegramMediaFile)}}
@@ -85,6 +85,10 @@ typealias SourceResult=Result<(path:String,release:()->Void),NagramiXTranscripti
   first.release();expectLease(!FileManager.default.fileExists(atPath:first.path),"decoder completion releases its private plaintext")
   expectLease((try? Data(contentsOf:URL(fileURLWithPath:second.path)))==plain,"releasing one consumer preserves another")
   second.release();expectLease(PlaintextLease.created==PlaintextLease.released,"both leases released exactly once")
+  delivered=nil;Loader.load(context:context,message:retained,file:TelegramMediaFile(resource:Resource(),isInstantVideo:true),automatic:false,token:NagramiXTranscriptionCancellation()){delivered=$0}
+  guard case let .success(round)=delivered else{expectLease(false,"complete round source resolves");return}
+  expectLease(round.path.hasSuffix(".mp4") && (try? Data(contentsOf:URL(fileURLWithPath:round.path)))==plain,"video decoder gets a named plaintext MP4")
+  round.release()
   expectLease((try? Data(contentsOf:storage))==encrypted,"source release never modifies archive/cache storage")
   let archive=dir.appendingPathComponent("archive.bin");try! plain.write(to:archive)
   delivered=nil;Loader.load(context:context,message:retained,file:TelegramMediaFile(resource:LocalFileReferenceMediaResource(archive.path,Int64(plain.count))),automatic:false,token:NagramiXTranscriptionCancellation()){delivered=$0}

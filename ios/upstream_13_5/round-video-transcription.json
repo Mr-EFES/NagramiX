@@ -1,0 +1,18 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "4a1251a7b1ff79e1943dbf4d53f83381c22b1d53",
+  "native_tree": "4c70c20ba5b2fe2c84bb8ad6272be57b4bd64458",
+  "patch_sha256": "06e6e6b43027308b0c7f84f6cf3d924fd1939fc9f71ac5fca2a3896037fafebc",
+  "inputs": {
+    "submodules/NagramiXTranscription/Sources/Runtime.swift": "ad215c919f642ababbe02357d874e3f01f3ece07428ac6773750b27ab78e0cbd",
+    "submodules/NagramiXTranscription/Sources/MediaPreparation.swift": "3251d6810ffb3e206abcf74fe527171ca02081296fdece3cfc1fc41b4f4aa7c3",
+    "submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift": "decc3e10e42288de0550e051d3b0f4f743edf14902f9da9e5441b73d467f6cc9",
+    "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift": "6264762e0029efb6f6b173414473fcdc3c2d8f865ddeca68e7300c2977309a43"
+  },
+  "outputs": {
+    "submodules/NagramiXTranscription/Sources/Runtime.swift": "07f46733fc77f703a5290a33657d8b501e64f2490d0c3e23fb70015a72a29478",
+    "submodules/NagramiXTranscription/Sources/MediaPreparation.swift": "ffb41c1be493bf4363bc12b1a1974efbbbc6f78fea7cc6f0eedd88b2532d4792",
+    "submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift": "efa107f6b2fad37275c88ab4932114383d208ff58fd3f6533e458252aabf9c64",
+    "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift": "8adf718878257320f4a4b78cfdf3b6ba2070d8f48978913771f7ae0e10978897"
+  }
+}

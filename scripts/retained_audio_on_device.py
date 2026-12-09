@@ -9,6 +9,7 @@ import tempfile
 PORT = Path(__file__).resolve().parents[1] / 'ios/upstream_13_5'
 PATCH = PORT / 'retained-audio-on-device.patch'
 CLOSED_CHANNEL_PATCH = PORT / 'closed-channel-repost.patch'
+ROUND_VIDEO_PATCH = PORT / 'round-video-transcription.patch'
 
 
 def checked_plan():
@@ -29,6 +30,15 @@ def checked_closed_channel_plan(retained_audio):
     return plan
 
 
+def checked_round_video_plan():
+    plan = json.loads(ROUND_VIDEO_PATCH.with_suffix('.json').read_text())
+    base = json.loads((PORT / 'settings-v2-nagramix-position.json').read_text())
+    assert plan['upstream_pin'] == base['upstream_pin'] and plan['base_tree'] == base['native_tree']
+    assert plan['inputs'] and plan['inputs'].keys() == plan['outputs'].keys()
+    assert hashlib.sha256(ROUND_VIDEO_PATCH.read_bytes()).hexdigest() == plan['patch_sha256']
+    return plan
+
+
 def peel(source, env, paths):
     retained_audio = checked_plan()
     closed_channel = checked_closed_channel_plan(retained_audio)
@@ -38,7 +48,8 @@ def peel(source, env, paths):
 
     previous = {}
     requested = set(paths)
-    for plan, patch in ((closed_channel, CLOSED_CHANNEL_PATCH), (retained_audio, PATCH)):
+    for plan, patch in ((checked_round_video_plan(), ROUND_VIDEO_PATCH),
+                        (closed_channel, CLOSED_CHANNEL_PATCH), (retained_audio, PATCH)):
         selected = [path for path in sorted(requested & plan['outputs'].keys())
                     if git('ls-files', '--', path)
                     and hashlib.sha256(git('show', ':' + path)).hexdigest() == plan['outputs'][path]]
@@ -56,7 +67,8 @@ def previous_bytes(source, path):
     data = (source / path).read_bytes()
     plan = checked_plan()
     closed_channel = checked_closed_channel_plan(plan)
-    if hashlib.sha256(data).hexdigest() not in (closed_channel['outputs'].get(path), plan['outputs'].get(path)):
+    round_video = checked_round_video_plan()
+    if hashlib.sha256(data).hexdigest() not in (round_video['outputs'].get(path), closed_channel['outputs'].get(path), plan['outputs'].get(path)):
         return data
     with tempfile.TemporaryDirectory(prefix='before-retained-audio-') as name:
         env = dict(os.environ, GIT_INDEX_FILE=str(Path(name) / 'index'))

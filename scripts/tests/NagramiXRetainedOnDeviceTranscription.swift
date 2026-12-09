@@ -10,8 +10,14 @@ enum MessageAudioDecoder {
 
 enum ChatInputDictationModels {
     static var offered = true
+    static var speechSettings = SpeechSettings()
     static var modelHolds = 0
     static var invocations = 0
+
+    struct SpeechSettings {
+        var local = true
+        func transcribesLocally(isPremium: Bool) -> Bool { local && !isPremium }
+    }
 
     static func isOfferedOnDevice(context: AccountContext) -> Bool { offered }
     static func holdModelsForStory() { modelHolds += 1 }
@@ -73,6 +79,7 @@ enum ChatInputDictationModels {
 
                         expectFile(NagramiXTranscriptionRuntime.handlesContext(message, context: context), "local menu is available for all providers")
                         expectFile(Fixture.run(context, message, menu) == .success("локальный текст"), "retained voice and round use the configured device model")
+                        expectFile(fixtureRoundVideo == round, "only the retained round uses the MP4 extraction path")
                         expectFile(ChatInputDictationModels.invocations == prior + 1, "knowing the global provider does not change the retained transport")
                         expectFile(context.account.network.file.calls == 0 && context.account.network.transcriptions == 0 && context.engine.resources.fetches == 0,
                                    "retained audio invokes no fetch or server transcription")
@@ -85,19 +92,36 @@ enum ChatInputDictationModels {
             }
         }
 
-        for round in [false, true] {
+        for round in [false, true] { for menu in [false, true] {
             Fixture.configure()
             let context = Fixture.context()
             let once = Fixture.message(context, round, true, viewOnceTimeout)
             let file = once.media[0] as! TelegramMediaFile
             file.resource = LocalFileReferenceMediaResource(path.path, size: 4)
-            expectFile(Fixture.run(context, once) == .success("локальный текст"), "a live one-time recording with local audio can be transcribed")
+            expectFile(Fixture.run(context, once, menu) == .success("локальный текст"), "both controls transcribe a live one-time recording")
+            expectFile(fixtureRoundVideo == round, "only the one-time round uses the MP4 extraction path")
             expectFile(once.minAutoremoveOrClearTimeout == viewOnceTimeout && archive.records[once.id.descriptionKey] == nil,
                        "transcription neither opens nor captures a new archive copy")
             let missing = Fixture.message(context, round, true, viewOnceTimeout)
             context.engine.resources.complete = false
             expectFile(Fixture.run(context, missing, true) == .failure(.unavailableMedia), "missing one-time audio has a local failure")
             expectFile(context.engine.resources.fetches == 0 && context.account.network.file.calls == 0, "missing one-time audio triggers no download or upload")
+        } }
+
+        for menu in [false, true] {
+            Fixture.configure()
+            let free = Fixture.context()
+            free.engine.data.premium = false
+            let freeRound = Fixture.message(free, true, true, nil)
+            let voice = Fixture.message(free, false, true, nil)
+            expectFile(NagramiXTranscriptionRuntime.handlesRoundOnDevice(freeRound, context: free), "ordinary round qualifies for the device path")
+            expectFile(!NagramiXTranscriptionRuntime.handlesRoundOnDevice(voice, context: free), "the voice path stays separate")
+            expectFile(Fixture.run(free, freeRound, menu) == .success("локальный текст"), "both controls use device ASR without Premium")
+            expectFile(fixtureRoundVideo && free.account.network.transcriptions == 0 && free.account.network.file.calls == 0,
+                       "the ordinary on-device round extracts MP4 audio and does not upload")
+            ChatInputDictationModels.speechSettings.local = false
+            expectFile(!NagramiXTranscriptionRuntime.handlesRoundOnDevice(freeRound, context: free), "an explicit native local-recognition opt-out is respected")
+            ChatInputDictationModels.speechSettings.local = true
         }
 
         Fixture.configure()
@@ -126,6 +150,6 @@ enum ChatInputDictationModels {
         expectFile(result == .success("текст Apple") && explicit.account.network.transcriptions == 0, "ordinary round stores the configured provider response")
         expectFile(ChatInputDictationModels.modelHolds == 0 && MessageAudioDecoder.decodes == ChatInputDictationModels.invocations,
                    "audio decoding and native model lifetime are balanced")
-        print("Retained on-device ASR: both entry points, 40 archive cases, one-time media and ordinary round providers passed")
+        print("On-device ASR: both entry points, 40 archive cases, one-time media and ordinary round providers passed")
     }
 }

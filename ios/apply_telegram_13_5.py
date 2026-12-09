@@ -411,6 +411,21 @@ def apply(source):
             or settings_v2_plan['inputs'].keys() != settings_v2_plan['outputs'].keys()):
         raise ValueError('Invalid Settings V2 NagramiX placement checkpoint')
 
+    round_transcription_patch = PORT / 'round-video-transcription.patch'
+    round_transcription_plan = json.loads(round_transcription_patch.with_suffix('.json').read_text())
+    round_transcription_paths = {
+        'submodules/NagramiXTranscription/Sources/Runtime.swift',
+        'submodules/NagramiXTranscription/Sources/MediaPreparation.swift',
+        'submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift',
+        context_menu,
+    }
+    if (hashlib.sha256(round_transcription_patch.read_bytes()).hexdigest() != round_transcription_plan['patch_sha256']
+            or round_transcription_plan['upstream_pin'] != plan['target_pin']
+            or round_transcription_plan['base_tree'] != settings_v2_plan['native_tree']
+            or set(round_transcription_plan['inputs']) != round_transcription_paths
+            or round_transcription_plan['inputs'].keys() != round_transcription_plan['outputs'].keys()):
+        raise ValueError('Invalid round video transcription checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -644,6 +659,13 @@ def apply(source):
         for name, expected in settings_v2_plan['outputs'].items():
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
                 raise ValueError(f'Settings V2 output changed: {name}')
+        for name, expected in round_transcription_plan['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Round video transcription input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(round_transcription_patch), env=env)
+        for name, expected in round_transcription_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Round video transcription output changed: {name}')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to
