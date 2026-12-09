@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from retained_audio_on_device import previous_bytes as before_retained_audio
 from validate_local_copy_delivery import execute
 from validate_quick_format import block
 from unified_attachment_replacement import previous_bytes as before_attachment_replacement
@@ -71,7 +72,7 @@ func transition(_ audioTranscriptionState: State, _ transcribedText: Transcribed
 def recognition_fixture(source):
     apple = (source / (ASR + 'Apple.swift')).read_text()
     prefs = (source / (ASR + 'Preferences.swift')).read_text()
-    runtime = (source / (ASR + 'Runtime.swift')).read_text()
+    runtime = before_retained_audio(source, ASR + 'Runtime.swift', round_result_only=True).decode()
     analyzer = (source / (ASR + 'AppleAnalyzer.swift')).read_text()
     for token in ('appleLanguages', 'loadAppleLocales', 'selectApple', 'appleLanguage(String)'):
         assert token not in prefs, token

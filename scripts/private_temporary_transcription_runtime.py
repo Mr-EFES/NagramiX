@@ -74,7 +74,7 @@ def fixture(source):
     settings = clean((source / 'submodules/NagramiXTranscription/Sources/Settings.swift').read_text())
     coordinator = clean((source / 'submodules/NagramiXTranscription/Sources/Coordinator.swift').read_text())
     runtime = clean(before_retained_audio(source, R).decode())
-    native = clean((source / T).read_text())
+    native = clean(before_retained_audio(source, T, round_result_only=True).decode())
     return '\n'.join(('import Foundation\nimport CoreFoundation', boundary, ADAPTER, settings, coordinator, policy, engine, runtime, native,
                       (ROOT / 'scripts/tests/NagramiXPrivateTemporaryTranscriptionTests.swift').read_text()))
 

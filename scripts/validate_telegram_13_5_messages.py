@@ -33,7 +33,7 @@ from proxy_button_v2 import previous_sources as before_proxy_sources, reverse_pr
 from validate_telegram_13_5_voice_file_export import validate as validate_voice_file_export
 from validate_telegram_13_5_voice_transcription import validate as validate_voice_transcription
 from voice_transcription_followup import checked_plan as speech_plan, previous_bytes as before_speech, peel as peel_speech
-from retained_audio_on_device import checked_plan as retained_audio_plan, checked_round_video_plan, peel as peel_retained_audio
+from retained_audio_on_device import affected_paths as retained_audio_paths, peel as peel_retained_audio
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = 'submodules/TelegramCore/Sources/'
@@ -52,8 +52,7 @@ def previous_message_sources(source):
                                            env=env if private else None, input=data)
         tree = git('write-tree', private=False).decode().strip()
         git('read-tree', tree)
-        transcribed_paths = retained_audio_plan()['outputs'].keys() | checked_round_video_plan()['outputs'].keys()
-        peel_retained_audio(source, env, transcribed_paths)
+        peel_retained_audio(source, env, retained_audio_paths())
         from unified_attachment_replacement import peel as peel_replacement
         peel_replacement(source, env)
         peel_speech(source, env, speech_plan()['inputs'])

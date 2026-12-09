@@ -3,7 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
-from retained_audio_on_device import checked_plan as retained_audio_plan, checked_round_video_plan
+from retained_audio_on_device import affected_paths as retained_audio_paths
 from tab_order_settings import checked_plan as tab_order_plan
 from unified_attachment_replacement import checked_plan as replacement_plan, peel as peel_replacement
 from voice_transcription_followup import checked_plan as speech_plan, previous_bytes as before_speech, peel as peel_speech
@@ -85,10 +85,9 @@ def reference_coverage(source):
     for path, data in before_crash_sources(source).items():
         before_startup.setdefault(path, data)
     controlled_paths = {row['reference_path'] for row in contract['controlled_paths'] if row['target_sha256'] is not None}
-    # before_speech also reverses the retained-audio, closed-channel and round-video layers.
+    # before_speech also reverses later layers that touched the historical source.
     recent_paths = (speech_plan()['inputs'].keys() | replacement_plan()['inputs'].keys()
-                    | tab_order_plan()['inputs'].keys() | retained_audio_plan()['inputs'].keys()
-                    | checked_round_video_plan()['inputs'].keys())
+                    | tab_order_plan()['inputs'].keys() | retained_audio_paths())
     for path in sorted((controlled_paths & recent_paths) - before_startup.keys()):
         before_startup[path] = before_speech(source, path)
     # #244 predates ChatListV2: the old path ledger alone cannot prove that the

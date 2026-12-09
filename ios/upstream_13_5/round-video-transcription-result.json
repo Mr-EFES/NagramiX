@@ -1,0 +1,18 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "4c70c20ba5b2fe2c84bb8ad6272be57b4bd64458",
+  "native_tree": "7e72fc3dc2f61fcc601c8ab01b81cf2b226b7a8a",
+  "patch_sha256": "617cf64a277542650328a436b44b00d8f334ce7741eeb233607ed0848203935b",
+  "inputs": {
+    "submodules/NagramiXTranscription/Sources/Runtime.swift": "07f46733fc77f703a5290a33657d8b501e64f2490d0c3e23fb70015a72a29478",
+    "submodules/TelegramCore/Sources/TelegramEngine/Messages/Transcription.swift": "b900ee2c6e597f9c04d750883c725ba013ee60121b368c6562dc6d5adf6aa7bb",
+    "submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift": "efa107f6b2fad37275c88ab4932114383d208ff58fd3f6533e458252aabf9c64",
+    "submodules/TelegramUI/Components/AudioTranscriptionButtonComponent/Sources/AudioTranscriptionButtonComponent.swift": "1924a814044fe4215831b6d76475413d7f729c41f3233d440050b51b8f240c14"
+  },
+  "outputs": {
+    "submodules/NagramiXTranscription/Sources/Runtime.swift": "b0ef9763f1956cc432f35c053483b068daa0bb2238f7da2bb9fdb5fe486ae35c",
+    "submodules/TelegramCore/Sources/TelegramEngine/Messages/Transcription.swift": "90b3865ea14718ef5a6df9d05074e3e7e055988273083d1f89ef4df8e3ceea80",
+    "submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift": "72cab1788c6140f8f2633c7f6f492aa69d170e4992fd3fc3e7af7c324e1fc29e",
+    "submodules/TelegramUI/Components/AudioTranscriptionButtonComponent/Sources/AudioTranscriptionButtonComponent.swift": "001c2a1dbdc81d9d9f1d59063f3e3f2148c30a1c2aea2ed8d81d19f861a78f96"
+  }
+}

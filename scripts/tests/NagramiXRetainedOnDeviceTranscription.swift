@@ -124,13 +124,65 @@ enum ChatInputDictationModels {
             ChatInputDictationModels.speechSettings.local = true
         }
 
-        Fixture.configure()
-        let premium = Fixture.context()
-        let round = Fixture.message(premium, true, true, nil)
-        expectFile(!NagramiXTranscriptionRuntime.handles(round, context: premium), "ordinary round leaves local archive routing")
-        expectFile(Fixture.run(premium, round, true) == .success(""), "ordinary Premium round uses native message transcription")
-        expectFile(premium.account.network.transcriptions == 1 && premium.account.network.file.calls == 0,
-                   "ordinary Premium round sends only the live message request")
+        for menu in [false, true] {
+            Fixture.configure()
+            let premium = Fixture.context()
+            let round = Fixture.message(premium, true, true, nil)
+            premium.account.network.ordinaryResult = .init(flags: 1, text: "")
+            premium.engine.data.messageUpdates = { id in
+                Signal { subscriber in
+                    expectFile(id == round.id, "observe the requested round only")
+                    subscriber.putNext(EngineMessage(round))
+                    DispatchQueue.main.async {
+                        round.attributes = [AudioTranscriptionMessageAttribute(id: 99, text: " текст с сервера ", isPending: false, didRate: false, error: nil)]
+                        subscriber.putNext(EngineMessage(round))
+                    }
+                    return EmptyDisposable
+                }
+            }
+            expectFile(Fixture.run(premium, round, menu) == .success("текст с сервера"), "both controls await actual text after the pending response")
+            expectFile(premium.account.network.transcriptions == 1 && premium.account.network.file.calls == 0,
+                       "ordinary Premium round sends only the live message request")
+
+            let noSpeech = Fixture.message(premium, true, true, nil)
+            premium.account.network.ordinaryResult = .init(text: "  ")
+            premium.engine.data.messageUpdates = { _ in .single(EngineMessage(noSpeech)) }
+            expectFile(Fixture.run(premium, noSpeech, menu) == .failure(.noSpeech), "a final empty round fails visibly")
+
+            let earlyUpdate = Fixture.message(premium, true, true, nil)
+            earlyUpdate.attributes = [AudioTranscriptionMessageAttribute(id: 99, text: "результат уже пришёл", isPending: false, didRate: false, error: nil)]
+            premium.account.network.ordinaryResult = .init(flags: 1, text: "")
+            premium.engine.data.messageUpdates = { _ in .single(EngineMessage(earlyUpdate)) }
+            expectFile(Fixture.run(premium, earlyUpdate, menu) == .success("результат уже пришёл"),
+                       "a late pending response preserves the already completed round")
+        }
+
+        ChatInputDictationModels.offered = false
+        NagramiXTranscriptionApple.authorized = false
+        for menu in [false, true] { for archived in [false, true] {
+            Fixture.configure()
+            let context = Fixture.context()
+            let round = Fixture.message(context, true, true, viewOnceTimeout)
+            (round.media[0] as! TelegramMediaFile).resource = LocalFileReferenceMediaResource(path.path, size: 4)
+            if archived {
+                round.attributes.append(NagramiXArchivedMessageAttribute(isTemporary: true))
+                archive.records[round.id.descriptionKey] = ArchiveRecord(sourceWasTemporary: true, message: round, deletedAt: 812, temporary: true)
+                context.account.postbox.store.messages.removeValue(forKey: round.id)
+            }
+            AudioBoundary.started = DispatchSemaphore(value: 0)
+            let result = Fixture.run(context, round, menu) {
+                Fixture.wait(AudioBoundary.started, "explicit round falls back to local Apple recognition")
+                expectFile(AudioBoundary.provider == .apple, "no model still uses an on-device recognizer")
+                AudioBoundary.finish(.success("локальный результат Apple"))
+            }
+            expectFile(result == .success("локальный результат Apple"), "both controls deliver the retained round's text")
+            expectFile(context.account.network.transcriptions == 0 && context.account.network.file.calls == 0 && context.engine.resources.fetches == 0,
+                       "one-time and deleted rounds never fetch, consume or send media through transcription")
+            let saved = archive.transcriptionMessage(id: round.id, liveMessage: context.account.postbox.store.messages[round.id])
+            expectFile(saved.map(NagramiXTranscriptionRuntime.hasReadyTranscript) == true, "retained round result can be reopened")
+        } }
+        ChatInputDictationModels.offered = true
+        NagramiXTranscriptionApple.authorized = true
         Fixture.configure(.apple)
         let explicit = Fixture.context()
         let appleRound = Fixture.message(explicit, true, true, nil)
@@ -150,6 +202,6 @@ enum ChatInputDictationModels {
         expectFile(result == .success("текст Apple") && explicit.account.network.transcriptions == 0, "ordinary round stores the configured provider response")
         expectFile(ChatInputDictationModels.modelHolds == 0 && MessageAudioDecoder.decodes == ChatInputDictationModels.invocations,
                    "audio decoding and native model lifetime are balanced")
-        print("On-device ASR: both entry points, 40 archive cases, one-time media and ordinary round providers passed")
+        print("Round ASR: both entry points, 40 archive cases, pending-to-final Telegram text and local recognition without the device model passed")
     }
 }

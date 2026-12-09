@@ -18,12 +18,12 @@ from archived_playlist_lifetime_runtime import fixture as playlist_fixture
 from doh_empty_action_runtime import library
 from tab_order_settings import previous_bytes as before_tab_order
 from voice_transcription_followup import previous_bytes as before_speech
-from retained_audio_on_device import checked_round_video_plan
+from retained_audio_on_device import checked_round_result_plan, checked_round_video_plan
 
 
 def structural(source):
     plan = source_contract(source)
-    for path, digest in checked_round_video_plan()['outputs'].items():
+    for path, digest in (checked_round_video_plan()['outputs'] | checked_round_result_plan()['outputs']).items():
         assert hashlib.sha256((source/path).read_bytes()).hexdigest() == digest, path
     before = previous_sources(source)
     from voice_file_export import previous_sources as before_voice_sources
@@ -77,8 +77,8 @@ def structural(source):
         path=source/f'submodules/TelegramUI/Components/Chat/{filename}/Sources/{filename}.swift'
         tap=block(path.read_text(),'    private func transcribe()')
         server = 'NagramiXTranscriptionRuntime.transcribeTelegramMessage('
-        assert tap.index('hasArchivedTranscript(')<tap.index('NagramiXTranscriptionRuntime.transcribe(')<tap.index(server)
         if filename == 'ChatMessageInteractiveInstantVideoNode':
+            assert tap.index('hasArchivedTranscript(')<tap.index('NagramiXTranscriptionRuntime.transcribeRound(')<tap.index(server)
             node = path.read_text()
             assert 'if offersRoundTranscription {' in node
             assert 'if displayTranscribe, let transcribeButtonBlurColor {' in node
@@ -87,7 +87,11 @@ def structural(source):
             assert 'self.updateTranscriptionText?(self.audioTranscriptionText)' in tap
             assert 'let prefersTelegram = item.context.isPremium && NagramiXTranscriptionRuntime.canUseTelegram(item.message)' in tap
             assert 'let nativeOnDevice = !prefersTelegram && LocalMessageTranscription.isEnabled(' in tap
+        else:
+            assert tap.index('hasArchivedTranscript(')<tap.index('NagramiXTranscriptionRuntime.transcribe(')<tap.index(server)
     assert 'NagramiXTranscriptionRuntime.handlesRoundOnDevice(message, context: context)' in menu
+    current_runtime = (source/RUNTIME).read_text()
+    assert 'Self.transcribeRound(context: context, message: message, forceRefresh: true)' in function_block(current_runtime, 'private static func contextTranscribe(')
     media = (source/'submodules/NagramiXTranscription/Sources/MediaPreparation.swift').read_text()
     assert 'self.isRoundVideo ? "video.mp4" : "source"' in media
     assert media.index('try self.extractRoundAudio(') < media.index('let source = SoftwareAudioSource(')
@@ -180,6 +184,25 @@ def on_device_fixture(source):
                         'cancellation:NagramiXTranscriptionCancellation,isRoundVideo:Bool,completion:@escaping(Result<NagramiXTranscriptionMedia,')
     code = code.replace('fixtureInputPath=path;preparations+=1', 'fixtureInputPath=path;fixtureRoundVideo=isRoundVideo;preparations+=1')
     code += '\nvar fixtureRoundVideo = false\nextension AccountContext { var isPremium: Bool { engine.data.premium } }\n'
+    code = code.replace('enum UpdateMessage{case update(StoreMessage)}', 'enum UpdateMessage{case update(StoreMessage), skip}')
+    code = code.replace('struct Peer { let id:PeerId } } } }', 'struct Peer { let id:PeerId } }; enum Messages { struct Message { let id:MessageId } } } }')
+    code = code.replace('final class EngineDataBoundary {', '''final class EngineDataBoundary {
+ var messageUpdates: ((MessageId) -> Signal<EngineMessage?, NoError>)?
+ func subscribe(_ item: TelegramEngine.EngineData.Item.Messages.Message) -> Signal<EngineMessage?, NoError> {
+  messageUpdates?(item.id) ?? .single(nil)
+ }''')
+    code = code.replace('var transcriptions=0,rates=0', 'var transcriptions=0,rates=0; var ordinaryResult = Api.TranscribedAudioData()')
+    code = code.replace('transcriptions+=1;return .single(.transcribedAudio(.init()))', 'transcriptions+=1;return .single(.transcribedAudio(ordinaryResult))')
+    code = code.replace('else {d=NagramiXTranscriptionRuntime.transcribe(context:c,messageId:m.id).start(next:{result=$0;done.signal()})}', '''else {
+   let request = (m.media.first as? TelegramMediaFile)?.isInstantVideo == true
+    ? NagramiXTranscriptionRuntime.transcribeRound(context:c,message:m)
+    : NagramiXTranscriptionRuntime.transcribe(context:c,messageId:m.id)
+   d=request.start(next:{result=$0;done.signal()})
+  }''')
+    code += '\nextension EngineMessage { func _asMessage() -> Message { raw } }\n'
+    rpc_marker = 'func _internal_transcribeAudio(postbox:'
+    core_path = 'submodules/TelegramCore/Sources/TelegramEngine/Messages/Transcription.swift'
+    code = code.replace(block(code, rpc_marker), clean(block((source / core_path).read_text(), rpc_marker)), 1)
     return (code.replace(block(code, marker), new_runtime, 1) + '\n'
             + (ROOT / 'scripts/tests/NagramiXRetainedOnDeviceTranscription.swift').read_text())
 
@@ -191,7 +214,45 @@ def round_button_fixture(source):
     offer = text[start:text.index('let isViewOnceMessage', start)].strip().replace('item.presentationData.isPreview', 'isPreview')
     start = text.index('displayTranscribe = displayTranscribe || offersRoundTranscription')
     visibility = text[start:text.index('if displayTranscribe,', start)].strip().replace('NagramiXTranscriptionRuntime.requestsEnabled', 'requestsEnabled')
+    transition = block(text, 'switch audioTranscriptionState {')
+    component = (source/'submodules/TelegramUI/Components/AudioTranscriptionButtonComponent/Sources/AudioTranscriptionButtonComponent.swift').read_text()
+    touch_targets = [line.strip() for line in component.splitlines() if line.strip() in (
+        'self.blurredBackgroundNode.isUserInteractionEnabled = false', 'progressAnimationView.isUserInteractionEnabled = false')]
+    assert len(touch_targets) == 2
+    host = (source/'submodules/ComponentFlow/Source/Host/ComponentHostView.swift').read_text()
+    hit_test = block(host, 'override public func hitTest(_ point: CGPoint, with event: UIEvent?)').replace('public ', '')
     return '''
+import Foundation
+
+struct UIEvent {}
+class UIView: Equatable {
+    static func == (left: UIView, right: UIView) -> Bool { left === right }
+    var alpha: CGFloat = 1.0
+    var isUserInteractionEnabled = true
+    var subviews: [UIView] = []
+    func convert(_ point: CGPoint, to view: UIView) -> CGPoint { point }
+    func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard isUserInteractionEnabled, CGRect(x: 0, y: 0, width: 30, height: 30).contains(point) else { return nil }
+        return subviews.reversed().compactMap { $0.hitTest(point, with: event) }.first ?? self
+    }
+}
+final class ComponentHostView: UIView {
+    // HIT_TEST
+}
+final class TranscriptionButton: UIView {
+    let blurredBackgroundNode = UIView()
+    init(progress: Bool) {
+        super.init()
+        subviews.append(blurredBackgroundNode)
+        // BACKGROUND_TOUCH
+        if progress {
+            let progressAnimationView = UIView()
+            // PROGRESS_TOUCH
+            subviews.append(progressAnimationView)
+        }
+    }
+}
+
 func visible(_ isPreview: Bool, _ nagramiXPersistentFileTranscription: Bool, _ nagramiXHandlesTranscription: Bool,
              _ canUsePremiumTranscription: Bool, _ hasReadyTranscript: Bool, _ requestsEnabled: Bool,
              native: Bool = false) -> Bool {
@@ -199,6 +260,16 @@ func visible(_ isPreview: Bool, _ nagramiXPersistentFileTranscription: Bool, _ n
     // OFFER
     // VISIBILITY
     return displayTranscribe
+}
+enum State: Equatable { case inProgress, expanded, collapsed }
+struct Item { let message = Message() }
+struct Message { let id = 1 }
+func transition(_ audioTranscriptionState: State, text: String?, hasReadyTranscript: Bool, nagramiXTranscribingId: Int?) -> State? {
+    let item = Item()
+    let transcribedText = text
+    var updatedAudioTranscriptionState: State?
+    // TRANSITION
+    return updatedAudioTranscriptionState
 }
 @main struct RoundTranscriptionButtonChecks {
     static func main() {
@@ -210,10 +281,22 @@ func visible(_ isPreview: Bool, _ nagramiXPersistentFileTranscription: Bool, _ n
         precondition(!visible(true, true, true, true, true, true), "no control in a preview")
         precondition(!visible(false, false, false, false, false, true), "unavailable source")
         precondition(visible(false, false, false, false, false, true, native: true), "preserve native eligible sources")
-        print("Round transcription button: eight eligibility paths")
+        precondition(transition(.inProgress, text: nil, hasReadyTranscript: false, nagramiXTranscribingId: 1) == nil)
+        precondition(transition(.inProgress, text: "partial or previous error", hasReadyTranscript: false, nagramiXTranscribingId: 1) == nil)
+        precondition(transition(.inProgress, text: "finished", hasReadyTranscript: true, nagramiXTranscribingId: 1) == .expanded)
+        precondition(transition(.inProgress, text: "native", hasReadyTranscript: false, nagramiXTranscribingId: nil) == .expanded)
+        for progress in [false, true] {
+            let host = ComponentHostView()
+            let button = TranscriptionButton(progress: progress)
+            host.subviews = [button]
+            precondition(host.hitTest(CGPoint(x: 10, y: 10), with: nil) === button, "the visible control receives the tap")
+            precondition(host.hitTest(CGPoint(x: 40, y: 10), with: nil) == nil, "surrounding playback keeps its hit area")
+        }
+        print("Round transcription button: eight eligibility, four result state and four touch checks")
     }
 }
-'''.replace('// OFFER', offer).replace('// VISIBILITY', visibility)
+'''.replace('// OFFER', offer).replace('// VISIBILITY', visibility).replace('// TRANSITION', transition).replace(
+        '// HIT_TEST', hit_test).replace('// BACKGROUND_TOUCH', touch_targets[0]).replace('// PROGRESS_TOUCH', touch_targets[1])
 
 
 def round_audio_fixture(source):
