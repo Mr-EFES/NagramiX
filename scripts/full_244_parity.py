@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import subprocess
 from pip_background_completion import peel as peel_pip_completion, previous_sources as before_pip_completion
+from profile_birthday_format import previous_sources as before_profile_birthday
 from retained_audio_on_device import affected_paths as retained_audio_paths
 from tab_order_settings import checked_plan as tab_order_plan
 from unified_attachment_replacement import checked_plan as replacement_plan, peel as peel_replacement
@@ -67,6 +68,7 @@ def reference_coverage(source):
     before_startup = previous_sources(source)
     before_startup.update(before_pip_completion(source))
     before_startup.update(before_video_audio_resume(source))
+    before_startup.update(before_profile_birthday(source))
     from avatar_preview_v2 import previous_sources as before_avatar_sources
     before_startup.update(before_avatar_sources(source))
     from voice_file_export import previous_sources as before_voice_sources

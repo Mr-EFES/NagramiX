@@ -1,0 +1,64 @@
+diff --git a/submodules/TelegramStringFormatting/Sources/PresenceStrings.swift b/submodules/TelegramStringFormatting/Sources/PresenceStrings.swift
+--- a/submodules/TelegramStringFormatting/Sources/PresenceStrings.swift
++++ b/submodules/TelegramStringFormatting/Sources/PresenceStrings.swift
+@@ -199,6 +199,36 @@
+     }
+ 
+     return components.joined(separator: " ")
++}
++
++public func nagramiXStringForProfileBirthday(_ birthday: TelegramBirthday, strings: PresentationStrings, now: Date = Date()) -> String {
++    let localCalendar = gregorianCalendarForBirthdayCalculations()
++    var dateCalendar = localCalendar
++    dateCalendar.timeZone = TimeZone(secondsFromGMT: 0)!
++    // A leap year lets us format February 29 even when the profile has no year.
++    let components = DateComponents(year: Int(birthday.year ?? 2000), month: Int(birthday.month), day: Int(birthday.day))
++    guard components.isValidDate(in: dateCalendar), let birthDate = dateCalendar.date(from: components) else {
++        return stringForCompactBirthday(birthday, strings: strings)
++    }
++
++    let formatter = DateFormatter()
++    formatter.locale = localeWithStrings(strings)
++    formatter.calendar = dateCalendar
++    formatter.timeZone = dateCalendar.timeZone
++    let language = strings.baseLanguageCode.lowercased().split(whereSeparator: { $0 == "-" || $0 == "_" }).first
++    if language == "ru" {
++        formatter.dateFormat = birthday.year == nil ? "d MMMM" : "d MMMM y 'года'"
++    } else {
++        formatter.setLocalizedDateFormatFromTemplate(birthday.year == nil ? "MMMMd" : "yMMMMd")
++    }
++
++    let text = formatter.string(from: birthDate)
++    guard birthday.year != nil, let localBirthDate = localCalendar.date(from: components), localBirthDate <= now,
++          let years = ageForBirthday(birthday, now: now, calendar: localCalendar),
++          let age = Int32(exactly: years), age >= 0 else {
++        return text
++    }
++    return "\(text) (\(strings.UserInfo_Age(age)))"
+ }
+ 
+ public func ageForBirthday(_ birthday: TelegramBirthday) -> Int? {
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift
+@@ -288,7 +288,7 @@
+                     }
+                 }
+                 
+-                items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ItemBirthdate, context: context, label: isBirthdayToday ? presentationData.strings.UserInfo_BirthdayToday : presentationData.strings.UserInfo_Birthday, text: stringForCompactBirthday(birthday, strings: presentationData.strings, showAge: true), textColor: .primary, leftIcon: isBirthdayToday ? .birthday : nil, icon: isBirthdayToday ? .premiumGift : nil, action: birthdayAction, longTapAction: nil, iconAction: {
++                items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ItemBirthdate, context: context, label: isBirthdayToday ? presentationData.strings.UserInfo_BirthdayToday : presentationData.strings.UserInfo_Birthday, text: nagramiXStringForProfileBirthday(birthday, strings: presentationData.strings), textColor: .primary, textBehavior: .multiLine(maxLines: 0, enabledEntities: []), leftIcon: isBirthdayToday ? .birthday : nil, icon: isBirthdayToday ? .premiumGift : nil, action: birthdayAction, longTapAction: nil, iconAction: {
+                     interaction.openPremiumGift()
+                 }, contextAction: birthdayContextAction, requestLayout: { _ in
+                 }))
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileSnapshotAdapter.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileSnapshotAdapter.swift
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileSnapshotAdapter.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileSnapshotAdapter.swift
+@@ -194,7 +194,7 @@
+ 
+         var birthday: ProfileBirthday?
+         if let value = cachedUserData?.birthday {
+-            birthday = ProfileBirthday(text: stringForCompactBirthday(value, strings: strings, showAge: true), isToday: hasBirthdayToday(birthday: value))
++            birthday = ProfileBirthday(text: nagramiXStringForProfileBirthday(value, strings: strings), isToday: hasBirthdayToday(birthday: value))
+         }
+ 
+         self.init(

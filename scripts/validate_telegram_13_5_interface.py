@@ -360,6 +360,8 @@ def validate(source, swiftc):
     assert 'nagramiXConfigureFormattingHost(inputView:' in layout
     assert 'nagramiXSnowView.bind(to:' in layout
     with tempfile.TemporaryDirectory(prefix='nagramix-13-5-interface-') as name:
+        from profile_birthday_format import validate as validate_profile_birthday
+        validate_profile_birthday(source, swiftc, Path(name))
         checks = execute(swiftc, Path(name), 'InterfaceUpgrade', code)
         checks += execute(swiftc, Path(name), 'SettingsEntryV2', settings_v2_entry_test(source))
         checks += execute(swiftc, Path(name), 'ChatActionParity', parity)

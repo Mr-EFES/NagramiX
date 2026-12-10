@@ -463,6 +463,20 @@ def apply(source):
             or audio_resume_plan['inputs'].keys() != audio_resume_plan['outputs'].keys()):
         raise ValueError('Invalid background video audio resume checkpoint')
 
+    profile_birthday_patch = PORT / 'profile-birthday-format.patch'
+    profile_birthday_plan = json.loads(profile_birthday_patch.with_suffix('.json').read_text())
+    profile_birthday_paths = {
+        'submodules/TelegramStringFormatting/Sources/PresenceStrings.swift',
+        'submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift',
+        'submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileSnapshotAdapter.swift',
+    }
+    if (hashlib.sha256(profile_birthday_patch.read_bytes()).hexdigest() != profile_birthday_plan['patch_sha256']
+            or profile_birthday_plan['upstream_pin'] != plan['target_pin']
+            or profile_birthday_plan['base_tree'] != audio_resume_plan['native_tree']
+            or set(profile_birthday_plan['inputs']) != profile_birthday_paths
+            or profile_birthday_plan['inputs'].keys() != profile_birthday_plan['outputs'].keys()):
+        raise ValueError('Invalid profile birthday format checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -722,6 +736,13 @@ def apply(source):
         git('apply', '--cached', '--whitespace=nowarn', str(audio_resume_patch), env=env)
         if hashlib.sha256(git('show', ':' + chunk_player, env=env)).hexdigest() != audio_resume_plan['outputs'][chunk_player]:
             raise ValueError(f'Background video audio resume output changed: {chunk_player}')
+        for name, expected in profile_birthday_plan['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Profile birthday format input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(profile_birthday_patch), env=env)
+        for name, expected in profile_birthday_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Profile birthday format output changed: {name}')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to
