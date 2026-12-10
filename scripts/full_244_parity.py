@@ -7,6 +7,7 @@ from pip_background_completion import peel as peel_pip_completion, previous_sour
 from retained_audio_on_device import affected_paths as retained_audio_paths
 from tab_order_settings import checked_plan as tab_order_plan
 from unified_attachment_replacement import checked_plan as replacement_plan, peel as peel_replacement
+from video_background_audio_resume import previous_sources as before_video_audio_resume
 from voice_transcription_followup import checked_plan as speech_plan, previous_bytes as before_speech, peel as peel_speech
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -65,6 +66,7 @@ def reference_coverage(source):
     from startup_localization import previous_sources
     before_startup = previous_sources(source)
     before_startup.update(before_pip_completion(source))
+    before_startup.update(before_video_audio_resume(source))
     from avatar_preview_v2 import previous_sources as before_avatar_sources
     before_startup.update(before_avatar_sources(source))
     from voice_file_export import previous_sources as before_voice_sources

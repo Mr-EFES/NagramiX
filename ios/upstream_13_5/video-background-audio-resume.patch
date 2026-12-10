@@ -1,0 +1,85 @@
+diff --git a/submodules/MediaPlayer/Sources/ChunkMediaPlayerV2.swift b/submodules/MediaPlayer/Sources/ChunkMediaPlayerV2.swift
+--- a/submodules/MediaPlayer/Sources/ChunkMediaPlayerV2.swift
++++ b/submodules/MediaPlayer/Sources/ChunkMediaPlayerV2.swift
+@@ -378,6 +378,27 @@
+         })
+     }
+ 
++    private func nagramiXAudioSessionActivated() {
++        // The previous renderer can survive a pause even though its session was
++        // released. Treat that renderer like one left over from a system restart.
++        let shouldRestartAudio = self.hasAudioSession || self.audioRenderer != nil
++        self.hasAudioSession = true
++        if shouldRestartAudio {
++            self.needsRateReapply = true
++            self.removeAudioRenderer()
++            // An in-flight seek already resets the readers. Otherwise refill from the
++            // current clock position because the discarded renderer may have read ahead.
++            if self.pendingSeekTimestamp == nil && !self.stoppedAtEnd {
++                let timestamp = self.renderSynchronizer.currentTime().seconds
++                if timestamp.isFinite {
++                    self.seek(timestamp: max(0.0, timestamp), play: nil, notify: false, force: true)
++                    return
++                }
++            }
++        }
++        self.updateInternalState()
++    }
++
+     private func updateInternalState() {
+         defer {
+             self.updateTimerState()
+@@ -403,35 +424,7 @@
+                                 guard let self, self.audioSessionGeneration == audioSessionGeneration, self.nagramiXAudioSessionGeneration == generation, self.isSoundEnabled, self.hasSound else {
+                                     return
+                                 }
+-                                var restartsAudio = false
+-                                if self.hasAudioSession {
+-                                    // Activated again without losing the session: the session manager restarts
+-                                    // the audio the system stopped (CallKit's deactivation at a call's end).
+-                                    // The cached rate cannot see a rate the system zeroed meanwhile, and the
+-                                    // reconciliation in updateInternalState only ever lowers the rate, so the
+-                                    // effective rate (0 when paused or buffering) is applied afresh.
+-                                    Logger.shared.log("ChunkMediaPlayerV2", "audio session activated again, synchronizer rate \(self.renderSynchronizer.rate), cached \(self.renderSynchronizerRate)")
+-                                    self.needsRateReapply = true
+-                                    // The audio renderer does not come back from the stopped I/O on its own (on the
+-                                    // iPhone Air the video kept playing without sound). Replace it with a fresh one,
+-                                    // as a lost and regained session does; updateInternalState creates it.
+-                                    if let audioRenderer = self.audioRenderer {
+-                                        Logger.shared.log("ChunkMediaPlayerV2", "replacing the audio renderer: status \(audioRenderer.status.rawValue), error \(String(describing: audioRenderer.error)), ready \(audioRenderer.isReadyForMoreMediaData)")
+-                                    }
+-                                    self.removeAudioRenderer()
+-                                    restartsAudio = true
+-                                }
+-                                self.hasAudioSession = true
+-                                if restartsAudio {
+-                                    // The part readers are already past the playback position (they filled the old
+-                                    // renderer ahead), and that audio went with it. Seek to where playback is, so the
+-                                    // new renderer starts there instead of skipping ahead; forced, because a paused
+-                                    // clock equals its own position and the seek would otherwise do nothing.
+-                                    let timestamp = self.pendingSeekTimestamp ?? self.renderSynchronizer.currentTime().seconds
+-                                    self.seek(timestamp: timestamp, play: nil, notify: false, force: true)
+-                                } else {
+-                                    self.updateInternalState()
+-                                }
++                                self.nagramiXAudioSessionActivated()
+                             }
+                         })
+                     },
+@@ -1251,6 +1244,7 @@
+             self.audioIsRequestingMediaData = true
+             let loadedPartsMediaData = self.loadedPartsMediaData
+             let audioTarget = audioRenderer
++            let seekId = self.seekId
+             audioTarget.stopRequestingMediaData()
+             audioTarget.requestMediaDataWhenReady(on: self.dataQueue.queue, using: { [weak self] in
+                 if let loadedPartsMediaData = loadedPartsMediaData.unsafeGet() {
+@@ -1259,7 +1253,7 @@
+                         audioTarget.stopRequestingMediaData()
+                         let didEnqueue = bufferFillResult.didEnqueue
+                         Queue.mainQueue().async {
+-                            guard let self else {
++                            guard let self, self.audioRenderer === audioTarget, self.seekId == seekId else {
+                                 return
+                             }
+                             self.audioIsRequestingMediaData = false

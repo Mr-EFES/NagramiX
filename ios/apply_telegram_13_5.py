@@ -453,6 +453,16 @@ def apply(source):
             or pip_completion_plan['inputs'].keys() != pip_completion_plan['outputs'].keys()):
         raise ValueError('Invalid background PiP completion checkpoint')
 
+    audio_resume_patch = PORT / 'video-background-audio-resume.patch'
+    audio_resume_plan = json.loads(audio_resume_patch.with_suffix('.json').read_text())
+    chunk_player = 'submodules/MediaPlayer/Sources/ChunkMediaPlayerV2.swift'
+    if (hashlib.sha256(audio_resume_patch.read_bytes()).hexdigest() != audio_resume_plan['patch_sha256']
+            or audio_resume_plan['upstream_pin'] != plan['target_pin']
+            or audio_resume_plan['base_tree'] != pip_completion_plan['native_tree']
+            or set(audio_resume_plan['inputs']) != {chunk_player}
+            or audio_resume_plan['inputs'].keys() != audio_resume_plan['outputs'].keys()):
+        raise ValueError('Invalid background video audio resume checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -707,6 +717,11 @@ def apply(source):
         for name, expected in pip_completion_plan['outputs'].items():
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
                 raise ValueError(f'Background PiP completion output changed: {name}')
+        if hashlib.sha256(git('show', ':' + chunk_player, env=env)).hexdigest() != audio_resume_plan['inputs'][chunk_player]:
+            raise ValueError(f'Background video audio resume input changed: {chunk_player}')
+        git('apply', '--cached', '--whitespace=nowarn', str(audio_resume_patch), env=env)
+        if hashlib.sha256(git('show', ':' + chunk_player, env=env)).hexdigest() != audio_resume_plan['outputs'][chunk_player]:
+            raise ValueError(f'Background video audio resume output changed: {chunk_player}')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to

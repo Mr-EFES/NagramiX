@@ -1,0 +1,12 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "578db838fa6ae6603773575e977df21ea41b9da3",
+  "inputs": {
+    "submodules/MediaPlayer/Sources/ChunkMediaPlayerV2.swift": "0d39bb411a6206e128c606f0a6f7a33986aa3d1a2eec9a75f00b223dbb599feb"
+  },
+  "outputs": {
+    "submodules/MediaPlayer/Sources/ChunkMediaPlayerV2.swift": "ec0f8f2ef70e2246e7ee988a1fd36c51b7ba57425897e704fe8e69b0c9e09877"
+  },
+  "patch_sha256": "610635b16054b3f74a515ddb6282a40fe2dbbed7968c26da36bb43ce7c26a5f1",
+  "native_tree": "83f2f78c7724019ad8efc719db478bea9bc6aef6"
+}

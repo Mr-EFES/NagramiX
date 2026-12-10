@@ -13,6 +13,7 @@ from pip_background_completion import validate as check_pip_background_completio
 from validate_quick_format import block
 from validate_local_copy_delivery import execute
 from validate_telegram_13_5_free_content import check_free_content
+from video_background_audio_resume import validate as check_video_audio_resume
 
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE_FILES = (
@@ -197,6 +198,7 @@ def validate(source, swiftc):
         check_free_content(source, swiftc, Path(tmp))
         if restored_messages:
             check_pip_background_completion(source, swiftc, Path(tmp))
+            check_video_audio_resume(source, swiftc, Path(tmp))
     print('Verified story downloads, Free Content ON/OFF and capture policies')
 
 
