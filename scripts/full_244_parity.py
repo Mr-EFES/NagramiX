@@ -3,6 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+from pip_background_completion import peel as peel_pip_completion, previous_sources as before_pip_completion
 from retained_audio_on_device import affected_paths as retained_audio_paths
 from tab_order_settings import checked_plan as tab_order_plan
 from unified_attachment_replacement import checked_plan as replacement_plan, peel as peel_replacement
@@ -32,6 +33,7 @@ def source_contract(source):
     from voice_file_export import previous_sources as before_voice_sources
     before_deleted = before_voice_sources(source)
     before_deleted.update(previous_sources(source))
+    before_deleted.update(before_pip_completion(source))
     from interface_settings_v2 import previous_sources as before_settings_sources
     for path, data in before_settings_sources(source).items():
         before_deleted.setdefault(path, data)
@@ -62,6 +64,7 @@ def reference_coverage(source):
     assert all(row['status'] == 'source_reviewed' and row['reference_paths'] and row['target_paths'] and row['checks'] for row in audit['features'])
     from startup_localization import previous_sources
     before_startup = previous_sources(source)
+    before_startup.update(before_pip_completion(source))
     from avatar_preview_v2 import previous_sources as before_avatar_sources
     before_startup.update(before_avatar_sources(source))
     from voice_file_export import previous_sources as before_voice_sources
@@ -126,6 +129,7 @@ def reverse_parity(source, env, *, paths=None, already_reversed=False):
     plan = checked_plan()
     selected = list(plan['inputs'] if paths is None else paths)
     assert selected and set(selected) <= plan['inputs'].keys()
+    peel_pip_completion(source, env, selected)
     peel_replacement(source, env, selected)
     peel_speech(source, env, selected)
     def git(*args):

@@ -1,0 +1,14 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "7e72fc3dc2f61fcc601c8ab01b81cf2b226b7a8a",
+  "inputs": {
+    "submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift": "3fc04b41788f31bd086eed924d6f0c9f2977b77c8a6f96138c1fb8327d24e9bb",
+    "submodules/TelegramUniversalVideoContent/Sources/WebEmbedPlayerNode.swift": "bd4e685a38a03b1194c95a9f25bc04b9dcd10116e401384a35fe5ea4091b2216"
+  },
+  "outputs": {
+    "submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift": "9013b5645baf3c84704983ccf58b88c1e99fcc4decc6fab34312039d2bd361a8",
+    "submodules/TelegramUniversalVideoContent/Sources/WebEmbedPlayerNode.swift": "2017483a4ff312f5d7f9c9488f96a31143d9ecab5d93d07792f54ee09c1495d2"
+  },
+  "patch_sha256": "29ca4f0c148fb6bffa56749b767b89424c0c313e5cfcd61c75db9de3a5571a5c",
+  "native_tree": "578db838fa6ae6603773575e977df21ea41b9da3"
+}

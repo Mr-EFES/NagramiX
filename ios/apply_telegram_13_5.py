@@ -440,6 +440,19 @@ def apply(source):
             or round_result_plan['inputs'].keys() != round_result_plan['outputs'].keys()):
         raise ValueError('Invalid round video transcription result checkpoint')
 
+    pip_completion_patch = PORT / 'pip-background-completion.patch'
+    pip_completion_plan = json.loads(pip_completion_patch.with_suffix('.json').read_text())
+    pip_completion_paths = {
+        'submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift',
+        'submodules/TelegramUniversalVideoContent/Sources/WebEmbedPlayerNode.swift',
+    }
+    if (hashlib.sha256(pip_completion_patch.read_bytes()).hexdigest() != pip_completion_plan['patch_sha256']
+            or pip_completion_plan['upstream_pin'] != plan['target_pin']
+            or pip_completion_plan['base_tree'] != round_result_plan['native_tree']
+            or set(pip_completion_plan['inputs']) != pip_completion_paths
+            or pip_completion_plan['inputs'].keys() != pip_completion_plan['outputs'].keys()):
+        raise ValueError('Invalid background PiP completion checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -687,6 +700,13 @@ def apply(source):
         for name, expected in round_result_plan['outputs'].items():
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
                 raise ValueError(f'Round video transcription result output changed: {name}')
+        for name, expected in pip_completion_plan['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Background PiP completion input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(pip_completion_patch), env=env)
+        for name, expected in pip_completion_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Background PiP completion output changed: {name}')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to

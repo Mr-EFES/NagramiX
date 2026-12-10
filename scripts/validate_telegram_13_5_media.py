@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 
 from validate_original_video_delivery import check_delivery
+from pip_background_completion import validate as check_pip_background_completion
 from validate_quick_format import block
 from validate_local_copy_delivery import execute
 from validate_telegram_13_5_free_content import check_free_content
@@ -194,6 +195,8 @@ def validate(source, swiftc):
         check_original_videos(source, swiftc, Path(tmp))
         check_story_download(source, swiftc, Path(tmp))
         check_free_content(source, swiftc, Path(tmp))
+        if restored_messages:
+            check_pip_background_completion(source, swiftc, Path(tmp))
     print('Verified story downloads, Free Content ON/OFF and capture policies')
 
 

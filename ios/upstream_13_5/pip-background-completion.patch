@@ -1,0 +1,131 @@
+diff --git a/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift b/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift
+--- a/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift
++++ b/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift
+@@ -1305,6 +1305,7 @@
+     private let nagramiXBackgroundVideoId = UUID()
+     private weak var nagramiXBackgroundPlaybackVideoNode: UniversalVideoNode?
+     private var nagramiXDidEnterBackgroundObserver: NSObjectProtocol?
++    private var nagramiXDidBecomeActiveObserver: NSObjectProtocol?
+     private var nagramiXBackgroundPlaybackObserver: NSObjectProtocol?
+     private var playerStatusValue: MediaPlayerStatus?
+     private let statusDisposable = MetaDisposable()
+@@ -1427,6 +1428,11 @@
+             videoNode.pause()
+         }
+         
++        self.nagramiXDidBecomeActiveObserver = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
++            // A stop requested while the device is locked may be deferred by the system.
++            DispatchQueue.main.async { [weak self] in self?.nagramiXStopCompletedPiP() }
++        }
++
+         self.footerContentNode.shareMediaParameters = { [weak self] in
+             guard let self, let playerStatusValue = self.playerStatusValue else {
+                 return nil
+@@ -1596,6 +1602,7 @@
+         self.nagramiXPiPEntryTimer?.invalidate()
+         self.nagramiXSystemWebPiPDisposable.dispose()
+         if let observer = self.nagramiXDidEnterBackgroundObserver { NotificationCenter.default.removeObserver(observer) }
++        if let observer = self.nagramiXDidBecomeActiveObserver { NotificationCenter.default.removeObserver(observer) }
+         if let observer = self.nagramiXBackgroundPlaybackObserver {
+             NotificationCenter.default.removeObserver(observer)
+         }
+@@ -3774,7 +3781,7 @@
+             self.nagramiXBackgroundPlaybackVideoNode?.setNagramiXBackgroundPlayback(id: self.nagramiXBackgroundVideoId, active: false)
+             self.nagramiXBackgroundPlaybackVideoNode = self.videoNode
+         }
+-        let ownsGalleryPlayback = self.videoNode?.ownsContentNode == true
++        let ownsGalleryPlayback = !self.nagramiXPlaybackFinished && self.videoNode?.ownsContentNode == true
+             && (self.isCentral == true || self.context.sharedContext.mediaManager.currentPictureInPictureNode === self)
+         var ownsYouTubePlayer = false
+         if ownsGalleryPlayback, let item = self.item, !item.isSecret, !self.isLivePhoto,
+@@ -4205,25 +4212,29 @@
+         self.nagramiXSilentStart = nil
+         self.playOnContentOwnership = false
+         self.playbackBeforePaging = nil
+-        node.pause()
+         self.isPlaying = false
+         self.isPlayingPromise.set(false)
+         if self.nagramiXPiPVisualState.phase == .waiting || self.nagramiXPiPVisualState.phase == .starting {
+             self.nagramiXAbortPiPEntry()
+         }
+-        if ownsPiP {
+-            self.nagramiXRetiringPiP = true
+-            if self.nagramiXWebPiPTransitionStarted {
+-                node.exitNativePictureInPicture()
+-            } else if #available(iOS 15.0, *),
+-                      let content = self.nativePictureInPictureContent as? NativePictureInPictureContentImpl {
+-                content.setRetiringForReplacement(true)
+-                content.stop()
+-            }
+-        }
++        self.nagramiXStopCompletedPiP()
++        node.pause()
+         self.nagramiXUpdateBackgroundVideoPlayback()
+         if visible {
+             controller?.nagramiXPiPGalleryNode?.dismiss?()
++        }
++    }
++
++    private func nagramiXStopCompletedPiP() {
++        guard self.nagramiXPlaybackFinished, let node = self.videoNode,
++              self.context.sharedContext.mediaManager.currentPictureInPictureNode === self else { return }
++        self.nagramiXRetiringPiP = true
++        if self.nagramiXWebPiPTransitionStarted {
++            node.exitNativePictureInPicture()
++        } else if #available(iOS 15.0, *),
++                  let content = self.nativePictureInPictureContent as? NativePictureInPictureContentImpl {
++            content.setRetiringForReplacement(true)
++            content.stop()
+         }
+     }
+ 
+diff --git a/submodules/TelegramUniversalVideoContent/Sources/WebEmbedPlayerNode.swift b/submodules/TelegramUniversalVideoContent/Sources/WebEmbedPlayerNode.swift
+--- a/submodules/TelegramUniversalVideoContent/Sources/WebEmbedPlayerNode.swift
++++ b/submodules/TelegramUniversalVideoContent/Sources/WebEmbedPlayerNode.swift
+@@ -1376,6 +1376,7 @@
+             video.addEventListener(name, () => {
+                 if ((name === 'play' || name === 'playing') && (trustedInput || active(video))) playbackAllowed = true;
+                 publishMedia(video, name);
++                if (name === 'ended') closeEndedPiP(video);
+             });
+         }
+         publishMedia(video, 'watch');
+@@ -1524,6 +1525,14 @@
+             refreshOverrides();
+         }
+         send({ kind: (unavailable || lostBeforePresentation) && !on ? 'unavailable' : 'state', request, active: on, restore });
++    };
++    const closeEndedPiP = video => {
++        if (!current || current.video !== video || !video.ended ||
++                (youtube && video.closest?.('.ad-showing, .ad-interrupting'))) return false;
++        current.stopping = true;
++        if (active(video)) leave(video);
++        if (!active(video)) report(video);
++        return true;
+     };
+     window.nagramiXNativePiPDispatch = data => {
+         if (!data || data.token !== token) return false;
+@@ -1544,6 +1553,7 @@
+         }
+         if (data.command === 'application') {
+             applicationInactive = data.active !== true;
++            if (!applicationInactive && current) closeEndedPiP(current.video);
+             relay(data);
+             return true;
+         }
+@@ -1582,6 +1592,7 @@
+         if (data.command === 'status') {
+             if (!current || current.request !== data.request) return false;
+             const video = current.video;
++            if (closeEndedPiP(video)) return true;
+             if (active(video) || wasActive) report(video);
+             else if (!video.isConnected || video.ended || (video.paused && playing() && selectedMedia() !== video)) report(video, true);
+             return true;
+@@ -1602,6 +1613,7 @@
+             if (!wired.has(video)) {
+                 wired.add(video);
+                 const changed = () => setTimeout(() => {
++                    if (closeEndedPiP(video)) return;
+                     if (active(video) || (current && current.video === video && (wasActive || current.stopping))) report(video);
+                 }, 0);
+                 for (const event of ['webkitpresentationmodechanged', 'enterpictureinpicture', 'leavepictureinpicture'])
