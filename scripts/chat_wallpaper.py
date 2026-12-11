@@ -122,12 +122,21 @@ def validate(source, swiftc, work):
     assert 'motion.repeatCount = .infinity' in view and 'UIInterpolatingMotionEffect' in view
     assert 'AVPlayerLooper' in view and 'player.isMuted = true' in view
     assert 'isLowPowerModeEnabled' in view and 'UIAccessibility.isReduceMotionEnabled' in view
-    assert 'self.player?.removeAllItems()' in view
+    preview_button = block(controller, '@objc private func togglePreviewPlayback(')
+    assert 'self.updatePreviewPlayback()' in preview_button and 'self.refresh()' not in preview_button
+    assert 'self.preview.setVideoPaused(self.previewPaused)' in block(controller, 'private func updatePreviewPlayback(')
+    stop_motion = block(view, 'private func stopMotion(')
+    assert 'self.movieLayer.player = nil' in stop_motion and 'self.player?.removeAllItems()' in stop_motion
+    start_video = block(view, 'private func startVideo(')
+    assert 'self.player === player' in start_video and start_video.count('self.updateVideoPlayback()') == 2
 
     production = (source / SETTINGS).read_text()
     original_root = block(production, 'private static func root(')
     isolated_root = original_root.split('{', 1)[0] + '{ return wallpaperTestDirectory }'
     fixture = (Path(__file__).with_name('tests') / 'NagramiXChatWallpaper.swift').read_text()
     fixture = fixture.replace('/* SETTINGS */', production.replace(original_root, isolated_root))
+    fixture = fixture.replace('/* PLAYBACK */', '\n\n'.join(block(view, marker) for marker in (
+        'public func setVideoPaused(', 'private func updateVideoPlayback(',
+    )))
     for result in execute(swiftc, work, 'ChatWallpaper', fixture):
         print(result['mode'], result['output'], flush=True)

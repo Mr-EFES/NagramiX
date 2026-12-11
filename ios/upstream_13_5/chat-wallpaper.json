@@ -13,15 +13,15 @@
   },
   "outputs": {
     "submodules/NagramiXCore/Sources/NagramiXChatWallpaperSettings.swift": "7c789ecd4cac31bfd5314d1c963804f57adaa94824d904b400fff0af1d447ba0",
-    "submodules/SettingsUI/Sources/NagramiXChatWallpaperController.swift": "66ac51a349755c6697341077c1688ebda530ff8fbc83d8abba0c277e531af6ef",
+    "submodules/SettingsUI/Sources/NagramiXChatWallpaperController.swift": "3744a835a0af9f142c7f6aa02b9d84b47674e8c6d31c5197eb3b6319c25a5016",
     "submodules/SettingsUI/Sources/NagramiXSettingsController.swift": "be5bbd71db090d5165f4b7a1aac13182871dab4796433d6e30962819d8afe076",
     "submodules/TelegramUI/Sources/ChatController.swift": "aa339ea39d928cf357721f74e42f2f5568eea9b1eb3e61b9388f40a2a5f79488",
     "submodules/TelegramUI/Sources/ChatControllerNode.swift": "2d5bed1fbb3fe2f14d9780f4f64caaa73d969db706ed3780c61365d8b08b8e76",
     "submodules/WallpaperBackgroundNode/BUILD": "e1a520285e8b21843f86682a5858a659a8e63a65deacac1cbcfd416d3f0656ad",
-    "submodules/WallpaperBackgroundNode/Sources/NagramiXChatWallpaperView.swift": "2f0533cf1b5403d73ced248d8159a9cc5a10881f4f0eae197822d530d89589b8",
+    "submodules/WallpaperBackgroundNode/Sources/NagramiXChatWallpaperView.swift": "9d1a3597a812cbafd928a6a3b3bf7d814a932f8c6d5fdfed87eae47b4d53b938",
     "submodules/WallpaperBackgroundNode/Sources/WallpaperBackgroundNode.swift": "a6deb39300b91592315a319fb1bac3cdbc68f0f9758e0d9bcd4f8a990198e544"
   },
-  "patch_sha256": "f2b2376df86af4a0f46d7664867b88752455341ee48973fce2e068dc91695250",
+  "patch_sha256": "52d31bf09692684453ce97fbdbf7077fd87c21dce00bc0fd15cfdc1ad165985d",
   "localization_sha256": "56a319f883b65243adc1fb9eed973d0df7140a2a7c960d8166f41f35de1428c5",
-  "native_tree": "1276f6c44a14aab672f19faffcd8e2a2789f539b"
+  "native_tree": "81bd4ea47f7f08a7f0b2900f71a2228b03cfe415"
 }

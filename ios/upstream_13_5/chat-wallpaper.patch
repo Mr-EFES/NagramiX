@@ -161,10 +161,10 @@ index 0000000000000000000000000000000000000000..3617642785dc91a7ebd2217280ea2396
 +}
 diff --git a/submodules/SettingsUI/Sources/NagramiXChatWallpaperController.swift b/submodules/SettingsUI/Sources/NagramiXChatWallpaperController.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..fe5384c694440b36409f4732db4f3f988f682ac2
+index 0000000000000000000000000000000000000000..df7315450f052cef081e612239fc928ed531d7cb
 --- /dev/null
 +++ b/submodules/SettingsUI/Sources/NagramiXChatWallpaperController.swift
-@@ -0,0 +1,384 @@
+@@ -0,0 +1,389 @@
 +import Foundation
 +import UIKit
 +import AVFoundation
@@ -403,11 +403,16 @@ index 0000000000000000000000000000000000000000..fe5384c694440b36409f4732db4f3f98
 +        }
 +        self.preview.usePalette(from: self.presentation.chatWallpaper, dark: theme.overallDarkAppearance)
 +        self.preview.show(self.draft, staging: self.staged[self.draft.mode]?.directory)
++        self.updatePreviewPlayback()
++        self.tableView.reloadData()
++    }
++
++    private func updatePreviewPlayback() {
 +        self.playbackButton.isHidden = self.draft.mode != .video || self.draft.media == nil
 +        self.playbackButton.setImage(UIImage(systemName: self.previewPaused ? "play.fill" : "pause.fill"), for: .normal)
++        let strings = self.presentation.strings
 +        self.playbackButton.accessibilityLabel = self.previewPaused ? strings.VoiceOver_Media_PlaybackPlay : strings.VoiceOver_Media_PlaybackPause
-+        self.preview.setMotionAllowed(!self.previewPaused)
-+        self.tableView.reloadData()
++        self.preview.setVideoPaused(self.previewPaused)
 +    }
 +
 +    func numberOfSections(in tableView: UITableView) -> Int {
@@ -531,8 +536,8 @@ index 0000000000000000000000000000000000000000..fe5384c694440b36409f4732db4f3f98
 +    }
 +
 +    @objc private func togglePreviewPlayback() {
-+        self.previewPaused = !self.previewPaused
-+        self.refresh()
++        self.previewPaused.toggle()
++        self.updatePreviewPlayback()
 +    }
 +
 +    @objc private func applyTapped() {
@@ -748,10 +753,10 @@ index ccba786f2144ce20794ed3ce9007300bb191ab6d..b6d1b4bd149c8188afaf794a3c15b9d8
          "//submodules/TelegramCore:TelegramCore",
 diff --git a/submodules/WallpaperBackgroundNode/Sources/NagramiXChatWallpaperView.swift b/submodules/WallpaperBackgroundNode/Sources/NagramiXChatWallpaperView.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..bc4681ea7bc87a01ea70bc0d3813c989f2ccf272
+index 0000000000000000000000000000000000000000..9a42d8dda8c6ac288d582ab08b3c286f48a00163
 --- /dev/null
 +++ b/submodules/WallpaperBackgroundNode/Sources/NagramiXChatWallpaperView.swift
-@@ -0,0 +1,279 @@
+@@ -0,0 +1,293 @@
 +import Foundation
 +import UIKit
 +import AVFoundation
@@ -777,7 +782,8 @@ index 0000000000000000000000000000000000000000..bc4681ea7bc87a01ea70bc0d3813c989
 +    private var palette: [UIColor] = []
 +    private var tracksSettings = false
 +    private var visible = false
-+    private var motionAllowed = true
++    private var videoPaused = false
++    private var videoSeekInProgress = false
 +    private var running = false
 +
 +    public override init(frame: CGRect) {
@@ -856,9 +862,10 @@ index 0000000000000000000000000000000000000000..bc4681ea7bc87a01ea70bc0d3813c989
 +        self.refreshDisplay()
 +    }
 +
-+    public func setMotionAllowed(_ allowed: Bool) {
-+        self.motionAllowed = allowed
-+        self.updateMotion()
++    public func setVideoPaused(_ paused: Bool) {
++        guard self.videoPaused != paused else { return }
++        self.videoPaused = paused
++        self.updateVideoPlayback()
 +    }
 +
 +    public func show(_ selection: NagramiXChatWallpaperSelection?, staging: URL? = nil) {
@@ -932,7 +939,7 @@ index 0000000000000000000000000000000000000000..bc4681ea7bc87a01ea70bc0d3813c989
 +    }
 +
 +    private func updateMotion(resigning: Bool = false) {
-+        let canMove = !resigning && self.window != nil && self.visible && !self.isHidden && self.motionAllowed
++        let canMove = !resigning && self.window != nil && self.visible && !self.isHidden
 +            && UIApplication.shared.applicationState == .active && !UIAccessibility.isReduceMotionEnabled
 +            && !ProcessInfo.processInfo.isLowPowerModeEnabled
 +        guard canMove else {
@@ -997,13 +1004,24 @@ index 0000000000000000000000000000000000000000..bc4681ea7bc87a01ea70bc0d3813c989
 +            }
 +        }
 +        if self.videoPosition.isNumeric && self.videoPosition > .zero {
-+            player.seek(to: self.videoPosition) { [weak self, weak player] _ in
++            self.videoSeekInProgress = true
++            player.seek(to: self.videoPosition, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self, weak player] _ in
 +                DispatchQueue.main.async {
 +                    if let self, let player, self.player === player {
-+                        player.play()
++                        self.videoSeekInProgress = false
++                        self.updateVideoPlayback()
 +                    }
 +                }
 +            }
++        } else {
++            self.updateVideoPlayback()
++        }
++    }
++
++    private func updateVideoPlayback() {
++        guard let player = self.player, !self.videoSeekInProgress else { return }
++        if self.videoPaused {
++            player.pause()
 +        } else {
 +            player.play()
 +        }
@@ -1019,9 +1037,10 @@ index 0000000000000000000000000000000000000000..bc4681ea7bc87a01ea70bc0d3813c989
 +            self.photoView.removeMotionEffect(effect)
 +        }
 +        self.playerReady = nil
-+        if preserveVideoPosition, let player = self.player {
++        if preserveVideoPosition, !self.videoSeekInProgress, let player = self.player {
 +            self.videoPosition = player.currentTime()
 +        }
++        self.videoSeekInProgress = false
 +        self.player?.pause()
 +        self.movieLayer.isHidden = true
 +        self.movieLayer.player = nil

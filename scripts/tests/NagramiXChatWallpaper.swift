@@ -5,6 +5,27 @@ private let wallpaperTestDirectory = FileManager.default.temporaryDirectory
 
 /* SETTINGS */
 
+private final class PreviewPlayer {
+    var position = 12.5
+    var isPlaying = true
+
+    func pause() { self.isPlaying = false }
+    func play() { self.isPlaying = true }
+}
+
+private final class PreviewPlayback {
+    var player: PreviewPlayer?
+    private var videoPaused = false
+    var videoSeekInProgress = false
+
+    /* PLAYBACK */
+
+    func finishSeek() {
+        self.videoSeekInProgress = false
+        self.updateVideoPlayback()
+    }
+}
+
 @main struct ChatWallpaperChecks {
     static func main() throws {
         let files = FileManager.default
@@ -71,5 +92,24 @@ private let wallpaperTestDirectory = FileManager.default.temporaryDirectory
         precondition(files.fileExists(atPath: NagramiXChatWallpaperSettings.directory(for: photo).path))
         precondition(NagramiXChatWallpaperMedia(fileExtension: "../outside").file(in: wallpaperTestDirectory).lastPathComponent == "wallpaper.mov")
         print("Wallpaper defaults, three modes, saved imports, cancellation, failure and replacement verified")
+
+        let preview = PreviewPlayback()
+        let player = PreviewPlayer()
+        preview.player = player
+        preview.setVideoPaused(true)
+        precondition(preview.player === player && !player.isPlaying && player.position == 12.5)
+        preview.setVideoPaused(false)
+        precondition(preview.player === player && player.isPlaying && player.position == 12.5)
+
+        preview.setVideoPaused(true)
+        preview.videoSeekInProgress = true
+        preview.setVideoPaused(false)
+        precondition(!player.isPlaying)
+        preview.setVideoPaused(true)
+        preview.finishSeek()
+        precondition(!player.isPlaying)
+        preview.setVideoPaused(false)
+        precondition(player.isPlaying)
+        print("Wallpaper preview pauses and resumes the same player and honors pause after a seek")
     }
 }
