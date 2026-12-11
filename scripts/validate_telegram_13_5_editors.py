@@ -6,6 +6,7 @@ from pathlib import Path
 import tempfile
 import subprocess
 
+from article_media_delivery import validate as validate_article
 import validate_attachment_caption_preservation as captions
 from validate_attachment_edit_identity import validate_identity
 from validate_attachment_edit_roundtrip import STAGE, validate_roundtrip
@@ -200,6 +201,7 @@ def validate(source, swiftc):
         host = work / 'fixture-source'
         canonical_projection(host, STAGE)
         validate_roundtrip(source, swiftc, work, host)
+        validate_article(source, swiftc, work)
 
 
 if __name__ == '__main__':

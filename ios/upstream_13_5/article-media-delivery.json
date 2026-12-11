@@ -1,0 +1,22 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "d5f72e7795e16fc5ee74082a8f0abd8cc7bc5d66",
+  "inputs": {
+    "submodules/TelegramCore/Sources/PendingMessages/PendingMessageUploadedContent.swift": "2a5794bea050e407c80668d45ead2085dfabdfad75d9ebdd538c9414e929427d",
+    "submodules/TelegramCore/Sources/PendingMessages/UploadMediaToCloud.swift": "3f4040aa40e5053a5390a2f93d0acef591cd1cddf33da9eab48ea4af998c93ce",
+    "submodules/TelegramCore/Sources/State/MessageMediaPreuploadManager+Media.swift": "7def50f26223518d8f621ba1cd53228871186a0767a6548e56862833fa0e3b17",
+    "submodules/TelegramCore/Sources/State/MessageMediaPreuploadManager.swift": "1ccb15dd6c111c23ffc5221f6b7b51862cca655eb1463012f00cde7139fe4f94",
+    "submodules/TelegramCore/Sources/State/PendingMessageManager.swift": "9a51a8edb454b6b90fafb2afed42f1c2a529e8f71fac21e1607faebcafe74e2b",
+    "submodules/TelegramUI/Components/RichTextAttachmentScreen/Sources/RichTextAttachmentScreen.swift": "61786e045d4cef226b3c512b6ae7f58b07d94c89ced302a062b5fdb8e29b35c6"
+  },
+  "outputs": {
+    "submodules/TelegramCore/Sources/PendingMessages/PendingMessageUploadedContent.swift": "763432ad61b9c49615cbe87f106bd24d2791b7f710c287aae5fb4267c62f9e58",
+    "submodules/TelegramCore/Sources/PendingMessages/UploadMediaToCloud.swift": "5fa179309b59427d36599f118f13a31e53ef49f6f9fd7874695fbf073128f487",
+    "submodules/TelegramCore/Sources/State/MessageMediaPreuploadManager+Media.swift": "6fa033368ec3861cd68131d9cfe589b244df60ad39e0185c92e5092b10401736",
+    "submodules/TelegramCore/Sources/State/MessageMediaPreuploadManager.swift": "3d64f1bd2d6c9024e34ae238208ed74d4e1d23b3242d9ff58e2f35cb85738c88",
+    "submodules/TelegramCore/Sources/State/PendingMessageManager.swift": "715107919ca776534632dffb03083b35fdba174c081079b88a87f97ceda9b736",
+    "submodules/TelegramUI/Components/RichTextAttachmentScreen/Sources/RichTextAttachmentScreen.swift": "69d4dcb4d2eb419f1b7081f62590c7c822e32662d368ce6ea8584f31323f10d9"
+  },
+  "patch_sha256": "ef702034f44938dc3a060cc3b060bcccebd5cecac5a8f2fa924173d46a876195",
+  "native_tree": "7908b2fe06b97b190f62a718d88d4ab64d70b539"
+}

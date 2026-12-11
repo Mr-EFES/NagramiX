@@ -1,0 +1,198 @@
+diff --git a/submodules/TelegramCore/Sources/PendingMessages/PendingMessageUploadedContent.swift b/submodules/TelegramCore/Sources/PendingMessages/PendingMessageUploadedContent.swift
+index c8446aabcf345aaa2171b6b9ddcb59ae02c3607b..041ee8c79fe0b0af43327fed3489f1e8f36d5e61 100644
+--- a/submodules/TelegramCore/Sources/PendingMessages/PendingMessageUploadedContent.swift
++++ b/submodules/TelegramCore/Sources/PendingMessages/PendingMessageUploadedContent.swift
+@@ -982,16 +982,7 @@ func richMessageContentToUpload(
+     var stepMediaIds: [MediaId] = []
+ 
+     for (mediaId, media) in entries {
+-        // A forced re-upload must reuse NOTHING: not a parked result, and not the cloud reference we
+-        // are holding — `forceReupload` is set by PendingMessageManager's FILEREF_INVALID /
+-        // FILE_REFERENCE_*_EXPIRED retry, so that reference is exactly what the server just rejected.
+-        // Taking the already-cloud fast path here would resend it, and `forcedReuploadOnce` allows
+-        // only one retry, so the send would fail permanently. Cloud promotion makes this reachable in
+-        // ordinary use: every pre-uploaded medium becomes cloud media inside a draft that may sit for
+-        // a long time before it is sent.
+-        if forceReupload {
+-            messageMediaPreuploadManager.evictMedia(id: mediaId)
+-        }
++        // The retry bypasses both existing cloud references and shared/cached uploads.
+         // Already-cloud media — IMAGE OR FILE — is referenced directly: no upload, no registry.
+         //
+         // `uploadedRichMedia` returns non-nil exactly when a medium already carries a usable cloud
+diff --git a/submodules/TelegramCore/Sources/PendingMessages/UploadMediaToCloud.swift b/submodules/TelegramCore/Sources/PendingMessages/UploadMediaToCloud.swift
+index c2a504d5e9bd910cf517816b3239ffc4954462a6..8947ab683e90f9f7cd341d00ea1384588438fa02 100644
+--- a/submodules/TelegramCore/Sources/PendingMessages/UploadMediaToCloud.swift
++++ b/submodules/TelegramCore/Sources/PendingMessages/UploadMediaToCloud.swift
+@@ -44,13 +44,14 @@ func uploadMediaToCloud(
+     postbox: Postbox,
+     messageMediaPreuploadManager: MessageMediaPreuploadManager,
+     peerId: PeerId,
+-    media: Media
++    media: Media,
++    forceReupload: Bool
+ ) -> Signal<CloudUploadEvent, PendingMessageUploadError> {
+     if let image = media as? TelegramMediaImage {
+-        return uploadImageToCloud(network: network, postbox: postbox, messageMediaPreuploadManager: messageMediaPreuploadManager, peerId: peerId, image: image)
++        return uploadImageToCloud(network: network, postbox: postbox, messageMediaPreuploadManager: messageMediaPreuploadManager, peerId: peerId, image: image, forceReupload: forceReupload)
+     }
+     if let file = media as? TelegramMediaFile {
+-        return uploadFileToCloud(network: network, postbox: postbox, messageMediaPreuploadManager: messageMediaPreuploadManager, peerId: peerId, file: file)
++        return uploadFileToCloud(network: network, postbox: postbox, messageMediaPreuploadManager: messageMediaPreuploadManager, peerId: peerId, file: file, forceReupload: forceReupload)
+     }
+     return .fail(.generic)
+ }
+@@ -60,13 +61,14 @@ private func uploadImageToCloud(
+     postbox: Postbox,
+     messageMediaPreuploadManager: MessageMediaPreuploadManager,
+     peerId: PeerId,
+-    image: TelegramMediaImage
++    image: TelegramMediaImage,
++    forceReupload: Bool
+ ) -> Signal<CloudUploadEvent, PendingMessageUploadError> {
+     guard let largestRepresentation = largestImageRepresentation(image.representations) else {
+         return .fail(.generic)
+     }
+ 
+-    return maybePredownloadedImageResource(postbox: postbox, peerId: peerId, resource: largestRepresentation.resource, forceRefresh: false)
++    return maybePredownloadedImageResource(postbox: postbox, peerId: peerId, resource: largestRepresentation.resource, forceRefresh: forceReupload)
+     |> mapToSignal { predownloaded -> Signal<CloudUploadEvent, PendingMessageUploadError> in
+         var referenceKey: CachedSentMediaReferenceKey?
+         switch predownloaded {
+@@ -91,7 +93,8 @@ private func uploadImageToCloud(
+             tag: TelegramMediaResourceFetchTag(statsCategory: .image, userContentType: .image),
+             hintFileSize: nil,
+             hintFileIsLarge: false,
+-            forceNoBigParts: false
++            forceNoBigParts: false,
++            forceReupload: forceReupload
+         )
+         |> mapError { _ -> PendingMessageUploadError in
+             return .generic
+@@ -152,7 +155,8 @@ func uploadFileToCloud(
+     postbox: Postbox,
+     messageMediaPreuploadManager: MessageMediaPreuploadManager,
+     peerId: PeerId,
+-    file: TelegramMediaFile
++    file: TelegramMediaFile,
++    forceReupload: Bool = false
+ ) -> Signal<CloudUploadEvent, PendingMessageUploadError> {
+     var hintFileIsLarge = false
+     var hintSize: Int64?
+@@ -186,7 +190,8 @@ func uploadFileToCloud(
+         tag: TelegramMediaResourceFetchTag(statsCategory: .video, userContentType: .video),
+         hintFileSize: hintSize,
+         hintFileIsLarge: hintFileIsLarge,
+-        forceNoBigParts: false
++        forceNoBigParts: false,
++        forceReupload: forceReupload
+     )
+     |> mapError { _ -> PendingMessageUploadError in
+         return .generic
+diff --git a/submodules/TelegramCore/Sources/State/MessageMediaPreuploadManager+Media.swift b/submodules/TelegramCore/Sources/State/MessageMediaPreuploadManager+Media.swift
+index 59b8a89088f153c9b94fa68db9b0da847a680cd4..7daa8614232b70db7f21c0d287b7187d2f6617e9 100644
+--- a/submodules/TelegramCore/Sources/State/MessageMediaPreuploadManager+Media.swift
++++ b/submodules/TelegramCore/Sources/State/MessageMediaPreuploadManager+Media.swift
+@@ -6,8 +6,8 @@ import MediaPreuploadRegistry
+ extension MessageMediaPreuploadManager {
+     /// The registry's producer for one medium: bytes -> uploadMedia -> cloud media, with the error
+     /// channel folded into `.failed` (the registry's producer signal cannot fail).
+-    private func mediaProducer(network: Network, postbox: Postbox, peerId: PeerId, media: Media) -> Signal<PreuploadState<EngineMedia>, NoError> {
+-        return uploadMediaToCloud(network: network, postbox: postbox, messageMediaPreuploadManager: self, peerId: peerId, media: media)
++    private func mediaProducer(network: Network, postbox: Postbox, peerId: PeerId, media: Media, forceReupload: Bool = false) -> Signal<PreuploadState<EngineMedia>, NoError> {
++        return uploadMediaToCloud(network: network, postbox: postbox, messageMediaPreuploadManager: self, peerId: peerId, media: media, forceReupload: forceReupload)
+         |> map { event -> PreuploadState<EngineMedia> in
+             switch event {
+             case let .progress(value):
+@@ -45,6 +45,11 @@ extension MessageMediaPreuploadManager {
+         guard let mediaId = media.id, isPreuploadableMedia(media, allowAlreadyCloud: forceReupload), peerId.namespace != Namespaces.Peer.SecretChat else {
+             return .single(.failed)
+         }
++        // A send or edit rejected by Telegram needs a fresh registration. Leave the
++        // editor's pre-upload and other subscribers alone while that retry runs.
++        if forceReupload {
++            return self.mediaProducer(network: network, postbox: postbox, peerId: peerId, media: media, forceReupload: true)
++        }
+         return self.mediaRegistry.join(mediaId, produce: { [weak self] in
+             guard let self else {
+                 return .single(.failed)
+@@ -52,10 +57,4 @@ extension MessageMediaPreuploadManager {
+             return self.mediaProducer(network: network, postbox: postbox, peerId: peerId, media: media)
+         })
+     }
+-
+-    /// Drop any parked result and any failure backoff. For a forced re-upload, which must not reuse
+-    /// a previous result.
+-    func evictMedia(id: MediaId) {
+-        self.mediaRegistry.evict(id)
+-    }
+ }
+diff --git a/submodules/TelegramCore/Sources/State/MessageMediaPreuploadManager.swift b/submodules/TelegramCore/Sources/State/MessageMediaPreuploadManager.swift
+index c61670ca91d4badc921b62c41b5a3d10ff7fc4fb..6752f222b4923b3ad256e676db098913d904be14 100644
+--- a/submodules/TelegramCore/Sources/State/MessageMediaPreuploadManager.swift
++++ b/submodules/TelegramCore/Sources/State/MessageMediaPreuploadManager.swift
+@@ -104,11 +104,11 @@ private final class MessageMediaPreuploadManagerContext {
+         }
+     }
+ 
+-    func upload(network: Network, postbox: Postbox, source: MultipartUploadSource, encrypt: Bool, tag: MediaResourceFetchTag?, hintFileSize: Int64?, hintFileIsLarge: Bool, forceNoBigParts: Bool) -> Signal<MultipartUploadResult, MultipartUploadError> {
++    func upload(network: Network, postbox: Postbox, source: MultipartUploadSource, encrypt: Bool, tag: MediaResourceFetchTag?, hintFileSize: Int64?, hintFileIsLarge: Bool, forceNoBigParts: Bool, forceReupload: Bool = false) -> Signal<MultipartUploadResult, MultipartUploadError> {
+         let queue = self.queue
+         return Signal { [weak self] subscriber in
+             if let strongSelf = self {
+-                if case let .resource(resource) = source, let id = localIdForResource(resource.resource), let context = strongSelf.uploadContexts[id] {
++                if !forceReupload, case let .resource(resource) = source, let id = localIdForResource(resource.resource), let context = strongSelf.uploadContexts[id] {
+                     strongSelf.cancelGrace(context)
+                     if let result = context.result {
+                         subscriber.putNext(.progress(1.0))
+@@ -179,10 +179,10 @@ final class MessageMediaPreuploadManager {
+         return disposable
+     }
+ 
+-    func upload(network: Network, postbox: Postbox, source: MultipartUploadSource, encrypt: Bool, tag: MediaResourceFetchTag?, hintFileSize: Int64?, hintFileIsLarge: Bool, forceNoBigParts: Bool) -> Signal<MultipartUploadResult, MultipartUploadError> {
++    func upload(network: Network, postbox: Postbox, source: MultipartUploadSource, encrypt: Bool, tag: MediaResourceFetchTag?, hintFileSize: Int64?, hintFileIsLarge: Bool, forceNoBigParts: Bool, forceReupload: Bool = false) -> Signal<MultipartUploadResult, MultipartUploadError> {
+         return Signal<Signal<MultipartUploadResult, MultipartUploadError>, MultipartUploadError> { subscriber in
+             self.impl.with { context in
+-                subscriber.putNext(context.upload(network: network, postbox: postbox, source: source, encrypt: encrypt, tag: tag, hintFileSize: hintFileSize, hintFileIsLarge: hintFileIsLarge, forceNoBigParts: forceNoBigParts))
++                subscriber.putNext(context.upload(network: network, postbox: postbox, source: source, encrypt: encrypt, tag: tag, hintFileSize: hintFileSize, hintFileIsLarge: hintFileIsLarge, forceNoBigParts: forceNoBigParts, forceReupload: forceReupload))
+                 subscriber.putCompletion()
+             }
+             return EmptyDisposable
+diff --git a/submodules/TelegramCore/Sources/State/PendingMessageManager.swift b/submodules/TelegramCore/Sources/State/PendingMessageManager.swift
+index 1aa703a014a2c218cd1f8256332d4c7c9401e22e..6fbb75643fc41f1afee97734e5a743be680eb07a 100644
+--- a/submodules/TelegramCore/Sources/State/PendingMessageManager.swift
++++ b/submodules/TelegramCore/Sources/State/PendingMessageManager.swift
+@@ -1950,7 +1950,10 @@ public final class PendingMessageManager {
+                 let dependencyTag = PendingMessageRequestDependencyTag(messageId: messageId)
+                 
+                 let sendMessageRequest: Signal<NetworkRequestResult<Api.Updates>, MTRpcError>
+-                switch content.content {
++                // Only sendMessage carries the article and its uploaded photo/document references.
++                // A top-level webpage preview must not switch it to the sendMedia request.
++                let sendContent = content.resolvedRichMessage.map { PendingMessageUploadedContent.richMessage($0) } ?? content.content
++                switch sendContent {
+                     case let .richMessage(assembledRichMessage):
+                         apiRichMessage = assembledRichMessage
+                         flags |= Int32(1 << 23)
+diff --git a/submodules/TelegramUI/Components/RichTextAttachmentScreen/Sources/RichTextAttachmentScreen.swift b/submodules/TelegramUI/Components/RichTextAttachmentScreen/Sources/RichTextAttachmentScreen.swift
+index ee3df16e58f21203a3533ef923805db5d6b36a99..535444d720f7e9b016a1c1e43c881eaa663625bc 100644
+--- a/submodules/TelegramUI/Components/RichTextAttachmentScreen/Sources/RichTextAttachmentScreen.swift
++++ b/submodules/TelegramUI/Components/RichTextAttachmentScreen/Sources/RichTextAttachmentScreen.swift
+@@ -966,13 +966,12 @@ final class RichTextAttachmentScreenComponent: Component {
+                       let localMedia = self.attachedMedia[key] else {
+                     return
+                 }
+-                // Let the already-downloaded local bytes serve the cloud resource, so the promoted
+-                // medium does not flash a placeholder.
++                // A message or a draft can still point at the local resource while this promotion
++                // is delivered on the main queue. Keep those bytes available to its first send and retries.
+                 if let localResource = preuploadPrimaryResource(localMedia), let cloudResource = preuploadPrimaryResource(cloudMedia) {
+-                    component.context.engine.resources.moveResourceData(
++                    component.context.engine.resources.copyResourceData(
+                         from: EngineMediaResource.Id(localResource.id),
+-                        to: EngineMediaResource.Id(cloudResource.id),
+-                        synchronous: true
++                        to: EngineMediaResource.Id(cloudResource.id)
+                     )
+                 }
+                 self.attachedMedia[key] = cloudMedia

@@ -477,6 +477,23 @@ def apply(source):
             or profile_birthday_plan['inputs'].keys() != profile_birthday_plan['outputs'].keys()):
         raise ValueError('Invalid profile birthday format checkpoint')
 
+    article_patch = PORT / 'article-media-delivery.patch'
+    article_plan = json.loads(article_patch.with_suffix('.json').read_text())
+    article_paths = {
+        'submodules/TelegramCore/Sources/PendingMessages/PendingMessageUploadedContent.swift',
+        'submodules/TelegramCore/Sources/PendingMessages/UploadMediaToCloud.swift',
+        'submodules/TelegramCore/Sources/State/MessageMediaPreuploadManager+Media.swift',
+        'submodules/TelegramCore/Sources/State/MessageMediaPreuploadManager.swift',
+        'submodules/TelegramCore/Sources/State/PendingMessageManager.swift',
+        'submodules/TelegramUI/Components/RichTextAttachmentScreen/Sources/RichTextAttachmentScreen.swift',
+    }
+    if (hashlib.sha256(article_patch.read_bytes()).hexdigest() != article_plan['patch_sha256']
+            or article_plan['upstream_pin'] != plan['target_pin']
+            or article_plan['base_tree'] != profile_birthday_plan['native_tree']
+            or set(article_plan['inputs']) != article_paths
+            or article_plan['inputs'].keys() != article_plan['outputs'].keys()):
+        raise ValueError('Invalid article media delivery checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -743,6 +760,13 @@ def apply(source):
         for name, expected in profile_birthday_plan['outputs'].items():
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
                 raise ValueError(f'Profile birthday format output changed: {name}')
+        for name, expected in article_plan['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Article media delivery input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(article_patch), env=env)
+        for name, expected in article_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Article media delivery output changed: {name}')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to

@@ -3,6 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+from article_media_delivery import previous_bytes as before_article
 from pip_background_completion import peel as peel_pip_completion, previous_sources as before_pip_completion
 from profile_birthday_format import previous_sources as before_profile_birthday
 from retained_audio_on_device import affected_paths as retained_audio_paths
@@ -108,7 +109,9 @@ def reference_coverage(source):
             assert row['reference_path'] in contract['resolved_missing_paths']
             missing.append(row['reference_path'])
             continue
-        reviewed_data = before_startup.get(row['reference_path'], path.read_bytes())
+        reviewed_data = before_startup.get(row['reference_path'])
+        if reviewed_data is None:
+            reviewed_data = before_article(source, row['reference_path'], path.read_bytes())
         assert hashlib.sha256(reviewed_data).hexdigest() == row['target_sha256'], str(path)
     assert len(missing) == 4
     # Generated PNG compression can differ with the host imaging library.
