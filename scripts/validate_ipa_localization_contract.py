@@ -439,7 +439,7 @@ class CatalogTests(unittest.TestCase):
                 expected[code]['NagramiX.Debug.' + label] = value
         for filename in ('news-tab-localization.json', 'message-preview-localization.json',
                          'voice-file-export-localization.json', 'tab-order-localization.json',
-                         'profile-background-localization.json'):
+                         'profile-background-localization.json', 'chat-wallpaper-localization.json'):
             for key, translations in json.loads((port / filename).read_text()).items():
                 for code, value in translations.items():
                     expected[code][key] = value
@@ -451,11 +451,12 @@ class CatalogTests(unittest.TestCase):
         self.assertIn('NagramiX.Settings.Messages.Temporary', expected['ru'])
         self.assertIn('NagramiX.Settings.Messages.TemporaryInfo', expected['ru'])
         self.assertEqual(expected['ru']['NagramiX.Settings.Profiles.BackgroundEffect'], 'Эффект фона профиля')
-        self.assertTrue(all(len(values) == 788 for values in expected.values()))
+        self.assertEqual(expected['ru']['NagramiX.ChatWallpaper.Title'], 'Анимированный фон чата')
+        self.assertTrue(all(len(values) == 795 for values in expected.values()))
         with self.archive(expected) as archive:
             self.assertEqual(validate_settings_localizations(archive, PREFIX, version, upstream_pin=PIN_135), 71)
         for missing_key in ('NagramiX.Tabs.HideNewsAction', 'NagramiX.Archive.SaveFile', 'NagramiX.TabOrder.Reset',
-                            'NagramiX.Settings.Profiles.BackgroundEffect'):
+                            'NagramiX.Settings.Profiles.BackgroundEffect', 'NagramiX.ChatWallpaper.Title'):
             with self.subTest(missing_key=missing_key):
                 def omit_key(code, values):
                     if code == 'ru':

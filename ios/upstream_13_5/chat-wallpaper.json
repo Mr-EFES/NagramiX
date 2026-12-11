@@ -1,0 +1,27 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "111cfd74cf569c08cf09ea5413a392fb376964b7",
+  "inputs": {
+    "submodules/NagramiXCore/Sources/NagramiXChatWallpaperSettings.swift": null,
+    "submodules/SettingsUI/Sources/NagramiXChatWallpaperController.swift": null,
+    "submodules/SettingsUI/Sources/NagramiXSettingsController.swift": "9728c5f0883ced1b9a61a5bc037854e63e10df4e91c96f018bd12905e232b1dd",
+    "submodules/TelegramUI/Sources/ChatController.swift": "42ce407e2a98c8cc1839cc63baf620876ca42b9054bef23b5076aa2d4a33b6de",
+    "submodules/TelegramUI/Sources/ChatControllerNode.swift": "d8c0534962f488df763dcc2b3124179c7a0420e125464971831fad2fad322004",
+    "submodules/WallpaperBackgroundNode/BUILD": "22fd49f91937b10800df8212a28f3f2ea221291c6d4252a7552187f567a8e56b",
+    "submodules/WallpaperBackgroundNode/Sources/NagramiXChatWallpaperView.swift": null,
+    "submodules/WallpaperBackgroundNode/Sources/WallpaperBackgroundNode.swift": "60ba9eb768b55b0c77d24bdd614facd2257d6e77f262e8f1069607cd5a12942f"
+  },
+  "outputs": {
+    "submodules/NagramiXCore/Sources/NagramiXChatWallpaperSettings.swift": "7c789ecd4cac31bfd5314d1c963804f57adaa94824d904b400fff0af1d447ba0",
+    "submodules/SettingsUI/Sources/NagramiXChatWallpaperController.swift": "66ac51a349755c6697341077c1688ebda530ff8fbc83d8abba0c277e531af6ef",
+    "submodules/SettingsUI/Sources/NagramiXSettingsController.swift": "be5bbd71db090d5165f4b7a1aac13182871dab4796433d6e30962819d8afe076",
+    "submodules/TelegramUI/Sources/ChatController.swift": "aa339ea39d928cf357721f74e42f2f5568eea9b1eb3e61b9388f40a2a5f79488",
+    "submodules/TelegramUI/Sources/ChatControllerNode.swift": "2d5bed1fbb3fe2f14d9780f4f64caaa73d969db706ed3780c61365d8b08b8e76",
+    "submodules/WallpaperBackgroundNode/BUILD": "e1a520285e8b21843f86682a5858a659a8e63a65deacac1cbcfd416d3f0656ad",
+    "submodules/WallpaperBackgroundNode/Sources/NagramiXChatWallpaperView.swift": "2f0533cf1b5403d73ced248d8159a9cc5a10881f4f0eae197822d530d89589b8",
+    "submodules/WallpaperBackgroundNode/Sources/WallpaperBackgroundNode.swift": "a6deb39300b91592315a319fb1bac3cdbc68f0f9758e0d9bcd4f8a990198e544"
+  },
+  "patch_sha256": "f2b2376df86af4a0f46d7664867b88752455341ee48973fce2e068dc91695250",
+  "localization_sha256": "56a319f883b65243adc1fb9eed973d0df7140a2a7c960d8166f41f35de1428c5",
+  "native_tree": "1276f6c44a14aab672f19faffcd8e2a2789f539b"
+}

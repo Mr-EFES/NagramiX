@@ -362,8 +362,10 @@ def validate(source, swiftc):
     with tempfile.TemporaryDirectory(prefix='nagramix-13-5-interface-') as name:
         from profile_birthday_format import validate as validate_profile_birthday
         from profile_background_effect import validate as validate_profile_background
+        from chat_wallpaper import validate as validate_chat_wallpaper
         validate_profile_birthday(source, swiftc, Path(name))
         validate_profile_background(source, swiftc, Path(name))
+        validate_chat_wallpaper(source, swiftc, Path(name))
         checks = execute(swiftc, Path(name), 'InterfaceUpgrade', code)
         checks += execute(swiftc, Path(name), 'SettingsEntryV2', settings_v2_entry_test(source))
         checks += execute(swiftc, Path(name), 'ChatActionParity', parity)

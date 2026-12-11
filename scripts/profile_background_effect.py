@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 
 from retained_audio_on_device import PORT, peel_stages
+from chat_wallpaper import peel as peel_chat_wallpaper, previous_bytes as before_chat_wallpaper
 from validate_local_copy_delivery import execute, run
 from validate_localization_standard import strings
 from validate_quick_format import block
@@ -54,6 +55,7 @@ def catalog_lines():
 def peel(source, env, paths):
     plan = checked_plan()
     requested = set(paths)
+    peel_chat_wallpaper(source, env, requested)
     previous = peel_stages(source, env, requested & {path for path, digest in plan['inputs'].items() if digest}, [(plan, PATCH)])
     entries = bytearray()
     for path in sorted(requested & catalog_lines().keys()):
@@ -70,6 +72,7 @@ def peel(source, env, paths):
 
 
 def previous_bytes(source, path, data):
+    data = before_chat_wallpaper(source, path, data)
     if path in catalog_lines():
         return data.removesuffix(catalog_lines()[path])
     plan = checked_plan()
@@ -84,7 +87,8 @@ def previous_bytes(source, path, data):
 
 def validate(source, swiftc, work):
     for path, digest in checked_plan()['outputs'].items():
-        assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
+        data = before_chat_wallpaper(source, path, (source / path).read_bytes())
+        assert hashlib.sha256(data).hexdigest() == digest, path
         if path.endswith('.swift'):
             run([swiftc, '-frontend', '-parse', source / path])
 

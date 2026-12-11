@@ -1,0 +1,1090 @@
+diff --git a/submodules/NagramiXCore/Sources/NagramiXChatWallpaperSettings.swift b/submodules/NagramiXCore/Sources/NagramiXChatWallpaperSettings.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..3617642785dc91a7ebd2217280ea23961a419a33
+--- /dev/null
++++ b/submodules/NagramiXCore/Sources/NagramiXChatWallpaperSettings.swift
+@@ -0,0 +1,155 @@
++import Foundation
++
++public enum NagramiXChatWallpaperMode: String, CaseIterable, Codable {
++    case gradient
++    case parallax
++    case video
++
++    public var titleKey: String {
++        switch self {
++        case .gradient: return "NagramiX.ChatWallpaper.Gradient"
++        case .parallax: return "NagramiX.ChatWallpaper.Parallax"
++        case .video: return "NagramiX.ChatWallpaper.Video"
++        }
++    }
++
++    public var pickerTitleKey: String? {
++        switch self {
++        case .gradient: return nil
++        case .parallax: return "NagramiX.ChatWallpaper.PickPhoto"
++        case .video: return "NagramiX.ChatWallpaper.PickVideo"
++        }
++    }
++}
++
++public struct NagramiXChatWallpaperMedia: Codable, Equatable {
++    public let id: UUID
++    private let fileExtension: String
++
++    public init(fileExtension: String) {
++        self.id = UUID()
++        self.fileExtension = fileExtension
++    }
++
++    public func file(in directory: URL) -> URL {
++        let safeExtension = !self.fileExtension.isEmpty && self.fileExtension.utf8.count <= 10
++            && self.fileExtension.utf8.allSatisfy { (48 ... 57).contains($0) || (97 ... 122).contains($0) }
++        return directory.appendingPathComponent("wallpaper").appendingPathExtension(safeExtension ? self.fileExtension : "mov")
++    }
++
++    public func poster(in directory: URL) -> URL {
++        return directory.appendingPathComponent("poster.jpg")
++    }
++}
++
++public struct NagramiXChatWallpaperSelection: Codable, Equatable {
++    public var mode: NagramiXChatWallpaperMode = .gradient
++    public var photo: NagramiXChatWallpaperMedia?
++    public var video: NagramiXChatWallpaperMedia?
++
++    public var media: NagramiXChatWallpaperMedia? {
++        get {
++            switch self.mode {
++            case .gradient: return nil
++            case .parallax: return self.photo
++            case .video: return self.video
++            }
++        }
++        set {
++            switch self.mode {
++            case .gradient: break
++            case .parallax: self.photo = newValue
++            case .video: self.video = newValue
++            }
++        }
++    }
++}
++
++public struct NagramiXChatWallpaperConfiguration: Codable, Equatable {
++    public var enabled = false
++    public var selection = NagramiXChatWallpaperSelection()
++
++    public var visibleSelection: NagramiXChatWallpaperSelection? {
++        return self.enabled ? self.selection : nil
++    }
++}
++
++public enum NagramiXChatWallpaperSettings {
++    private static let key = "nagramix.chats.animatedWallpaper"
++    public static let changedNotification = Notification.Name("NagramiXChatWallpaperChanged")
++
++    public static func configuration(in defaults: UserDefaults = .standard) -> NagramiXChatWallpaperConfiguration {
++        guard let data = defaults.data(forKey: self.key),
++              let value = try? JSONDecoder().decode(NagramiXChatWallpaperConfiguration.self, from: data) else {
++            return NagramiXChatWallpaperConfiguration()
++        }
++        return value
++    }
++
++    public static func setEnabled(_ enabled: Bool, in defaults: UserDefaults = .standard) {
++        var value = self.configuration(in: defaults)
++        guard value.enabled != enabled else { return }
++        value.enabled = enabled
++        try? self.write(value, in: defaults)
++    }
++
++    private static func write(_ value: NagramiXChatWallpaperConfiguration, in defaults: UserDefaults) throws {
++        defaults.set(try JSONEncoder().encode(value), forKey: self.key)
++        NotificationCenter.default.post(name: self.changedNotification, object: nil)
++    }
++
++    private static func root(fileManager: FileManager = .default) -> URL {
++        return fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
++            .appendingPathComponent("NagramiXChatWallpaper", isDirectory: true)
++    }
++
++    public static func directory(for media: NagramiXChatWallpaperMedia) -> URL {
++        return self.root().appendingPathComponent(media.id.uuidString, isDirectory: true)
++    }
++
++    public static func apply(mode: NagramiXChatWallpaperMode, imported: NagramiXChatWallpaperMedia?, staging: URL?,
++                             in defaults: UserDefaults = .standard) throws {
++        guard (imported == nil) == (staging == nil), mode != .gradient || imported == nil else {
++            throw CocoaError(.fileReadNoSuchFile)
++        }
++        let fileManager = FileManager.default
++        var value = self.configuration(in: defaults)
++        let previous = value
++        value.selection.mode = mode
++        let replacedMedia = value.selection.media
++        if let imported, let staging {
++            guard fileManager.fileExists(atPath: imported.file(in: staging).path),
++                  mode != .video || fileManager.fileExists(atPath: imported.poster(in: staging).path) else {
++                throw CocoaError(.fileReadNoSuchFile)
++            }
++            let target = self.directory(for: imported)
++            var root = self.root()
++            try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
++            var resourceValues = URLResourceValues()
++            resourceValues.isExcludedFromBackup = true
++            try? root.setResourceValues(resourceValues)
++            try fileManager.moveItem(at: staging, to: target)
++            value.selection.media = imported
++            do {
++                try self.write(value, in: defaults)
++            } catch {
++                try? fileManager.moveItem(at: target, to: staging)
++                throw error
++            }
++            if let replacedMedia, replacedMedia != imported,
++               value.selection.photo != replacedMedia, value.selection.video != replacedMedia {
++                try? fileManager.removeItem(at: self.directory(for: replacedMedia))
++            }
++        } else {
++            if mode != .gradient {
++                guard let media = value.selection.media,
++                      fileManager.fileExists(atPath: media.file(in: self.directory(for: media)).path) else {
++                    throw CocoaError(.fileReadNoSuchFile)
++                }
++            }
++            if value != previous {
++                try self.write(value, in: defaults)
++            }
++        }
++    }
++}
+diff --git a/submodules/SettingsUI/Sources/NagramiXChatWallpaperController.swift b/submodules/SettingsUI/Sources/NagramiXChatWallpaperController.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..fe5384c694440b36409f4732db4f3f988f682ac2
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/NagramiXChatWallpaperController.swift
+@@ -0,0 +1,384 @@
++import Foundation
++import UIKit
++import AVFoundation
++import PhotosUI
++import UniformTypeIdentifiers
++import AsyncDisplayKit
++import AccountContext
++import Display
++import NagramiXCore
++import SwiftSignalKit
++import TelegramPresentationData
++import WallpaperBackgroundNode
++
++private struct PreparedChatWallpaper {
++    let media: NagramiXChatWallpaperMedia
++    let directory: URL
++    let sourceVideo: URL?
++
++    func discard() {
++        try? FileManager.default.removeItem(at: self.directory)
++    }
++
++    static func prepare(at url: URL, mode: NagramiXChatWallpaperMode) throws -> PreparedChatWallpaper {
++        let media = NagramiXChatWallpaperMedia(fileExtension: mode == .parallax ? "jpg" : "mov")
++        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(media.id.uuidString, isDirectory: true)
++        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
++        let sourceVideo = mode == .video ? directory.appendingPathComponent("source").appendingPathExtension(url.pathExtension) : nil
++        let prepared = PreparedChatWallpaper(media: media, directory: directory, sourceVideo: sourceVideo)
++        do {
++            if let sourceVideo {
++                // The picker owns url and releases it as soon as its callback returns.
++                try FileManager.default.copyItem(at: url, to: sourceVideo)
++            } else {
++                let data = try Data(contentsOf: url, options: .mappedIfSafe)
++                guard let image = decodeUntrustedImage(data, fittingPixelSize: CGSize(width: 1920, height: 1920)),
++                      let jpeg = UIImage(cgImage: image).jpegData(compressionQuality: 0.88) else {
++                    throw CocoaError(.fileReadCorruptFile)
++                }
++                try jpeg.write(to: media.file(in: directory), options: .atomic)
++            }
++            return prepared
++        } catch {
++            prepared.discard()
++            throw error
++        }
++    }
++
++    func finishVideo() async throws {
++        guard let source = self.sourceVideo else { throw CocoaError(.fileReadNoSuchFile) }
++        let asset = AVURLAsset(url: source)
++        let tracks = try await asset.loadTracks(withMediaType: .video)
++        let composition = AVMutableComposition()
++        guard let video = tracks.first,
++              let track = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
++            throw CocoaError(.fileReadCorruptFile)
++        }
++        // A video-only composition leaves the chat's current audio session alone.
++        let range = try await video.load(.timeRange)
++        try track.insertTimeRange(range, of: video, at: .zero)
++        track.preferredTransform = try await video.load(.preferredTransform)
++        guard let exporter = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough) else {
++            throw CocoaError(.fileWriteUnknown)
++        }
++        let output = self.media.file(in: self.directory)
++        if #available(iOS 18.0, *) {
++            try await exporter.export(to: output, as: .mov)
++        } else {
++            exporter.outputURL = output
++            exporter.outputFileType = .mov
++            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
++                exporter.exportAsynchronously {
++                    if exporter.status == .completed {
++                        continuation.resume()
++                    } else {
++                        continuation.resume(throwing: exporter.error ?? CocoaError(.fileWriteUnknown))
++                    }
++                }
++            }
++        }
++        try FileManager.default.removeItem(at: source)
++        let outputAsset = AVURLAsset(url: output)
++        guard try await outputAsset.load(.isPlayable) else { throw CocoaError(.fileReadCorruptFile) }
++        let generator = AVAssetImageGenerator(asset: outputAsset)
++        generator.appliesPreferredTrackTransform = true
++        generator.maximumSize = CGSize(width: 1080, height: 1080)
++        let image: CGImage
++        if #available(iOS 16.0, *) {
++            image = try await generator.image(at: .zero).image
++        } else {
++            image = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<CGImage, Error>) in
++                generator.generateCGImagesAsynchronously(forTimes: [NSValue(time: .zero)]) { _, image, _, result, error in
++                    if result == .succeeded, let image {
++                        continuation.resume(returning: image)
++                    } else {
++                        continuation.resume(throwing: error ?? CocoaError(.fileReadCorruptFile))
++                    }
++                }
++            }
++        }
++        guard let data = UIImage(cgImage: image).jpegData(compressionQuality: 0.85) else {
++            throw CocoaError(.fileReadCorruptFile)
++        }
++        try data.write(to: self.media.poster(in: self.directory), options: .atomic)
++    }
++}
++
++final class NagramiXChatWallpaperController: ViewController, UITableViewDataSource, UITableViewDelegate, PHPickerViewControllerDelegate {
++    private var presentation: PresentationData
++    private let presentationDisposable = MetaDisposable()
++    private let tableView = UITableView(frame: .zero, style: .insetGrouped)
++    private let previewHeader = UIView()
++    private let previewCard = UIView()
++    private let preview = NagramiXChatWallpaperView(frame: .zero)
++    private let incoming = UILabel()
++    private let outgoing = UILabel()
++    private let playbackButton = UIButton(type: .system)
++    private let applied: NagramiXChatWallpaperSelection
++    private var draft: NagramiXChatWallpaperSelection
++    private var staged: [NagramiXChatWallpaperMode: PreparedChatWallpaper] = [:]
++    private var importRequest: UUID?
++    private var previewPaused = false
++
++    init(context: AccountContext) {
++        self.presentation = context.sharedContext.currentPresentationData.with { $0 }
++        let selection = NagramiXChatWallpaperSettings.configuration().selection
++        self.applied = selection
++        self.draft = selection
++        super.init(navigationBarPresentationData: NavigationBarPresentationData(presentationData: self.presentation))
++        self.presentationDisposable.set((context.sharedContext.presentationData |> deliverOnMainQueue).start(next: { [weak self] value in
++            guard let self else { return }
++            self.presentation = value
++            self.refresh()
++        }))
++    }
++
++    required init(coder: NSCoder) {
++        preconditionFailure("init(coder:) has not been implemented")
++    }
++
++    deinit {
++        self.presentationDisposable.dispose()
++        for value in self.staged.values {
++            value.discard()
++        }
++    }
++
++    override func loadDisplayNode() {
++        self.displayNode = ASDisplayNode()
++        self.displayNode.view.addSubview(self.tableView)
++        self.tableView.contentInsetAdjustmentBehavior = .never
++        self.tableView.rowHeight = UITableView.automaticDimension
++        self.tableView.estimatedRowHeight = 52.0
++        self.tableView.dataSource = self
++        self.tableView.delegate = self
++        self.previewHeader.addSubview(self.previewCard)
++        self.previewCard.layer.cornerRadius = 21.0
++        self.previewCard.clipsToBounds = true
++        self.previewCard.addSubview(self.preview)
++        for label in [self.incoming, self.outgoing] {
++            label.numberOfLines = 2
++            label.textAlignment = .center
++            label.layer.cornerRadius = 16.0
++            label.layer.masksToBounds = true
++            self.previewCard.addSubview(label)
++        }
++        self.previewCard.addSubview(self.playbackButton)
++        self.playbackButton.backgroundColor = UIColor.black.withAlphaComponent(0.55)
++        self.playbackButton.layer.cornerRadius = 22.0
++        self.playbackButton.tintColor = .white
++        self.playbackButton.addTarget(self, action: #selector(self.togglePreviewPlayback), for: .touchUpInside)
++        self.displayNodeDidLoad()
++        self.refresh()
++    }
++
++    override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
++        super.containerLayoutUpdated(layout, transition: transition)
++        let top = self.navigationLayout(layout: layout).navigationFrame.maxY
++        transition.updateFrame(view: self.tableView, frame: CGRect(x: 0.0, y: top, width: layout.size.width,
++                              height: max(0.0, layout.size.height - top)))
++        self.tableView.contentInset = UIEdgeInsets(top: 0.0, left: layout.safeInsets.left,
++                                                   bottom: layout.intrinsicInsets.bottom, right: layout.safeInsets.right)
++        let height = min(224.0, max(152.0, layout.size.height * 0.28))
++        let width = max(1.0, layout.size.width - layout.safeInsets.left - layout.safeInsets.right)
++        self.previewHeader.frame = CGRect(x: 0, y: 0, width: width, height: height + 12.0)
++        self.previewCard.frame = self.previewHeader.bounds.insetBy(dx: 20.0, dy: 6.0)
++        self.preview.frame = self.previewCard.bounds
++        let bubbleWidth = self.previewCard.bounds.width * 0.62
++        self.incoming.frame = CGRect(x: 14.0, y: 14.0, width: bubbleWidth, height: 40.0)
++        self.outgoing.frame = CGRect(x: self.previewCard.bounds.width - bubbleWidth - 14.0, y: 64.0, width: bubbleWidth, height: 40.0)
++        self.playbackButton.frame = CGRect(x: 12.0, y: height - 52.0, width: 44.0, height: 44.0)
++        self.tableView.tableHeaderView = self.previewHeader
++    }
++
++    override func viewDidAppear(_ animated: Bool) {
++        super.viewDidAppear(animated)
++        self.preview.setVisible(true)
++    }
++
++    override func viewWillDisappear(_ animated: Bool) {
++        super.viewWillDisappear(animated)
++        self.preview.setVisible(false)
++    }
++
++    private var canApply: Bool {
++        guard self.draft != self.applied, self.importRequest == nil else { return false }
++        if self.draft.mode == .gradient { return true }
++        guard let media = self.draft.media else { return false }
++        let directory = self.staged[self.draft.mode]?.directory ?? NagramiXChatWallpaperSettings.directory(for: media)
++        return FileManager.default.fileExists(atPath: media.file(in: directory).path)
++            && (self.draft.mode != .video || FileManager.default.fileExists(atPath: media.poster(in: directory).path))
++    }
++
++    private func refresh() {
++        let strings = self.presentation.strings
++        let theme = self.presentation.theme
++        self.title = strings.nagramiXLocalized("NagramiX.ChatWallpaper.Mode")
++        self.navigationBar?.updatePresentationData(NavigationBarPresentationData(presentationData: self.presentation), transition: .immediate)
++        self.statusBar.statusBarStyle = theme.rootController.statusBarStyle.style
++        let applyItem = UIBarButtonItem(title: strings.Theme_Context_Apply, style: .plain, target: self, action: #selector(self.applyTapped))
++        applyItem.staysInRow = true
++        applyItem.isEnabled = self.canApply
++        self.navigationItem.rightBarButtonItem = applyItem
++        guard self.isNodeLoaded else { return }
++        self.tableView.backgroundColor = theme.list.blocksBackgroundColor
++        self.tableView.separatorColor = theme.list.itemBlocksSeparatorColor
++        self.tableView.overrideUserInterfaceStyle = theme.overallDarkAppearance ? .dark : .light
++        self.previewCard.backgroundColor = theme.list.itemBlocksBackgroundColor
++        self.incoming.text = strings.Appearance_ThemePreview_ChatList_2_Text
++        self.outgoing.text = strings.Appearance_ThemePreview_ChatList_6_Text
++        self.incoming.backgroundColor = theme.chat.message.incoming.bubble.withWallpaper.fill.first
++        self.outgoing.backgroundColor = theme.chat.message.outgoing.bubble.withWallpaper.fill.first
++        self.incoming.textColor = theme.chat.message.incoming.primaryTextColor
++        self.outgoing.textColor = theme.chat.message.outgoing.primaryTextColor
++        for label in [self.incoming, self.outgoing] {
++            label.font = Font.regular(15.0)
++        }
++        self.preview.usePalette(from: self.presentation.chatWallpaper, dark: theme.overallDarkAppearance)
++        self.preview.show(self.draft, staging: self.staged[self.draft.mode]?.directory)
++        self.playbackButton.isHidden = self.draft.mode != .video || self.draft.media == nil
++        self.playbackButton.setImage(UIImage(systemName: self.previewPaused ? "play.fill" : "pause.fill"), for: .normal)
++        self.playbackButton.accessibilityLabel = self.previewPaused ? strings.VoiceOver_Media_PlaybackPlay : strings.VoiceOver_Media_PlaybackPause
++        self.preview.setMotionAllowed(!self.previewPaused)
++        self.tableView.reloadData()
++    }
++
++    func numberOfSections(in tableView: UITableView) -> Int {
++        return self.draft.mode.pickerTitleKey == nil ? 1 : 2
++    }
++
++    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
++        return section == 0 ? NagramiXChatWallpaperMode.allCases.count : 1
++    }
++
++    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
++        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
++        let strings = self.presentation.strings
++        let theme = self.presentation.theme
++        cell.backgroundColor = theme.list.itemBlocksBackgroundColor
++        cell.tintColor = theme.list.itemAccentColor
++        var content = cell.defaultContentConfiguration()
++        content.textProperties.font = Font.regular(self.presentation.listsFontSize.itemListBaseFontSize)
++        content.textProperties.color = theme.list.itemPrimaryTextColor
++        content.textProperties.numberOfLines = 0
++        content.imageProperties.tintColor = theme.list.itemAccentColor
++        if indexPath.section == 0 {
++            let mode = NagramiXChatWallpaperMode.allCases[indexPath.row]
++            let icons: [NagramiXChatWallpaperMode: String] = [.gradient: "circle.lefthalf.filled", .parallax: "photo", .video: "video"]
++            content.text = strings.nagramiXLocalized(mode.titleKey)
++            content.image = UIImage(systemName: icons[mode] ?? "photo")
++            if mode == self.draft.mode {
++                cell.accessoryType = .checkmark
++                cell.accessibilityTraits.insert(.selected)
++            }
++        } else if let key = self.draft.mode.pickerTitleKey {
++            content.text = strings.nagramiXLocalized(key)
++            content.image = UIImage(systemName: self.draft.mode == .video ? "film" : "photo.on.rectangle")
++            if self.importRequest == nil {
++                cell.accessoryType = .disclosureIndicator
++            } else {
++                let spinner = UIActivityIndicatorView(style: .medium)
++                spinner.startAnimating()
++                cell.accessoryView = spinner
++                cell.accessibilityTraits.insert(.notEnabled)
++            }
++        }
++        cell.contentConfiguration = content
++        return cell
++    }
++
++    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
++        tableView.deselectRow(at: indexPath, animated: true)
++        if indexPath.section == 0 {
++            let mode = NagramiXChatWallpaperMode.allCases[indexPath.row]
++            if self.draft.mode != mode {
++                self.draft.mode = mode
++                self.importRequest = nil
++                self.previewPaused = false
++                self.refresh()
++            }
++        } else if self.importRequest == nil {
++            var configuration = PHPickerConfiguration()
++            configuration.selectionLimit = 1
++            configuration.filter = self.draft.mode == .video ? .videos : .images
++            let picker = PHPickerViewController(configuration: configuration)
++            picker.delegate = self
++            self.preview.setVisible(false)
++            self.present(picker, animated: true)
++        }
++    }
++
++    func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
++        picker.dismiss(animated: true) { [weak self] in self?.preview.setVisible(true) }
++        let mode = self.draft.mode
++        guard mode != .gradient, let provider = results.first?.itemProvider else { return }
++        let request = UUID()
++        self.importRequest = request
++        self.refresh()
++        let typeIdentifier = mode == .video ? UTType.movie.identifier : UTType.image.identifier
++        provider.loadFileRepresentation(forTypeIdentifier: typeIdentifier) { [weak self] url, _ in
++            let prepared: PreparedChatWallpaper
++            do {
++                guard let url else { throw CocoaError(.fileReadNoSuchFile) }
++                prepared = try PreparedChatWallpaper.prepare(at: url, mode: mode)
++            } catch {
++                DispatchQueue.main.async { [weak self] in self?.finishImport(nil, mode: mode, request: request) }
++                return
++            }
++            Task { [weak self] in
++                do {
++                    if mode == .video { try await prepared.finishVideo() }
++                    await MainActor.run { [weak self] in
++                        if let self { self.finishImport(prepared, mode: mode, request: request) }
++                        else { prepared.discard() }
++                    }
++                } catch {
++                    prepared.discard()
++                    await MainActor.run { [weak self] in self?.finishImport(nil, mode: mode, request: request) }
++                }
++            }
++        }
++    }
++
++    private func finishImport(_ prepared: PreparedChatWallpaper?, mode: NagramiXChatWallpaperMode, request: UUID) {
++        guard self.importRequest == request, self.draft.mode == mode else {
++            prepared?.discard()
++            return
++        }
++        self.importRequest = nil
++        if let prepared {
++            self.staged.updateValue(prepared, forKey: mode)?.discard()
++            self.draft.media = prepared.media
++            self.previewPaused = false
++        } else {
++            self.showError()
++        }
++        self.refresh()
++    }
++
++    private func showError() {
++        let strings = self.presentation.strings
++        let alert = UIAlertController(title: nil, message: strings.Login_UnknownError, preferredStyle: .alert)
++        alert.addAction(UIAlertAction(title: strings.Common_OK, style: .default))
++        self.present(alert, animated: true)
++    }
++
++    @objc private func togglePreviewPlayback() {
++        self.previewPaused = !self.previewPaused
++        self.refresh()
++    }
++
++    @objc private func applyTapped() {
++        guard self.canApply else { return }
++        let mode = self.draft.mode
++        let prepared = self.staged[mode]
++        do {
++            try NagramiXChatWallpaperSettings.apply(mode: mode, imported: prepared?.media, staging: prepared?.directory)
++            self.staged.removeValue(forKey: mode)
++            self.preview.setVisible(false)
++            self.dismiss()
++        } catch {
++            self.showError()
++        }
++    }
++}
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsController.swift b/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
+index 487a67c167b91d3109336ed8f0723359d52683db..6ffe5bc89434cac4d4fa739cd740a80ff1a76311 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
+@@ -27,6 +27,8 @@ private struct NagramiXSettingsControllerArguments {
+     let updateFonts: (Bool) -> Void
+     let openFonts: () -> Void
+     let openTabOrder: () -> Void
++    let updateAnimatedChatWallpaper: (Bool) -> Void
++    let openChatWallpaperMode: () -> Void
+     let updateTranscription: (Bool) -> Void
+     let openTranscription: () -> Void
+     let updateTranslation: (Bool) -> Void
+@@ -213,6 +215,8 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+     case showProxyButton(Bool)
+     case showAdvertising(Bool)
+     case chatsHeader
++    case animatedChatWallpaper(Bool)
++    case chatWallpaperMode(NagramiXChatWallpaperMode)
+     case wideChannelPosts(Bool)
+     case showChannelBottomPanel(Bool)
+     case channelBottomPanelInfo
+@@ -342,7 +346,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case .privacyHeader, .privacyToggle, .readLocally: return .features
+         case .search, .noSearchResults, .searchHeader:
+             return .interface
+-        case .tabsHeader, .tabOrder, .wideTabBar, .hideContacts, .hideCalls, .hideNews, .showProxyButton, .showAdvertising, .chatsHeader, .wideChannelPosts, .deletionEffect, .disableNextSwipe, .showChannelBottomPanel, .channelBottomPanelInfo, .hideReactions, .hideReactionsInfo, .hideGreetingSticker, .hideGreetingStickerInfo, .hidePremiumOffers, .chatActionsOnHold, .chatActionsOnHoldInfo, .unreadChatsFirst, .compactChatList, .numberRounding, .compactChatListInfo,
++        case .tabsHeader, .tabOrder, .wideTabBar, .hideContacts, .hideCalls, .hideNews, .showProxyButton, .showAdvertising, .chatsHeader, .animatedChatWallpaper, .chatWallpaperMode, .wideChannelPosts, .deletionEffect, .disableNextSwipe, .showChannelBottomPanel, .channelBottomPanelInfo, .hideReactions, .hideReactionsInfo, .hideGreetingSticker, .hideGreetingStickerInfo, .hidePremiumOffers, .chatActionsOnHold, .chatActionsOnHoldInfo, .unreadChatsFirst, .compactChatList, .numberRounding, .compactChatListInfo,
+                 .profilesHeader, .profileBackgroundEffect, .showExactLastSeen, .showExactLastSeenInfo, .showProfileIds, .showRegistrationDate, .showMutualContactIcon,
+                 .contextMenuHeader, .showForwardWithoutAuthor, .forwardWithoutAuthorInfo, .showBroadcastMessages, .broadcastMessagesInfo, .showSelectByAuthor, .selectByAuthorInfo, .contextTranscribe, .contextTranslate:
+             return .interface
+@@ -378,7 +382,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+             return sectionId
+         case .tabsHeader, .tabOrder, .wideTabBar, .hideContacts, .hideCalls, .hideNews, .showProxyButton, .showAdvertising:
+             return NagramiXSettingsSection.tabs.rawValue
+-        case .chatsHeader, .wideChannelPosts, .deletionEffect, .disableNextSwipe, .showChannelBottomPanel, .channelBottomPanelInfo, .hideReactions, .hideReactionsInfo, .hideGreetingSticker, .hideGreetingStickerInfo, .hidePremiumOffers, .chatActionsOnHold, .chatActionsOnHoldInfo, .unreadChatsFirst, .compactChatList, .numberRounding, .compactChatListInfo:
++        case .chatsHeader, .animatedChatWallpaper, .chatWallpaperMode, .wideChannelPosts, .deletionEffect, .disableNextSwipe, .showChannelBottomPanel, .channelBottomPanelInfo, .hideReactions, .hideReactionsInfo, .hideGreetingSticker, .hideGreetingStickerInfo, .hidePremiumOffers, .chatActionsOnHold, .chatActionsOnHoldInfo, .unreadChatsFirst, .compactChatList, .numberRounding, .compactChatListInfo:
+             return NagramiXSettingsSection.chats.rawValue
+         case .contextMenuHeader, .showForwardWithoutAuthor, .forwardWithoutAuthorInfo, .showBroadcastMessages, .broadcastMessagesInfo, .showSelectByAuthor, .selectByAuthorInfo, .contextTranscribe, .contextTranslate:
+             return NagramiXSettingsSection.contextMenu.rawValue
+@@ -451,6 +455,8 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case .showProxyButton: return 4
+         case .showAdvertising: return 5
+         case .chatsHeader: return 6
++        case .animatedChatWallpaper: return 171
++        case .chatWallpaperMode: return 172
+         case .wideChannelPosts: return 7
+         case .disableNextSwipe: return 163
+         case .deletionEffect: return 164
+@@ -565,6 +571,8 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+             switch entry {
+             case .tabOrder: return 1
+             case .wideTabBar: return 5
++            case .animatedChatWallpaper: return 61
++            case .chatWallpaperMode: return 62
+             case .hideNews: return 30
+             case .contextTranscribe: return 1230
+             case .contextTranslate: return 1240
+@@ -652,6 +660,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+ 
+     private var glyph: NagramiXSettingsGlyph? {
+         switch self {
++        case .animatedChatWallpaper: return .symbol("photo.on.rectangle.angled", fallback: "photo")
+         case .tabOrder: return .symbol("arrow.up.arrow.down", fallback: "arrow.up.arrow.down.circle")
+         case .wideTabBar: return .wideTabs
+         case .hideContacts: return .symbol("person.crop.circle", fallback: "person")
+@@ -792,6 +801,10 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXShowAdvertising, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateShowAdvertising)
+         case .chatsHeader:
+             return ItemListSectionHeaderItem(presentationData: presentationData, text: presentationData.strings.nagramiXChatsHeader.uppercased(), sectionId: self.section)
++        case let .animatedChatWallpaper(value):
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXLocalized("NagramiX.ChatWallpaper.Title"), value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateAnimatedChatWallpaper)
++        case let .chatWallpaperMode(mode):
++            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.nagramiXLocalized("NagramiX.ChatWallpaper.Mode"), label: presentationData.strings.nagramiXLocalized(mode.titleKey), labelStyle: .detailText, sectionId: self.section, style: .blocks, action: arguments.openChatWallpaperMode)
+         case let .wideChannelPosts(value):
+             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXWideChannelPosts, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateWideChannelPosts)
+         case let .showChannelBottomPanel(value):
+@@ -1115,6 +1128,8 @@ private extension NagramiXSettingsEntry {
+         case .showProxyButton: return strings.nagramiXShowProxyButton
+         case .showAdvertising: return strings.nagramiXShowAdvertising
+         case .chatsHeader: return strings.nagramiXChatsHeader
++        case .animatedChatWallpaper: return strings.nagramiXLocalized("NagramiX.ChatWallpaper.Title")
++        case .chatWallpaperMode: return strings.nagramiXLocalized("NagramiX.ChatWallpaper.Mode")
+         case .wideChannelPosts: return strings.nagramiXWideChannelPosts
+         case .showChannelBottomPanel: return strings.nagramiXChannelBottomPanel
+         case .channelBottomPanelInfo: return strings.nagramiXChannelBottomPanelInfo
+@@ -1395,12 +1410,19 @@ private func nagramiXAllSettingsEntries(settings: NagramiXTabSettings, privacy:
+     if !settings.media.highQualityPhotos {
+         photoEntries += [.photoQualityHeader, .photoQuality(settings.media.photoQuality)]
+     }
++    let wallpaper = NagramiXChatWallpaperSettings.configuration()
++    var wallpaperEntries: [NagramiXSettingsEntry] = [.animatedChatWallpaper(wallpaper.enabled)]
++    if wallpaper.enabled {
++        wallpaperEntries.append(.chatWallpaperMode(wallpaper.selection.mode))
++    }
+     // Keep explanatory strings for search, but do not add footer rows to settings.
+     return [
+         .tabsHeader, .tabOrder, .wideTabBar(settings.wideTabBar), .hideContacts(settings.hideContacts), .hideCalls(settings.hideCalls), .hideNews(settings.hideNews),
+         .showProxyButton(settings.showProxyButton),
+         .showAdvertising(settings.showAdvertising),
+-        .chatsHeader, .wideChannelPosts(settings.wideChannelPosts),
++        .chatsHeader,
++    ] + wallpaperEntries + [
++        .wideChannelPosts(settings.wideChannelPosts),
+         .showChannelBottomPanel(settings.showChannelBottomPanel),
+         .hideReactions(settings.hideReactions),
+         .hideGreetingSticker(settings.hideGreetingSticker),
+@@ -1500,6 +1522,16 @@ private func nagramiXSettingsEntries(settings: NagramiXTabSettings, privacy: Nag
+     return nagramiXAllSettingsEntries(settings: settings, privacy: privacy, keepMusicPlaying: keepMusicPlaying, transcription: transcription, translation: translation).filter { $0.category == category && !$0.isSearchOnly }
+ }
+ 
++private func nagramiXChatWallpaperSettingsSignal() -> Signal<Void, NoError> {
++    return Signal { subscriber in
++        let observer = NotificationCenter.default.addObserver(forName: NagramiXChatWallpaperSettings.changedNotification, object: nil, queue: .main) { _ in
++            subscriber.putNext(())
++        }
++        subscriber.putNext(())
++        return ActionDisposable { NotificationCenter.default.removeObserver(observer) }
++    }
++}
++
+ private func nagramiXLiveTabSettings(_ settings: ValuePromise<NagramiXTabSettings>) -> Signal<NagramiXTabSettings, NoError> {
+     return Signal { subscriber in
+         let observer = NotificationCenter.default.addObserver(forName: NagramiXTabSettings.changedNotification, object: nil, queue: nil) { _ in
+@@ -1585,6 +1617,8 @@ public func nagramiXSettingsController(context: AccountContext) -> ViewControlle
+         updateFonts: { enabled in NagramiXFontSettings.update { $0.enabled = enabled } },
+         openFonts: { pushControllerImpl?(NagramiXFontsController(context: context)) },
+         openTabOrder: { pushControllerImpl?(NagramiXTabOrderController(context: context)) },
++        updateAnimatedChatWallpaper: { NagramiXChatWallpaperSettings.setEnabled($0) },
++        openChatWallpaperMode: { pushControllerImpl?(NagramiXChatWallpaperController(context: context)) },
+         updateTranscription: { enabled in NagramiXTranscriptionSettings.update { $0.enabled = enabled } },
+         openTranscription: { pushControllerImpl?(NagramiXTranscriptionSettingsController(context: context)) },
+         updateTranslation: { enabled in NagramiXTranslationSettings.update { $0.enabled = enabled } },
+@@ -1799,9 +1833,9 @@ public func nagramiXSettingsController(context: AccountContext) -> ViewControlle
+         return sharedData.entries[ApplicationSpecificSharedDataKeys.mediaInputSettings]?.get(MediaInputSettings.self) ?? .defaultSettings
+     }
+     |> distinctUntilChanged
+-    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, combineLatest(nagramiXLiveTabSettings(settingsPromise), nagramiXPrivacySettingsSignal(), nagramiXTranslationSettingsSignal(), nagramiXTranscriptionSettingsSignal(), nagramiXSnowSettingsSignal()), categoryPromise.get(), searchQueryPromise.get(), mediaInputSettings)
++    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, combineLatest(nagramiXLiveTabSettings(settingsPromise), nagramiXPrivacySettingsSignal(), nagramiXTranslationSettingsSignal(), nagramiXTranscriptionSettingsSignal(), nagramiXSnowSettingsSignal(), nagramiXChatWallpaperSettingsSignal()), categoryPromise.get(), searchQueryPromise.get(), mediaInputSettings)
+     |> map { presentationData, settingsAndPrivacy, category, searchQuery, mediaInputSettings -> (ItemListControllerState, (ItemListNodeState, Any)) in
+-        let (settings, privacy, _, _, _) = settingsAndPrivacy
++        let (settings, privacy, _, _, _, _) = settingsAndPrivacy
+         let transcription = NagramiXTranscriptionSettings.configuration(accountId: context.account.id.int64)
+         let translation = NagramiXTranslationSettings.configuration(accountId: context.account.id.int64)
+         let normalizedQuery = nagramiXNormalizedSearchText(searchQuery)
+diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/TelegramUI/Sources/ChatController.swift
+index 4f90fb68c566654aaed20cadba6046464091e643..cfc939925e09471a7ac774e86c2a4268bb56edb9 100644
+--- a/submodules/TelegramUI/Sources/ChatController.swift
++++ b/submodules/TelegramUI/Sources/ChatController.swift
+@@ -8182,6 +8182,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+ 
+     override public func viewDidAppear(_ animated: Bool) {
+         super.viewDidAppear(animated)
++        self.chatDisplayNode.setNagramiXChatWallpaperVisible(true)
+         self.nagramiXVisibleForDeferredReactions = true
+         self.nagramiXFlushDeferredReactionsIfActive()
+         self.forwardSideListAppearance(.didAppear, animated: animated)
+@@ -8644,6 +8645,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+     
+     override public func viewWillDisappear(_ animated: Bool) {
+         super.viewWillDisappear(animated)
++        self.chatDisplayNode.setNagramiXChatWallpaperVisible(false)
+         self.nagramiXVisibleForDeferredReactions = false
+         self.nagramiXFlushDeferredReactionsIfActive()
+         self.forwardSideListAppearance(.willDisappear, animated: animated)
+diff --git a/submodules/TelegramUI/Sources/ChatControllerNode.swift b/submodules/TelegramUI/Sources/ChatControllerNode.swift
+index 201acb81f6dd5cf13269ac3eace4b2ea6df27476..33237d8649190dd5f2a818a427d7c5f8dc74d449 100644
+--- a/submodules/TelegramUI/Sources/ChatControllerNode.swift
++++ b/submodules/TelegramUI/Sources/ChatControllerNode.swift
+@@ -743,6 +743,15 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+ 
+     private var onLayoutCompletions: [(ContainedViewLayoutTransition) -> Void] = []
+ 
++    func setNagramiXChatWallpaperVisible(_ visible: Bool) {
++        guard self.ownsBackgroundNode, let wallpaper = self.backgroundNode as? WallpaperBackgroundNodeImpl else { return }
++        if case .standard(.default) = self.chatPresentationInterfaceState.mode {
++            wallpaper.setNagramiXChatWallpaperVisible(visible)
++        } else {
++            wallpaper.setNagramiXChatWallpaperVisible(false)
++        }
++    }
++
+     init(context: AccountContext, chatLocation: ChatLocation, chatLocationContextHolder: Atomic<ChatLocationContextHolder?>, subject: ChatControllerSubject?, controllerInteraction: ChatControllerInteraction, chatPresentationInterfaceState: ChatPresentationInterfaceState, automaticMediaDownloadSettings: MediaAutoDownloadSettings, navigationBar: NavigationBar?, statusBar: StatusBar?, backgroundNode: WallpaperBackgroundNode, ownsBackgroundNode: Bool = true, controller: ChatControllerImpl?) {
+         self.context = context
+         self.chatLocation = chatLocation
+diff --git a/submodules/WallpaperBackgroundNode/BUILD b/submodules/WallpaperBackgroundNode/BUILD
+index ccba786f2144ce20794ed3ce9007300bb191ab6d..b6d1b4bd149c8188afaf794a3c15b9d8d81e1107 100644
+--- a/submodules/WallpaperBackgroundNode/BUILD
++++ b/submodules/WallpaperBackgroundNode/BUILD
+@@ -55,6 +55,7 @@ swift_library(
+     deps = [
+         "//submodules/AsyncDisplayKit:AsyncDisplayKit",
+         "//submodules/Display:Display",
++        "//submodules/NagramiXCore:NagramiXCore",
+         "//submodules/GradientBackground:GradientBackground",
+         "//submodules/TelegramPresentationData:TelegramPresentationData",
+         "//submodules/TelegramCore:TelegramCore",
+diff --git a/submodules/WallpaperBackgroundNode/Sources/NagramiXChatWallpaperView.swift b/submodules/WallpaperBackgroundNode/Sources/NagramiXChatWallpaperView.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..bc4681ea7bc87a01ea70bc0d3813c989f2ccf272
+--- /dev/null
++++ b/submodules/WallpaperBackgroundNode/Sources/NagramiXChatWallpaperView.swift
+@@ -0,0 +1,279 @@
++import Foundation
++import UIKit
++import AVFoundation
++import Display
++import NagramiXCore
++import TelegramCore
++
++/// One wallpaper surface for the chat and the settings preview. It owns visual state only.
++public final class NagramiXChatWallpaperView: UIView {
++    private let photoView = UIImageView()
++    private let shade = CALayer()
++    private let blobs = [CAGradientLayer(), CAGradientLayer()]
++    private let movieLayer = AVPlayerLayer()
++    private var player: AVQueuePlayer?
++    private var looper: AVPlayerLooper?
++    private var playerReady: NSKeyValueObservation?
++    private var observers: [NSObjectProtocol] = []
++    private var selection: NagramiXChatWallpaperSelection?
++    private var staging: URL?
++    private var file: URL?
++    private var videoPosition = CMTime.zero
++    private var displayedMode: NagramiXChatWallpaperMode?
++    private var palette: [UIColor] = []
++    private var tracksSettings = false
++    private var visible = false
++    private var motionAllowed = true
++    private var running = false
++
++    public override init(frame: CGRect) {
++        super.init(frame: frame)
++        self.clipsToBounds = true
++        self.isUserInteractionEnabled = false
++        self.accessibilityElementsHidden = true
++        self.isHidden = true
++        self.photoView.contentMode = .scaleAspectFill
++        self.photoView.clipsToBounds = true
++        self.addSubview(self.photoView)
++        self.movieLayer.videoGravity = .resizeAspectFill
++        self.movieLayer.isHidden = true
++        self.layer.addSublayer(self.movieLayer)
++        for blob in self.blobs {
++            blob.type = .radial
++            blob.startPoint = CGPoint(x: 0.5, y: 0.5)
++            blob.endPoint = CGPoint(x: 1.0, y: 1.0)
++            blob.locations = [0.0, 0.35, 1.0]
++            self.layer.addSublayer(blob)
++        }
++        self.shade.backgroundColor = UIColor.black.withAlphaComponent(0.20).cgColor
++        self.layer.addSublayer(self.shade)
++        let center = NotificationCenter.default
++        for name in [UIApplication.didBecomeActiveNotification, UIApplication.willResignActiveNotification,
++                     Notification.Name.NSProcessInfoPowerStateDidChange, UIAccessibility.reduceMotionStatusDidChangeNotification] {
++            self.observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
++                self?.updateMotion(resigning: notification.name == UIApplication.willResignActiveNotification)
++            })
++        }
++        self.observers.append(center.addObserver(forName: NagramiXChatWallpaperSettings.changedNotification, object: nil, queue: .main) { [weak self] _ in
++            self?.readSettings()
++        })
++    }
++
++    public required init?(coder: NSCoder) {
++        preconditionFailure("init(coder:) has not been implemented")
++    }
++
++    deinit {
++        self.player?.pause()
++        for observer in self.observers {
++            NotificationCenter.default.removeObserver(observer)
++        }
++    }
++
++    public func bindToChatSettings() {
++        self.tracksSettings = true
++        self.readSettings()
++    }
++
++    private func readSettings() {
++        if self.tracksSettings {
++            self.show(NagramiXChatWallpaperSettings.configuration().visibleSelection)
++        }
++    }
++
++    public func usePalette(from wallpaper: TelegramWallpaper?, dark: Bool) {
++        let colors: [UInt32]
++        switch wallpaper {
++        case let .color(value)?: colors = [value]
++        case let .gradient(value)?: colors = value.colors
++        case let .file(value)?: colors = value.settings.colors
++        default: colors = []
++        }
++        let defaults: [UInt32] = dark ? [0x161b38, 0x284984, 0x733ca3] : [0xe3e9fd, 0xa2caef, 0xb5a6ed]
++        let palette = (defaults + colors).suffix(3).map { UIColor(rgb: $0) }
++        guard self.palette != palette else { return }
++        self.palette = palette
++        self.updatePalette()
++    }
++
++    public func setVisible(_ visible: Bool) {
++        guard self.visible != visible else { return }
++        self.visible = visible
++        self.refreshDisplay()
++    }
++
++    public func setMotionAllowed(_ allowed: Bool) {
++        self.motionAllowed = allowed
++        self.updateMotion()
++    }
++
++    public func show(_ selection: NagramiXChatWallpaperSelection?, staging: URL? = nil) {
++        guard self.selection != selection || self.staging != staging else { return }
++        self.selection = selection
++        self.staging = staging
++        self.refreshDisplay()
++    }
++
++    public override func didMoveToWindow() {
++        super.didMoveToWindow()
++        self.refreshDisplay()
++    }
++
++    public override func layoutSubviews() {
++        super.layoutSubviews()
++        CATransaction.begin()
++        CATransaction.setDisableActions(true)
++        self.photoView.frame = self.bounds.insetBy(dx: -16, dy: -16)
++        self.movieLayer.frame = self.bounds
++        self.shade.frame = self.bounds
++        for (index, blob) in self.blobs.enumerated() {
++            blob.bounds = CGRect(origin: .zero, size: CGSize(width: self.bounds.width * 1.65, height: self.bounds.height * 1.50))
++            blob.position = self.blobCenter(index)
++        }
++        CATransaction.commit()
++        if self.running && self.displayedMode == .gradient {
++            self.startGradientMotion()
++        }
++    }
++
++    private func blobCenter(_ index: Int) -> CGPoint {
++        return index == 0 ? CGPoint(x: self.bounds.width * 0.19, y: self.bounds.height * 0.73)
++            : CGPoint(x: self.bounds.width * 0.83, y: self.bounds.height * 0.29)
++    }
++
++    private func refreshDisplay() {
++        let mode = self.window != nil && self.visible ? self.selection?.mode : nil
++        var imageURL: URL?
++        var mediaURL: URL?
++        if mode != nil && mode != .gradient, let media = self.selection?.media {
++            let directory = self.staging ?? NagramiXChatWallpaperSettings.directory(for: media)
++            mediaURL = media.file(in: directory)
++            imageURL = mode == .video ? media.poster(in: directory) : mediaURL
++        }
++        if self.displayedMode != mode || self.file != mediaURL {
++            self.stopMotion()
++            self.videoPosition = .zero
++            self.file = mediaURL
++            self.displayedMode = mode
++            self.photoView.image = imageURL.flatMap { UIImage(contentsOfFile: $0.path) }
++            self.photoView.isHidden = self.photoView.image == nil
++            self.updatePalette()
++        }
++        self.isHidden = mode != .gradient && self.photoView.image == nil
++        self.updateMotion()
++    }
++
++    private func updatePalette() {
++        let gradient = self.displayedMode == .gradient
++        self.backgroundColor = gradient ? (self.palette.first ?? UIColor(rgb: 0x161b38)) : .clear
++        self.shade.isHidden = gradient
++        let colors = Array(self.palette.dropFirst())
++        CATransaction.begin()
++        CATransaction.setDisableActions(true)
++        for (blob, color) in zip(self.blobs, colors.isEmpty ? [UIColor(rgb: 0x284984), UIColor(rgb: 0x733ca3)] : colors) {
++            blob.isHidden = !gradient
++            blob.colors = [color.cgColor, color.withAlphaComponent(0.60).cgColor, color.withAlphaComponent(0).cgColor]
++        }
++        CATransaction.commit()
++    }
++
++    private func updateMotion(resigning: Bool = false) {
++        let canMove = !resigning && self.window != nil && self.visible && !self.isHidden && self.motionAllowed
++            && UIApplication.shared.applicationState == .active && !UIAccessibility.isReduceMotionEnabled
++            && !ProcessInfo.processInfo.isLowPowerModeEnabled
++        guard canMove else {
++            self.stopMotion(preserveVideoPosition: true)
++            return
++        }
++        guard !self.running else { return }
++        self.running = true
++        switch self.displayedMode {
++        case .gradient?:
++            self.startGradientMotion()
++        case .parallax?:
++            let horizontal = UIInterpolatingMotionEffect(keyPath: "center.x", type: .tiltAlongHorizontalAxis)
++            horizontal.minimumRelativeValue = -12.0
++            horizontal.maximumRelativeValue = 12.0
++            let vertical = UIInterpolatingMotionEffect(keyPath: "center.y", type: .tiltAlongVerticalAxis)
++            vertical.minimumRelativeValue = -12.0
++            vertical.maximumRelativeValue = 12.0
++            let group = UIMotionEffectGroup()
++            group.motionEffects = [horizontal, vertical]
++            self.photoView.addMotionEffect(group)
++        case .video?:
++            self.startVideo()
++        case nil:
++            break
++        }
++    }
++
++    private func startGradientMotion() {
++        guard !self.bounds.isEmpty else { return }
++        for (index, blob) in self.blobs.enumerated() {
++            let center = self.blobCenter(index)
++            let sign: CGFloat = index == 0 ? 1 : -1
++            let dx = self.bounds.width * 0.28 * sign
++            let dy = self.bounds.height * 0.30 * sign
++            let motion = CAKeyframeAnimation(keyPath: "position")
++            motion.values = [
++                center, CGPoint(x: center.x + dx, y: center.y - dy),
++                CGPoint(x: center.x - dx * 0.2, y: center.y - dy * 0.5), center
++            ].map { NSValue(cgPoint: $0) }
++            motion.calculationMode = .cubic
++            motion.duration = index == 0 ? 17.0 : 21.0
++            motion.repeatCount = .infinity
++            blob.add(motion, forKey: "wallpaperMotion")
++        }
++    }
++
++    private func startVideo() {
++        guard let file = self.file, FileManager.default.fileExists(atPath: file.path) else { return }
++        let player = AVQueuePlayer()
++        player.isMuted = true
++        player.volume = 0.0
++        player.preventsDisplaySleepDuringVideoPlayback = false
++        player.allowsExternalPlayback = false
++        self.player = player
++        self.looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: file))
++        self.movieLayer.player = player
++        self.playerReady = self.movieLayer.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self, weak player] _, _ in
++            DispatchQueue.main.async {
++                guard let self, let player, self.player === player else { return }
++                self.movieLayer.isHidden = !self.movieLayer.isReadyForDisplay
++            }
++        }
++        if self.videoPosition.isNumeric && self.videoPosition > .zero {
++            player.seek(to: self.videoPosition) { [weak self, weak player] _ in
++                DispatchQueue.main.async {
++                    if let self, let player, self.player === player {
++                        player.play()
++                    }
++                }
++            }
++        } else {
++            player.play()
++        }
++    }
++
++    private func stopMotion(preserveVideoPosition: Bool = false) {
++        guard self.running else { return }
++        self.running = false
++        for blob in self.blobs {
++            blob.removeAnimation(forKey: "wallpaperMotion")
++        }
++        for effect in self.photoView.motionEffects {
++            self.photoView.removeMotionEffect(effect)
++        }
++        self.playerReady = nil
++        if preserveVideoPosition, let player = self.player {
++            self.videoPosition = player.currentTime()
++        }
++        self.player?.pause()
++        self.movieLayer.isHidden = true
++        self.movieLayer.player = nil
++        self.looper?.disableLooping()
++        self.looper = nil
++        self.player?.removeAllItems()
++        self.player = nil
++    }
++}
+diff --git a/submodules/WallpaperBackgroundNode/Sources/WallpaperBackgroundNode.swift b/submodules/WallpaperBackgroundNode/Sources/WallpaperBackgroundNode.swift
+index 32043f2287b5159ecaf38bf15b3d715d8a08b423..4e7f974270c22da28a97fbd4f28c880b46820b81 100644
+--- a/submodules/WallpaperBackgroundNode/Sources/WallpaperBackgroundNode.swift
++++ b/submodules/WallpaperBackgroundNode/Sources/WallpaperBackgroundNode.swift
+@@ -1068,6 +1068,7 @@ public final class WallpaperBackgroundNodeImpl: ASDisplayNode, WallpaperBackgrou
+         }
+     }
+ 
++    private var nagramiXChatWallpaperView: NagramiXChatWallpaperView?
+     var gradientBackgroundNode: GradientBackgroundNode?
+     private var outgoingBubbleGradientBackgroundNode: GradientBackgroundNode?
+     let patternImageLayer: EffectImageLayer
+@@ -1304,6 +1305,18 @@ public final class WallpaperBackgroundNodeImpl: ASDisplayNode, WallpaperBackgrou
+         self.dimLayer.opacity = dimAlpha
+     }
+ 
++    public func setNagramiXChatWallpaperVisible(_ visible: Bool) {
++        if self.nagramiXChatWallpaperView == nil && visible {
++            let wallpaperView = NagramiXChatWallpaperView(frame: self.bounds)
++            self.nagramiXChatWallpaperView = wallpaperView
++            wallpaperView.usePalette(from: self.wallpaper, dark: self.bubbleTheme?.overallDarkAppearance ?? true)
++            self.view.addSubview(wallpaperView)
++            self.layer.insertSublayer(wallpaperView.layer, below: self.dimLayer)
++            wallpaperView.bindToChatSettings()
++        }
++        self.nagramiXChatWallpaperView?.setVisible(visible)
++    }
++
+     public func update(wallpaper: TelegramWallpaper, animated: Bool) {
+         self.update(wallpaper: wallpaper, starGift: nil, animated: animated)
+     }
+@@ -1318,6 +1331,7 @@ public final class WallpaperBackgroundNodeImpl: ASDisplayNode, WallpaperBackgrou
+         
+         self.wallpaper = wallpaper
+         self.starGift = starGift
++        self.nagramiXChatWallpaperView?.usePalette(from: wallpaper, dark: self.bubbleTheme?.overallDarkAppearance ?? true)
+                 
+         if previousWallpaper != wallpaper || previousStarGift?.slug != starGift?.slug {
+             if let _ = starGift {
+@@ -1886,6 +1900,9 @@ public final class WallpaperBackgroundNodeImpl: ASDisplayNode, WallpaperBackgrou
+     public func updateLayout(size: CGSize, displayMode: WallpaperDisplayMode, transition: ContainedViewLayoutTransition) {
+         let isFirstLayout = self.validLayout == nil
+         self.validLayout = (size, displayMode)
++        if let wallpaperView = self.nagramiXChatWallpaperView {
++            transition.updateFrame(view: wallpaperView, frame: CGRect(origin: .zero, size: size))
++        }
+         
+         self.updateBubbleBackgroundSources(size: size, transition: transition)
+ 
+@@ -1943,6 +1960,7 @@ public final class WallpaperBackgroundNodeImpl: ASDisplayNode, WallpaperBackgrou
+         if self.bubbleTheme !== bubbleTheme || self.bubbleCorners != bubbleCorners {
+             self.bubbleTheme = bubbleTheme
+             self.bubbleCorners = bubbleCorners
++            self.nagramiXChatWallpaperView?.usePalette(from: self.wallpaper, dark: bubbleTheme.overallDarkAppearance)
+ 
+             if bubbleTheme.chat.message.outgoing.bubble.withoutWallpaper.fill.count >= 3 && bubbleTheme.chat.animateMessageColors {
+                 if self.outgoingBubbleGradientBackgroundNode == nil {

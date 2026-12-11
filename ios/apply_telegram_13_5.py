@@ -521,6 +521,36 @@ def apply(source):
             or any(set(values) != language_codes or not all(v.strip() for v in values.values()) for values in profile_effect_labels.values())):
         raise ValueError('Invalid profile background effect checkpoint')
 
+    chat_wallpaper_patch = PORT / 'chat-wallpaper.patch'
+    chat_wallpaper_plan = json.loads(chat_wallpaper_patch.with_suffix('.json').read_text())
+    chat_wallpaper_localization = PORT / 'chat-wallpaper-localization.json'
+    chat_wallpaper_labels = json.loads(chat_wallpaper_localization.read_text())
+    chat_wallpaper_new_files = {
+        'submodules/NagramiXCore/Sources/NagramiXChatWallpaperSettings.swift',
+        'submodules/SettingsUI/Sources/NagramiXChatWallpaperController.swift',
+        'submodules/WallpaperBackgroundNode/Sources/NagramiXChatWallpaperView.swift',
+    }
+    chat_wallpaper_paths = chat_wallpaper_new_files | {
+        'submodules/SettingsUI/Sources/NagramiXSettingsController.swift',
+        'submodules/TelegramUI/Sources/ChatController.swift',
+        'submodules/TelegramUI/Sources/ChatControllerNode.swift',
+        'submodules/WallpaperBackgroundNode/BUILD',
+        'submodules/WallpaperBackgroundNode/Sources/WallpaperBackgroundNode.swift',
+    }
+    chat_wallpaper_keys = {
+        'NagramiX.ChatWallpaper.' + key for key in ('Title', 'Mode', 'Gradient', 'Parallax', 'Video', 'PickPhoto', 'PickVideo')
+    }
+    if (hashlib.sha256(chat_wallpaper_patch.read_bytes()).hexdigest() != chat_wallpaper_plan['patch_sha256']
+            or hashlib.sha256(chat_wallpaper_localization.read_bytes()).hexdigest() != chat_wallpaper_plan['localization_sha256']
+            or chat_wallpaper_plan['upstream_pin'] != plan['target_pin']
+            or chat_wallpaper_plan['base_tree'] != profile_effect_plan['native_tree']
+            or set(chat_wallpaper_plan['inputs']) != chat_wallpaper_paths
+            or chat_wallpaper_plan['inputs'].keys() != chat_wallpaper_plan['outputs'].keys()
+            or {path for path, digest in chat_wallpaper_plan['inputs'].items() if digest is None} != chat_wallpaper_new_files
+            or set(chat_wallpaper_labels) != chat_wallpaper_keys
+            or any(set(values) != language_codes or not all(v.strip() for v in values.values()) for values in chat_wallpaper_labels.values())):
+        raise ValueError('Invalid animated chat wallpaper checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -794,28 +824,33 @@ def apply(source):
         for name, expected in article_plan['outputs'].items():
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
                 raise ValueError(f'Article media delivery output changed: {name}')
-        for name, expected in profile_effect_plan['inputs'].items():
-            if expected is None:
-                if git('ls-files', '--', name, env=env):
-                    raise ValueError(f'Profile background effect path already exists: {name}')
-            elif hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
-                raise ValueError(f'Profile background effect input changed: {name}')
-        git('apply', '--cached', '--whitespace=nowarn', str(profile_effect_patch), env=env)
-        for name, expected in profile_effect_plan['outputs'].items():
-            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
-                raise ValueError(f'Profile background effect output changed: {name}')
-        entries = bytearray()
-        for label, translations in profile_effect_labels.items():
-            key = json.dumps(label, ensure_ascii=False)
-            for language, translation in translations.items():
+        for stage, checkpoint, labels in (
+            (profile_effect_patch, profile_effect_plan, profile_effect_labels),
+            (chat_wallpaper_patch, chat_wallpaper_plan, chat_wallpaper_labels),
+        ):
+            for name, expected in checkpoint['inputs'].items():
+                if expected is None:
+                    if git('ls-files', '--', name, env=env):
+                        raise ValueError(f'{stage.stem} path already exists: {name}')
+                elif hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                    raise ValueError(f'{stage.stem} input changed: {name}')
+            git('apply', '--cached', '--whitespace=nowarn', str(stage), env=env)
+            for name, expected in checkpoint['outputs'].items():
+                if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                    raise ValueError(f'{stage.stem} output changed: {name}')
+            entries = bytearray()
+            for language in sorted(language_codes):
                 name = f'submodules/NagramiXCore/Resources/{language}.lproj/Localizable.strings'
                 data = git('show', ':' + name, env=env)
-                if key.encode() in data or not data.endswith(b'\n'):
-                    raise ValueError(f'Unexpected profile background catalog: {name}')
-                value = json.dumps(translation, ensure_ascii=False)
-                blob = git('hash-object', '-w', '--stdin', data=data + f'{key} = {value};\n'.encode(), env=env).decode().strip()
+                if any(key.encode() in data for key in labels) or not data.endswith(b'\n'):
+                    raise ValueError(f'Unexpected {stage.stem} catalog: {name}')
+                new_labels = ''.join(
+                    f'{json.dumps(key, ensure_ascii=False)} = {json.dumps(translations[language], ensure_ascii=False)};\n'
+                    for key, translations in labels.items()
+                ).encode()
+                blob = git('hash-object', '-w', '--stdin', data=data + new_labels, env=env).decode().strip()
                 entries.extend(f'100644 {blob}\t{name}\0'.encode())
-        git('update-index', '-z', '--index-info', data=entries, env=env)
+            git('update-index', '-z', '--index-info', data=entries, env=env)
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to
