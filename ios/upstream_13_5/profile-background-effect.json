@@ -1,0 +1,27 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "7908b2fe06b97b190f62a718d88d4ab64d70b539",
+  "inputs": {
+    "submodules/NagramiXCore/Sources/NagramiXTabSettings.swift": "120327cc887260d68aa9e9f529d80b359bc01f1de3f4afc5f9e095b39169a1db",
+    "submodules/SettingsUI/Sources/NagramiXSettingsController.swift": "a082c84bc80ee0327a823cfa9b39d20371b8cfe1707cfdcaaeb9d0f61cc3b6ae",
+    "submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/BUILD": "b1ee5a5b12d4eb9e9209e23bf18daff07bfb4e1b74770cea9eb0ff6d66014f30",
+    "submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/Sources/NagramiXProfileBackgroundEffectView.swift": null,
+    "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift": "c2a467fac3845a6f83d9a40ee27226e3f653729a8bf37f92d1d6c37e28849fac",
+    "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/BUILD": "8af36a01b791dc6f9575f09593fe6d36d731fd1f366ab71591a7984d255be85c",
+    "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore+Pass.swift": "d05d9aacc1e4582fcc66f6981889faec09e44cb8747db8ac82a8c498f9c96c17",
+    "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore.swift": "4fe45642ff5e02b1988d4a89d0f4f21ba36d6ba29e0ed706626cf09915a24a3e"
+  },
+  "outputs": {
+    "submodules/NagramiXCore/Sources/NagramiXTabSettings.swift": "e8d4e0499720ac96bbf828dfb4609df254967cbe021abd109dfd3a40b05b8f86",
+    "submodules/SettingsUI/Sources/NagramiXSettingsController.swift": "9728c5f0883ced1b9a61a5bc037854e63e10df4e91c96f018bd12905e232b1dd",
+    "submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/BUILD": "ce25b2a21b3810ecd2478bf4a201886724beedd83f0b74d6a4dc3f0fa0aeaea3",
+    "submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/Sources/NagramiXProfileBackgroundEffectView.swift": "52a14752e36189a7544e2a6de8a7dd5da0facb99975d6bcedcf875ef0a9e13b2",
+    "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift": "5331e0363b65948698ddb94275e454d169a4d6aa1a65d643daaaade3194e2568",
+    "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/BUILD": "05d4a2d964ccb5dbfee894abee86f2c1bfc83738db5ea589e649ad1346133331",
+    "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore+Pass.swift": "bbad2b532b65ada85f50c5e1baffbf4d6604a72a9becc0748c8ee251f75d4108",
+    "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore.swift": "512a4e151b6051913369bdb49d83ca8aae77cf90f48aab106debf8020c81918c"
+  },
+  "patch_sha256": "493f3b573b3de9ac9b76aae02afb2b631da48eb2fa7440a9c0633e484b53a630",
+  "localization_sha256": "aad476ad74c724d135dfc4fc433db9ffd3566b2e7b9913fce2b13fdb77160711",
+  "native_tree": "111cfd74cf569c08cf09ea5413a392fb376964b7"
+}

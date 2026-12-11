@@ -6,6 +6,7 @@ import re
 from chat_interaction_arguments import argument_expression, syntax_view
 from validate_quick_format import block
 from full_244_parity import checked_plan
+from profile_background_effect import checked_plan as profile_background_plan
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -434,6 +435,8 @@ func require(_ condition:Bool,_ message:String) { if !condition { print(message)
     expected=checked_plan()['reference_preference_defaults'].copy()
     for key in checked_plan()['retired_stored_preferences']:expected.pop(key)
     expected.update(checked_plan()['additional_preference_defaults'])
+    if hashlib.sha256((source / TAB).read_bytes()).hexdigest() == profile_background_plan()['outputs'][TAB]:
+        expected['profileBackgroundEffect'] = True
     assert set(expected)==set(properties)
     defaults='\n'.join('  require(NagramiXTabSettings.current.'+key+'=='+str(value).lower()+',\"244 default '+key+'\")' for key,value in expected.items())
     body=body.replace('  var checks=0',defaults+'\n  var checks=0')

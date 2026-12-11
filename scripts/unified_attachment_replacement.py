@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 
 from article_media_delivery import peel as peel_article, previous_bytes as before_article
+from profile_background_effect import peel as peel_profile_background, previous_bytes as before_profile_background
 from tab_order_settings import checked_news_plan, checked_plan as checked_tab_order_plan
 from tab_order_settings import peel as peel_tab_order, previous_bytes as before_tab_order
 from retained_audio_on_device import peel as peel_retained_audio, previous_bytes as before_retained_audio
@@ -40,6 +41,7 @@ def checked_controller_plan(unified):
 def peel(source, env, paths=None):
     plan = checked_plan()
     paths = plan['outputs'].keys() if paths is None else paths
+    peel_profile_background(source, env, set(paths) - checked_tab_order_plan()['outputs'].keys())
     peel_article(source, env, paths)
     peel_retained_audio(source, env, paths)
     peel_tab_order(source, env, paths)
@@ -70,7 +72,7 @@ def peel(source, env, paths=None):
 
 
 def previous_bytes(source, path):
-    data = before_article(source, path, before_retained_audio(source, path))
+    data = before_profile_background(source, path, before_article(source, path, before_retained_audio(source, path)))
     if path in checked_tab_order_plan()['outputs']:
         data = before_tab_order(source, path)
     plan = checked_plan()

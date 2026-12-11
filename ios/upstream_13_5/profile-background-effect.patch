@@ -1,0 +1,529 @@
+diff --git a/submodules/NagramiXCore/Sources/NagramiXTabSettings.swift b/submodules/NagramiXCore/Sources/NagramiXTabSettings.swift
+index 337aae3fad3c4f0ba11aa60f284afaa1021b1e76..dca8564f6957d4e9c89118bb5f4b0b8acc49ad1b 100644
+--- a/submodules/NagramiXCore/Sources/NagramiXTabSettings.swift
++++ b/submodules/NagramiXCore/Sources/NagramiXTabSettings.swift
+@@ -88,6 +88,10 @@ public enum NagramiXPremiumOfferSettings {
+ 
+ public struct NagramiXTabSettings: Equatable {
+     public static let changedNotification = Notification.Name("NagramiXSettingsChanged")
++    public static var profileBackgroundEffectEnabled: Bool {
++        return UserDefaults.standard.object(forKey: Key.profileBackgroundEffect) as? Bool ?? true
++    }
++
+     public static let advertisingChangedNotification = NagramiXAdvertisingSettings.changedNotification
+     public static let wideChannelPostsChangedNotification = Notification.Name("NagramiXWideChannelPostsChanged")
+     public static let deletedMessageLabelChangedNotification = Notification.Name("NagramiXDeletedMessageLabelChanged")
+@@ -140,6 +144,7 @@ public struct NagramiXTabSettings: Equatable {
+         static let legacyShowProxySponsorChannel = "nagramix.interface.showProxySponsorChannel"
+         static let showProfileIds = "nagramix.profiles.showIds"
+         static let showRegistrationDate = "nagramix.profiles.showRegistrationDate"
++        static let profileBackgroundEffect = "nagramix.profiles.backgroundEffect"
+         static let showMutualContactIcon = "nagramix.profiles.showMutualContactIcon"
+         static let confirmOutgoingCalls = "nagramix.calls.confirmOutgoing"
+         static let skipCallRating = NagramiXCallSettings.skipRatingKey
+@@ -196,6 +201,7 @@ public struct NagramiXTabSettings: Equatable {
+     }
+     public var showProfileIds: Bool
+     public var showRegistrationDate: Bool
++    public var profileBackgroundEffect: Bool
+     public var showMutualContactIcon: Bool
+     public var confirmOutgoingCalls: Bool
+     public var skipCallRating: Bool
+@@ -226,6 +232,7 @@ public struct NagramiXTabSettings: Equatable {
+         hideProxySponsorChannel: Bool,
+         showProfileIds: Bool,
+         showRegistrationDate: Bool,
++        profileBackgroundEffect: Bool = true,
+         showMutualContactIcon: Bool,
+         confirmOutgoingCalls: Bool,
+         skipCallRating: Bool = true,
+@@ -299,6 +306,7 @@ public struct NagramiXTabSettings: Equatable {
+         self.hideProxySponsorChannel = hideProxySponsorChannel
+         self.showProfileIds = showProfileIds
+         self.showRegistrationDate = showRegistrationDate
++        self.profileBackgroundEffect = profileBackgroundEffect
+         self.showMutualContactIcon = showMutualContactIcon
+         self.confirmOutgoingCalls = confirmOutgoingCalls
+         self.skipCallRating = skipCallRating
+@@ -406,6 +414,7 @@ public struct NagramiXTabSettings: Equatable {
+             hideProxySponsorChannel: hideProxySponsorChannel,
+             showProfileIds: defaults.object(forKey: Key.showProfileIds) as? Bool ?? true,
+             showRegistrationDate: defaults.object(forKey: Key.showRegistrationDate) as? Bool ?? true,
++            profileBackgroundEffect: self.profileBackgroundEffectEnabled,
+             showMutualContactIcon: defaults.object(forKey: Key.showMutualContactIcon) as? Bool ?? true,
+             confirmOutgoingCalls: defaults.object(forKey: Key.confirmOutgoingCalls) as? Bool ?? true,
+             skipCallRating: NagramiXCallSettings.skipRating,
+@@ -514,6 +523,7 @@ public struct NagramiXTabSettings: Equatable {
+         defaults.set(value.hideProxySponsorChannel, forKey: Key.hideProxySponsorChannel)
+         defaults.set(value.showProfileIds, forKey: Key.showProfileIds)
+         defaults.set(value.showRegistrationDate, forKey: Key.showRegistrationDate)
++        defaults.set(value.profileBackgroundEffect, forKey: Key.profileBackgroundEffect)
+         defaults.set(value.showMutualContactIcon, forKey: Key.showMutualContactIcon)
+         defaults.set(value.confirmOutgoingCalls, forKey: Key.confirmOutgoingCalls)
+         if previousSkipCallRating != value.skipCallRating {
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsController.swift b/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
+index 50b995424e4f00444787f500d755c321c0a2acdc..487a67c167b91d3109336ed8f0723359d52683db 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
+@@ -77,6 +77,7 @@ private struct NagramiXSettingsControllerArguments {
+     let updateEnableStoryRepost: (Bool) -> Void
+     let updateDownloadStories: (Bool) -> Void
+     let updatePrivacyOption: (NagramiXPrivacySettings.Option, Bool) -> Void
++    let updateProfileBackgroundEffect: (Bool) -> Void
+     let updateShowProfileIds: (Bool) -> Void
+     let updateShowExactLastSeen: (Bool) -> Void
+     let updateShowRegistrationDate: (Bool) -> Void
+@@ -283,6 +284,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+     case enableStoryRepost(Bool)
+     case downloadStories(Bool)
+     case profilesHeader
++    case profileBackgroundEffect(Bool)
+     case showProfileIds(Bool)
+     case showExactLastSeen(Bool)
+     case showExactLastSeenInfo
+@@ -341,7 +343,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case .search, .noSearchResults, .searchHeader:
+             return .interface
+         case .tabsHeader, .tabOrder, .wideTabBar, .hideContacts, .hideCalls, .hideNews, .showProxyButton, .showAdvertising, .chatsHeader, .wideChannelPosts, .deletionEffect, .disableNextSwipe, .showChannelBottomPanel, .channelBottomPanelInfo, .hideReactions, .hideReactionsInfo, .hideGreetingSticker, .hideGreetingStickerInfo, .hidePremiumOffers, .chatActionsOnHold, .chatActionsOnHoldInfo, .unreadChatsFirst, .compactChatList, .numberRounding, .compactChatListInfo,
+-                .profilesHeader, .showExactLastSeen, .showExactLastSeenInfo, .showProfileIds, .showRegistrationDate, .showMutualContactIcon,
++                .profilesHeader, .profileBackgroundEffect, .showExactLastSeen, .showExactLastSeenInfo, .showProfileIds, .showRegistrationDate, .showMutualContactIcon,
+                 .contextMenuHeader, .showForwardWithoutAuthor, .forwardWithoutAuthorInfo, .showBroadcastMessages, .broadcastMessagesInfo, .showSelectByAuthor, .selectByAuthorInfo, .contextTranscribe, .contextTranslate:
+             return .interface
+         case .videoMessagesHeader, .selfieCountdown, .useRearCameraForVideoMessages, .keepMusicPlayingWhileRecording, .viewOnceRecording, .keepMusicPlayingWhileRecordingInfo, .featureStoriesHeader, .hideStories, .storyCameraSwipeEnabled,
+@@ -384,7 +386,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+             return NagramiXSettingsSection.videoMessages.rawValue
+         case .featureStoriesHeader, .hideStories, .storyCameraSwipeEnabled, .confirmStoryViewing, .enableStoryRepost, .downloadStories:
+             return NagramiXSettingsSection.stories.rawValue
+-        case .profilesHeader, .showExactLastSeen, .showExactLastSeenInfo, .showProfileIds, .showRegistrationDate, .showMutualContactIcon:
++        case .profilesHeader, .profileBackgroundEffect, .showExactLastSeen, .showExactLastSeenInfo, .showProfileIds, .showRegistrationDate, .showMutualContactIcon:
+             return NagramiXSettingsSection.profiles.rawValue
+         case .callsHeader, .otherCallsHeader, .confirmOutgoingCalls, .skipCallRating, .forceTcpCalls, .forceTcpCallsInfo:
+             return NagramiXSettingsSection.calls.rawValue
+@@ -502,6 +504,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case .enableStoryRepost: return 28
+         case .downloadStories: return 159
+         case .profilesHeader: return 30
++        case .profileBackgroundEffect: return 170
+         case .showProfileIds: return 31
+         case .showExactLastSeen: return 134
+         case .showExactLastSeenInfo: return 135
+@@ -586,8 +589,9 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+             case .hideGreetingSticker: return 75
+             case .unreadChatsFirst: return 1009
+             case .numberRounding: return 1011
+-            case .showExactLastSeen: return 301
+-            case .showExactLastSeenInfo: return 302
++            case .profileBackgroundEffect: return 301
++            case .showExactLastSeen: return 302
++            case .showExactLastSeenInfo: return 303
+             case .hideGreetingStickerInfo: return 76
+             case .hidePremiumOffers: return 77
+             case .disableNextSwipe: return 78
+@@ -669,6 +673,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case .showExactLastSeen: return .symbol("clock", fallback: "clock.fill")
+         case .showProfileIds: return .symbol("person.text.rectangle", fallback: "person.crop.rectangle")
+         case .showRegistrationDate: return .symbol("calendar", fallback: "calendar.circle")
++        case .profileBackgroundEffect: return .symbol("person.crop.circle.badge.sparkles", fallback: "person.crop.circle")
+         case .showMutualContactIcon: return .symbol("person.2", fallback: "person")
+         case .showForwardWithoutAuthor: return .symbol("arrowshape.turn.up.right", fallback: "arrow.right")
+         case .showBroadcastMessages: return .symbol("megaphone", fallback: "speaker.wave.2")
+@@ -933,6 +938,8 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXEnableStoryRepost, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateEnableStoryRepost)
+         case .profilesHeader:
+             return ItemListSectionHeaderItem(presentationData: presentationData, text: presentationData.strings.nagramiXProfilesHeader.uppercased(), sectionId: self.section)
++        case let .profileBackgroundEffect(value):
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXLocalized("NagramiX.Settings.Profiles.BackgroundEffect"), value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateProfileBackgroundEffect)
+         case let .showExactLastSeen(value):
+             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXShowExactLastSeen, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateShowExactLastSeen)
+         case .showExactLastSeenInfo:
+@@ -1160,6 +1167,7 @@ private extension NagramiXSettingsEntry {
+         case .enableStoryRepost: return strings.nagramiXEnableStoryRepost
+         case .downloadStories: return strings.nagramiXDownloadStories
+         case .profilesHeader: return strings.nagramiXProfilesHeader
++        case .profileBackgroundEffect: return strings.nagramiXLocalized("NagramiX.Settings.Profiles.BackgroundEffect")
+         case .showProfileIds: return strings.nagramiXShowProfileIds
+         case .showExactLastSeen: return strings.nagramiXShowExactLastSeen
+         case .showExactLastSeenInfo: return strings.nagramiXShowExactLastSeenInfo
+@@ -1411,7 +1419,7 @@ private func nagramiXAllSettingsEntries(settings: NagramiXTabSettings, privacy:
+         .storyCameraSwipeEnabled(!settings.disableStoryCameraSwipe),
+         .confirmStoryViewing(settings.confirmStoryViewing), .enableStoryRepost(settings.enableStoryRepost),
+         .downloadStories(NagramiXStoryDownloadSettings.enabled),
+-        .profilesHeader, .showExactLastSeen(settings.showExactLastSeen), .showProfileIds(settings.showProfileIds),
++        .profilesHeader, .profileBackgroundEffect(settings.profileBackgroundEffect), .showExactLastSeen(settings.showExactLastSeen), .showProfileIds(settings.showProfileIds),
+         .showRegistrationDate(settings.showRegistrationDate),
+         .showMutualContactIcon(settings.showMutualContactIcon),
+         .contextMenuHeader, .showForwardWithoutAuthor(settings.showForwardWithoutAuthor),
+@@ -1668,6 +1676,7 @@ public func nagramiXSettingsController(context: AccountContext) -> ViewControlle
+             settingsPromise.set(NagramiXTabSettings.current)
+         },
+         updatePrivacyOption: { option, value in NagramiXPrivacySettings.update { $0[option] = value } },
++        updateProfileBackgroundEffect: { value in update { $0.profileBackgroundEffect = value } },
+         updateShowProfileIds: { value in update { $0.showProfileIds = value } },
+         updateShowExactLastSeen: { value in update { $0.showExactLastSeen = value } },
+         updateShowRegistrationDate: { value in update { $0.showRegistrationDate = value } },
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/BUILD b/submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/BUILD
+index 2138f7c7e0341aad1522fee983ecaeb10d555fb6..6c147897beaaed9f9bdf65e5b9120e7df9860b29 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/BUILD
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/BUILD
+@@ -15,6 +15,7 @@ swift_library(
+         "//submodules/TelegramCore",
+         "//submodules/TelegramPresentationData",
+         "//submodules/AccountContext",
++        "//submodules/NagramiXCore:NagramiXCore",
+         "//submodules/ComponentFlow",
+         "//submodules/TelegramUI/Components/MultiAnimationRenderer",
+         "//submodules/TelegramUI/Components/AnimationCache",
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/Sources/NagramiXProfileBackgroundEffectView.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/Sources/NagramiXProfileBackgroundEffectView.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..d319386768b2ee523ab5af0ffb80f107c8d8dab1
+--- /dev/null
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/Sources/NagramiXProfileBackgroundEffectView.swift
+@@ -0,0 +1,228 @@
++import Foundation
++import UIKit
++import AccountContext
++import AvatarNode
++import Display
++import NagramiXCore
++import SwiftSignalKit
++import TelegramCore
++import TelegramPresentationData
++
++private let profileAvatarColorQueue = Queue(name: "NagramiX.ProfileAvatarColor", qos: .userInitiated)
++
++// Group nearby colours in the small avatar thumbnail. Transparent pixels do not contribute.
++private func nagramiXProfileDominantColor(_ pixels: [UInt8]) -> UInt32? {
++    var counts = [Int](repeating: 0, count: 64)
++    var sums = [(red: Int, green: Int, blue: Int)](repeating: (0, 0, 0), count: counts.count)
++    for offset in stride(from: 0, to: pixels.count - pixels.count % 4, by: 4) {
++        let alpha = Int(pixels[offset + 3])
++        guard alpha >= 128 else { continue }
++        let red = min(255, Int(pixels[offset]) * 255 / alpha)
++        let green = min(255, Int(pixels[offset + 1]) * 255 / alpha)
++        let blue = min(255, Int(pixels[offset + 2]) * 255 / alpha)
++        let index = (red / 64) * 16 + (green / 64) * 4 + blue / 64
++        counts[index] += 1
++        sums[index].red += red
++        sums[index].green += green
++        sums[index].blue += blue
++    }
++    guard let index = counts.indices.max(by: { counts[$0] < counts[$1] }), counts[index] > 0 else {
++        return nil
++    }
++    let count = counts[index]
++    let (red, green, blue) = sums[index]
++    return UInt32(red / count) << 16 | UInt32(green / count) << 8 | UInt32(blue / count)
++}
++
++private func nagramiXProfileAvatarColor(_ data: Data) -> UIColor? {
++    let side = 16
++    let size = CGSize(width: CGFloat(side), height: CGFloat(side))
++    guard let thumbnail = decodeUntrustedImage(data, fittingPixelSize: size),
++          let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) else {
++        return nil
++    }
++    var pixels = [UInt8](repeating: 0, count: side * side * 4)
++    let rgb = pixels.withUnsafeMutableBytes { bytes -> UInt32? in
++        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
++        guard let context = CGContext(data: bytes.baseAddress, width: side, height: side, bitsPerComponent: 8,
++                                      bytesPerRow: side * 4, space: colorSpace, bitmapInfo: bitmapInfo) else {
++            return nil
++        }
++        context.draw(thumbnail, in: CGRect(origin: .zero, size: size))
++        return nagramiXProfileDominantColor(Array(bytes))
++    }
++    return rgb.map { value in
++        return UIColor(red: CGFloat((value >> 16) & 255) / 255, green: CGFloat((value >> 8) & 255) / 255,
++                       blue: CGFloat(value & 255) / 255, alpha: 1)
++    }
++}
++
++public final class NagramiXProfileBackgroundEffectView: UIView {
++    private struct AvatarKey: Equatable {
++        let peerId: EnginePeer.Id
++        let resourceId: String
++    }
++
++    private let glow = CAGradientLayer()
++    private let avatarDisposable = MetaDisposable()
++    private weak var context: AccountContext?
++    private var peer: EnginePeer?
++    private var theme: PresentationTheme?
++    private var avatarKey: AvatarKey?
++    private var avatarColor: UIColor?
++    private var avatarResolved = false
++    private var shownColor: UIColor?
++    private var observers: [NSObjectProtocol] = []
++
++    public override init(frame: CGRect) {
++        super.init(frame: frame)
++        self.isUserInteractionEnabled = false
++        self.accessibilityElementsHidden = true
++        self.glow.type = .radial
++        self.glow.startPoint = CGPoint(x: 0.5, y: 0.5)
++        self.glow.endPoint = CGPoint(x: 1.0, y: 1.0)
++        self.glow.locations = [0.0, 0.46, 1.0]
++        self.glow.opacity = 0.0
++        self.layer.addSublayer(self.glow)
++        let center = NotificationCenter.default
++        self.observers = [
++            center.addObserver(forName: NagramiXTabSettings.changedNotification, object: nil, queue: .main) { [weak self] _ in
++                self?.refreshColor()
++            },
++            center.addObserver(forName: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
++                self?.glow.removeAnimation(forKey: "profileGlowAppearance")
++            }
++        ]
++    }
++
++    public required init?(coder: NSCoder) {
++        preconditionFailure("init(coder:) has not been implemented")
++    }
++
++    deinit {
++        self.avatarDisposable.dispose()
++        for observer in self.observers {
++            NotificationCenter.default.removeObserver(observer)
++        }
++    }
++
++    public static func frame(center: CGPoint, width: CGFloat) -> CGRect {
++        let diameter = max(0.0, min(420.0, width * 0.97))
++        let height = diameter * 0.81
++        return CGRect(x: center.x - diameter / 2.0, y: center.y - height / 2.0, width: diameter, height: height)
++    }
++
++    public override func layoutSubviews() {
++        super.layoutSubviews()
++        CATransaction.begin()
++        CATransaction.setDisableActions(true)
++        self.glow.frame = self.bounds
++        CATransaction.commit()
++    }
++
++    public override func didMoveToWindow() {
++        super.didMoveToWindow()
++        self.refreshColor()
++    }
++
++    public func update(context: AccountContext, peer: EnginePeer, theme: PresentationTheme) {
++        let contextChanged = self.context !== context
++        guard contextChanged || self.peer != peer || self.theme !== theme else { return }
++        if contextChanged {
++            self.stopAvatarAnalysis()
++        }
++        self.context = context
++        self.peer = peer
++        self.theme = theme
++        self.refreshColor()
++    }
++
++    private func stopAvatarAnalysis() {
++        guard self.avatarKey != nil else { return }
++        self.avatarKey = nil
++        self.avatarDisposable.set(nil)
++        self.avatarColor = nil
++        self.avatarResolved = false
++    }
++
++    private func refreshColor() {
++        guard self.window != nil, NagramiXTabSettings.profileBackgroundEffectEnabled,
++              let context = self.context, let peer = self.peer, let theme = self.theme else {
++            self.stopAvatarAnalysis()
++            self.show(color: nil, isDark: false)
++            return
++        }
++        let isDark = theme.overallDarkAppearance
++        if let profileColor = peer.effectiveProfileColor {
++            self.stopAvatarAnalysis()
++            self.show(color: context.peerNameColors.getProfile(profileColor, dark: isDark).main, isDark: isDark)
++            return
++        }
++        guard let representation = peer.smallProfileImage else {
++            self.stopAvatarAnalysis()
++            self.show(color: theme.list.itemAccentColor, isDark: isDark)
++            return
++        }
++
++        let key = AvatarKey(peerId: peer.id, resourceId: representation.resource.id.stringRepresentation)
++        if self.avatarKey != key {
++            self.stopAvatarAnalysis()
++            self.avatarKey = key
++            if let dataSignal = peerAvatarImageData(postbox: context.account.postbox, peerReference: PeerReference(peer._asPeer()),
++                                                    authorOfMessage: nil, representation: representation, synchronousLoad: false) {
++                self.avatarDisposable.set((dataSignal
++                |> filter { value in
++                    if let (_, kind) = value, case .complete = kind {
++                        return true
++                    }
++                    return false
++                }
++                |> take(1)
++                |> deliverOn(profileAvatarColorQueue)
++                |> map { value in value.flatMap { nagramiXProfileAvatarColor($0.0) } }
++                |> deliverOnMainQueue).start(next: { [weak self] color in
++                    guard let self, self.avatarKey == key else { return }
++                    self.avatarColor = color
++                }, completed: { [weak self] in
++                    guard let self, self.avatarKey == key else { return }
++                    self.avatarResolved = true
++                    self.refreshColor()
++                }))
++            } else {
++                self.avatarResolved = true
++            }
++        }
++        self.show(color: self.avatarResolved ? self.avatarColor ?? theme.list.itemAccentColor : nil, isDark: isDark)
++    }
++
++    private func show(color: UIColor?, isDark: Bool) {
++        var hue: CGFloat = 0.0
++        var saturation: CGFloat = 0.0
++        var brightness: CGFloat = 0.0
++        var alpha: CGFloat = 0.0
++        let tint = color.map { value in
++            if value.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha) {
++                return UIColor(hue: hue, saturation: saturation * 0.88, brightness: min(0.88, max(0.62, brightness)),
++                               alpha: isDark ? 0.48 : 0.27)
++            }
++            return value.withAlphaComponent(isDark ? 0.48 : 0.27)
++        }
++        guard self.shownColor != tint else { return }
++        let appeared = self.shownColor == nil
++        self.shownColor = tint
++        self.glow.removeAnimation(forKey: "profileGlowAppearance")
++        CATransaction.begin()
++        CATransaction.setDisableActions(true)
++        self.glow.colors = tint.map { [$0.cgColor, $0.withAlphaComponent($0.cgColor.alpha * 0.44).cgColor, $0.withAlphaComponent(0).cgColor] }
++        self.glow.opacity = tint == nil ? 0.0 : 1.0
++        CATransaction.commit()
++        if tint != nil, appeared, !UIAccessibility.isReduceMotionEnabled {
++            let animation = CABasicAnimation(keyPath: "opacity")
++            animation.fromValue = 0.0
++            animation.toValue = 1.0
++            animation.duration = 0.28
++            animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
++            self.glow.add(animation, forKey: "profileGlowAppearance")
++        }
++    }
++}
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift
+index e0f1b15309fa5085288c94e7e197705745487762..0470597a5feb3618f132d813b6ae8700209e4e3f 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift
+@@ -96,6 +96,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
+     private var presentationData: PresentationData?
+     private var state: PeerInfoState?
+     private var peer: EnginePeer?
++    private var profileBackgroundEffect: NagramiXProfileBackgroundEffectView?
+     private var threadData: MessageHistoryThreadData?
+     private var isSearching: Bool = false
+     private var avatarSize: CGFloat?
+@@ -2523,6 +2524,24 @@ final class PeerInfoHeaderNode: ASDisplayNode {
+             }
+         }
+         
++        if let peer, !self.isSettings && !isMediaOnly {
++            let effect: NagramiXProfileBackgroundEffectView
++            if let current = self.profileBackgroundEffect {
++                effect = current
++            } else {
++                effect = NagramiXProfileBackgroundEffectView()
++                self.profileBackgroundEffect = effect
++                self.backgroundBannerView.addSubview(effect)
++            }
++            effect.update(context: self.context, peer: peer, theme: presentationData.theme)
++            let center = apparentAvatarFrame.center.offsetBy(dx: bannerInset, dy: -bannerFrame.minY)
++            transition.updateFrame(view: effect, frame: NagramiXProfileBackgroundEffectView.frame(center: center, width: width))
++            transition.updateAlpha(layer: effect.layer, alpha: self.isAvatarExpanded || state.isEditing ? 0.0 : 1.0 - titleCollapseFraction)
++        } else if let effect = self.profileBackgroundEffect {
++            effect.removeFromSuperview()
++            self.profileBackgroundEffect = nil
++        }
++
+         if let profileGiftsContext, let peer {
+             let giftsCoverSize = self.giftsCover.update(
+                 transition: ComponentTransition(transition),
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/BUILD b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/BUILD
+index 061656f7b2829402846130a045852f0175bb996b..2e820586dfd68ec496cd815eac6c4313011351fd 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/BUILD
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/BUILD
+@@ -74,6 +74,7 @@ swift_library(
+         "//submodules/SettingsUI",
+         "//submodules/NagramiXCore:NagramiXCore",
+         "//submodules/TelegramUI/Components/PeerInfo/VerifyAlertController",
++        "//submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent",
+         "//submodules/TelegramUI/Components/ButtonComponent",
+         "//submodules/WebUI",
+         "//submodules/TelegramUI/Components/AgentConnectScreen",
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore+Pass.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore+Pass.swift
+index dc1114d26e17e52ce7ab7b2bce5a78c06e03a07c..080030c516f54940fb09c1d002fb977fa409d329 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore+Pass.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore+Pass.swift
+@@ -9,6 +9,7 @@ import ComponentFlow
+ import CoreList
+ import ProfileModel
+ import ProfileMotion
++import PeerInfoCoverComponent
+ 
+ /// The header's per-frame pass (slice 2a, plan 3) and what it drives: the pattern, the gifts on orbits, the content
+ /// shift, the pocket, the cards' backdrop sampling. Through `ProfileMotionWriter` it applies at once, records a vertex of a
+@@ -67,6 +68,7 @@ extension ProfilePageCore {
+         // Written at every vertex (a key recorded at some only is dropped, and the header would fly with the content).
+         self.applyHeaderCarry(carries ? -input.scroll : 0.0, writer: writer)
+         self.photoView.apply(pose, expand: expand, scroll: input.scroll, writer: writer)
++        self.applyProfileBackgroundEffect(collapse: collapse, expand: expand, pageScroll: pageScroll, writer: writer)
+         self.applyHeaderPattern(input: input, collapse: collapse, expand: expand, pageScroll: pageScroll, contentShift: pose.contentShift, isSearching: isSearching, writer: writer)
+         self.applyGiftOrbits(input: input, collapse: collapse, expand: expand, pageScroll: pageScroll, contentShift: pose.contentShift, isSearching: isSearching, writer: writer)
+         self.applyContentShift(pose.contentShift, writer: writer)
+@@ -119,6 +121,32 @@ extension ProfilePageCore {
+         return profileHeaderColorPresence(collapseProgress: offset / self.collapsedScroll)
+     }
+ 
++    private func applyProfileBackgroundEffect(collapse: ProfileCollapse, expand: CGFloat, pageScroll: CGFloat, writer: ProfileMotionWriter) {
++        guard let context = self.context, let peer = self.peer, let theme = self.presentationData?.theme, self.snapshot?.isMediaOnly != true else {
++            if let effect = self.profileBackgroundEffect {
++                writer.alpha(effect, 0.0)
++            }
++            return
++        }
++        let effect: NagramiXProfileBackgroundEffectView
++        if let current = self.profileBackgroundEffect {
++            effect = current
++        } else {
++            guard writer.isApplying, self.pageContentView.superview === self.pageScroller.contentView else { return }
++            effect = NagramiXProfileBackgroundEffectView()
++            self.profileBackgroundEffect = effect
++            let anchor = self.headerPattern as UIView? ?? self.giftOrbits?.backContainer ?? self.pageContentView
++            self.pageScroller.contentView.insertSubview(effect, belowSubview: anchor)
++        }
++        if writer.isApplying {
++            effect.update(context: context, peer: peer, theme: theme)
++        }
++        let center = CGPoint(x: collapse.avatarCenter.x, y: collapse.avatarCenter.y + pageScroll)
++        writer.frame(effect, NagramiXProfileBackgroundEffectView.frame(center: center, width: self.pageScroller.bounds.width))
++        let visible = !self.isEditing && !self.isSearching && !self.isSelecting
++        writer.alpha(effect, visible ? (1.0 - collapse.suction) * (1.0 - expand) : 0.0)
++    }
++
+     /// Screen-fixed in the content host as the gifts' containers, below the back one (the drops refract it) and the
+     /// page, above the photo and the header's colours. As theirs, its placement rides the page's motion (one baked key)
+     /// and its rings move per tick: thirty icon layers at every vertex would about double a bake's cost (the designer's
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore.swift
+index beaf876b200dc9cf25f4b31e76761184bbfd8c9b..09af3be3f61404aed61bd5e419edb4649439aec9 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore.swift
+@@ -1,4 +1,5 @@
+ import Foundation
++import PeerInfoCoverComponent
+ import UIKit
+ import Display
+ import AsyncDisplayKit
+@@ -198,6 +199,7 @@ final class ProfilePageCore {
+     var clubAvatarRadius: CGFloat = 0.0
+     var giftOrbits: ProfileGiftOrbitsView?
+     /// The pattern behind the avatar (`ProfileHeaderPatternView`) and what it shows; nil on a standard page.
++    var profileBackgroundEffect: NagramiXProfileBackgroundEffectView?
+     var headerPattern: ProfileHeaderPatternView?
+     var headerPatternSpec: ProfileHeaderPatternView.Pattern?
+     /// The gifts' recognizer's target (`wireGifts(on:)`): a recognizer holds its target weakly.

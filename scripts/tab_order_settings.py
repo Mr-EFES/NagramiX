@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+from profile_background_effect import peel as peel_profile_background, previous_bytes as before_profile_background
 
 ROOT = Path(__file__).resolve().parents[1]
 PORT = ROOT / 'ios/upstream_13_5'
@@ -37,6 +38,7 @@ def peel(source, env, paths):
     selected = set(paths) & plan['outputs'].keys()
     if not selected:
         return {}
+    peel_profile_background(source, env, selected)
 
     def git(*args):
         return subprocess.check_output(['git', *map(str, args)], cwd=source, env=env)
@@ -67,7 +69,7 @@ def peel(source, env, paths):
 
 
 def previous_bytes(source, path):
-    data = (source / path).read_bytes()
+    data = before_profile_background(source, path, (source / path).read_bytes())
     plan = checked_plan()
     if path not in plan['outputs'] or hashlib.sha256(data).hexdigest() == plan['inputs'][path]:
         return data

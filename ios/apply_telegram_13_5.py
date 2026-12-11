@@ -494,6 +494,33 @@ def apply(source):
             or article_plan['inputs'].keys() != article_plan['outputs'].keys()):
         raise ValueError('Invalid article media delivery checkpoint')
 
+    profile_effect_patch = PORT / 'profile-background-effect.patch'
+    profile_effect_plan = json.loads(profile_effect_patch.with_suffix('.json').read_text())
+    profile_effect_localization = PORT / 'profile-background-localization.json'
+    profile_effect_labels = json.loads(profile_effect_localization.read_text())
+    profile_root = 'submodules/TelegramUI/Components/PeerInfo/'
+    profile_effect_view = profile_root + 'PeerInfoCoverComponent/Sources/NagramiXProfileBackgroundEffectView.swift'
+    profile_effect_paths = {
+        profile_effect_view,
+        profile_root + 'PeerInfoCoverComponent/BUILD',
+        profile_root + 'PeerInfoScreen/Sources/PeerInfoHeaderNode.swift',
+        profile_root + 'ProfileScreen/BUILD',
+        profile_root + 'ProfileScreen/Sources/PageCore/ProfilePageCore.swift',
+        profile_root + 'ProfileScreen/Sources/PageCore/ProfilePageCore+Pass.swift',
+        'submodules/NagramiXCore/Sources/NagramiXTabSettings.swift',
+        'submodules/SettingsUI/Sources/NagramiXSettingsController.swift',
+    }
+    if (hashlib.sha256(profile_effect_patch.read_bytes()).hexdigest() != profile_effect_plan['patch_sha256']
+            or hashlib.sha256(profile_effect_localization.read_bytes()).hexdigest() != profile_effect_plan['localization_sha256']
+            or profile_effect_plan['upstream_pin'] != plan['target_pin']
+            or profile_effect_plan['base_tree'] != article_plan['native_tree']
+            or set(profile_effect_plan['inputs']) != profile_effect_paths
+            or profile_effect_plan['inputs'].keys() != profile_effect_plan['outputs'].keys()
+            or {path for path, digest in profile_effect_plan['inputs'].items() if digest is None} != {profile_effect_view}
+            or set(profile_effect_labels) != {'NagramiX.Settings.Profiles.BackgroundEffect'}
+            or any(set(values) != language_codes or not all(v.strip() for v in values.values()) for values in profile_effect_labels.values())):
+        raise ValueError('Invalid profile background effect checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -767,6 +794,28 @@ def apply(source):
         for name, expected in article_plan['outputs'].items():
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
                 raise ValueError(f'Article media delivery output changed: {name}')
+        for name, expected in profile_effect_plan['inputs'].items():
+            if expected is None:
+                if git('ls-files', '--', name, env=env):
+                    raise ValueError(f'Profile background effect path already exists: {name}')
+            elif hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Profile background effect input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(profile_effect_patch), env=env)
+        for name, expected in profile_effect_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
+                raise ValueError(f'Profile background effect output changed: {name}')
+        entries = bytearray()
+        for label, translations in profile_effect_labels.items():
+            key = json.dumps(label, ensure_ascii=False)
+            for language, translation in translations.items():
+                name = f'submodules/NagramiXCore/Resources/{language}.lproj/Localizable.strings'
+                data = git('show', ':' + name, env=env)
+                if key.encode() in data or not data.endswith(b'\n'):
+                    raise ValueError(f'Unexpected profile background catalog: {name}')
+                value = json.dumps(translation, ensure_ascii=False)
+                blob = git('hash-object', '-w', '--stdin', data=data + f'{key} = {value};\n'.encode(), env=env).decode().strip()
+                entries.extend(f'100644 {blob}\t{name}\0'.encode())
+        git('update-index', '-z', '--index-info', data=entries, env=env)
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to

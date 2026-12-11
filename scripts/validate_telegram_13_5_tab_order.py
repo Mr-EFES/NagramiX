@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 
 from doh_empty_action_runtime import library
+from profile_background_effect import TITLE as EFFECT_TITLE, previous_bytes as before_profile_background
 from tab_order_settings import PORT, SCREEN, checked_news_plan, checked_plan, previous_bytes
 from validate_local_copy_delivery import execute
 from validate_quick_format import block
@@ -79,8 +80,10 @@ def validate(source, swiftc):
     prior = block(previous_bytes(source, SETTINGS).decode(), 'func item(presentationData:')
     switch_regex = r'^        case (?:let )?\.(\w+)[^\n]*:\n\s*return (ItemListSwitchItem\([^\n]*\))'
     switches = dict(re.findall(switch_regex, item, re.M))
-    assert len(switches) == 67 and 'privacyToggle' in switches
-    assert {key: value.replace(', icon: icon', '', 1) for key, value in switches.items()} == dict(re.findall(switch_regex, prior, re.M))
+    assert len(switches) == 68 and 'privacyToggle' in switches
+    assert 'profileBackgroundEffect' in switches and EFFECT_TITLE in switches['profileBackgroundEffect']
+    assert {key: value.replace(', icon: icon', '', 1) for key, value in switches.items()
+            if key != 'profileBackgroundEffect'} == dict(re.findall(switch_regex, prior, re.M))
     assert all(f'.{case}' in glyphs for case in switches)
     privacy = block(glyphs, 'case let .privacyToggle(option, _)')
     assert set(re.findall(r'case \.(\w+):', privacy)) == {'storyReads', 'online', 'typing', 'readOnAction', 'screenshotBypass'}
@@ -117,7 +120,7 @@ def validate(source, swiftc):
     paths = [path for path in plan['outputs'] if path.endswith('.swift')]
     subprocess.run([str(swiftc), '-frontend', '-parse', *[str(source / path) for path in paths]], check=True)
     for path, digest in (plan['outputs'] | checked_news_plan(plan)['outputs']).items():
-        assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
+        assert hashlib.sha256(before_profile_background(source, path, (source / path).read_bytes())).hexdigest() == digest, path
 
     permutations = list(itertools.permutations(('contacts', 'calls', 'chats', 'news', 'settings')))
     swift_orders = ',\n'.join('[' + ', '.join('.' + key for key in group) + ']' for group in permutations)
