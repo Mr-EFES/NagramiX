@@ -175,14 +175,13 @@ index 2138f7c7e0341aad1522fee983ecaeb10d555fb6..6c147897beaaed9f9bdf65e5b9120e7d
          "//submodules/TelegramUI/Components/AnimationCache",
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/Sources/NagramiXProfileBackgroundEffectView.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/Sources/NagramiXProfileBackgroundEffectView.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..d319386768b2ee523ab5af0ffb80f107c8d8dab1
+index 0000000000000000000000000000000000000000..62425ea00f7e8279af9d299547245884d6ceb567
 --- /dev/null
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/Sources/NagramiXProfileBackgroundEffectView.swift
-@@ -0,0 +1,228 @@
+@@ -0,0 +1,236 @@
 +import Foundation
 +import UIKit
 +import AccountContext
-+import AvatarNode
 +import Display
 +import NagramiXCore
 +import SwiftSignalKit
@@ -349,29 +348,38 @@ index 0000000000000000000000000000000000000000..d319386768b2ee523ab5af0ffb80f107
 +        if self.avatarKey != key {
 +            self.stopAvatarAnalysis()
 +            self.avatarKey = key
-+            if let dataSignal = peerAvatarImageData(postbox: context.account.postbox, peerReference: PeerReference(peer._asPeer()),
-+                                                    authorOfMessage: nil, representation: representation, synchronousLoad: false) {
-+                self.avatarDisposable.set((dataSignal
-+                |> filter { value in
-+                    if let (_, kind) = value, case .complete = kind {
-+                        return true
-+                    }
-+                    return false
++            let resources = context.engine.resources
++            let dataSignal = resources.data(resource: EngineMediaResource(representation.resource))
++            let reference = PeerReference(peer._asPeer()).map { MediaResourceReference.avatar(peer: $0, resource: representation.resource) }
++                ?? .standalone(resource: representation.resource)
++            self.avatarDisposable.set((dataSignal
++            |> take(1)
++            |> mapToSignal { initial -> Signal<EngineMediaResource.ResourceData, NoError> in
++                if initial.isComplete {
++                    return .single(initial)
 +                }
-+                |> take(1)
-+                |> deliverOn(profileAvatarColorQueue)
-+                |> map { value in value.flatMap { nagramiXProfileAvatarColor($0.0) } }
-+                |> deliverOnMainQueue).start(next: { [weak self] color in
-+                    guard let self, self.avatarKey == key else { return }
-+                    self.avatarColor = color
-+                }, completed: { [weak self] in
-+                    guard let self, self.avatarKey == key else { return }
-+                    self.avatarResolved = true
-+                    self.refreshColor()
-+                }))
-+            } else {
-+                self.avatarResolved = true
++                return Signal { subscriber in
++                    let data = (dataSignal |> filter { $0.isComplete } |> take(1)).start(
++                        next: subscriber.putNext, completed: subscriber.putCompletion)
++                    let fetch = resources.fetch(reference: reference, userLocation: .other, userContentType: .avatar).start(error: { _ in
++                        subscriber.putCompletion()
++                    })
++                    return ActionDisposable {
++                        data.dispose()
++                        fetch.dispose()
++                    }
++                }
 +            }
++            |> deliverOn(profileAvatarColorQueue)
++            |> map { value in value.read().flatMap(nagramiXProfileAvatarColor) }
++            |> deliverOnMainQueue).start(next: { [weak self] color in
++                guard let self, self.avatarKey == key else { return }
++                self.avatarColor = color
++            }, completed: { [weak self] in
++                guard let self, self.avatarKey == key else { return }
++                self.avatarResolved = true
++                self.refreshColor()
++            }))
 +        }
 +        self.show(color: self.avatarResolved ? self.avatarColor ?? theme.list.itemAccentColor : nil, isDark: isDark)
 +    }

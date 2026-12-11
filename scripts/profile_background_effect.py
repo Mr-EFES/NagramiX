@@ -115,7 +115,10 @@ def validate(source, swiftc, work):
     refresh = block(view, 'private func refreshColor(')
     assert refresh.index('profileBackgroundEffectEnabled') < refresh.index('effectiveProfileColor') < refresh.index('smallProfileImage')
     assert 'self.avatarColor ?? theme.list.itemAccentColor' in refresh
-    assert 'peerAvatarImageData(postbox: context.account.postbox' in refresh
+    assert 'context.engine.resources' in refresh and '.postbox' not in refresh
+    assert 'resources.data(resource: EngineMediaResource(representation.resource))' in refresh
+    assert 'if initial.isComplete' in refresh and 'resources.fetch(reference: reference' in refresh
+    assert 'value.read().flatMap(nagramiXProfileAvatarColor)' in refresh
     assert 'decodeUntrustedImage(data, fittingPixelSize: size)' in view
     assert 'self.avatarKey == key' in refresh and 'self.avatarDisposable.set(nil)' in view
     assert 'glow.colors = tint.map' in view and '$0.withAlphaComponent(0).cgColor' in view
