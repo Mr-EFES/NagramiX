@@ -641,6 +641,27 @@ def apply(source):
             or any(set(values) != language_codes or not all(v.strip() for v in values.values()) for values in drafts_labels.values())):
         raise ValueError('Invalid message drafts checkpoint')
 
+    storage_patch = PORT / 'storage-management.patch'
+    storage_plan = json.loads(storage_patch.with_suffix('.json').read_text())
+    storage_localization = PORT / 'storage-management-localization.json'
+    storage_labels = json.loads(storage_localization.read_text())
+    if (hashlib.sha256(storage_patch.read_bytes()).hexdigest() != storage_plan['patch_sha256']
+            or hashlib.sha256(storage_localization.read_bytes()).hexdigest() != storage_plan['localization_sha256']
+            or storage_plan['upstream_pin'] != plan['target_pin']
+            or storage_plan['base_tree'] != drafts_plan['native_tree']
+            or storage_plan['inputs'].keys() != storage_plan['outputs'].keys()
+            or {path for path, digest in storage_plan['inputs'].items() if digest is None} != {
+                'submodules/NagramiXMediaSettings/Sources/NagramiXStorageFileSize.swift',
+                'submodules/NagramiXTranscription/Sources/NagramiXTranscriptionModelStorage.swift',
+                'submodules/SettingsUI/Sources/Data and Storage/NagramiXStorageController.swift',
+                'submodules/SettingsUI/Sources/Data and Storage/NagramiXStorageManager.swift',
+            }
+            or not all(storage_plan['outputs'].values())
+            or set(storage_labels) != {'NagramiX.Storage.' + key for key in ('Title', 'Used', 'Models', 'Cache', 'Archive', 'Free')}
+            or any(set(values) != language_codes or not all(value.strip() and value.count('%@') == (1 if key.endswith(('.Free', '.Models')) else 0)
+                   for value in values.values()) for key, values in storage_labels.items())):
+        raise ValueError('Invalid storage management checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -996,6 +1017,19 @@ def apply(source):
         append_catalog_labels(drafts_patch, drafts_labels, env)
         if git('write-tree', env=env).decode().strip() != drafts_plan['native_tree']:
             raise ValueError('Message drafts tree does not match the checkpoint')
+        for name, digest in storage_plan['inputs'].items():
+            if digest is None:
+                if git('ls-files', '--', name, env=env):
+                    raise ValueError(f'Storage management path already exists: {name}')
+            elif hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Storage management input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(storage_patch), env=env)
+        for name, digest in storage_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Storage management output changed: {name}')
+        append_catalog_labels(storage_patch, storage_labels, env)
+        if git('write-tree', env=env).decode().strip() != storage_plan['native_tree']:
+            raise ValueError('Storage management tree does not match the checkpoint')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to

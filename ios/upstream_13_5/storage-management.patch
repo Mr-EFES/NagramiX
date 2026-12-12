@@ -1,0 +1,1019 @@
+diff --git a/submodules/NagramiXCore/Sources/NagramiXChatWallpaperSettings.swift b/submodules/NagramiXCore/Sources/NagramiXChatWallpaperSettings.swift
+index 433e8e74bc74c8801d4135fe10a5393d7af0c523..6902f8c7f8058d6082f6d6d25b2b0af3390ffbf5 100644
+--- a/submodules/NagramiXCore/Sources/NagramiXChatWallpaperSettings.swift
++++ b/submodules/NagramiXCore/Sources/NagramiXChatWallpaperSettings.swift
+@@ -118,16 +118,22 @@ public enum NagramiXChatWallpaperSettings {
+         }
+     }
+ 
+     /// A native wallpaper applied during import can replace the old video only.
+-    public static func clearVideo(ifCurrent id: UUID?, in defaults: UserDefaults = .standard) {
++    @discardableResult
++    public static func clearVideo(ifCurrent id: UUID?, in defaults: UserDefaults = .standard) -> Bool {
+         var value = self.configuration(in: defaults)
+-        guard let video = value.video, video.id == id else { return }
+-        value.video = nil
++        guard let video = value.video else { return true }
++        guard video.id == id else { return false }
+         do {
++            let directory = self.directory(for: video)
++            if FileManager.default.fileExists(atPath: directory.path) {
++                try FileManager.default.removeItem(at: directory)
++            }
++            value.video = nil
+             try self.write(value, in: defaults)
+-            try? FileManager.default.removeItem(at: self.directory(for: video))
++            return true
+         } catch {
+-            return
++            return false
+         }
+     }
+ }
+diff --git a/submodules/NagramiXMediaSettings/Sources/NagramiXStorageFileSize.swift b/submodules/NagramiXMediaSettings/Sources/NagramiXStorageFileSize.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..e4ab90aebf8a051f9af86f3d3290e9697cbf7f97
+--- /dev/null
++++ b/submodules/NagramiXMediaSettings/Sources/NagramiXStorageFileSize.swift
+@@ -0,0 +1,22 @@
++import Foundation
++
++/// Counts only regular files in a managed location. Reading metadata avoids loading model or video data.
++public enum NagramiXStorageFileSize {
++    public static func bytes(at url: URL, fileManager: FileManager = .default) -> Int64 {
++        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]
++        guard let root = try? url.resourceValues(forKeys: keys), root.isSymbolicLink != true else { return 0 }
++        if root.isRegularFile == true { return Int64(max(0, root.fileSize ?? 0)) }
++        guard root.isDirectory == true,
++              let enumerator = fileManager.enumerator(at: url, includingPropertiesForKeys: Array(keys)) else { return 0 }
++        var result: Int64 = 0
++        for case let file as URL in enumerator {
++            guard let values = try? file.resourceValues(forKeys: keys) else { continue }
++            if values.isSymbolicLink == true {
++                enumerator.skipDescendants()
++            } else if values.isRegularFile == true {
++                result += Int64(max(0, values.fileSize ?? 0))
++            }
++        }
++        return result
++    }
++}
+diff --git a/submodules/NagramiXTranscription/BUILD b/submodules/NagramiXTranscription/BUILD
+index baf9319633af2e72defcf3da44ebc193e582841b..3a491441efaf996a8c57433447fbc9422ba17fa3 100644
+--- a/submodules/NagramiXTranscription/BUILD
++++ b/submodules/NagramiXTranscription/BUILD
+@@ -6,8 +6,9 @@ swift_library(
+     srcs = glob(["Sources/**/*.swift"]),
+     copts = ["-warnings-as-errors"],
+     deps = [
+         "//submodules/NagramiXCore:NagramiXCore",
++        "//submodules/NagramiXMediaSettings:NagramiXMediaSettings",
+         "//submodules/SSignalKit/SwiftSignalKit",
+         "//submodules/Display", "//submodules/AsyncDisplayKit",
+         "//submodules/TelegramPresentationData", "//submodules/ItemListUI",
+         "//submodules/AccountContext", "//submodules/TelegramCore",
+diff --git a/submodules/NagramiXTranscription/Sources/Models.swift b/submodules/NagramiXTranscription/Sources/Models.swift
+index 28dcde81ad49060fc6d10ddf9fc4a9562410f026..73a9a4219575bae832c86689935d6ee17ae4ec8e 100644
+--- a/submodules/NagramiXTranscription/Sources/Models.swift
++++ b/submodules/NagramiXTranscription/Sources/Models.swift
+@@ -1,6 +1,7 @@
+ import Foundation
+ import CryptoKit
++import NagramiXMediaSettings
+ 
+ enum NagramiXWhisperActivationPolicy {
+     static func permits(_ configuration: NagramiXTranscriptionConfiguration, revision: String) -> Bool {
+         return configuration.enabled && configuration.provider == .whisper && configuration.revision == revision
+@@ -54,12 +55,24 @@ public final class NagramiXWhisperModels: NSObject, URLSessionDownloadDelegate,
+         self.downloads[task.taskIdentifier] = model; self.tasks[model] = task
+         if let revision { self.activations[task.taskIdentifier] = revision }
+         self.lock.unlock(); self.notify(); task.resume()
+     }
++    func storedBytes() -> Int64 {
++        return NagramiXWhisperModel.allCases.reduce(Int64(0)) { $0 + NagramiXStorageFileSize.bytes(at: self.url($1)) }
++    }
++
++    func removeStoredModels() -> Bool {
++        var success = true
++        for model in NagramiXWhisperModel.allCases where FileManager.default.fileExists(atPath: self.url(model).path) {
++            if !self.remove(model) { success = false }
++        }
++        return success
++    }
++
+     public func remove(_ model: NagramiXWhisperModel) -> Bool {
+         self.lock.lock(); defer { self.lock.unlock() }
+         guard self.tasks[model] == nil, (self.leases[model] ?? 0) == 0 else { return false }
+-        do { if self.installed(model) { try FileManager.default.removeItem(at: self.url(model)) }; self.errors[model] = nil; self.notify(); return true }
++        do { if FileManager.default.fileExists(atPath: self.url(model).path) { try FileManager.default.removeItem(at: self.url(model)) }; self.errors[model] = nil; self.notify(); return true }
+         catch { return false }
+     }
+     func withLease<T>(_ model: NagramiXWhisperModel, _ body: (URL) throws -> T) throws -> T {
+         self.lock.lock()
+diff --git a/submodules/NagramiXTranscription/Sources/NagramiXTranscriptionModelStorage.swift b/submodules/NagramiXTranscription/Sources/NagramiXTranscriptionModelStorage.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..516d3a3a15677d6379f16ded1bff6ee8bd02eed0
+--- /dev/null
++++ b/submodules/NagramiXTranscription/Sources/NagramiXTranscriptionModelStorage.swift
+@@ -0,0 +1,22 @@
++public enum NagramiXTranscriptionModelStorage {
++    case whisper
++    case vosk
++
++    public func storedBytes() -> Int64 {
++        switch self {
++        case .whisper:
++            return NagramiXWhisperModels.shared.storedBytes()
++        case .vosk:
++            return NagramiXVoskModels.shared.storedBytes()
++        }
++    }
++
++    public func removeStoredModels() -> Bool {
++        switch self {
++        case .whisper:
++            return NagramiXWhisperModels.shared.removeStoredModels()
++        case .vosk:
++            return NagramiXVoskModels.shared.removeStoredModels()
++        }
++    }
++}
+diff --git a/submodules/NagramiXTranscription/Sources/VoskModels.swift b/submodules/NagramiXTranscription/Sources/VoskModels.swift
+index 626dc6a97160ea60f4cbdf5164c136b07dfc4c09..b91575b05aea0161ed7ec643df8705bb237ad715 100644
+--- a/submodules/NagramiXTranscription/Sources/VoskModels.swift
++++ b/submodules/NagramiXTranscription/Sources/VoskModels.swift
+@@ -1,7 +1,8 @@
+ import Foundation
+ import CryptoKit
+ import ZipArchive
++import NagramiXMediaSettings
+ 
+ struct NagramiXVoskModel: Codable {
+     let name: String
+     let lang: String
+@@ -62,12 +63,24 @@ final class NagramiXVoskModels: NSObject, URLSessionDownloadDelegate, @unchecked
+     func isDownloading(_ model: NagramiXVoskModel) -> Bool {
+         self.lock.lock(); defer { self.lock.unlock() }; return self.active[model.name] != nil
+     }
+     func cancel(_ model: NagramiXVoskModel) { self.lock.lock(); let task = self.active[model.name]; self.lock.unlock(); task?.cancel() }
++    func storedBytes() -> Int64 {
++        return NagramiXVoskModel.all.reduce(Int64(0)) { $0 + NagramiXStorageFileSize.bytes(at: self.path($1)) }
++    }
++
++    func removeStoredModels() -> Bool {
++        var success = true
++        for model in NagramiXVoskModel.all where FileManager.default.fileExists(atPath: self.path(model).path) {
++            if !self.remove(model) { success = false }
++        }
++        return success
++    }
++
+     func remove(_ model: NagramiXVoskModel) -> Bool {
+         self.lock.lock(); defer { self.lock.unlock() }
+         guard self.active[model.name] == nil, (self.leases[model.name] ?? 0) == 0 else { return false }
+-        do { if self.installed(model) { try FileManager.default.removeItem(at: self.path(model)) }; self.notify(); return true }
++        do { if FileManager.default.fileExists(atPath: self.path(model).path) { try FileManager.default.removeItem(at: self.path(model)) }; self.notify(); return true }
+         catch { return false }
+     }
+     func withLease<T>(_ model: NagramiXVoskModel, _ body: (URL) throws -> T) throws -> T {
+         self.lock.lock()
+diff --git a/submodules/SettingsUI/BUILD b/submodules/SettingsUI/BUILD
+index cd942dfb8297b8d29ac716a22dea998701b06440..5105eb7d09a77001e9d207557172fecf4070255b 100644
+--- a/submodules/SettingsUI/BUILD
++++ b/submodules/SettingsUI/BUILD
+@@ -24,8 +24,9 @@ swift_library(
+         "//submodules/NagramiXCore:NagramiXCore",
+         "//submodules/ActivityIndicator:ActivityIndicator",
+         "//submodules/AlertUI:AlertUI",
+         "//submodules/PresentationDataUtils:PresentationDataUtils",
++        "//submodules/SolidRoundedButtonNode:SolidRoundedButtonNode",
+         "//submodules/AvatarNode:AvatarNode",
+         "//submodules/CallListUI:CallListUI",
+         "//submodules/ChatListSearchItemHeader:ChatListSearchItemHeader",
+         "//submodules/ChatListUI:ChatListUI",
+diff --git a/submodules/SettingsUI/Sources/Data and Storage/DataAndStorageSettingsController.swift b/submodules/SettingsUI/Sources/Data and Storage/DataAndStorageSettingsController.swift
+index c5fab76333f058a06157e015161e922d46bdf2e5..ee1dc6e73faa29075c0b01f5fef52cc7fb5fa5a4 100644
+--- a/submodules/SettingsUI/Sources/Data and Storage/DataAndStorageSettingsController.swift	
++++ b/submodules/SettingsUI/Sources/Data and Storage/DataAndStorageSettingsController.swift	
+@@ -4,8 +4,9 @@ import Display
+ import SwiftSignalKit
+ import TelegramCore
+ import LegacyComponents
+ import TelegramPresentationData
++import TelegramStringFormatting
+ import TelegramUIPreferences
+ import ItemListUI
+ import PresentationDataUtils
+ import AccountContext
+@@ -14,8 +15,16 @@ import StorageUsageScreen
+ import PresentationDataUtils
+ import FaceScanScreen
+ import ChatInputDictation
+ import SpeechToTextSettingsScreen
++import NagramiXCore
++
++private let nagramiXStorageIcon: UIImage = UIGraphicsImageRenderer(size: CGSize(width: 30, height: 30)).image { _ in
++    UIColor(rgb: 0x9B71E3).setFill()
++    UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: 30, height: 30), cornerRadius: 8).fill()
++    UIImage(systemName: "internaldrive")?.withTintColor(.white, renderingMode: .alwaysOriginal)
++        .draw(in: CGRect(x: 6, y: 6, width: 18, height: 18))
++}
+ 
+ public enum AutomaticSaveIncomingPeerType {
+     case privateChats
+     case groups
+@@ -23,8 +32,9 @@ public enum AutomaticSaveIncomingPeerType {
+ }
+ 
+ private final class DataAndStorageControllerArguments {
+     let openStorageUsage: () -> Void
++    let openNagramiXStorage: () -> Void
+     let openNetworkUsage: () -> Void
+     let openProxy: () -> Void
+     let openAutomaticDownloadConnectionType: (AutomaticDownloadConnectionType) -> Void
+     let resetAutomaticDownload: () -> Void
+@@ -38,8 +48,9 @@ private final class DataAndStorageControllerArguments {
+     let toggleSensitiveContent: (Bool) -> Void
+ 
+     init(
+         openStorageUsage: @escaping () -> Void,
++        openNagramiXStorage: @escaping () -> Void,
+         openNetworkUsage: @escaping () -> Void,
+         openProxy: @escaping () -> Void,
+         openAutomaticDownloadConnectionType: @escaping (AutomaticDownloadConnectionType) -> Void,
+         resetAutomaticDownload: @escaping () -> Void,
+@@ -52,8 +63,9 @@ private final class DataAndStorageControllerArguments {
+         openSpeechToText: @escaping () -> Void,
+         toggleSensitiveContent: @escaping (Bool) -> Void
+     ) {
+         self.openStorageUsage = openStorageUsage
++        self.openNagramiXStorage = openNagramiXStorage
+         self.openNetworkUsage = openNetworkUsage
+         self.openProxy = openProxy
+         self.openAutomaticDownloadConnectionType = openAutomaticDownloadConnectionType
+         self.resetAutomaticDownload = resetAutomaticDownload
+@@ -97,8 +109,9 @@ public enum DataAndStorageEntryTag: ItemListItemTag, Equatable {
+ }
+ 
+ private enum DataAndStorageEntry: ItemListNodeEntry {
+     case storageUsage(PresentationTheme, String, String)
++    case nagramiXStorage(PresentationTheme, String, String)
+     case networkUsage(PresentationTheme, String, String)
+     case automaticDownloadHeader(PresentationTheme, String)
+     case automaticDownloadCellular(PresentationTheme, String, String)
+     case automaticDownloadWifi(PresentationTheme, String, String)
+@@ -128,9 +141,9 @@ private enum DataAndStorageEntry: ItemListNodeEntry {
+     case connectionProxy(PresentationTheme, String, String)
+     
+     var section: ItemListSectionId {
+         switch self {
+-            case .storageUsage, .networkUsage:
++            case .storageUsage, .nagramiXStorage, .networkUsage:
+                 return DataAndStorageSection.usage.rawValue
+             case .automaticDownloadHeader, .automaticDownloadCellular, .automaticDownloadWifi, .automaticDownloadReset:
+                 return DataAndStorageSection.autoDownload.rawValue
+             case .autoSaveHeader, .autoSaveItem, .autoSaveInfo:
+@@ -149,8 +162,10 @@ private enum DataAndStorageEntry: ItemListNodeEntry {
+     var stableId: Int32 {
+         switch self {
+             case .storageUsage:
+                 return 0
++            case .nagramiXStorage:
++                return 40
+             case .networkUsage:
+                 return 1
+             case .automaticDownloadHeader:
+                 return 2
+@@ -202,8 +217,13 @@ private enum DataAndStorageEntry: ItemListNodeEntry {
+                     return true
+                 } else {
+                     return false
+                 }
++            case let .nagramiXStorage(theme, title, size):
++                if case let .nagramiXStorage(otherTheme, otherTitle, otherSize) = rhs {
++                    return theme === otherTheme && title == otherTitle && size == otherSize
++                }
++                return false
+             case let .networkUsage(lhsTheme, lhsText, lhsValue):
+                 if case let .networkUsage(rhsTheme, rhsText, rhsValue) = rhs, lhsTheme === rhsTheme, lhsText == rhsText, lhsValue == rhsValue {
+                     return true
+                 } else {
+@@ -331,10 +351,15 @@ private enum DataAndStorageEntry: ItemListNodeEntry {
+                 }
+         }
+     }
+     
++    private var sortIndex: Int32 {
++        if case .nagramiXStorage = self { return 1 }
++        return self.stableId * 2
++    }
++
+     static func <(lhs: DataAndStorageEntry, rhs: DataAndStorageEntry) -> Bool {
+-        return lhs.stableId < rhs.stableId
++        return lhs.sortIndex < rhs.sortIndex
+     }
+     
+     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
+         let arguments = arguments as! DataAndStorageControllerArguments
+@@ -342,8 +367,10 @@ private enum DataAndStorageEntry: ItemListNodeEntry {
+             case let .storageUsage(_, text, value):
+                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: PresentationResourcesSettings.storageUsage, title: text, label: value, sectionId: self.section, style: .blocks, minimumLabelSpacing: 6.0, action: {
+                     arguments.openStorageUsage()
+                 })
++            case let .nagramiXStorage(_, text, value):
++                return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: nagramiXStorageIcon, title: text, label: value, sectionId: self.section, style: .blocks, minimumLabelSpacing: 6.0, action: arguments.openNagramiXStorage)
+             case let .networkUsage(_, text, value):
+                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: PresentationResourcesSettings.dataUsage, title: text, label: value, sectionId: self.section, style: .blocks, minimumLabelSpacing: 6.0, action: {
+                     arguments.openNetworkUsage()
+                 })
+@@ -576,12 +603,16 @@ private func autosaveLabelAndValue(presentationData: PresentationData, settings:
+     
+     return (label, value)
+ }
+ 
+-private func dataAndStorageControllerEntries(context: AccountContext, state: DataAndStorageControllerState, data: DataAndStorageData, presentationData: PresentationData, contentSettingsConfiguration: ContentSettingsConfiguration?, networkUsage: Int64, storageUsage: Int64, mediaAutoSaveSettings: MediaAutoSaveSettings, autosaveExceptionPeers: [EnginePeer.Id: EnginePeer?], mediaSettings: MediaDisplaySettings, showSensitiveContentSetting: Bool, hasCellular: Bool) -> [DataAndStorageEntry] {
++private func dataAndStorageControllerEntries(context: AccountContext, state: DataAndStorageControllerState, data: DataAndStorageData, presentationData: PresentationData, contentSettingsConfiguration: ContentSettingsConfiguration?, networkUsage: Int64, storageUsage: Int64, nagramiXStorage: NagramiXStorageSnapshot?, mediaAutoSaveSettings: MediaAutoSaveSettings, autosaveExceptionPeers: [EnginePeer.Id: EnginePeer?], mediaSettings: MediaDisplaySettings, showSensitiveContentSetting: Bool, hasCellular: Bool) -> [DataAndStorageEntry] {
+     var entries: [DataAndStorageEntry] = []
+     
+     entries.append(.storageUsage(presentationData.theme, presentationData.strings.ChatSettings_Cache, dataSizeString(storageUsage, compact: true, formatting: DataSizeStringFormatting(presentationData: presentationData))))
++    let nagramiXSize = nagramiXStorage.map {
++        dataSizeString($0.total, compact: true, formatting: DataSizeStringFormatting(presentationData: presentationData))
++    } ?? "—"
++    entries.append(.nagramiXStorage(presentationData.theme, presentationData.strings.nagramiXLocalized("NagramiX.Storage.Title"), nagramiXSize))
+     entries.append(.networkUsage(presentationData.theme, presentationData.strings.NetworkUsageSettings_Title, dataSizeString(networkUsage, compact: true, formatting: DataSizeStringFormatting(presentationData: presentationData))))
+     
+     entries.append(.automaticDownloadHeader(presentationData.theme, presentationData.strings.ChatSettings_AutoDownloadTitle.uppercased()))
+     for connectionType in automaticDownloadConnectionTypes(hasCellular: hasCellular) {
+@@ -643,8 +674,9 @@ private func dataAndStorageControllerEntries(context: AccountContext, state: Dat
+     return entries
+ }
+ 
+ public func dataAndStorageController(context: AccountContext, focusOnItemTag: DataAndStorageEntryTag? = nil) -> ViewController {
++    let storageManager = NagramiXStorageManager(context: context)
+     let initialState = DataAndStorageControllerState()
+     let statePromise = ValuePromise(initialState, ignoreRepeated: true)
+     
+     var pushControllerImpl: ((ViewController) -> Void)?
+@@ -769,8 +801,10 @@ public func dataAndStorageController(context: AccountContext, focusOnItemTag: Da
+     let arguments = DataAndStorageControllerArguments(openStorageUsage: {
+         pushControllerImpl?(StorageUsageScreen(context: context, makeStorageUsageExceptionsScreen: { category in
+             return storageUsageExceptionsScreen(context: context, category: category)
+         }))
++    }, openNagramiXStorage: {
++        pushControllerImpl?(NagramiXStorageController(context: context, manager: storageManager))
+     }, openNetworkUsage: {
+         let mediaAutoDownloadSettings = context.sharedContext.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.automaticMediaDownloadSettings])
+         |> map { sharedData -> MediaAutoDownloadSettings in
+             var automaticMediaDownloadSettings: MediaAutoDownloadSettings
+@@ -904,12 +938,13 @@ public func dataAndStorageController(context: AccountContext, focusOnItemTag: Da
+         dataAndStorageDataPromise.get(),
+         context.sharedContext.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.mediaDisplaySettings]),
+         contentSettingsConfiguration.get(),
+         preferences,
+-        usageSignal,
++        combineLatest(usageSignal, storageManager.snapshots),
+         autosaveExceptionPeers
+     )
+-    |> map { presentationData, state, dataAndStorageData, sharedData, contentSettingsConfiguration, mediaAutoSaveSettings, usageSignal, autosaveExceptionPeers -> (ItemListControllerState, (ItemListNodeState, Any)) in
++    |> map { presentationData, state, dataAndStorageData, sharedData, contentSettingsConfiguration, mediaAutoSaveSettings, usage, autosaveExceptionPeers -> (ItemListControllerState, (ItemListNodeState, Any)) in
++        let (usageSignal, nagramiXStorage) = usage
+         let mediaSettings = sharedData.entries[ApplicationSpecificSharedDataKeys.mediaDisplaySettings]?.get(MediaDisplaySettings.self) ?? MediaDisplaySettings.defaultSettings
+         
+         let previousSensitiveContent = sensitiveContent.swap(contentSettingsConfiguration?.sensitiveContentEnabled)
+         var animateChanges = false
+@@ -922,16 +957,17 @@ public func dataAndStorageController(context: AccountContext, focusOnItemTag: Da
+         }
+         let showSensitiveContentSetting = canAdjustSensitiveContent.with { $0 } ?? false
+         
+         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(presentationData.strings.ChatSettings_Title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back), animateChanges: false)
+-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: dataAndStorageControllerEntries(context: context, state: state, data: dataAndStorageData, presentationData: presentationData, contentSettingsConfiguration: contentSettingsConfiguration, networkUsage: usageSignal.network, storageUsage: usageSignal.storage, mediaAutoSaveSettings: mediaAutoSaveSettings, autosaveExceptionPeers: autosaveExceptionPeers, mediaSettings: mediaSettings, showSensitiveContentSetting: showSensitiveContentSetting, hasCellular: currentDeviceHasCellularCapability()), style: .blocks, ensureVisibleItemTag: focusOnItemTag, emptyStateItem: nil, animateChanges: animateChanges)
++        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: dataAndStorageControllerEntries(context: context, state: state, data: dataAndStorageData, presentationData: presentationData, contentSettingsConfiguration: contentSettingsConfiguration, networkUsage: usageSignal.network, storageUsage: usageSignal.storage, nagramiXStorage: nagramiXStorage, mediaAutoSaveSettings: mediaAutoSaveSettings, autosaveExceptionPeers: autosaveExceptionPeers, mediaSettings: mediaSettings, showSensitiveContentSetting: showSensitiveContentSetting, hasCellular: currentDeviceHasCellularCapability()), style: .blocks, ensureVisibleItemTag: focusOnItemTag, emptyStateItem: nil, animateChanges: animateChanges)
+         
+         return (controllerState, (listState, arguments))
+     } |> afterDisposed {
+         actionsDisposable.dispose()
+     }
+     
+     let controller = ItemListController(context: context, state: signal)
++    controller.didAppear = { _ in storageManager.reload() }
+     pushControllerImpl = { [weak controller] c in
+         if let controller = controller {
+             (controller.navigationController as? NavigationController)?.pushViewController(c)
+         }
+diff --git a/submodules/SettingsUI/Sources/Data and Storage/NagramiXStorageController.swift b/submodules/SettingsUI/Sources/Data and Storage/NagramiXStorageController.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..45f4bcc9fc665a77b10dec7ea3414e0ad5d9c3ee
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/Data and Storage/NagramiXStorageController.swift	
+@@ -0,0 +1,355 @@
++import Foundation
++import UIKit
++import Display
++import AsyncDisplayKit
++import AccountContext
++import TelegramPresentationData
++import TelegramStringFormatting
++import TelegramCore
++import SwiftSignalKit
++import SolidRoundedButtonNode
++import PresentationDataUtils
++import NagramiXCore
++
++private extension NagramiXStorageCategory {
++    func title(_ strings: PresentationStrings) -> String {
++        switch self {
++        case .whisper:
++            return strings.nagramiXLocalized("NagramiX.Storage.Models").replacingOccurrences(of: "%@", with: "Whisper")
++        case .vosk:
++            return strings.nagramiXLocalized("NagramiX.Storage.Models").replacingOccurrences(of: "%@", with: "Vosk")
++        case .videoWallpaper:
++            return strings.nagramiXLocalized("NagramiX.ChatWallpaper.Video")
++        case .mediaCache:
++            return strings.nagramiXLocalized("NagramiX.Storage.Cache")
++        case .archive:
++            return strings.nagramiXLocalized("NagramiX.Storage.Archive")
++        }
++    }
++
++    var color: UIColor {
++        switch self {
++        case .whisper: return UIColor(rgb: 0xAD82E6)
++        case .vosk: return UIColor(rgb: 0x4C9BDD)
++        case .videoWallpaper: return UIColor(rgb: 0x7464E1)
++        case .mediaCache: return UIColor(rgb: 0x42BCC3)
++        case .archive: return UIColor(rgb: 0xECAF50)
++        }
++    }
++}
++
++private final class NagramiXStorageRow: UIControl {
++    private let titleLabel = UILabel()
++    private let sizeLabel = UILabel()
++    private let dot = UIView()
++    private let selection = UIImageView()
++
++    init() {
++        super.init(frame: .zero)
++        self.isAccessibilityElement = true
++        self.titleLabel.numberOfLines = 0
++        self.sizeLabel.setContentHuggingPriority(.required, for: .horizontal)
++        self.sizeLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
++        self.selection.contentMode = .center
++        self.dot.layer.cornerRadius = 5
++
++        let row = UIStackView(arrangedSubviews: [self.selection, self.dot, self.titleLabel, self.sizeLabel])
++        row.axis = .horizontal
++        row.alignment = .center
++        row.spacing = 12
++        row.isUserInteractionEnabled = false
++        row.translatesAutoresizingMaskIntoConstraints = false
++        self.addSubview(row)
++        let selectionWidth = self.selection.widthAnchor.constraint(equalToConstant: 24)
++        selectionWidth.priority = .defaultHigh
++        NSLayoutConstraint.activate([
++            selectionWidth,
++            self.selection.heightAnchor.constraint(equalToConstant: 24),
++            self.dot.widthAnchor.constraint(equalToConstant: 10),
++            self.dot.heightAnchor.constraint(equalToConstant: 10),
++            row.leadingAnchor.constraint(equalTo: self.leadingAnchor, constant: 16),
++            row.trailingAnchor.constraint(equalTo: self.trailingAnchor, constant: -16),
++            row.topAnchor.constraint(equalTo: self.topAnchor, constant: 12),
++            row.bottomAnchor.constraint(equalTo: self.bottomAnchor, constant: -12),
++            self.heightAnchor.constraint(greaterThanOrEqualToConstant: 48)
++        ])
++    }
++
++    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
++
++    func update(title: String, size: String, color: UIColor, presentation: PresentationData, choosing: Bool, selected: Bool, enabled: Bool) {
++        let theme = presentation.theme.list
++        let font = Font.regular(presentation.listsFontSize.itemListBaseFontSize)
++        self.titleLabel.font = font
++        self.sizeLabel.font = font
++        self.titleLabel.text = title
++        self.sizeLabel.text = size
++        self.titleLabel.textColor = theme.itemPrimaryTextColor
++        self.sizeLabel.textColor = theme.itemSecondaryTextColor
++        self.dot.backgroundColor = color
++        self.selection.isHidden = !choosing
++        if choosing {
++            self.selection.image = UIImage(systemName: selected ? "checkmark.circle.fill" : "circle")
++            self.selection.tintColor = selected ? theme.itemAccentColor : theme.itemSecondaryTextColor
++        }
++        self.isEnabled = choosing && enabled
++        self.accessibilityLabel = title
++        self.accessibilityValue = size
++        var traits: UIAccessibilityTraits = choosing ? .button : .staticText
++        if selected { traits.insert(.selected) }
++        if choosing && !enabled { traits.insert(.notEnabled) }
++        self.accessibilityTraits = traits
++    }
++}
++
++private final class NagramiXStorageBar: UIView {
++    private let segments = NagramiXStorageCategory.allCases.map { _ in UIView() }
++    var snapshot: NagramiXStorageSnapshot? {
++        didSet { self.setNeedsLayout() }
++    }
++
++    override init(frame: CGRect) {
++        super.init(frame: frame)
++        self.clipsToBounds = true
++        self.layer.cornerRadius = 8
++        self.isAccessibilityElement = false
++        for (category, segment) in zip(NagramiXStorageCategory.allCases, self.segments) {
++            segment.backgroundColor = category.color
++            self.addSubview(segment)
++        }
++    }
++
++    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
++
++    override func layoutSubviews() {
++        super.layoutSubviews()
++        var x: CGFloat = 0
++        for (category, segment) in zip(NagramiXStorageCategory.allCases, self.segments) {
++            let width = self.bounds.width * CGFloat(self.snapshot?.portion(for: category) ?? 0)
++            let left = self.effectiveUserInterfaceLayoutDirection == .rightToLeft ? self.bounds.width - x - width : x
++            segment.frame = CGRect(x: left, y: 0, width: width, height: self.bounds.height)
++            x += width
++        }
++    }
++}
++
++final class NagramiXStorageController: ViewController {
++    private static let height: CGFloat = 52
++    private let context: AccountContext
++    private let manager: NagramiXStorageManager
++    private var presentation: PresentationData
++    private let subscriptions = DisposableSet()
++    private let scrollView = UIScrollView()
++    private let totalLabel = UILabel()
++    private let caption = UILabel()
++    private let bar = NagramiXStorageBar(frame: .zero)
++    private let card = UIStackView()
++    private let rows = NagramiXStorageCategory.allCases.map { _ in NagramiXStorageRow() }
++    private var separators: [UIView] = []
++    private let clearButton: SolidRoundedButtonNode
++    private var snapshot: NagramiXStorageSnapshot?
++    private var selected = Set<NagramiXStorageCategory>()
++    private var choosing = false
++    private var cleaning = false
++    private var validLayout: ContainerViewLayout?
++
++    init(context: AccountContext, manager: NagramiXStorageManager) {
++        self.context = context
++        self.manager = manager
++        let presentation = context.sharedContext.currentPresentationData.with { $0 }
++        self.presentation = presentation
++        self.clearButton = SolidRoundedButtonNode(theme: SolidRoundedButtonTheme(theme: presentation.theme), glass: true, height: Self.height, cornerRadius: Self.height / 2)
++        super.init(navigationBarPresentationData: NavigationBarPresentationData(presentationData: presentation))
++
++        self.subscriptions.add((context.sharedContext.presentationData |> deliverOnMainQueue).start(next: { [weak self] value in
++            guard let self else { return }
++            self.presentation = value
++            self.navigationBar?.updatePresentationData(NavigationBarPresentationData(presentationData: value), transition: .immediate)
++            if self.isNodeLoaded { self.refresh() }
++        }))
++        self.subscriptions.add((manager.snapshots |> deliverOnMainQueue).start(next: { [weak self] snapshot in
++            guard let self else { return }
++            self.snapshot = snapshot
++            if !self.cleaning {
++                self.selected = self.selected.filter { (snapshot?[$0] ?? 0) > 0 }
++            }
++            if self.isNodeLoaded { self.refresh() }
++        }))
++    }
++
++    required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
++
++    deinit {
++        self.subscriptions.dispose()
++    }
++
++    override func loadDisplayNode() {
++        self.displayNode = ASDisplayNode()
++        self.scrollView.contentInsetAdjustmentBehavior = .never
++        self.displayNode.view.addSubview(self.scrollView)
++        self.displayNode.addSubnode(self.clearButton)
++        self.clearButton.pressed = { [weak self] in self?.requestCleanup() }
++
++        self.totalLabel.textAlignment = .center
++        self.totalLabel.numberOfLines = 0
++        self.totalLabel.accessibilityTraits = .header
++        self.caption.textAlignment = .center
++        self.caption.numberOfLines = 0
++        self.card.axis = .vertical
++        self.card.layer.cornerRadius = 20
++        self.card.clipsToBounds = true
++        let content = UIStackView(arrangedSubviews: [self.totalLabel, self.caption, self.bar, self.card])
++        content.axis = .vertical
++        content.spacing = 12
++        content.setCustomSpacing(22, after: self.caption)
++        content.setCustomSpacing(22, after: self.bar)
++        content.translatesAutoresizingMaskIntoConstraints = false
++        self.scrollView.addSubview(content)
++        NSLayoutConstraint.activate([
++            content.topAnchor.constraint(equalTo: self.scrollView.contentLayoutGuide.topAnchor, constant: 24),
++            content.bottomAnchor.constraint(equalTo: self.scrollView.contentLayoutGuide.bottomAnchor, constant: -24),
++            content.leadingAnchor.constraint(equalTo: self.scrollView.contentLayoutGuide.leadingAnchor),
++            content.trailingAnchor.constraint(equalTo: self.scrollView.contentLayoutGuide.trailingAnchor),
++            content.widthAnchor.constraint(equalTo: self.scrollView.frameLayoutGuide.widthAnchor),
++            self.bar.heightAnchor.constraint(equalToConstant: 16)
++        ])
++
++        for (i, row) in self.rows.enumerated() {
++            if i != 0 {
++                let separator = UIView()
++                separator.heightAnchor.constraint(equalToConstant: UIScreenPixel).isActive = true
++                self.separators.append(separator)
++                self.card.addArrangedSubview(separator)
++            }
++            row.tag = i
++            row.addTarget(self, action: #selector(self.toggleRow(_:)), for: .touchUpInside)
++            self.card.addArrangedSubview(row)
++        }
++        self.displayNodeDidLoad()
++        self.refresh()
++    }
++
++    override func viewDidAppear(_ animated: Bool) {
++        super.viewDidAppear(animated)
++        self.manager.reload()
++    }
++
++    override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
++        super.containerLayoutUpdated(layout, transition: transition)
++        self.validLayout = layout
++        self.arrange()
++    }
++
++    private func arrange() {
++        guard let layout = self.validLayout else { return }
++        let top = self.navigationLayout(layout: layout).navigationFrame.maxY
++        let bottom = layout.size.height - max(layout.intrinsicInsets.bottom, layout.safeInsets.bottom)
++        let inset = max(18.0, max(layout.safeInsets.left, layout.safeInsets.right) + 12.0)
++        let width = min(560, max(1, layout.size.width - 2 * inset))
++        let x = floor((layout.size.width - width) / 2)
++        let buttonY = bottom - Self.height - 12
++        let listBottom = self.choosing ? max(top, buttonY - 8) : bottom
++        self.scrollView.frame = CGRect(x: x, y: top, width: width, height: max(0, listBottom - top))
++        self.clearButton.frame = CGRect(x: x, y: buttonY, width: width, height: Self.height)
++        let _ = self.clearButton.updateLayout(width: width, transition: .immediate)
++    }
++
++    private func sizeText(_ size: Int64) -> String {
++        return dataSizeString(size, compact: true, formatting: DataSizeStringFormatting(presentationData: self.presentation))
++    }
++
++    private func refresh() {
++        let theme = self.presentation.theme
++        let strings = self.presentation.strings
++        self.title = strings.nagramiXLocalized("NagramiX.Storage.Title")
++        self.statusBar.statusBarStyle = theme.rootController.statusBarStyle.style
++        self.displayNode.backgroundColor = theme.list.blocksBackgroundColor
++        self.card.backgroundColor = theme.list.itemBlocksBackgroundColor
++        self.bar.backgroundColor = theme.list.itemBlocksBackgroundColor
++        self.bar.snapshot = self.snapshot
++        for separator in self.separators { separator.backgroundColor = theme.list.itemBlocksSeparatorColor }
++
++        let fontSize = self.presentation.listsFontSize.itemListBaseFontSize
++        self.totalLabel.font = Font.semibold(max(34, fontSize * 2.45))
++        self.totalLabel.textColor = theme.list.itemPrimaryTextColor
++        self.totalLabel.text = self.snapshot.map { self.sizeText($0.total) } ?? "—"
++        self.caption.font = Font.regular(max(13, fontSize - 2))
++        self.caption.textColor = theme.list.itemSecondaryTextColor
++        self.caption.text = strings.nagramiXLocalized("NagramiX.Storage.Used")
++
++        let select = UIBarButtonItem(title: self.choosing ? strings.Common_Cancel : strings.StorageManagement_ContextSelect, style: .plain, target: self, action: #selector(self.toggleMode))
++        select.staysInRow = true
++        select.isEnabled = !self.cleaning && (self.choosing || (self.snapshot?.total ?? 0) > 0)
++        self.navigationItem.rightBarButtonItem = select
++
++        for (category, row) in zip(NagramiXStorageCategory.allCases, self.rows) {
++            row.update(title: category.title(strings), size: self.snapshot.map { self.sizeText($0[category]) } ?? "—",
++                color: category.color, presentation: self.presentation, choosing: self.choosing,
++                selected: self.selected.contains(category), enabled: !self.cleaning && (self.snapshot?[category] ?? 0) > 0)
++        }
++        let chosenBytes = self.snapshot?.bytes(for: self.selected) ?? 0
++        self.clearButton.updateTheme(SolidRoundedButtonTheme(theme: theme))
++        self.clearButton.title = strings.nagramiXLocalized("NagramiX.Storage.Free").replacingOccurrences(of: "%@", with: self.sizeText(chosenBytes))
++        self.clearButton.isEnabled = !self.cleaning && chosenBytes > 0
++        self.clearButton.isHidden = !self.choosing
++        self.arrange()
++    }
++
++    @objc private func toggleMode() {
++        guard !self.cleaning else { return }
++        self.choosing.toggle()
++        self.selected.removeAll()
++        self.refresh()
++    }
++
++    @objc private func toggleRow(_ sender: NagramiXStorageRow) {
++        guard self.choosing, !self.cleaning else { return }
++        let category = NagramiXStorageCategory.allCases[sender.tag]
++        guard (self.snapshot?[category] ?? 0) > 0 else { return }
++        if self.selected.remove(category) == nil {
++            self.selected.insert(category)
++        }
++        self.refresh()
++    }
++
++    private func requestCleanup() {
++        guard !self.cleaning, let snapshot = self.snapshot else { return }
++        let selection = self.selected.filter { snapshot[$0] > 0 }
++        guard !selection.isEmpty else { return }
++        if selection.contains(.archive) {
++            let strings = self.presentation.strings
++            self.present(textAlertController(context: self.context, title: strings.nagramiXClearMessageArchive,
++                text: strings.nagramiXClearMessageArchiveConfirm,
++                actions: [
++                    TextAlertAction(type: .genericAction, title: strings.Common_Cancel, action: {}),
++                    TextAlertAction(type: .defaultDestructiveAction, title: strings.nagramiXClear, action: { [weak self] in
++                        self?.clean(selection, wallpaperId: snapshot.wallpaperId)
++                    })
++                ]), in: .window(.root))
++        } else {
++            self.clean(selection, wallpaperId: snapshot.wallpaperId)
++        }
++    }
++
++    private func clean(_ selection: Set<NagramiXStorageCategory>, wallpaperId: UUID?) {
++        guard !self.cleaning, !self.manager.isCleaning else { return }
++        self.cleaning = true
++        self.refresh()
++        self.clearButton.transitionToProgress()
++        self.manager.clean(selection, wallpaperId: wallpaperId) { [weak self] failed in
++            guard let self else { return }
++            self.cleaning = false
++            self.clearButton.transitionFromProgress()
++            self.selected = failed.filter { (self.snapshot?[$0] ?? 0) > 0 }
++            self.choosing = !failed.isEmpty
++            self.refresh()
++            if !failed.isEmpty, self.isViewLoaded, self.view.window != nil {
++                let strings = self.presentation.strings
++                let categories = NagramiXStorageCategory.allCases.filter { failed.contains($0) }.map { $0.title(strings) }.joined(separator: "\n")
++                self.present(textAlertController(context: self.context, title: strings.Login_UnknownError, text: categories, actions: [
++                    TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: {})
++                ]), in: .window(.root))
++            }
++        }
++    }
++}
+diff --git a/submodules/SettingsUI/Sources/Data and Storage/NagramiXStorageManager.swift b/submodules/SettingsUI/Sources/Data and Storage/NagramiXStorageManager.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..6ce1d24d1a1df0db7eda897bca680efa33f39ad1
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/Data and Storage/NagramiXStorageManager.swift	
+@@ -0,0 +1,154 @@
++import Foundation
++import AccountContext
++import SwiftSignalKit
++import TelegramCore
++import NagramiXCore
++import NagramiXMediaSettings
++import NagramiXTranscription
++
++enum NagramiXStorageCategory: CaseIterable, Hashable {
++    case whisper
++    case vosk
++    case videoWallpaper
++    case mediaCache
++    case archive
++}
++
++struct NagramiXStorageSnapshot: Equatable {
++    var sizes: [NagramiXStorageCategory: Int64]
++    let wallpaperId: UUID?
++
++    subscript(category: NagramiXStorageCategory) -> Int64 {
++        return self.sizes[category] ?? 0
++    }
++
++    var total: Int64 {
++        return self.bytes(for: Set(NagramiXStorageCategory.allCases))
++    }
++
++    func bytes(for categories: Set<NagramiXStorageCategory>) -> Int64 {
++        return categories.reduce(Int64(0)) { $0 + self[$1] }
++    }
++
++    func portion(for category: NagramiXStorageCategory) -> Double {
++        guard self.total > 0 else { return 0 }
++        return Double(self[category]) / Double(self.total)
++    }
++}
++
++/// One instance per Data and Storage screen and its child. File scans and model removal run off the UI queue.
++final class NagramiXStorageManager {
++    private static let cacheCategories: [StorageUsageStats.CategoryKey] = [
++        .photos, .videos, .files, .music, .stickers, .avatars, .misc, .stories
++    ]
++
++    private let context: AccountContext
++    private let queue = Queue(name: "org.nagramix.storage-management", qos: .utility)
++    private let localSnapshot = ValuePromise<NagramiXStorageSnapshot?>(nil, ignoreRepeated: true)
++    private let refreshDisposable = MetaDisposable()
++    private(set) var isCleaning = false
++
++    init(context: AccountContext) {
++        self.context = context
++    }
++
++    deinit {
++        self.refreshDisposable.dispose()
++    }
++
++    var snapshots: Signal<NagramiXStorageSnapshot?, NoError> {
++        return combineLatest(
++            self.localSnapshot.get(),
++            self.context.engine.resources.storageTotalSize(),
++            self.context.engine.resources.cacheStorageTotalSize()
++        )
++        |> map { local, media, additional -> NagramiXStorageSnapshot? in
++            guard var local else { return nil }
++            local.sizes[.mediaCache] = max(0, media) + max(0, additional)
++            return local
++        }
++        |> distinctUntilChanged
++    }
++
++    func reload() {
++        guard !self.isCleaning else { return }
++        self.loadSnapshot()
++    }
++
++    private func loadSnapshot(completion: (() -> Void)? = nil) {
++        let files = Signal<NagramiXStorageSnapshot, NoError> { [queue = self.queue] subscriber in
++            queue.async {
++                let video = NagramiXChatWallpaperSettings.configuration().video
++                let videoBytes = video.map { NagramiXStorageFileSize.bytes(at: NagramiXChatWallpaperSettings.directory(for: $0)) } ?? 0
++                subscriber.putNext(NagramiXStorageSnapshot(sizes: [
++                    .whisper: NagramiXTranscriptionModelStorage.whisper.storedBytes(),
++                    .vosk: NagramiXTranscriptionModelStorage.vosk.storedBytes(),
++                    .videoWallpaper: videoBytes
++                ], wallpaperId: video?.id))
++                subscriber.putCompletion()
++            }
++            return EmptyDisposable
++        }
++        let archive = self.context.account.nagramiXMessageArchive.storageBytes()
++        self.refreshDisposable.set((combineLatest(files, archive)
++        |> deliverOnMainQueue).start(next: { [weak self] files, archiveBytes in
++            var snapshot = files
++            snapshot.sizes[.archive] = archiveBytes
++            self?.localSnapshot.set(snapshot)
++            completion?()
++        }))
++    }
++
++    func clean(_ selection: Set<NagramiXStorageCategory>, wallpaperId: UUID?, completion: @escaping (Set<NagramiXStorageCategory>) -> Void) {
++        guard !selection.isEmpty, !self.isCleaning else { return }
++        self.isCleaning = true
++        self.refreshDisposable.set(nil)
++
++        let models = Signal<Set<NagramiXStorageCategory>, NoError> { [queue = self.queue] subscriber in
++            queue.async {
++                var failed = Set<NagramiXStorageCategory>()
++                if selection.contains(.whisper), !NagramiXTranscriptionModelStorage.whisper.removeStoredModels() {
++                    failed.insert(.whisper)
++                }
++                if selection.contains(.vosk), !NagramiXTranscriptionModelStorage.vosk.removeStoredModels() {
++                    failed.insert(.vosk)
++                }
++                subscriber.putNext(failed)
++                subscriber.putCompletion()
++            }
++            return EmptyDisposable
++        }
++
++        let _ = (models
++        |> deliverOnMainQueue
++        |> mapToSignal { failed -> Signal<Set<NagramiXStorageCategory>, NoError> in
++            var failed = failed
++            if selection.contains(.videoWallpaper), !NagramiXChatWallpaperSettings.clearVideo(ifCurrent: wallpaperId) {
++                failed.insert(.videoWallpaper)
++            }
++            if selection.contains(.archive) {
++                let previouslyFailed = failed
++                return self.context.account.nagramiXMessageArchive.clearAllForStorageManagement()
++                |> map { saved in
++                    return saved ? previouslyFailed : previouslyFailed.union([.archive])
++                }
++            }
++            return .single(failed)
++        }
++        |> mapToSignal { failed -> Signal<Set<NagramiXStorageCategory>, NoError> in
++            guard selection.contains(.mediaCache) else { return .single(failed) }
++            return Signal { subscriber in
++                return self.context.engine.resources.clearStorage(peerId: nil, categories: Self.cacheCategories, includeMessages: [], excludeMessages: []).start(completed: {
++                    subscriber.putNext(failed)
++                    subscriber.putCompletion()
++                })
++            }
++        }
++        |> deliverOnMainQueue).startStandalone(next: { failed in
++            self.loadSnapshot {
++                self.isCleaning = false
++                completion(failed)
++            }
++        })
++    }
++}
+diff --git a/submodules/TelegramCore/Sources/Utils/NagramiXArchivedMediaStore.swift b/submodules/TelegramCore/Sources/Utils/NagramiXArchivedMediaStore.swift
+index e28475bce5e03e894620dcc6056c8e2ac84379b1..493963b60d3824cbba0b7140d6d2033769683db0 100644
+--- a/submodules/TelegramCore/Sources/Utils/NagramiXArchivedMediaStore.swift
++++ b/submodules/TelegramCore/Sources/Utils/NagramiXArchivedMediaStore.swift
+@@ -1,5 +1,6 @@
+ import Foundation
++import NagramiXMediaSettings
+ import Postbox
+ import SwiftSignalKit
+ 
+ struct NagramiXArchiveMediaRequest {
+@@ -98,8 +99,16 @@ final class NagramiXArchivedMediaStore {
+         }
+         _ = self.files.swap(merged)
+     }
+ 
++    func storageBytes() -> Int64 {
++        let files = self.files.with { $0 }
++        return files.values.reduce(Int64(0)) { total, file in
++            guard let path = self.filePath(file) else { return total }
++            return total + NagramiXStorageFileSize.bytes(at: URL(fileURLWithPath: path))
++        }
++    }
++
+     func localResource(for resource: TelegramMediaResource) -> TelegramMediaResource {
+         guard let file = self.files.with({ $0[resource.id.stringRepresentation] }),
+               let path = self.existingPath(file) else { return resource }
+         let localResource = LocalFileReferenceMediaResource(localFilePath: path, randomId: file.localId, isUniquelyReferencedTemporaryFile: false, size: file.size)
+diff --git a/submodules/TelegramCore/Sources/Utils/NagramiXMessageArchive.swift b/submodules/TelegramCore/Sources/Utils/NagramiXMessageArchive.swift
+index b74a8dd9d4a4b2d0baf9244b277ecaa87e4973e9..bb92919375b227af2c1f55be91a3e7ba5f2fc965 100644
+--- a/submodules/TelegramCore/Sources/Utils/NagramiXMessageArchive.swift
++++ b/submodules/TelegramCore/Sources/Utils/NagramiXMessageArchive.swift
+@@ -1,7 +1,8 @@
+ import Foundation
+ import Postbox
+ import SwiftSignalKit
++import NagramiXMediaSettings
+ 
+ /// Transform every media slot without changing the poll's identity, metadata,
+ /// option order or votes. A failed required attachment rejects the whole poll.
+ public func nagramiXMapPollMedia(_ poll: TelegramMediaPoll, transform: (Media) -> Media?) -> TelegramMediaPoll? {
+@@ -1491,13 +1492,40 @@ public final class NagramiXMessageArchive {
+         // Keep this compatibility entry non-destructive. Only clearAll purges data.
+         self.archiveHistoryDeletion(peerId: peerId, threadId: nil, minTimestamp: nil, maxTimestamp: nil, deletedAt: Int32(Date().timeIntervalSince1970))
+     }
+ 
++    public func storageBytes() -> Signal<Int64, NoError> {
++        return Signal { subscriber in
++            self.queue.async {
++                let hasRecords = self.loadBlocked || self.state.with { !$0.records.isEmpty }
++                // An empty archive keeps a deletion ledger to prevent old records from reappearing.
++                let indexBytes = hasRecords ? NagramiXStorageFileSize.bytes(at: URL(fileURLWithPath: self.path)) : 0
++                subscriber.putNext(indexBytes + self.mediaStore.storageBytes())
++                subscriber.putCompletion()
++            }
++            return EmptyDisposable
++        }
++    }
++
+     public func clearAll() {
++        self.clearAll(completion: nil)
++    }
++
++    public func clearAllForStorageManagement() -> Signal<Bool, NoError> {
++        return Signal { subscriber in
++            self.clearAll(completion: { saved in
++                subscriber.putNext(saved)
++                subscriber.putCompletion()
++            })
++            return EmptyDisposable
++        }
++    }
++
++    private func clearAll(completion: ((Bool) -> Void)?) {
+         let ticket = self.mediaStore.barrier()
+         _ = self.captureClearBarrier.modify { max($0, ticket) }
+         self.queue.async { [weak self] in
+-            guard let self else { return }
++            guard let self else { completion?(false); return }
+             for key in self.mutationState.records.keys where (self.captureTickets[key] ?? 0) <= ticket {
+                 self.removalTickets[key] = max(self.removalTickets[key] ?? ticket, ticket)
+             }
+             self.clearTicket = ticket
+@@ -1511,10 +1539,11 @@ public final class NagramiXMessageArchive {
+             empty.records = old.records.filter { (self.captureTickets[$0.key] ?? 0) > ticket }
+             let deletedKeys = Set(old.records.compactMap { ($0.value.deletedAt != nil || $0.value.mediaExpiredAt != nil) && empty.records[$0.key] == nil ? $0.key : nil })
+             empty.purgedMessageKeys = (old.purgedMessageKeys ?? []).union(deletedKeys)
+             _ = self.purgedKeys.modify { $0.union(deletedKeys) }
+-            self.persist(empty, retryNow: true)
++            let saved = self.persist(empty, retryNow: true)
+             self.publishUpdate()
++            completion?(saved)
+         }
+     }
+ 
+     public func revisions(messageId: MessageId, currentText: String? = nil, currentEntities: [MessageTextEntity]? = nil) -> [NagramiXMessageRevision] {

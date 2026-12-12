@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 
 from retained_audio_on_device import PORT, peel_stages
+from storage_management import peel as peel_storage_management, previous_bytes as before_storage_management
 from validate_local_copy_delivery import execute, run
 from validate_localization_standard import strings
 from validate_quick_format import block
@@ -36,11 +37,15 @@ def checked_plan():
 
 def peel(source, env, paths):
     plan = checked_plan()
-    return peel_stages(source, env, set(paths) & {path for path, digest in plan['inputs'].items() if digest},
-                       [(plan, PATCH)])
+    paths = set(paths)
+    previous = peel_storage_management(source, env, paths)
+    previous.update(peel_stages(source, env, paths & {path for path, digest in plan['inputs'].items() if digest},
+                               [(plan, PATCH)]))
+    return previous
 
 
 def previous_bytes(source, path, data):
+    data = before_storage_management(source, path, data)
     plan = checked_plan()
     if not plan['inputs'].get(path) or hashlib.sha256(data).hexdigest() != plan['outputs'][path]:
         return data

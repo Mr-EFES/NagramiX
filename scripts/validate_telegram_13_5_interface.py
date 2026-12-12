@@ -364,10 +364,12 @@ def validate(source, swiftc):
         from profile_background_effect import validate as validate_profile_background
         from chat_wallpaper import validate as validate_chat_wallpaper
         from message_drafts import validate as validate_message_drafts
+        from storage_management import validate as validate_storage_management
         validate_profile_birthday(source, swiftc, Path(name))
         validate_profile_background(source, swiftc, Path(name))
         validate_chat_wallpaper(source, swiftc, Path(name))
         validate_message_drafts(source, swiftc, Path(name))
+        validate_storage_management(source, swiftc, Path(name))
         checks = execute(swiftc, Path(name), 'InterfaceUpgrade', code)
         checks += execute(swiftc, Path(name), 'SettingsEntryV2', settings_v2_entry_test(source))
         checks += execute(swiftc, Path(name), 'ChatActionParity', parity)

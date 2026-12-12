@@ -165,6 +165,8 @@ private final class Archive {
         if mode == 'old-clear' and marker == 'private func rejectPurgedCapture(': origin = old
         if mode == 'old-plan' and marker == 'public func postDeletionPlan(': origin = old
         extracted = body(origin, '    ' + marker)
+        if marker == 'public func clearAll()' and 'private func clearAll(completion:' in origin:
+            extracted += '\n' + body(origin, '    private func clearAll(completion:')
         if mode == 'old-receipt' and marker.startswith('public func shouldSuppressTemporaryContentReceipt('):
             extracted = extracted[:extracted.index('{') + 1] + ' return false }'
         if mode == 'corrupt-media' and marker == 'private func renderDeletedRecord(':

@@ -1,0 +1,35 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "7b904bc8b54056a5ff942738784505816acbdd5f",
+  "inputs": {
+    "submodules/NagramiXCore/Sources/NagramiXChatWallpaperSettings.swift": "31a9f814515cbeea11d3cb10fdf69e56fc6d733c04789ec8d24f6f23e056a139",
+    "submodules/NagramiXMediaSettings/Sources/NagramiXStorageFileSize.swift": null,
+    "submodules/NagramiXTranscription/BUILD": "212535d19d7db5aacb330fe6704d7c45fd1efd65ea2920dbf448f23204ce3b7f",
+    "submodules/NagramiXTranscription/Sources/Models.swift": "bdbfb43f78a02b31a217a5db1910f81b06c741b3422f2517ff7b4df83abf4a65",
+    "submodules/NagramiXTranscription/Sources/NagramiXTranscriptionModelStorage.swift": null,
+    "submodules/NagramiXTranscription/Sources/VoskModels.swift": "17eabbedbd6f820840ab4ce2ef846d0e8261ec8a20df64dcecfa32b52991f64e",
+    "submodules/SettingsUI/BUILD": "0c07db5b1017f0a1607370d80373cee5795831ee451b71c5a729266266b724ed",
+    "submodules/SettingsUI/Sources/Data and Storage/DataAndStorageSettingsController.swift": "56ef96f7ddcc202965bf46c909ce87c097ba9252c62ed0896e3b545fa2c21764",
+    "submodules/SettingsUI/Sources/Data and Storage/NagramiXStorageController.swift": null,
+    "submodules/SettingsUI/Sources/Data and Storage/NagramiXStorageManager.swift": null,
+    "submodules/TelegramCore/Sources/Utils/NagramiXArchivedMediaStore.swift": "eb3b4a479d11168b7af6fc1f634d37310d5cf1b803584b7d2cfa147ff79c3426",
+    "submodules/TelegramCore/Sources/Utils/NagramiXMessageArchive.swift": "de12cfc0d03217072b5302404f8a256abcd3df8fd88534c415c2ee3c46b95dbe"
+  },
+  "outputs": {
+    "submodules/NagramiXCore/Sources/NagramiXChatWallpaperSettings.swift": "9537a576cece473a0c55d6f55377b2271d1319e8af3073d4b778c581c308e491",
+    "submodules/NagramiXMediaSettings/Sources/NagramiXStorageFileSize.swift": "df74ae2bd336baf65340899c6be58c0584f6d913b30c37aac4a2186411904b2f",
+    "submodules/NagramiXTranscription/BUILD": "11b5ce45fba3abc5197c54242a1f35fa5eed34b0bcde915e75831686c081d9aa",
+    "submodules/NagramiXTranscription/Sources/Models.swift": "0be725359c45e4e19623e23c6edc838e8bd713500a5e4bdcef8715be75df171f",
+    "submodules/NagramiXTranscription/Sources/NagramiXTranscriptionModelStorage.swift": "8bd7d13a28974ec4a7a5f32c00e5dc29190068e8f911efc11563fbd1a3eeac7c",
+    "submodules/NagramiXTranscription/Sources/VoskModels.swift": "44de1e8d85e7192424608208e1dab5fc9f9d028e782bcdfab5c7059125166c59",
+    "submodules/SettingsUI/BUILD": "420fe96ef681613f55b139b009c9c20baf08a78b3fa7bbc75975d6c05dc689dc",
+    "submodules/SettingsUI/Sources/Data and Storage/DataAndStorageSettingsController.swift": "897a3f06bea62f5779deab8776a82ff821394fbf9e8c85cbc0946ca8d8d7ce4d",
+    "submodules/SettingsUI/Sources/Data and Storage/NagramiXStorageController.swift": "12c68960f08606e9be712996db291f62e6aa4ba1f6457b3c9ef906bc00493eb3",
+    "submodules/SettingsUI/Sources/Data and Storage/NagramiXStorageManager.swift": "7ec1ee352631ea7292a2e113a8e858c2ea240e64939c3be73c3c52bc3a477aac",
+    "submodules/TelegramCore/Sources/Utils/NagramiXArchivedMediaStore.swift": "ea5ed767a5565fec7536f6f8933bc6f8a4e3f409e65e6d17eca4ccd59a97c843",
+    "submodules/TelegramCore/Sources/Utils/NagramiXMessageArchive.swift": "5136a2a5c913e3c0d1d98481068fc3c47658a1e563f462abcedabf36649441df"
+  },
+  "patch_sha256": "77989d25e0e215d616249fc6cc901db60416c6f14b9dcd79b38735ef5be8265a",
+  "localization_sha256": "cd255741162513d84ccb3aeac4eb900633d1c88fc82a76edea435a867bf5b345",
+  "native_tree": "20fede6109207dc8027641ac9b4ee65595b64328"
+}
