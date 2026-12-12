@@ -1,0 +1,182 @@
+{
+  "version": "1.2.1",
+  "build_number": 289,
+  "status": "native_compile_passed/package_verified/device_pending",
+  "source_commit": "1e2327106cb0154c6bd0af20e4b41b3fae874961",
+  "native_tree": "3df9095a6fc7699563a9317ef0a4d03cb6c78b92",
+  "telegram_ios": {
+    "version": "13.5",
+    "commit": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f"
+  },
+  "workflow_run_id": 48840484601,
+  "workflow_url": "https://github.com/Mr-EFES/NagramiX/actions/runs/48840484601",
+  "run_attempt": 1,
+  "completed_at_utc": "2026-12-11T22:02:38Z",
+  "jobs": [
+    {
+      "id": 150178803202,
+      "name": "source_checks (file_caption_wire_spacing)",
+      "conclusion": "success"
+    },
+    {
+      "id": 150178803331,
+      "name": "source_checks (recording_start_recovery)",
+      "conclusion": "success"
+    },
+    {
+      "id": 150178803344,
+      "name": "apple_sdk_checks",
+      "conclusion": "success"
+    },
+    {
+      "id": 150178803457,
+      "name": "source_checks (wide_channel_post_consistency)",
+      "conclusion": "success"
+    },
+    {
+      "id": 150178803517,
+      "name": "preflight",
+      "conclusion": "success"
+    },
+    {
+      "id": 150178803611,
+      "name": "source_checks (foundation)",
+      "conclusion": "success"
+    },
+    {
+      "id": 150224560769,
+      "name": "build",
+      "conclusion": "success"
+    }
+  ],
+  "skipped_jobs": [
+    {
+      "id": 150336791350,
+      "name": "Проверить IPA для публикации Mr_EFES",
+      "conclusion": "skipped"
+    }
+  ],
+  "workflow_inputs": {
+    "clean_build": true,
+    "sdk_checks_only": false,
+    "extended_patch_tests": false,
+    "publish_release": false,
+    "prerelease": false,
+    "artifact_run_id": ""
+  },
+  "apple_source_checks": {
+    "run": 48840484601,
+    "job": 150178803344,
+    "source": "1e2327106cb0154c6bd0af20e4b41b3fae874961",
+    "url": "https://github.com/Mr-EFES/NagramiX/actions/runs/48840484601/job/150178803344",
+    "checks": [
+      {
+        "check": "scripts/validate_custom_member_references.py",
+        "utc": "2026-12-11T17:54:25.1326880Z"
+      },
+      {
+        "check": "scripts/validate_native_string_references.py",
+        "utc": "2026-12-11T17:54:46.4208620Z"
+      },
+      {
+        "check": "scripts/validate_localization_standard.py",
+        "utc": "2026-12-11T17:55:14.3874340Z"
+      },
+      {
+        "check": "scripts/validate_telegram_13_5_editors.py",
+        "utc": "2026-12-11T17:56:16.9349780Z"
+      },
+      {
+        "check": "scripts/validate_telegram_13_5_interface.py",
+        "utc": "2026-12-11T18:05:03.2056860Z"
+      },
+      {
+        "check": "scripts/validate_telegram_13_5_archive.py",
+        "utc": "2026-12-11T18:06:08.1388120Z"
+      },
+      {
+        "check": "scripts/validate_telegram_13_5_messages.py",
+        "utc": "2026-12-11T18:18:02.8638750Z"
+      },
+      {
+        "check": "scripts/validate_telegram_13_5_camera.py",
+        "utc": "2026-12-11T18:18:03.9502310Z"
+      },
+      {
+        "check": "scripts/validate_telegram_13_5_sdk_compatibility.py",
+        "utc": "2026-12-11T18:18:59.0593910Z"
+      },
+      {
+        "check": "scripts/validate_telegram_13_5_media.py",
+        "utc": "2026-12-11T18:21:42.6545730Z"
+      },
+      {
+        "check": "scripts/validate_profile_expansion_labels.py",
+        "utc": "2026-12-11T18:21:52.6085220Z"
+      },
+      {
+        "check": "Telegram-iOS/build-system/Make/PostboxImportCheck.py",
+        "utc": "2026-12-11T18:21:57.0302730Z"
+      }
+    ],
+    "round_audio_mp4_modes": [
+      "debug",
+      "optimized"
+    ],
+    "passed": 12
+  },
+  "build_source_tree_check": {
+    "job": 150224560769,
+    "conclusion": "success",
+    "matched_native_tree": "3df9095a6fc7699563a9317ef0a4d03cb6c78b92"
+  },
+  "actions_artifact": {
+    "id": 16573592011,
+    "name": "NagramiX-1.2.1-unsigned-arm64",
+    "size_in_bytes": 106252245,
+    "digest": "sha256:51bb262228967ef1162acafb2e348cb916e71eeaaf94cc5e6cd471b0cafab6ea",
+    "created_at": "2026-12-11T22:02:27Z",
+    "expires_at": "2026-12-25T22:02:21Z"
+  },
+  "package_files": {
+    "NagramiX-1.2.1-unsigned.ipa": {
+      "size": 106643123,
+      "digest": "sha256:7e4867a8724fe53558cbf4eab24b6237266c8e0ae659fcbf2feb93c64b8caaa6"
+    },
+    "BUILD-PROVENANCE.txt": {
+      "size": 219,
+      "digest": "sha256:3347fa9b8602671bcc72b0df30fee460cb6ec4d59fe432c287bd5666b256840d"
+    },
+    "SHA256SUMS": {
+      "size": 94,
+      "digest": "sha256:3bf14458cb32b42fc9f20d56dc85881b7155d09947197e698ab16ca950c6d9d0"
+    }
+  },
+  "build_provenance": [
+    "NagramiX version: 1.2.1",
+    "NagramiX commit: 1e2327106cb0154c6bd0af20e4b41b3fae874961",
+    "Telegram-iOS commit: 4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+    "Workflow run: https://github.com/Mr-EFES/NagramiX/actions/runs/48840484601"
+  ],
+  "sha256sums": [
+    "7e4867a8724fe53558cbf4eab24b6237266c8e0ae659fcbf2feb93c64b8caaa6  NagramiX-1.2.1-unsigned.ipa"
+  ],
+  "ipa": {
+    "bundle_id": "com.nagramix.ios",
+    "version": "1.2.1",
+    "build": "289",
+    "minimum_ios": "15.0",
+    "architecture": "arm64",
+    "platform": "iPhoneOS",
+    "unsigned": true,
+    "embedded_provisioning_profiles": 0,
+    "executables_checked": 7,
+    "languages": 71,
+    "settings_and_debug_keys_per_language": 795,
+    "ringtones": 31,
+    "app_icons": 8
+  },
+  "publication": "disabled",
+  "verified_at_utc": "2026-12-12T05:40:42.517771+00:00",
+  "device": "device_pending"
+}
