@@ -1,0 +1,91 @@
+"""Check the account-local drafts page and restore earlier source checkpoints."""
+from functools import lru_cache
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+from retained_audio_on_device import PORT, peel_stages
+from validate_local_copy_delivery import execute, run
+from validate_localization_standard import strings
+from validate_quick_format import block
+
+PATCH = PORT / 'message-drafts.patch'
+LABELS = PORT / 'message-drafts-localization.json'
+VIEW = 'submodules/Postbox/Sources/ChatListDraftsView.swift'
+PREDICATE = 'submodules/Postbox/Sources/ChatListView.swift'
+FOLDER = 'submodules/ChatListUI/Sources/NagramiXDraftFolder.swift'
+PAGE_STATE = 'submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2FolderState.swift'
+SETTINGS = 'submodules/NagramiXCore/Sources/NagramiXTabSettings.swift'
+UI = 'submodules/SettingsUI/Sources/NagramiXSettingsController.swift'
+
+
+@lru_cache(maxsize=1)
+def checked_plan():
+    plan = json.loads(PATCH.with_suffix('.json').read_text())
+    base = json.loads((PORT / 'chat-video-wallpaper.json').read_text())
+    assert plan['upstream_pin'] == base['upstream_pin'] and plan['base_tree'] == base['native_tree']
+    assert plan['inputs'].keys() == plan['outputs'].keys()
+    assert {path for path, digest in plan['inputs'].items() if digest is None} == {FOLDER, VIEW}
+    assert hashlib.sha256(PATCH.read_bytes()).hexdigest() == plan['patch_sha256']
+    assert hashlib.sha256(LABELS.read_bytes()).hexdigest() == plan['localization_sha256']
+    return plan
+
+
+def peel(source, env, paths):
+    plan = checked_plan()
+    return peel_stages(source, env, set(paths) & {path for path, digest in plan['inputs'].items() if digest},
+                       [(plan, PATCH)])
+
+
+def previous_bytes(source, path, data):
+    plan = checked_plan()
+    if not plan['inputs'].get(path) or hashlib.sha256(data).hexdigest() != plan['outputs'][path]:
+        return data
+    with tempfile.TemporaryDirectory(prefix='before-message-drafts-') as name:
+        env = dict(os.environ, GIT_INDEX_FILE=str(Path(name) / 'index'))
+        blob = subprocess.check_output(['git', 'hash-object', '-w', '--stdin'], input=data, cwd=source, env=env).decode().strip()
+        run(['git', 'update-index', '--add', '--cacheinfo', '100644', blob, path], cwd=source, env=env)
+        return peel(source, env, [path])[path]
+
+
+def validate(source, swiftc, work):
+    plan = checked_plan()
+    for path, digest in plan['outputs'].items():
+        assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
+    run([swiftc, '-frontend', '-parse', *[source / path for path in plan['outputs'] if path.endswith('.swift')]])
+
+    labels = json.loads(LABELS.read_text())
+    assert set(labels) == {'NagramiX.MessageDrafts.Tab', 'NagramiX.MessageDrafts.Settings'}
+    languages = set(labels['NagramiX.MessageDrafts.Tab'])
+    assert len(languages) == 71 and all(set(values) == languages for values in labels.values())
+    for language in languages:
+        catalog = strings(source / f'submodules/NagramiXCore/Resources/{language}.lproj/Localizable.strings')
+        assert all(catalog[key] == values[language] for key, values in labels.items()), language
+
+    settings = (source / SETTINGS).read_text()
+    ui = (source / UI).read_text()
+    assert 'defaults.set(value.messageDrafts, forKey: Key.messageDrafts)' in settings
+    assert 'post(name: self.messageDraftsChangedNotification, object: nil)' in settings
+    assert '.messageDrafts(settings.messageDrafts)' in ui
+    assert 'updateMessageDrafts: { value in update { $0.messageDrafts = value } }' in ui
+    folder = (source / FOLDER).read_text()
+    assert 'return self.timestamps(postbox: context.account.postbox) |> map { $0.count }' in folder
+    assert 'if let peerIds = self.filterPredicate?.exactPeerIds {' in (source / PREDICATE).read_text()
+    drafts_tab = (source / PAGE_STATE).with_name('ChatListV2ScreenFolders.swift').read_text()
+    assert 'order.insert(.filter(draftId), at: allPageIndex + 1)' in drafts_tab
+    assert 'let previous = self.shared.lastRegularFolder' in drafts_tab
+
+    fixture = (Path(__file__).with_name('tests') / 'NagramiXMessageDrafts.swift').read_text()
+    state = (source / PAGE_STATE).read_text().split('/// The root', 1)[1]
+    fixture = fixture.replace('/* PAGE STATE */', '/// The root' + state)
+    fixture = fixture.replace('/* VIEW */', (source / VIEW).read_text())
+    fixture = fixture.replace('/* PREDICATE */', block((source / PREDICATE).read_text(), 'public struct ChatListFilterPredicate {'))
+    fixture = fixture.replace('/* DRAFT PREDICATE */', block(folder, 'static func predicate(peerIds:'))
+    fixture = fixture.replace('/* DRAFT ID */', next(line for line in folder.splitlines() if 'static let id =' in line))
+    getter = block(settings, 'public static var messageDraftsEnabled: Bool')
+    fixture = fixture.replace('/* ENABLED */', getter.replace('UserDefaults.standard', 'draftDefaults'))
+    for result in execute(swiftc, work, 'MessageDrafts', fixture):
+        print(result['mode'], result['output'], flush=True)

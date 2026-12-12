@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from message_drafts import LABELS as DRAFT_LABELS, previous_bytes as before_message_drafts, peel as peel_message_drafts
 from retained_audio_on_device import PORT, peel_stages
 from validate_local_copy_delivery import execute, run
 from validate_localization_standard import strings
@@ -85,7 +86,7 @@ def checked_video_plan():
     return plan
 
 
-@lru_cache(maxsize=3)
+@lru_cache(maxsize=4)
 def catalog_lines(labels_path):
     labels = json.loads(labels_path.read_text())
     return {
@@ -101,8 +102,9 @@ def peel(source, env, paths):
     plan = checked_plan()
     paths = set(paths)
     video_plan = checked_video_plan()
-    previous = peel_stages(source, env, paths & {path for path, digest in video_plan['inputs'].items() if digest},
-                           [(video_plan, VIDEO_PATCH)])
+    previous = peel_message_drafts(source, env, paths)
+    previous.update(peel_stages(source, env, paths & {path for path, digest in video_plan['inputs'].items() if digest},
+                               [(video_plan, VIDEO_PATCH)]))
     previous.update(peel_stages(source, env, paths, [(checked_gradient_plan(), GRADIENT_PATCH),
                                                     (checked_presentation_plan(), PRESENTATION_PATCH)]))
     previous.update(peel_stages(source, env, paths & {path for path, digest in plan['inputs'].items() if digest}, [(plan, PATCH)]))
@@ -122,12 +124,13 @@ def peel(source, env, paths):
 
 
 def previous_catalog(path, data):
-    return data.removesuffix(catalog_lines(VIDEO_LABELS)[path]).removesuffix(catalog_lines(GRADIENT_LABELS)[path]).removesuffix(catalog_lines(LABELS)[path])
+    return data.removesuffix(catalog_lines(DRAFT_LABELS)[path]).removesuffix(catalog_lines(VIDEO_LABELS)[path]).removesuffix(catalog_lines(GRADIENT_LABELS)[path]).removesuffix(catalog_lines(LABELS)[path])
 
 
 def previous_bytes(source, path, data):
     if path in catalog_lines(LABELS):
         return previous_catalog(path, data)
+    data = before_message_drafts(source, path, data)
     plan = checked_plan()
     video_plan = checked_video_plan()
     if not plan['inputs'].get(path) and not video_plan['inputs'].get(path):
@@ -148,7 +151,7 @@ def validate(source, swiftc, work):
         if digest is None:
             assert not (source / path).exists(), path
             continue
-        assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
+        assert hashlib.sha256(before_message_drafts(source, path, (source / path).read_bytes())).hexdigest() == digest, path
         if path.endswith('.swift'):
             run([swiftc, '-frontend', '-parse', source / path])
 

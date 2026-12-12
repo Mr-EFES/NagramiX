@@ -623,6 +623,24 @@ def apply(source):
             or any(set(values) != language_codes or not all(v.strip() for v in values.values()) for values in video_wallpaper_labels.values())):
         raise ValueError('Invalid native video wallpaper checkpoint')
 
+    drafts_patch = PORT / 'message-drafts.patch'
+    drafts_plan = json.loads(drafts_patch.with_suffix('.json').read_text())
+    drafts_localization = PORT / 'message-drafts-localization.json'
+    drafts_labels = json.loads(drafts_localization.read_text())
+    if (hashlib.sha256(drafts_patch.read_bytes()).hexdigest() != drafts_plan['patch_sha256']
+            or hashlib.sha256(drafts_localization.read_bytes()).hexdigest() != drafts_plan['localization_sha256']
+            or drafts_plan['upstream_pin'] != plan['target_pin']
+            or drafts_plan['base_tree'] != video_wallpaper_plan['native_tree']
+            or drafts_plan['inputs'].keys() != drafts_plan['outputs'].keys()
+            or {path for path, digest in drafts_plan['inputs'].items() if digest is None} != {
+                'submodules/ChatListUI/Sources/NagramiXDraftFolder.swift',
+                'submodules/Postbox/Sources/ChatListDraftsView.swift',
+            }
+            or not all(drafts_plan['outputs'].values())
+            or set(drafts_labels) != {'NagramiX.MessageDrafts.Tab', 'NagramiX.MessageDrafts.Settings'}
+            or any(set(values) != language_codes or not all(v.strip() for v in values.values()) for values in drafts_labels.values())):
+        raise ValueError('Invalid message drafts checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -965,6 +983,19 @@ def apply(source):
             elif hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
                 raise ValueError(f'Native video wallpaper output changed: {name}')
         append_catalog_labels(video_wallpaper_patch, video_wallpaper_labels, env)
+        for name, digest in drafts_plan['inputs'].items():
+            if digest is None:
+                if git('ls-files', '--', name, env=env):
+                    raise ValueError(f'Message drafts path already exists: {name}')
+            elif hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Message drafts input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(drafts_patch), env=env)
+        for name, digest in drafts_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Message drafts output changed: {name}')
+        append_catalog_labels(drafts_patch, drafts_labels, env)
+        if git('write-tree', env=env).decode().strip() != drafts_plan['native_tree']:
+            raise ValueError('Message drafts tree does not match the checkpoint')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to

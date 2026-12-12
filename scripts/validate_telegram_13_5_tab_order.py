@@ -117,11 +117,12 @@ def validate(source, swiftc):
     prior = block(previous_bytes(source, SETTINGS).decode(), 'func item(presentationData:')
     switch_regex = r'^        case (?:let )?\.(\w+)[^\n]*:\n\s*return (ItemListSwitchItem\([^\n]*\))'
     switches = dict(re.findall(switch_regex, item, re.M))
-    assert len(switches) == 69 and 'privacyToggle' in switches
+    assert len(switches) == 70 and 'privacyToggle' in switches
+    assert 'NagramiX.MessageDrafts.Settings' in switches['messageDrafts']
     assert 'profileBackgroundEffect' in switches and EFFECT_TITLE in switches['profileBackgroundEffect']
     assert 'NagramiX.ChatWallpaper.Title' in switches['animatedChatWallpaper']
     assert {key: value.replace(', icon: icon', '', 1) for key, value in switches.items()
-            if key not in {'profileBackgroundEffect', 'animatedChatWallpaper'}} == dict(re.findall(switch_regex, prior, re.M))
+            if key not in {'profileBackgroundEffect', 'animatedChatWallpaper', 'messageDrafts'}} == dict(re.findall(switch_regex, prior, re.M))
     assert all(f'.{case}' in glyphs for case in switches)
     privacy = block(glyphs, 'case let .privacyToggle(option, _)')
     assert set(re.findall(r'case \.(\w+):', privacy)) == {'storyReads', 'online', 'typing', 'readOnAction', 'screenshotBypass'}

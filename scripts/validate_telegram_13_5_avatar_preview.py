@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 
 from avatar_preview_v2 import ROOT, NODE, ITEM, HOST, ROW, source_contract, previous_sources
+from message_drafts import previous_bytes as before_message_drafts
 from validate_quick_format import block
 from validate_local_copy_delivery import execute
 from validate_temporary_interaction_send import function_block
@@ -21,7 +22,8 @@ def bodies(source):
     before = previous_sources(source)
     node, item, host, row = [(source / p).read_text() for p in (NODE, ITEM, HOST, ROW)]
     public = '    public var nagramiXOpenChatWithoutReadReceipts: ((ChatListItem) -> Void)?'
-    assert public in node and node.replace(public, public.replace('public ', ''), 1).encode() == before[NODE]
+    historical_node = before_message_drafts(source, NODE, node.encode()).decode()
+    assert public in node and historical_node.replace(public, public.replace('public ', ''), 1).encode() == before[NODE]
     editing = '    public let editing: Bool'
     previous_editing = '    let editing: Bool'
     assert editing in item.splitlines() and previous_editing in before[ITEM].decode().splitlines()
@@ -36,7 +38,8 @@ def bodies(source):
     normalized = normalized.replace('host.chatListFilter?.id', 'self.chatListDisplayNode.mainContainerNode.currentItemNode.chatListFilter?.id')
     assert normalized == legacy, '#244 route changed beyond V2 ownership/highlight adaptation'
     assert row.replace(route + '\n\n', '', 1).replace('\nimport NagramiXCore', '', 1).encode() == before[ROW]
-    host_previous = host.replace('    var nagramiXOpenChatWithoutReadReceipts: ((ChatListItem) -> Void)?\n', '', 1).replace(bridge + '\n', '', 1)
+    historical_host = before_message_drafts(source, HOST, host.encode()).decode()
+    host_previous = historical_host.replace('    var nagramiXOpenChatWithoutReadReceipts: ((ChatListItem) -> Void)?\n', '', 1).replace(bridge + '\n', '', 1)
     assert host_previous.encode() == before[HOST]
     for marker in ('self.contextContainer.activated =', 'func avatarStoryTapGesture('):
         assert block(item, marker) == block(before[ITEM].decode(), marker), marker

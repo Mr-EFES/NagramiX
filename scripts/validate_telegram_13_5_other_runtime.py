@@ -4,6 +4,7 @@ import argparse,json,tempfile
 from pathlib import Path
 from other_runtime_fixes import ROOT,HEADER,COMPONENT,PREFS,source_contract,previous_sources
 from other_runtime_checks import snow_fixture,apple_fixture
+from message_drafts import previous_bytes as before_message_drafts
 from validate_quick_format import block
 from validate_telegram_13_5_interface_settings import probe
 from voice_transcription_followup import previous_bytes as before_speech
@@ -25,7 +26,8 @@ def validate(source,swiftc,report=None):
     assert 'self.componentView?.setIsShown(true)' in block(screen,'    override public func viewDidAppear(')
     assert 'self.componentView?.setIsShown(false)' in block(screen,'    override public func viewDidDisappear(')
     # Removing the two new routing lines reconstructs the exact prior component.
-    assert component.replace('            headerHost.setSnowVisible(self.isShown)\n','',1).replace('            self.headerHost?.setSnowVisible(isShown)\n','',1)==before[COMPONENT].decode()
+    historical_component = before_message_drafts(source, COMPONENT, component.encode()).decode()
+    assert historical_component.replace('            headerHost.setSnowVisible(self.isShown)\n','',1).replace('            self.headerHost?.setSnowVisible(isShown)\n','',1)==before[COMPONENT].decode()
     assert 'if value.provider == provider {' in block(prefs,'    private func makeSections()')
     route=block(prefs,'    private func show(')
     assert 'if case .apple = page { controller.loadAppleLocales() }' in route

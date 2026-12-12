@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+from message_drafts import previous_bytes as before_message_drafts
 from proxy_button_v2 import ROOT, HEADER, LEGACY, source_contract, previous_sources
 from validate_quick_format import block
 from original_video_mode_runtime import signal_library
@@ -73,10 +74,11 @@ def validate(source,swiftc):
     expected=expected.replace('import AvatarNode\n','import AvatarNode\nimport NagramiXCore\n',1)
     old_wait='hasProxy: false, connectsViaProxy: connectsViaProxy, isPasscodeSet: isRoot && isPasscodeSet'
     for path,current in [(HEADER,header),(LEGACY,legacy)]:
+        historical = before_message_drafts(source, path, current.encode()).decode()
         original=expected if path==HEADER else before[path].decode()
         original=original.replace(old_wait,'hasProxy: isRoot && hasProxy, connectsViaProxy: connectsViaProxy, isPasscodeSet: isRoot && isPasscodeSet',1)
         original=original.replace('self.location, checkProxy {','self.location, hasProxy, checkProxy {',1)
-        assert original==current,path
+        assert original==historical,path
     assert 'self.titleDisposable?.dispose()' in block(header,'    deinit {')
     assert 'combineLatest(queue: .mainQueue(),\n                    networkState,\n                    hasProxy,' in header
     settings=(source/'submodules/NagramiXCore/Sources/NagramiXTabSettings.swift').read_text()

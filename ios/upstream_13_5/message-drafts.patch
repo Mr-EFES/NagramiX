@@ -1,0 +1,1162 @@
+diff --git a/submodules/ChatListUI/Sources/ChatContextMenus.swift b/submodules/ChatListUI/Sources/ChatContextMenus.swift
+index db23793539e1ec0d1a9faae6ea8be71e0dfebe54..899ca792fdde04cccd45f7001643638a9e95e6cb 100644
+--- a/submodules/ChatListUI/Sources/ChatContextMenus.swift
++++ b/submodules/ChatListUI/Sources/ChatContextMenus.swift
+@@ -96,7 +96,7 @@ public func chatContextMenuItems(context: AccountContext, peerId: EnginePeer.Id,
+     )
+     |> mapToSignal { peerGroup, recentlySearchedPeers, limitsData -> Signal<[ContextMenuItem], NoError> in
+         let location: TogglePeerChatPinnedLocation
+-        if case let .chatList(filter) = source, let chatFilter = filter {
++        if case let .chatList(filter) = source, let chatFilter = filter, chatFilter.id != NagramiXDraftFolder.id {
+             location = .filter(chatFilter.id)
+         } else {
+             if let peerGroup = peerGroup {
+diff --git a/submodules/ChatListUI/Sources/ChatListController.swift b/submodules/ChatListUI/Sources/ChatListController.swift
+index 5d323297ba0d91ff3807f0dcade24a1acacd64e3..8e838043dd6bacca63ffb7084e157fd2b5af2539 100644
+--- a/submodules/ChatListUI/Sources/ChatListController.swift
++++ b/submodules/ChatListUI/Sources/ChatListController.swift
+@@ -642,7 +642,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
+                 strongSelf.lastCurrentItemFilter = filter
+                 strongSelf.updateListViewsNode()
+                 let containerNode = strongSelf.chatListDisplayNode.mainContainerNode
+-                if previousCurrentItemFilter != filter, containerNode.isUnreadOnly, containerNode.tabShowsOnlyUnread(filter) || containerNode.currentItemIsUnreadOnlyEmpty {
++                if previousCurrentItemFilter != filter, containerNode.isUnreadOnly, filter == .filter(NagramiXDraftFolder.id) || containerNode.tabShowsOnlyUnread(filter) || containerNode.currentItemIsUnreadOnlyEmpty {
+                     strongSelf.setIsUnreadOnly(false)
+                 }
+                 
+@@ -3671,7 +3671,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
+         var reorderedFilterIdsValue: [Int32]?
+         if let navigationBarView = self.chatListDisplayNode.navigationBarView.view as? ChatListNavigationBar.View, let headerPanelsView = navigationBarView.headerPanels as? HeaderPanelContainerComponent.View, let tabsView = headerPanelsView.tabs as? HorizontalTabsComponent.View, let reorderedItemIds = tabsView.reorderedItemIds {
+             reorderedFilterIdsValue = reorderedItemIds.compactMap { item -> Int32? in
+-                guard let value = item.base as? Int32 else {
++                guard let value = item.base as? Int32, value != NagramiXDraftFolder.id else {
+                     return nil
+                 }
+                 if value == Int32.min {
+@@ -4047,13 +4047,20 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
+     private var initializedFilters = false
+     private func reloadFilters(firstUpdate: (() -> Void)? = nil) {
+         let filterItems = chatListFilterItems(context: self.context)
++        let draftCount: Signal<Int, NoError>
++        if case .chatList(.root) = self.location, !self.isSideList {
++            draftCount = NagramiXDraftFolder.count(context: self.context)
++        } else {
++            draftCount = .single(0)
++        }
+         var notifiedFirstUpdate = false
+         self.filterDisposable.set((combineLatest(queue: .mainQueue(),
+             filterItems,
++            draftCount,
+             self.context.account.postbox.peerView(id: self.context.account.peerId),
+             self.context.engine.data.get(TelegramEngine.EngineData.Item.Configuration.UserLimits(isPremium: false))
+         )
+-        |> deliverOnMainQueue).startStrict(next: { [weak self] countAndFilterItems, peerView, limits in
++        |> deliverOnMainQueue).startStrict(next: { [weak self] countAndFilterItems, draftCount, peerView, limits in
+             guard let strongSelf = self else {
+                 return
+             }
+@@ -4077,6 +4084,21 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
+                 }
+             }
+             
++            let draftFilter: ChatListFilter?
++            if draftCount > 0 {
++                let title = strongSelf.presentationData.strings.nagramiXLocalized("NagramiX.MessageDrafts.Tab")
++                let filter = NagramiXDraftFolder.filter(title: title)
++                draftFilter = filter
++                if case let .filter(id, title, _, _) = filter {
++                    let allIndex = filterItems.firstIndex(where: { $0.id == .all })
++                    if allIndex == nil {
++                        filterItems.insert(.all(unreadCount: 0), at: 0)
++                    }
++                    filterItems.insert(.filter(id: id, text: title, unread: ChatListFilterTabEntryUnreadCount(value: draftCount, hasUnmuted: true)), at: (allIndex ?? 0) + 1)
++                }
++            } else {
++                draftFilter = nil
++            }
+             var resolvedItems = filterItems
+             if case .chatList(.root) = strongSelf.location {
+             } else {
+@@ -4095,11 +4117,11 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
+             var selectedEntryId = !strongSelf.initializedFilters ? firstItemEntryId : strongSelf.chatListDisplayNode.mainContainerNode.currentItemFilter
+             var resetCurrentEntry = false
+             if !resolvedItems.contains(where: { $0.id == selectedEntryId }) {
+-                resetCurrentEntry = true
++                resetCurrentEntry = selectedEntryId != .filter(NagramiXDraftFolder.id)
+                 if let tabContainerData = strongSelf.tabContainerData {
+                     var found = false
+                     if let index = tabContainerData.0.firstIndex(where: { $0.id == selectedEntryId }) {
+-                        for i in (0 ..< index - 1).reversed() {
++                        for i in (0 ..< index).reversed() {
+                             if resolvedItems.contains(where: { $0.id == tabContainerData.0[i].id }) {
+                                 selectedEntryId = tabContainerData.0[i].id
+                                 found = true
+@@ -4134,7 +4156,11 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
+             if !hasAllChats {
+                 availableFilters.insert(.all, at: 0)
+             }
+-            strongSelf.chatListDisplayNode.mainContainerNode.updateAvailableFilters(availableFilters, limit: filtersLimit)
++            if let draftFilter, let allIndex = availableFilters.firstIndex(where: { $0.id == .all }) {
++                availableFilters.insert(.filter(draftFilter), at: allIndex + 1)
++            }
++            let pagerLimit = filtersLimit.map { $0 + (draftFilter == nil ? 0 : 1) }
++            strongSelf.chatListDisplayNode.mainContainerNode.updateAvailableFilters(availableFilters, limit: pagerLimit)
+             
+             if isPremium == nil && items.isEmpty {
+                 strongSelf.mainReady.set(strongSelf.chatListDisplayNode.mainContainerNode.currentItemNode.ready)
+@@ -4198,6 +4224,19 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
+             }
+         }
+         
++        if id == .filter(NagramiXDraftFolder.id) {
++            let container = self.chatListDisplayNode.mainContainerNode
++            if container.currentItemFilter == id {
++                self.scrollToTop?()
++            } else {
++                if self.chatListDisplayNode.inlineStackContainerNode != nil {
++                    self.setInlineChatList(location: nil)
++                }
++                container.switchToFilter(id: id)
++            }
++            return
++        }
++
+         let _ = (self.context.engine.peers.currentChatListFilters()
+         |> deliverOnMainQueue).startStandalone(next: { [weak self] filters in
+             guard let strongSelf = self else {
+diff --git a/submodules/ChatListUI/Sources/ChatListControllerNode.swift b/submodules/ChatListUI/Sources/ChatListControllerNode.swift
+index 8487ce0f7712290094e8e2cd3d7e093e33c6f296..35fcda78cb455f4928928fdf9d3ada758686590d 100644
+--- a/submodules/ChatListUI/Sources/ChatListControllerNode.swift
++++ b/submodules/ChatListUI/Sources/ChatListControllerNode.swift
+@@ -154,10 +154,14 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
+         return self.currentItemNode.chatListFilter.flatMap { .filter($0.id) } ?? .all
+     }
+     
++    private var lastRegularFolder: ChatListFilterTabEntryId = .all
+     private var didSetupContentOffset = false
+     private var isSettingUpContentOffset = false
+     
+     private func applyItemNodeAsCurrent(id: ChatListFilterTabEntryId, itemNode: ChatListContainerItemNode) {
++        if id != .filter(NagramiXDraftFolder.id) {
++            self.lastRegularFolder = id
++        }
+         // Each folder owns a different list node. Carry the complete selection,
+         // including peer values needed by Send, even when returning to a cached
+         // folder or when a pending folder finishes loading after another tap.
+@@ -997,10 +1001,14 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
+         }
+     }
+     
++    private var availableFiltersRevision: Int = 0
++
+     public func updateAvailableFilters(_ availableFilters: [ChatListContainerNodeFilter], limit: Int32?) {
+-        if self.availableFilters != availableFilters {
++        self.availableFiltersRevision &+= 1
++        let revision = self.availableFiltersRevision
++        if self.availableFilters != availableFilters || self.filtersLimit != limit {
+             let apply: () -> Void = { [weak self] in
+-                guard let strongSelf = self else {
++                guard let strongSelf = self, strongSelf.availableFiltersRevision == revision else {
+                     return
+                 }
+                 strongSelf.availableFilters = availableFilters
+@@ -1010,7 +1018,13 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
+                 }
+             }
+             if !availableFilters.contains(where: { $0.id == self.selectedId }) {
+-                self.switchToFilter(id: .all, completion: {
++                var fallback: ChatListFilterTabEntryId = .all
++                if self.selectedId == .filter(NagramiXDraftFolder.id),
++                   let index = availableFilters.firstIndex(where: { $0.id == self.lastRegularFolder }),
++                   limit.map({ index < Int($0) + 1 }) ?? true {
++                    fallback = self.lastRegularFolder
++                }
++                self.switchToFilter(id: fallback, completion: {
+                     apply()
+                 })
+             } else {
+@@ -1738,6 +1752,9 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
+                 let folderFilterIndex: (ChatListFilterTabEntryId, [ChatListFilterTabEntry]) -> Int? = { id, entries in
+                     var index = 0
+                     for entry in entries {
++                        if entry.id == .filter(NagramiXDraftFolder.id) {
++                            continue
++                        }
+                         switch entry {
+                         case .all:
+                             if entry.id == id {
+@@ -1781,7 +1798,8 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
+                 tabs = AnyComponent(HorizontalTabsComponent(
+                     context: self.context,
+                     theme: self.presentationData.theme,
+-                    tabs: tabContainerData.0.map { entry -> HorizontalTabsComponent.Tab in
++                    tabs: tabContainerData.0.filter { !self.isReorderingFilters || $0.id != .filter(NagramiXDraftFolder.id) }.map { entry -> HorizontalTabsComponent.Tab in
++                        let isDrafts = entry.id == .filter(NagramiXDraftFolder.id)
+                         let id: HorizontalTabsComponent.Tab.Id
+                         let title: HorizontalTabsComponent.Tab.Title
+                         var badge: HorizontalTabsComponent.Tab.Badge?
+@@ -1794,13 +1812,15 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
+                             isMainTab = true
+                         case let .filter(idValue, text, unread):
+                             id = AnyHashable(idValue)
+-                            title = HorizontalTabsComponent.Tab.Title(text: text.text, entities: text.entities, enableAnimations: text.enableAnimations)
++                            title = HorizontalTabsComponent.Tab.Title(text: isDrafts ? self.presentationData.strings.nagramiXLocalized("NagramiX.MessageDrafts.Tab") : text.text, entities: text.entities, enableAnimations: text.enableAnimations)
+                             if unread.value != 0 {
+                                 badge = HorizontalTabsComponent.Tab.Badge(
+                                     title: "\(unread.value)",
+                                     isAccent: unread.hasUnmuted
+                                 )
+-                                accessibilityValue = self.presentationData.strings.VoiceOver_Chat_UnreadMessages(Int32(clamping: unread.value))
++                                if !isDrafts {
++                                    accessibilityValue = self.presentationData.strings.VoiceOver_Chat_UnreadMessages(Int32(clamping: unread.value))
++                                }
+                             }
+                         }
+                         
+@@ -1826,11 +1846,7 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
+                                 
+                                 if isDisabled {
+                                     let filtersCount = tabContainerData.0.count(where: { item in
+-                                        if case .all = item {
+-                                            return false
+-                                        } else {
+-                                            return true
+-                                        }
++                                        return item.id != .all && item.id != .filter(NagramiXDraftFolder.id)
+                                     })
+                                     let context = self.context
+                                     var replaceImpl: ((ViewController) -> Void)?
+@@ -1847,7 +1863,7 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
+                                     self.controller?.selectTab(id: mappedId)
+                                 }
+                             },
+-                            contextAction: { [weak self] sourceView, gesture in
++                            contextAction: isDrafts ? nil : { [weak self] sourceView, gesture in
+                                 guard let self, let tabContainerData = self.controller?.tabContainerData else {
+                                     return
+                                 }
+@@ -1871,7 +1887,7 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
+                                 
+                                 self.controller?.tabContextGesture(id: mappedId, sourceNode: nil, sourceView: sourceView, gesture: gesture, keepInPlace: false, isDisabled: isDisabled)
+                             },
+-                            deleteAction: (!isEditing || isMainTab) ? nil : { [weak self] in
++                            deleteAction: (!isEditing || isMainTab || isDrafts) ? nil : { [weak self] in
+                                 guard let self else {
+                                     return
+                                 }
+@@ -2338,7 +2354,7 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
+             case .all:
+                 break
+             case let .filter(id):
+-                if let value = folders.first(where: { $0.id == .filter(id) }) {
++                if id != NagramiXDraftFolder.id, let value = folders.first(where: { $0.id == .filter(id) }) {
+                     if case let .filter(_, text, _) = value {
+                         folder = (id, text.text)
+                     }
+diff --git a/submodules/ChatListUI/Sources/NagramiXDraftFolder.swift b/submodules/ChatListUI/Sources/NagramiXDraftFolder.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..fe28a4a3dd5618fd45b4427f71a52fb4dad50b12
+--- /dev/null
++++ b/submodules/ChatListUI/Sources/NagramiXDraftFolder.swift
+@@ -0,0 +1,52 @@
++import Foundation
++import AccountContext
++import Postbox
++import SwiftSignalKit
++import TelegramCore
++import NagramiXCore
++
++/// The draft page is local to the root list. Its ID is outside Telegram's folder ID range.
++public enum NagramiXDraftFolder {
++    public static let id = Int32.min + 1
++
++    static func timestamps(postbox: Postbox) -> Signal<[EnginePeer.Id: Int32], NoError> {
++        let key = PostboxViewKey.chatListDrafts
++        return postbox.combinedView(keys: [key])
++        |> map { view in
++            return (view.views[key] as? ChatListDraftsView)?.timestamps ?? [:]
++        }
++        |> distinctUntilChanged
++    }
++
++    public static func count(context: AccountContext) -> Signal<Int, NoError> {
++        let enabled: Signal<Bool, NoError> = Signal { subscriber in
++            let center = NotificationCenter.default
++            let observer = center.addObserver(forName: NagramiXTabSettings.messageDraftsChangedNotification, object: nil, queue: nil) { _ in
++                subscriber.putNext(NagramiXTabSettings.messageDraftsEnabled)
++            }
++            subscriber.putNext(NagramiXTabSettings.messageDraftsEnabled)
++            return ActionDisposable { center.removeObserver(observer) }
++        }
++        let count = enabled
++        |> distinctUntilChanged
++        |> mapToSignal { enabled -> Signal<Int, NoError> in
++            guard enabled else {
++                return .single(0)
++            }
++            return self.timestamps(postbox: context.account.postbox) |> map { $0.count }
++        }
++        return .single(0) |> then(count) |> distinctUntilChanged
++    }
++
++    public static func filter(title: String) -> ChatListFilter {
++        let data = ChatListFilterData(isShared: false, hasSharedLinks: false, categories: [], excludeMuted: false, excludeRead: false, excludeArchived: false, includePeers: ChatListFilterIncludePeers(), excludePeers: [], color: nil)
++        return .filter(id: self.id, title: ChatFolderTitle(text: title, entities: [], enableAnimations: false), emoticon: nil, data: data)
++    }
++
++    static func predicate(peerIds: Set<EnginePeer.Id>) -> ChatListFilterPredicate {
++        // Match actual IDs, including secret chats whose cloud identity is shared with a different row.
++        return ChatListFilterPredicate(includePeerIds: [], excludePeerIds: [], pinnedPeerIds: [], messageCounterKind: nil, includeAdditionalPeerGroupIds: [Namespaces.PeerGroup.archive], exactPeerIds: peerIds.sorted()) { peer, _, _, _, _ in
++            return peerIds.contains(peer.id)
++        }
++    }
++}
+diff --git a/submodules/ChatListUI/Sources/Node/ChatListItem.swift b/submodules/ChatListUI/Sources/Node/ChatListItem.swift
+index 81e1a7b49b9e6c7625fb11b8e9b4967a55f70ac8..3ba2cb812ac93f6c12dd34a382fff5cdd9bbb7fa 100644
+--- a/submodules/ChatListUI/Sources/Node/ChatListItem.swift
++++ b/submodules/ChatListUI/Sources/Node/ChatListItem.swift
+@@ -75,17 +75,19 @@ public enum ChatListItemContent {
+     public final class DraftState: Equatable {
+         let text: String
+         let entities: [MessageTextEntity]
++        let timestamp: Int32?
+ 
+         public init(draft: EngineChatList.Draft) {
+             self.text = draft.text
+             self.entities = draft.entities
++            self.timestamp = draft.timestamp
+         }
+ 
+         public static func ==(lhs: DraftState, rhs: DraftState) -> Bool {
+             if lhs.text != rhs.text {
+                 return false
+             }
+-            if lhs.entities != rhs.entities {
++            if lhs.entities != rhs.entities || lhs.timestamp != rhs.timestamp {
+                 return false
+             }
+             return true
+@@ -949,8 +951,11 @@ func chatListSearchResultTopic(chatPeer: EngineRenderedPeer, message: EngineMess
+ public struct ChatListItemFilterData: Equatable {
+     public var excludesArchived: Bool
+     
+-    public init(excludesArchived: Bool) {
++    public var isDrafts: Bool
++
++    public init(excludesArchived: Bool, isDrafts: Bool = false) {
+         self.excludesArchived = excludesArchived
++        self.isDrafts = isDrafts
+     }
+ }
+ 
+@@ -1116,7 +1121,7 @@ private func leftRevealOptions(strings: PresentationStrings, theme: Presentation
+                     }
+                 }
+             }
+-            if !isEditing {
++            if !isEditing, filterData?.isDrafts != true {
+                 if isPinned {
+                     options.append(ItemListRevealOption(key: RevealOptionKey.unpin.rawValue, title: strings.DialogList_Unpin, icon: unpinIcon, color: theme.list.itemDisclosureActions.constructive.fillColor, iconColor: theme.list.itemDisclosureActions.constructive.foregroundColor, textColor: theme.chatList.dateTextColor))
+                 } else {
+@@ -3865,27 +3870,31 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+             textAttributedString = attributedText
+             
+             let dateText: String
+-            var topIndex: EngineMessage.Index?
++            var rowTimestamp: Int32?
+             switch item.content {
+             case .loading:
+                 break
+             case let .groupReference(groupReferenceData):
+-                topIndex = groupReferenceData.message?.index
++                rowTimestamp = groupReferenceData.message?.index.timestamp
+             case let .peer(peerData):
+-                topIndex = peerData.messages.first?.index
++                if item.filterData?.isDrafts == true, let draftTimestamp = peerData.draftState?.timestamp {
++                    rowTimestamp = draftTimestamp
++                } else {
++                    rowTimestamp = peerData.messages.first?.index.timestamp
++                }
+             }
+             if case let .peer(peerData) = item.content, let customMessageListData = peerData.customMessageListData, let messageCount = customMessageListData.messageCount, customMessageListData.commandPrefix == nil {
+                 dateText = "\(messageCount)"
+             } else if case let .peer(peerData) = item.content, let customMessageListData = peerData.customMessageListData, customMessageListData.hideDate {
+                 dateText = " "
+-            } else if let topIndex {
+-                var t = Int(topIndex.timestamp)
++            } else if let rowTimestamp {
++                var t = Int(rowTimestamp)
+                 var timeinfo = tm()
+                 localtime_r(&t, &timeinfo)
+                 
+                 let timestamp = Int32(CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970)
+                 
+-                dateText = stringForRelativeTimestamp(strings: item.presentationData.strings, relativeTimestamp: topIndex.timestamp, relativeTo: timestamp, dateTimeFormat: item.presentationData.dateTimeFormat)
++                dateText = stringForRelativeTimestamp(strings: item.presentationData.strings, relativeTimestamp: rowTimestamp, relativeTo: timestamp, dateTimeFormat: item.presentationData.dateTimeFormat)
+             } else {
+                 dateText = ""
+             }
+diff --git a/submodules/ChatListUI/Sources/Node/ChatListNode.swift b/submodules/ChatListUI/Sources/Node/ChatListNode.swift
+index 5a9618cdebc30af6207765e0c5d42e2ec3857d22..e07b736a10d0e0234e9459c479f02ae06ed39eab 100644
+--- a/submodules/ChatListUI/Sources/Node/ChatListNode.swift
++++ b/submodules/ChatListUI/Sources/Node/ChatListNode.swift
+@@ -3086,7 +3086,7 @@ public final class ChatListNode: ListViewImpl {
+             
+             let filterData = filter.flatMap { filter -> ChatListItemFilterData? in
+                 if case let .filter(_, _, _, data) = filter {
+-                    return ChatListItemFilterData(excludesArchived: data.excludeArchived)
++                    return ChatListItemFilterData(excludesArchived: data.excludeArchived, isDrafts: filter.id == NagramiXDraftFolder.id)
+                 } else {
+                     return nil
+                 }
+@@ -3733,7 +3733,7 @@ public final class ChatListNode: ListViewImpl {
+     }
+     
+     private func resetFilter() {
+-        if let chatListFilter = self.chatListFilter, chatListFilter.id != Int32.max {
++        if let chatListFilter = self.chatListFilter, chatListFilter.id != Int32.max, chatListFilter.id != NagramiXDraftFolder.id {
+             self.updatedFilterDisposable.set((self.context.engine.peers.updatedChatListFilters()
+             |> map { filters -> ChatListFilter? in
+                 for filter in filters {
+diff --git a/submodules/ChatListUI/Sources/Node/ChatListNodeLocation.swift b/submodules/ChatListUI/Sources/Node/ChatListNodeLocation.swift
+index 8226336ac412fefe83383a88d72147de8129e504..1071404bad9ecd9414e3c8435b9c5e16b0fb423e 100644
+--- a/submodules/ChatListUI/Sources/Node/ChatListNodeLocation.swift
++++ b/submodules/ChatListUI/Sources/Node/ChatListNodeLocation.swift
+@@ -225,12 +225,28 @@ func chatListUnreadOnlyFilterPredicate(base: ChatListFilterPredicate?) -> ChatLi
+ }
+ 
+ public func chatListViewForLocation(chatListLocation: ChatListControllerLocation, location: ChatListNodeLocation, account: Account, shouldLoadCanMessagePeer: Bool, unreadOnly: Bool = false, navigationCount: Int = 80) -> Signal<ChatListNodeViewUpdate, NoError> {
++    if location.filter?.id == NagramiXDraftFolder.id {
++        return NagramiXDraftFolder.timestamps(postbox: account.postbox)
++        |> mapToSignal { timestamps -> Signal<ChatListNodeViewUpdate, NoError> in
++            if timestamps.isEmpty {
++                let list = EngineChatList(items: [], groupItems: [], additionalItems: [], hasEarlier: false, hasLater: false, isLoading: false)
++                return .single(ChatListNodeViewUpdate(list: list, type: .Generic, scrollPosition: nil))
++            }
++            return chatListViewForLocation(chatListLocation: chatListLocation, location: location, account: account, shouldLoadCanMessagePeer: shouldLoadCanMessagePeer, unreadOnly: false, navigationCount: navigationCount, draftPeerIds: Set(timestamps.keys))
++        }
++    }
++    return chatListViewForLocation(chatListLocation: chatListLocation, location: location, account: account, shouldLoadCanMessagePeer: shouldLoadCanMessagePeer, unreadOnly: unreadOnly, navigationCount: navigationCount, draftPeerIds: nil)
++}
++
++private func chatListViewForLocation(chatListLocation: ChatListControllerLocation, location: ChatListNodeLocation, account: Account, shouldLoadCanMessagePeer: Bool, unreadOnly: Bool, navigationCount: Int, draftPeerIds: Set<EnginePeer.Id>?) -> Signal<ChatListNodeViewUpdate, NoError> {
+     let accountPeerId = account.peerId
+ 
+     switch chatListLocation {
+     case let .chatList(groupId):
+         var filterPredicate: ChatListFilterPredicate?
+-        if let filter = location.filter, case let .filter(_, _, _, data) = filter {
++        if let draftPeerIds {
++            filterPredicate = NagramiXDraftFolder.predicate(peerIds: draftPeerIds)
++        } else if let filter = location.filter, case let .filter(_, _, _, data) = filter {
+             filterPredicate = chatListFilterPredicate(filter: data, accountPeerId: account.peerId)
+         } else {
+             filterPredicate = nil
+@@ -513,6 +529,20 @@ public func chatListViewForLocation(chatListLocation: ChatListControllerLocation
+ /// Marks every chat of `groupId` (and of the groups the folder also includes) read, within `filter` when given: the
+ /// selection toolbar's Read All and a folder's Read All, on both chat list screens.
+ public func chatListMarkAllChatsRead(context: AccountContext, groupId: EngineChatList.Group, filter: ChatListFilter?) -> Signal<Never, NoError> {
++    if filter?.id == NagramiXDraftFolder.id {
++        return NagramiXDraftFolder.timestamps(postbox: context.account.postbox)
++        |> take(1)
++        |> mapToSignal { timestamps -> Signal<Never, NoError> in
++            guard !timestamps.isEmpty else {
++                return .complete()
++            }
++            let predicate = NagramiXDraftFolder.predicate(peerIds: Set(timestamps.keys))
++            return context.engine.messages.markAllChatsAsReadInteractively(items: [
++                (groupId: .root, filterPredicate: predicate),
++                (groupId: .archive, filterPredicate: predicate)
++            ])
++        }
++    }
+     let filterPredicate: ChatListFilterPredicate?
+     if let filter, case let .filter(_, _, _, data) = filter {
+         filterPredicate = chatListFilterPredicate(filter: data, accountPeerId: context.account.peerId)
+diff --git a/submodules/NagramiXCore/Sources/NagramiXTabSettings.swift b/submodules/NagramiXCore/Sources/NagramiXTabSettings.swift
+index dca8564f6957d4e9c89118bb5f4b0b8acc49ad1b..0d8565411ca7fc905a848ef584482df3148e1ba1 100644
+--- a/submodules/NagramiXCore/Sources/NagramiXTabSettings.swift
++++ b/submodules/NagramiXCore/Sources/NagramiXTabSettings.swift
+@@ -98,6 +98,7 @@ public struct NagramiXTabSettings: Equatable {
+     public static let dnsChangedNotification = Notification.Name("NagramiXDnsSettingsChanged")
+     public static let softRestartRequestedNotification = Notification.Name("NagramiXTabInterfaceSoftRestartRequested")
+ 
++    public static let messageDraftsChangedNotification = Notification.Name("NagramiXMessageDraftsChanged")
+     public static let unreadChatsFirstChangedNotification = Notification.Name("NagramiXUnreadChatsFirstChanged")
+     public static let compactChatListChangedNotification = Notification.Name("NagramiXCompactChatListChanged")
+     public static let channelBottomPanelChangedNotification = Notification.Name("NagramiXChannelBottomPanelChanged")
+@@ -111,6 +112,7 @@ public struct NagramiXTabSettings: Equatable {
+         static let wideChannelPosts = "nagramix.interface.wideChannelPosts"
+         static let videoPiPSwipe = "nagramix.video.pipSwipe"
+         static let backgroundVideoPlayback = "nagramix.video.backgroundPlayback"
++        static let messageDrafts = "nagramix.interface.messageDrafts"
+         static let unreadChatsFirst = "nagramix.interface.unreadChatsFirst"
+         static let compactChatList = "nagramix.interface.compactChatList"
+         static let showChannelBottomPanel = "nagramix.interface.showChannelBottomPanel"
+@@ -164,6 +166,7 @@ public struct NagramiXTabSettings: Equatable {
+     public var wideChannelPosts: Bool
+     public var videoPiPSwipe: Bool
+     public var backgroundVideoPlayback: Bool
++    public var messageDrafts: Bool
+     public var unreadChatsFirst: Bool
+     public var compactChatList: Bool
+     public var showChannelBottomPanel: Bool
+@@ -262,6 +265,7 @@ public struct NagramiXTabSettings: Equatable {
+         voiceAutoplay: Bool = false,
+         autoMuteNewChannels: Bool = true,
+         showExactLastSeen: Bool = false,
++        messageDrafts: Bool = true,
+         unreadChatsFirst: Bool = true,
+         wideTabBar: Bool = true,
+         previewMessages: Bool = true,
+@@ -275,6 +279,7 @@ public struct NagramiXTabSettings: Equatable {
+         self.wideChannelPosts = wideChannelPosts
+         self.videoPiPSwipe = videoPiPSwipe
+         self.backgroundVideoPlayback = backgroundVideoPlayback
++        self.messageDrafts = messageDrafts
+         self.unreadChatsFirst = unreadChatsFirst
+         self.compactChatList = compactChatList
+         self.showChannelBottomPanel = showChannelBottomPanel
+@@ -353,6 +358,10 @@ public struct NagramiXTabSettings: Equatable {
+         return UserDefaults.standard.object(forKey: Key.backgroundVideoPlayback) as? Bool ?? true
+     }
+ 
++    public static var messageDraftsEnabled: Bool {
++        return UserDefaults.standard.object(forKey: Key.messageDrafts) as? Bool ?? true
++    }
++
+     public static var unreadChatsFirstEnabled: Bool {
+         return UserDefaults.standard.object(forKey: Key.unreadChatsFirst) as? Bool ?? true
+     }
+@@ -445,6 +454,7 @@ public struct NagramiXTabSettings: Equatable {
+             voiceAutoplay: self.voiceAutoplayEnabled,
+             autoMuteNewChannels: self.autoMuteNewChannelsEnabled,
+             showExactLastSeen: self.exactLastSeenEnabled,
++            messageDrafts: self.messageDraftsEnabled,
+             unreadChatsFirst: self.unreadChatsFirstEnabled,
+             wideTabBar: self.wideTabBarEnabled,
+             previewMessages: defaults.object(forKey: Key.previewMessages) as? Bool ?? true,
+@@ -457,6 +467,7 @@ public struct NagramiXTabSettings: Equatable {
+         var value = self.current
+         let previousHideCalls = value.hideCalls
+         let previousHideBlockedMessages = value.hideBlockedMessages
++        let previousMessageDrafts = value.messageDrafts
+         let previousUnreadChatsFirst = value.unreadChatsFirst
+         let previousCompactChatList = value.compactChatList
+         let previousChannelBottomPanel = value.showChannelBottomPanel
+@@ -483,6 +494,7 @@ public struct NagramiXTabSettings: Equatable {
+         defaults.set(value.wideChannelPosts, forKey: Key.wideChannelPosts)
+         defaults.set(value.videoPiPSwipe, forKey: Key.videoPiPSwipe)
+         defaults.set(value.backgroundVideoPlayback, forKey: Key.backgroundVideoPlayback)
++        defaults.set(value.messageDrafts, forKey: Key.messageDrafts)
+         defaults.set(value.unreadChatsFirst, forKey: Key.unreadChatsFirst)
+         defaults.set(value.compactChatList, forKey: Key.compactChatList)
+         defaults.set(value.showChannelBottomPanel, forKey: Key.showChannelBottomPanel)
+@@ -558,6 +570,9 @@ public struct NagramiXTabSettings: Equatable {
+         if previousHideBlockedMessages != value.hideBlockedMessages {
+             NotificationCenter.default.post(name: Notification.Name("NagramiXBlockedMessagesSettingsChanged"), object: nil)
+         }
++        if previousMessageDrafts != value.messageDrafts {
++            NotificationCenter.default.post(name: self.messageDraftsChangedNotification, object: nil)
++        }
+         if previousUnreadChatsFirst != value.unreadChatsFirst {
+             NotificationCenter.default.post(name: self.unreadChatsFirstChangedNotification, object: nil)
+         }
+diff --git a/submodules/Postbox/Sources/ChatListDraftsView.swift b/submodules/Postbox/Sources/ChatListDraftsView.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..e5900893a4dc22dbac1c2694275be9d939abf634
+--- /dev/null
++++ b/submodules/Postbox/Sources/ChatListDraftsView.swift
+@@ -0,0 +1,45 @@
++import Foundation
++
++final class MutableChatListDraftsView: MutablePostboxView {
++    private var timestamps: [PeerId: Int32] = [:]
++
++    init(postbox: PostboxImpl) {
++        self.reload(postbox: postbox)
++    }
++
++    private func reload(postbox: PostboxImpl) {
++        self.timestamps = postbox.peerChatInterfaceStateTable.draftTimestamps().filter { postbox.peerTable.get($0.key) != nil }
++    }
++
++    func replay(postbox: PostboxImpl, transaction: PostboxTransaction) -> Bool {
++        var changed = false
++        var candidates = transaction.currentUpdatedPeerChatListEmbeddedStates
++        candidates.formUnion(transaction.currentUpdatedPeers.keys)
++        for id in candidates {
++            let timestamp = postbox.peerTable.get(id) == nil ? nil : postbox.peerChatInterfaceStateTable.get(id)?.overrideChatTimestamp
++            if self.timestamps[id] != timestamp {
++                self.timestamps[id] = timestamp
++                changed = true
++            }
++        }
++        return changed
++    }
++
++    func refreshDueToExternalTransaction(postbox: PostboxImpl) -> Bool {
++        let previous = self.timestamps
++        self.reload(postbox: postbox)
++        return self.timestamps != previous
++    }
++
++    func immutableView() -> PostboxView {
++        return ChatListDraftsView(timestamps: self.timestamps)
++    }
++}
++
++public final class ChatListDraftsView: PostboxView {
++    public let timestamps: [PeerId: Int32]
++
++    init(timestamps: [PeerId: Int32]) {
++        self.timestamps = timestamps
++    }
++}
+diff --git a/submodules/Postbox/Sources/ChatListTable.swift b/submodules/Postbox/Sources/ChatListTable.swift
+index c994f559392667ba68dcd317a4ea00ca09327bc0..a72ae480e5179b9ba3332548e8dc0a8fc49bc94d 100644
+--- a/submodules/Postbox/Sources/ChatListTable.swift
++++ b/submodules/Postbox/Sources/ChatListTable.swift
+@@ -796,17 +796,21 @@ final class ChatListTable: Table {
+         }
+     }
+     
+-    func getEntry(peerId: PeerId, messageHistoryTable: MessageHistoryTable, peerChatInterfaceStateTable: PeerChatInterfaceStateTable) -> ChatListIntermediateEntry? {
++    func getEntry(peerId: PeerId, messageHistoryTable: MessageHistoryTable, peerChatInterfaceStateTable: PeerChatInterfaceStateTable, includeUnlistedDraft: Bool = false) -> ChatListIntermediateEntry? {
+         if let (peerGroupId, index) = self.getPeerChatListIndex(peerId: peerId) {
+             let key = self.key(groupId: peerGroupId, index: index, type: .message)
+             if let value = self.valueBox.get(self.table, key: key) {
+                 return readEntry(groupId: peerGroupId, key: key, value: value)
+-            } else {
+-                return nil
+             }
+-        } else {
+-            return nil
+         }
++        // A draft started with a contact from search can predate the first chat-list entry.
++        if includeUnlistedDraft, let draftTimestamp = peerChatInterfaceStateTable.get(peerId)?.overrideChatTimestamp {
++            let messageIndex = messageHistoryTable.topIndex(peerId: peerId)
++            let messageId = messageIndex?.id ?? MessageId(peerId: peerId, namespace: 0, id: 1)
++            let index = MessageIndex(id: messageId, timestamp: max(draftTimestamp, messageIndex?.timestamp ?? draftTimestamp))
++            return .message(ChatListIndex(pinningIndex: nil, messageIndex: index), messageIndex)
++        }
++        return nil
+     }
+     
+     func allEntries(groupId: PeerGroupId) -> [ChatListEntryInfo] {
+diff --git a/submodules/Postbox/Sources/ChatListView.swift b/submodules/Postbox/Sources/ChatListView.swift
+index e85764f1325c36de6f94b516396dcba153f9da9d..5b4c9e746b1dc0379b903a939bee6748257ffb8e 100644
+--- a/submodules/Postbox/Sources/ChatListView.swift
++++ b/submodules/Postbox/Sources/ChatListView.swift
+@@ -407,14 +407,17 @@ public struct ChatListFilterPredicate {
+     public var messageCounterKind: MessageCounterKind?
+     public var includeAdditionalPeerGroupIds: [PeerGroupId]
+     public var include: (Peer, Bool, Bool, Bool, Bool?) -> Bool
++    /// Read these known chat-list rows directly, without scanning or loading folder holes.
++    public let exactPeerIds: [PeerId]?
+ 
+-    public init(includePeerIds: Set<PeerId>, excludePeerIds: Set<PeerId>, pinnedPeerIds: [PeerId], messageCounterKind: MessageCounterKind?, includeAdditionalPeerGroupIds: [PeerGroupId], include: @escaping (Peer, Bool, Bool, Bool, Bool?) -> Bool) {
++    public init(includePeerIds: Set<PeerId>, excludePeerIds: Set<PeerId>, pinnedPeerIds: [PeerId], messageCounterKind: MessageCounterKind?, includeAdditionalPeerGroupIds: [PeerGroupId], exactPeerIds: [PeerId]? = nil, include: @escaping (Peer, Bool, Bool, Bool, Bool?) -> Bool) {
+         self.includePeerIds = includePeerIds
+         self.excludePeerIds = excludePeerIds
+         self.pinnedPeerIds = pinnedPeerIds
+         self.messageCounterKind = messageCounterKind
+         self.includeAdditionalPeerGroupIds = includeAdditionalPeerGroupIds
+         self.include = include
++        self.exactPeerIds = exactPeerIds
+     }
+     
+     public func includes(peer: Peer, groupId: PeerGroupId, isRemovedFromTotalUnreadCount: Bool, isUnread: Bool, isContact: Bool, messageCounterResult: Bool?) -> Bool {
+@@ -576,7 +579,9 @@ final class MutableChatListView {
+         var spaces: [ChatListViewSpace] = [
+             .group(groupId: self.groupId, pinned: .notPinned, predicate: filterPredicate)
+         ]
+-        if let filterPredicate = self.filterPredicate {
++        if let peerIds = self.filterPredicate?.exactPeerIds {
++            spaces = [.peers(peerIds: peerIds, asPinned: false)]
++        } else if let filterPredicate = self.filterPredicate {
+             spaces.append(.group(groupId: self.groupId, pinned: .includePinnedAsUnpinned, predicate: filterPredicate))
+             for additionalGroupId in filterPredicate.includeAdditionalPeerGroupIds {
+                 spaces.append(.group(groupId: additionalGroupId, pinned: .notPinned, predicate: filterPredicate))
+diff --git a/submodules/Postbox/Sources/ChatListViewState.swift b/submodules/Postbox/Sources/ChatListViewState.swift
+index 44b8c7d835e39cb42ac7b65420215cd844a3c687..cd455dc682d494744321044fd86d18a0090c5a1a 100644
+--- a/submodules/Postbox/Sources/ChatListViewState.swift
++++ b/submodules/Postbox/Sources/ChatListViewState.swift
+@@ -379,7 +379,7 @@ private final class ChatListViewSpaceState {
+                 var loadedMessages: [MutableChatListEntry] = []
+                 for i in 0 ..< peerIds.count {
+                     let peerId = peerIds[i]
+-                    if let entry = postbox.chatListTable.getEntry(peerId: peerId, messageHistoryTable: postbox.messageHistoryTable, peerChatInterfaceStateTable: postbox.peerChatInterfaceStateTable) {
++                    if let entry = postbox.chatListTable.getEntry(peerId: peerId, messageHistoryTable: postbox.messageHistoryTable, peerChatInterfaceStateTable: postbox.peerChatInterfaceStateTable, includeUnlistedDraft: !asPinned) {
+                         loadedMessages.append(mapEntry(entry, pinningIndex: asPinned ? UInt16(i) : nil))
+                     }
+                 }
+@@ -494,10 +494,16 @@ private final class ChatListViewSpaceState {
+                         }
+                     case let .peers(peerIds, asPinned):
+                         if let peerIndex = peerIds.firstIndex(of: index.messageIndex.id.peerId) {
+-                            var updatedIndex = index
+-                            if asPinned {
+-                                updatedIndex = ChatListIndex(pinningIndex: UInt16(peerIndex), messageIndex: index.messageIndex)
++                            if !asPinned, let previousIndices = self.orderedEntries.indicesForPeerId(index.messageIndex.id.peerId) {
++                                // A draft-only peer can gain its first normal chat-list row without a RemoveEntry.
++                                for previousIndex in previousIndices {
++                                    if self.orderedEntries.remove(index: previousIndex) {
++                                        hasUpdates = true
++                                        hadRemovals = true
++                                    }
++                                }
+                             }
++                            let updatedIndex = ChatListIndex(pinningIndex: asPinned ? UInt16(peerIndex) : nil, messageIndex: index.messageIndex)
+                             if self.add(entry: .IntermediateMessageEntry(index: updatedIndex, messageIndex: messageIndex)) {
+                                 hasUpdates = true
+                             } else {
+@@ -536,10 +542,7 @@ private final class ChatListViewSpaceState {
+                     case let .peers(peerIds, asPinned):
+                         for index in indices {
+                             if let peerIndex = peerIds.firstIndex(of: index.messageIndex.id.peerId) {
+-                                var updatedIndex = index
+-                                if asPinned {
+-                                    updatedIndex = ChatListIndex(pinningIndex: UInt16(peerIndex), messageIndex: index.messageIndex)
+-                                }
++                                let updatedIndex = ChatListIndex(pinningIndex: asPinned ? UInt16(peerIndex) : nil, messageIndex: index.messageIndex)
+                                 
+                                 if self.orderedEntries.remove(index: MutableChatListEntryIndex(index: updatedIndex, isMessage: true)) {
+                                     hasUpdates = true
+diff --git a/submodules/Postbox/Sources/PeerChatInterfaceStateTable.swift b/submodules/Postbox/Sources/PeerChatInterfaceStateTable.swift
+index 2467e38467e2e2cae66699471ccdd47986b92537..caff9e353a3eee1fbf33b3a031b5177045c70d4e 100644
+--- a/submodules/Postbox/Sources/PeerChatInterfaceStateTable.swift
++++ b/submodules/Postbox/Sources/PeerChatInterfaceStateTable.swift
+@@ -27,6 +27,26 @@ final class PeerChatInterfaceStateTable: Table {
+         }
+     }
+     
++    func draftTimestamps() -> [PeerId: Int32] {
++        let start = ValueBoxKey(length: 8)
++        start.setInt64(0, Int64.min)
++        let end = ValueBoxKey(length: 8)
++        end.setInt64(0, Int64.max)
++        var result: [PeerId: Int32] = [:]
++        self.valueBox.range(self.table, start: start, end: end, values: { key, value in
++            if let state = try? AdaptedPostboxDecoder().decode(StoredPeerChatInterfaceState.self, from: value.makeData()),
++               let timestamp = state.overrideChatTimestamp {
++                result[PeerId(key.getInt64(0))] = timestamp
++            }
++            return true
++        }, limit: 0)
++        // The view can be created before the current transaction's table writes are flushed.
++        for peerId in self.peerIdsWithUpdatedStates {
++            result[peerId] = self.get(peerId)?.overrideChatTimestamp
++        }
++        return result
++    }
++
+     func set(_ peerId: PeerId, state: StoredPeerChatInterfaceState?) -> (updated: Bool, updatedEmbeddedState: Bool) {
+         let currentState = self.get(peerId)
+         var updated = false
+diff --git a/submodules/Postbox/Sources/Views.swift b/submodules/Postbox/Sources/Views.swift
+index 3beb7882ff5a9d56511e409d5c0b1ad7514a04bd..96ece8891573bc6bb8a5fe909fc3c8fb474b4614 100644
+--- a/submodules/Postbox/Sources/Views.swift
++++ b/submodules/Postbox/Sources/Views.swift
+@@ -105,6 +105,7 @@ public enum PostboxViewKey: Hashable {
+     case savedMessagesIndex(peerId: PeerId)
+     case savedMessagesStats(peerId: PeerId)
+     case chatInterfaceState(peerId: PeerId)
++    case chatListDrafts
+     case historyView(HistoryView)
+     case typingDrafts(PeerAndThreadId)
+     case allTypingDrafts
+@@ -239,6 +240,8 @@ public enum PostboxViewKey: Hashable {
+             hasher.combine(peerId)
+         case let .chatInterfaceState(peerId):
+             hasher.combine(peerId)
++        case .chatListDrafts:
++            hasher.combine(25)
+         case let .historyView(historyView):
+             hasher.combine(20)
+             hasher.combine(historyView.peerId)
+@@ -577,6 +580,11 @@ public enum PostboxViewKey: Hashable {
+             } else {
+                 return false
+             }
++        case .chatListDrafts:
++            if case .chatListDrafts = rhs {
++                return true
++            }
++            return false
+         case let .historyView(historyView):
+             if case .historyView(historyView) = rhs {
+                 return true
+@@ -709,6 +717,8 @@ func postboxViewForKey(postbox: PostboxImpl, key: PostboxViewKey) -> MutablePost
+         return MutableMessageHistorySavedMessagesStatsView(postbox: postbox, peerId: peerId)
+     case let .chatInterfaceState(peerId):
+         return MutableChatInterfaceStateView(postbox: postbox, peerId: peerId)
++    case .chatListDrafts:
++        return MutableChatListDraftsView(postbox: postbox)
+     case let .historyView(historyView):
+         return MutableMessageHistoryView(
+             postbox: postbox,
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsController.swift b/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
+index 1ea8dc5492c723f66eab4e11050b4c1df696ac61..3cd00e8352d9cabb1525302ae6f2eeeffcb78aab 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
+@@ -52,6 +52,7 @@ private struct NagramiXSettingsControllerArguments {
+     let updateHideReactions: (Bool) -> Void
+     let updateHideGreetingSticker: (Bool) -> Void
+     let updateHidePremiumOffers: (Bool) -> Void
++    let updateMessageDrafts: (Bool) -> Void
+     let updateUnreadChatsFirst: (Bool) -> Void
+     let updateCompactChatList: (Bool) -> Void
+     let updateNumberRounding: (Bool) -> Void
+@@ -229,6 +230,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+     case disableNextSwipe(Bool)
+     case chatActionsOnHold(Bool)
+     case chatActionsOnHoldInfo
++    case messageDrafts(Bool)
+     case unreadChatsFirst(Bool)
+     case compactChatList(Bool)
+     case numberRounding(Bool)
+@@ -344,7 +346,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case .privacyHeader, .privacyToggle, .readLocally: return .features
+         case .search, .noSearchResults, .searchHeader:
+             return .interface
+-        case .tabsHeader, .tabOrder, .wideTabBar, .hideContacts, .hideCalls, .hideNews, .showProxyButton, .showAdvertising, .chatsHeader, .animatedChatWallpaper, .wideChannelPosts, .deletionEffect, .disableNextSwipe, .showChannelBottomPanel, .channelBottomPanelInfo, .hideReactions, .hideReactionsInfo, .hideGreetingSticker, .hideGreetingStickerInfo, .hidePremiumOffers, .chatActionsOnHold, .chatActionsOnHoldInfo, .unreadChatsFirst, .compactChatList, .numberRounding, .compactChatListInfo,
++        case .tabsHeader, .tabOrder, .wideTabBar, .hideContacts, .hideCalls, .hideNews, .showProxyButton, .showAdvertising, .chatsHeader, .animatedChatWallpaper, .wideChannelPosts, .deletionEffect, .disableNextSwipe, .showChannelBottomPanel, .channelBottomPanelInfo, .hideReactions, .hideReactionsInfo, .hideGreetingSticker, .hideGreetingStickerInfo, .hidePremiumOffers, .chatActionsOnHold, .chatActionsOnHoldInfo, .messageDrafts, .unreadChatsFirst, .compactChatList, .numberRounding, .compactChatListInfo,
+                 .profilesHeader, .profileBackgroundEffect, .showExactLastSeen, .showExactLastSeenInfo, .showProfileIds, .showRegistrationDate, .showMutualContactIcon,
+                 .contextMenuHeader, .showForwardWithoutAuthor, .forwardWithoutAuthorInfo, .showBroadcastMessages, .broadcastMessagesInfo, .showSelectByAuthor, .selectByAuthorInfo, .contextTranscribe, .contextTranslate:
+             return .interface
+@@ -380,7 +382,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+             return sectionId
+         case .tabsHeader, .tabOrder, .wideTabBar, .hideContacts, .hideCalls, .hideNews, .showProxyButton, .showAdvertising:
+             return NagramiXSettingsSection.tabs.rawValue
+-        case .chatsHeader, .animatedChatWallpaper, .wideChannelPosts, .deletionEffect, .disableNextSwipe, .showChannelBottomPanel, .channelBottomPanelInfo, .hideReactions, .hideReactionsInfo, .hideGreetingSticker, .hideGreetingStickerInfo, .hidePremiumOffers, .chatActionsOnHold, .chatActionsOnHoldInfo, .unreadChatsFirst, .compactChatList, .numberRounding, .compactChatListInfo:
++        case .chatsHeader, .animatedChatWallpaper, .wideChannelPosts, .deletionEffect, .disableNextSwipe, .showChannelBottomPanel, .channelBottomPanelInfo, .hideReactions, .hideReactionsInfo, .hideGreetingSticker, .hideGreetingStickerInfo, .hidePremiumOffers, .chatActionsOnHold, .chatActionsOnHoldInfo, .messageDrafts, .unreadChatsFirst, .compactChatList, .numberRounding, .compactChatListInfo:
+             return NagramiXSettingsSection.chats.rawValue
+         case .contextMenuHeader, .showForwardWithoutAuthor, .forwardWithoutAuthorInfo, .showBroadcastMessages, .broadcastMessagesInfo, .showSelectByAuthor, .selectByAuthorInfo, .contextTranscribe, .contextTranslate:
+             return NagramiXSettingsSection.contextMenu.rawValue
+@@ -472,6 +474,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case .downloadAccelerationInfo: return 120
+         case .chatActionsOnHold: return 8
+         case .chatActionsOnHoldInfo: return 9
++        case .messageDrafts: return 172
+         case .unreadChatsFirst: return 139
+         case .compactChatList: return 101
+         case .numberRounding: return 156
+@@ -591,6 +594,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+             case .hideReactions: return 73
+             case .hideReactionsInfo: return 74
+             case .hideGreetingSticker: return 75
++            case .messageDrafts: return 1008
+             case .unreadChatsFirst: return 1009
+             case .numberRounding: return 1011
+             case .profileBackgroundEffect: return 301
+@@ -672,6 +676,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case .chatActionsOnHold: return .symbol("hand.tap", fallback: "hand.point.up")
+         case .disableNextSwipe: return .symbol("arrow.left.and.right", fallback: "arrow.right")
+         case .deletionEffect: return .symbol("wand.and.stars", fallback: "sparkles")
++        case .messageDrafts: return .symbol("doc.text", fallback: "doc")
+         case .unreadChatsFirst: return .symbol("list.bullet.indent", fallback: "arrow.up")
+         case .compactChatList: return .symbol("list.bullet", fallback: "line.3.horizontal")
+         case .numberRounding: return .symbol("number", fallback: "number.circle")
+@@ -827,6 +832,8 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXChatActionsOnHold, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateChatActionsOnHold)
+         case .chatActionsOnHoldInfo:
+             return ItemListTextItem(presentationData: presentationData, text: .plain(presentationData.strings.nagramiXChatActionsOnHoldInfo), sectionId: self.section)
++        case let .messageDrafts(value):
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXLocalized("NagramiX.MessageDrafts.Settings"), value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateMessageDrafts)
+         case let .unreadChatsFirst(value):
+             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXUnreadChatsFirst, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateUnreadChatsFirst)
+         case let .compactChatList(value):
+@@ -1141,6 +1148,7 @@ private extension NagramiXSettingsEntry {
+         case .disableNextSwipe: return strings.nagramiXDisableNextSwipe
+         case .chatActionsOnHold: return strings.nagramiXChatActionsOnHold
+         case .chatActionsOnHoldInfo: return strings.nagramiXChatActionsOnHoldInfo
++        case .messageDrafts: return strings.nagramiXLocalized("NagramiX.MessageDrafts.Settings")
+         case .unreadChatsFirst: return strings.nagramiXUnreadChatsFirst
+         case .compactChatList: return strings.nagramiXCompactChatList
+         case .numberRounding: return strings.nagramiXNumberRounding
+@@ -1419,6 +1427,7 @@ private func nagramiXAllSettingsEntries(settings: NagramiXTabSettings, privacy:
+         .chatActionsOnHold(settings.chatActionsOnHold),
+         .disableNextSwipe(NagramiXNextSwipeSettings.isDisabled()),
+         .deletionEffect(NagramiXDeletionEffectSettings.isEnabled()),
++        .messageDrafts(settings.messageDrafts),
+         .unreadChatsFirst(settings.unreadChatsFirst),
+         .compactChatList(settings.compactChatList),
+         .numberRounding(NagramiXNumberSettings.roundingEnabled),
+@@ -1652,6 +1661,7 @@ public func nagramiXSettingsController(context: AccountContext) -> ViewControlle
+             NagramiXPremiumOfferSettings.setHidden(value)
+             settingsPromise.set(NagramiXTabSettings.current)
+         },
++        updateMessageDrafts: { value in update { $0.messageDrafts = value } },
+         updateUnreadChatsFirst: { value in update { $0.unreadChatsFirst = value } },
+         updateCompactChatList: { value in update { $0.compactChatList = value } },
+         updateNumberRounding: { value in
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/ChatList.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/ChatList.swift
+index 3fc65904500582e2ff8d0ccd7e535aef3a4e9dbf..f513112042badd72cf852b14345b3e91ece7e0e3 100644
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/ChatList.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/ChatList.swift
+@@ -20,10 +20,12 @@ public final class EngineChatList: Equatable {
+     public struct Draft: Equatable {
+         public var text: String
+         public var entities: [MessageTextEntity]
++        public var timestamp: Int32?
+         
+-        public init(text: String, entities: [MessageTextEntity]) {
++        public init(text: String, entities: [MessageTextEntity], timestamp: Int32? = nil) {
+             self.text = text
+             self.entities = entities
++            self.timestamp = timestamp
+         }
+     }
+     
+@@ -561,8 +563,8 @@ extension EngineChatList.Item {
+             var mediaDraftContentType: EngineChatList.MediaDraftContentType?
+             if let embeddedState = embeddedState, let _ = embeddedState.overrideChatTimestamp {
+                 if let opaqueState = _internal_decodeStoredChatInterfaceState(state: embeddedState) {
+-                    if let text = opaqueState.synchronizeableInputState?.text {
+-                        draft = EngineChatList.Draft(text: text, entities: opaqueState.synchronizeableInputState?.entities ?? [])
++                    if let input = opaqueState.synchronizeableInputState {
++                        draft = EngineChatList.Draft(text: input.text, entities: input.entities, timestamp: input.timestamp)
+                     }
+                     mediaDraftContentType = opaqueState.mediaDraftState?.contentType
+                 }
+diff --git a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2FolderState.swift b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2FolderState.swift
+index 7d7764a22076ee18ea5e9135b893762b8b5a1ac5..8f98b4396340a5062157b2155692b21cd5fdc8c5 100644
+--- a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2FolderState.swift
++++ b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2FolderState.swift
+@@ -17,7 +17,8 @@ struct ChatListV2FolderState {
+ 
+     /// The last page a swipe reaches: past the limit (All Chats counts as one more) the premium screen opens instead.
+     var maxIndex: Int {
+-        let limit = self.limit.map { Int($0) + 1 } ?? self.order.count
++        let localTabs = self.order.contains(.filter(NagramiXDraftFolder.id)) ? 2 : 1
++        let limit = self.limit.map { Int($0) + localTabs } ?? self.order.count
+         return min(limit, self.order.count) - 1
+     }
+ 
+@@ -31,6 +32,9 @@ struct ChatListV2FolderState {
+                     return nil
+                 }
+             case let .filter(entryId, _, _):
++                if entryId == NagramiXDraftFolder.id {
++                    continue
++                }
+                 if case .filter(entryId) = id {
+                     return index
+                 }
+diff --git a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2PageData.swift b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2PageData.swift
+index c5310843db0709b51f7068d0713c02473604c932..6d643fa7fe316c47feeab80892eec5309d67e95f 100644
+--- a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2PageData.swift
++++ b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2PageData.swift
+@@ -395,7 +395,7 @@ final class ChatListV2PageData {
+             let viewFilter = request.location.filter
+             let filterData = viewFilter.flatMap { filter -> ChatListItemFilterData? in
+                 if case let .filter(_, _, _, data) = filter {
+-                    return ChatListItemFilterData(excludesArchived: data.excludeArchived)
++                    return ChatListItemFilterData(excludesArchived: data.excludeArchived, isDrafts: filter.id == NagramiXDraftFolder.id)
+                 } else {
+                     return nil
+                 }
+diff --git a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenComponent.swift b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenComponent.swift
+index 69b1c77f212f122e752490535e63a21c9d3957dd..81883d2dbc79857a6c247297ccb605500fbfbf7b 100644
+--- a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenComponent.swift
++++ b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenComponent.swift
+@@ -61,6 +61,7 @@ final class ChatListV2ScreenShared {
+     /// The root's folders (`ChatListControllerImpl.tabContainerData`); nil until the first update, and elsewhere.
+     private(set) var folders: ChatListV2FolderState?
+     private(set) var selectedFolder: ChatListV2FolderId = .all
++    private(set) var lastRegularFolder: ChatListV2FolderId = .all
+     private var folderPageData: [ChatListV2FolderId: ChatListV2PageData] = [:]
+     /// The current page's interaction host (the header model's state and toolbar follow it).
+     let currentHost: Promise<ChatListV2PageInteractionHost>
+@@ -138,6 +139,9 @@ final class ChatListV2ScreenShared {
+ 
+     func setSelectedFolder(_ id: ChatListV2FolderId) {
+         self.selectedFolder = id
++        if id != .filter(NagramiXDraftFolder.id) {
++            self.lastRegularFolder = id
++        }
+         // Made here on first selection, and a changed definition applied (`updateFolders` reaches here too).
+         let data = self.pageData(for: id) ?? self.rootPageData
+         self.currentHost.set(.single(data.interactionHost))
+@@ -810,9 +814,11 @@ final class ChatListV2ScreenComponent: Component {
+                 return
+             }
+             let order = component.shared.folders?.order ?? [.all]
++            guard let index = order.firstIndex(of: id) else {
++                return
++            }
+             let previousId = component.shared.selectedFolder
+             let previousIndex = order.firstIndex(of: previousId) ?? 0
+-            let index = order.firstIndex(of: id) ?? previousIndex
+             let wasLoaded = self.pages[id] != nil
+             guard let page = self.ensurePage(id) else {
+                 return
+diff --git a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenFolders.swift b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenFolders.swift
+index 6f76a9ca897126f5a9f22f9ab7979550572cd949..6d9b6e1df6ac2c696b544263894d9fb56f593d59 100644
+--- a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenFolders.swift
++++ b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenFolders.swift
+@@ -7,6 +7,7 @@ import TelegramCore
+ import TelegramPresentationData
+ import AccountContext
+ import ChatListUI
++import NagramiXCore
+ import ChatListFilterTabContainerNode
+ import HorizontalTabsComponent
+ import HeaderPanelContainerComponent
+@@ -42,10 +43,11 @@ extension ChatListV2Screen {
+         }
+         return (combineLatest(queue: .mainQueue(),
+             filterItems,
++            NagramiXDraftFolder.count(context: self.context),
+             self.context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: accountPeerId)),
+             self.context.engine.data.get(TelegramEngine.EngineData.Item.Configuration.UserLimits(isPremium: false))
+         )
+-        |> deliverOnMainQueue).startStrict(next: { [weak self] countAndFilterItems, accountPeer, limits in
++        |> deliverOnMainQueue).startStrict(next: { [weak self] countAndFilterItems, draftCount, accountPeer, limits in
+             guard let self else {
+                 return
+             }
+@@ -71,7 +73,23 @@ extension ChatListV2Screen {
+                     filters[id] = filter
+                 }
+             }
+-            let order = chatListV2FolderOrder(items: items, isPremium: isPremium)
++            var order = chatListV2FolderOrder(items: items, isPremium: isPremium)
++            if draftCount > 0 {
++                let draftId = NagramiXDraftFolder.id
++                let title = self.presentationData.strings.nagramiXLocalized("NagramiX.MessageDrafts.Tab")
++                let draftFilter = NagramiXDraftFolder.filter(title: title)
++                if case let .filter(_, folderTitle, _, _) = draftFilter {
++                    filters[draftId] = draftFilter
++                    let allTabIndex = tabEntries.firstIndex(where: { $0.id == .all })
++                    if allTabIndex == nil {
++                        tabEntries.insert(.all(unreadCount: 0), at: 0)
++                    }
++                    tabEntries.insert(.filter(id: draftId, text: folderTitle, unread: ChatListFilterTabEntryUnreadCount(value: draftCount, hasUnmuted: true)), at: (allTabIndex ?? 0) + 1)
++                    if let allPageIndex = order.firstIndex(of: .all) {
++                        order.insert(.filter(draftId), at: allPageIndex + 1)
++                    }
++                }
++            }
+             let first: ChatListV2FolderId
+             switch countAndFilterItems.1.first?.0 ?? .allChats {
+             case .allChats:
+@@ -81,10 +99,17 @@ extension ChatListV2Screen {
+             }
+             let previousOrder = self.shared.folders?.order ?? []
+             let wasInitialized = self.shared.folders != nil
+-            let selected = chatListV2ResolvedFolderSelection(selected: wasInitialized ? self.shared.selectedFolder : nil, previousOrder: previousOrder, order: order, first: first)
+-            let selectionChanged = selected != self.shared.selectedFolder
+             let filtersLimit = isPremium == false ? limits.maxFoldersCount : nil
+             let folders = ChatListV2FolderState(order: order, filters: filters, tabEntries: tabEntries, limit: filtersLimit)
++            let draftPage = ChatListV2FolderId.filter(NagramiXDraftFolder.id)
++            let selected: ChatListV2FolderId
++            if self.shared.selectedFolder == draftPage, !order.contains(draftPage) {
++                let previous = self.shared.lastRegularFolder
++                selected = order.contains(previous) && !folders.isLocked(previous, isPremium: self.isPremium) ? previous : .all
++            } else {
++                selected = chatListV2ResolvedFolderSelection(selected: wasInitialized ? self.shared.selectedFolder : nil, previousOrder: previousOrder, order: order, first: first)
++            }
++            let selectionChanged = selected != self.shared.selectedFolder
+ 
+             if selectionChanged && wasInitialized {
+                 // The selected folder is gone: the tabs switch as a tap would, among the folders as they were (its page and
+@@ -246,7 +271,8 @@ extension ChatListV2Screen {
+         let tabs = AnyComponent(HorizontalTabsComponent(
+             context: self.context,
+             theme: presentationData.theme,
+-            tabs: folders.tabEntries.map { entry -> HorizontalTabsComponent.Tab in
++            tabs: folders.tabEntries.filter { !self.isReorderingFolders || $0.id != .filter(NagramiXDraftFolder.id) }.map { entry -> HorizontalTabsComponent.Tab in
++                let isDrafts = entry.id == .filter(NagramiXDraftFolder.id)
+                 let id: HorizontalTabsComponent.Tab.Id
+                 let title: HorizontalTabsComponent.Tab.Title
+                 var badge: HorizontalTabsComponent.Tab.Badge?
+@@ -259,10 +285,12 @@ extension ChatListV2Screen {
+                     isMainTab = true
+                 case let .filter(idValue, text, unread):
+                     id = AnyHashable(idValue)
+-                    title = HorizontalTabsComponent.Tab.Title(text: text.text, entities: text.entities, enableAnimations: text.enableAnimations)
++                    title = HorizontalTabsComponent.Tab.Title(text: isDrafts ? presentationData.strings.nagramiXLocalized("NagramiX.MessageDrafts.Tab") : text.text, entities: text.entities, enableAnimations: text.enableAnimations)
+                     if unread.value != 0 {
+                         badge = HorizontalTabsComponent.Tab.Badge(title: "\(unread.value)", isAccent: unread.hasUnmuted)
+-                        accessibilityValue = presentationData.strings.VoiceOver_Chat_UnreadMessages(Int32(clamping: unread.value))
++                        if !isDrafts {
++                            accessibilityValue = presentationData.strings.VoiceOver_Chat_UnreadMessages(Int32(clamping: unread.value))
++                        }
+                     }
+                 }
+                 let folderId = ChatListV2FolderId(entry.id)
+@@ -280,13 +308,13 @@ extension ChatListV2Screen {
+                             self.selectTab(id: entry.id)
+                         }
+                     },
+-                    contextAction: { [weak self] sourceView, gesture in
++                    contextAction: isDrafts ? nil : { [weak self] sourceView, gesture in
+                         guard let self, let folders = self.shared.folders else {
+                             return
+                         }
+                         self.tabContextGesture(id: folderId.filterId, sourceView: sourceView, gesture: gesture, keepInPlace: false, isDisabled: folders.isLocked(folderId, isPremium: self.context.isPremium))
+                     },
+-                    deleteAction: (!isEditing || isMainTab) ? nil : { [weak self] in
++                    deleteAction: (!isEditing || isMainTab || isDrafts) ? nil : { [weak self] in
+                         if let filterId = folderId.filterId {
+                             self?.askForFolderRemoval(id: filterId)
+                         }
+@@ -345,13 +373,7 @@ extension ChatListV2Screen {
+     /// The premium folder limit (CLC: `displayFilterLimit`): the limit screen, then the premium intro.
+     func displayFolderLimit() {
+         let context = self.context
+-        let filtersCount = self.shared.folders?.tabEntries.count(where: { entry in
+-            if case .all = entry {
+-                return false
+-            } else {
+-                return true
+-            }
+-        }) ?? 0
++        let filtersCount = self.shared.folders?.filters.keys.count(where: { $0 != NagramiXDraftFolder.id }) ?? 0
+         var replaceImpl: ((ViewController) -> Void)?
+         let controller = PremiumLimitScreen(context: context, subject: .folders, count: Int32(filtersCount), action: {
+             let controller = PremiumIntroScreen(context: context, source: .folders)
+@@ -435,7 +457,7 @@ extension ChatListV2Screen {
+         var reorderedFilterIds: [Int32]?
+         if let reorderedItemIds = self.componentView?.headerHost?.tabsView?.reorderedItemIds {
+             reorderedFilterIds = reorderedItemIds.compactMap { item -> Int32? in
+-                guard let value = item.base as? Int32 else {
++                guard let value = item.base as? Int32, value != NagramiXDraftFolder.id else {
+                     return nil
+                 }
+                 if value == Int32.min {
+@@ -501,6 +523,10 @@ extension ChatListV2Screen {
+         guard self.isUnreadOnly else {
+             return
+         }
++        if id == .filter(NagramiXDraftFolder.id) {
++            self.setIsUnreadOnly(false)
++            return
++        }
+         var showsOnlyUnread = false
+         if let filterId = id.filterId, let filter = self.shared.folders?.filters[filterId], case let .filter(_, _, _, data) = filter {
+             showsOnlyUnread = data.excludeRead
+@@ -513,7 +539,7 @@ extension ChatListV2Screen {
+     public func navigateToFolder(folderId: Int32, completion: @escaping () -> Void) {
+         let _ = (self.foldersVersion.get()
+         |> filter { [weak self] _ in
+-            return self?.shared.folders?.filters[folderId] != nil
++            return folderId != NagramiXDraftFolder.id && self?.shared.folders?.filters[folderId] != nil
+         }
+         |> take(1)
+         |> map { _ -> Bool in
+diff --git a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenSearch.swift b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenSearch.swift
+index 592b421492c9d1e4a747433c6ff5f0de4284ef74..cb1a447d1c6715447a6f8575d7072759b819e3e5 100644
+--- a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenSearch.swift
++++ b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenSearch.swift
+@@ -72,7 +72,7 @@ extension ChatListV2Screen {
+                     }
+                 }
+                 var folder: (Int32, String)?
+-                if let filterId = self.shared.selectedFolder.filterId, let entry = self.shared.folders?.tabEntries.first(where: { $0.id == .filter(filterId) }), case let .filter(_, text, _) = entry {
++                if let filterId = self.shared.selectedFolder.filterId, filterId != NagramiXDraftFolder.id, let entry = self.shared.folders?.tabEntries.first(where: { $0.id == .filter(filterId) }), case let .filter(_, text, _) = entry {
+                     folder = (filterId, text.text)
+                 }
+                 // Opened from a topic icon tag, the search shows its topics rather than ask for a query (the search's

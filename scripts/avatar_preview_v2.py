@@ -6,6 +6,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from message_drafts import peel as peel_message_drafts, previous_bytes as before_message_drafts
+
 ROOT = Path(__file__).resolve().parents[1]
 STAGE = 'avatar-message-preview-v2'
 EDITING_STAGE = 'sdk-avatar-row-editing'
@@ -38,7 +40,7 @@ def source_contract(source):
     plan = checked_plan()
     editing_plan = checked_editing_plan(plan)
     for path, digest in (plan['outputs'] | editing_plan['outputs']).items():
-        assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
+        assert hashlib.sha256(before_message_drafts(source, path, (source / path).read_bytes())).hexdigest() == digest, path
     return plan
 
 
@@ -47,6 +49,7 @@ def reverse_avatar(source, env):
     editing_plan = checked_editing_plan(plan)
     def git(*args):
         return subprocess.check_output(['git', *map(str, args)], cwd=source, env=env)
+    peel_message_drafts(source, env, plan['outputs'])
     assert hashlib.sha256(git('show', ':' + ITEM)).hexdigest() == editing_plan['outputs'][ITEM], ITEM
     git('apply', '--cached', '--reverse', '--whitespace=nowarn', ROOT / 'ios/upstream_13_5' / (EDITING_STAGE + '.patch'))
     for path, digest in plan['outputs'].items():

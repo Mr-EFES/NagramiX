@@ -414,7 +414,7 @@ def expected_nagramix_catalogs(version: str | None = None, *, source_commit: str
                                  ('message-preview-localization.json', ''), ('voice-file-export-localization.json', ''),
                                  ('tab-order-localization.json', ''), ('profile-background-localization.json', ''),
                                  ('chat-wallpaper-localization.json', ''), ('chat-wallpaper-gradient-localization.json', ''),
-                                 ('chat-video-wallpaper-localization.json', '')]:
+                                 ('chat-video-wallpaper-localization.json', ''), ('message-drafts-localization.json', '')]:
             path = 'ios/upstream_13_5/' + filename
             if source_commit is None:
                 labels = json.loads((ROOT / path).read_bytes())
