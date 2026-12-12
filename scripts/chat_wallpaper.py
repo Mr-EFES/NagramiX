@@ -14,7 +14,9 @@ from validate_quick_format import block
 
 PATCH = PORT / 'chat-wallpaper.patch'
 PRESENTATION_PATCH = PORT / 'chat-wallpaper-presentation.patch'
+GRADIENT_PATCH = PORT / 'chat-wallpaper-gradient.patch'
 LABELS = PORT / 'chat-wallpaper-localization.json'
+GRADIENT_LABELS = PORT / 'chat-wallpaper-gradient-localization.json'
 CATALOG = 'submodules/NagramiXCore/Resources/'
 SETTINGS = 'submodules/NagramiXCore/Sources/NagramiXChatWallpaperSettings.swift'
 PAGE = 'submodules/SettingsUI/Sources/NagramiXChatWallpaperController.swift'
@@ -52,8 +54,21 @@ def checked_presentation_plan():
 
 
 @lru_cache(maxsize=1)
-def catalog_lines():
-    labels = json.loads(LABELS.read_text())
+def checked_gradient_plan():
+    plan = json.loads(GRADIENT_PATCH.with_suffix('.json').read_text())
+    base = checked_presentation_plan()
+    previous = checked_plan()['outputs'] | base['outputs']
+    assert plan['upstream_pin'] == base['upstream_pin'] and plan['base_tree'] == base['native_tree']
+    assert plan['inputs'] == {path: previous[path] for path in (SETTINGS, PAGE, VIEW)}
+    assert plan['inputs'].keys() == plan['outputs'].keys()
+    assert hashlib.sha256(GRADIENT_PATCH.read_bytes()).hexdigest() == plan['patch_sha256']
+    assert hashlib.sha256(GRADIENT_LABELS.read_bytes()).hexdigest() == plan['localization_sha256']
+    return plan
+
+
+@lru_cache(maxsize=2)
+def catalog_lines(labels_path):
+    labels = json.loads(labels_path.read_text())
     return {
         f'{CATALOG}{language}.lproj/Localizable.strings': ''.join(
             f'{json.dumps(key, ensure_ascii=False)} = {json.dumps(translations[language], ensure_ascii=False)};\n'
@@ -66,14 +81,16 @@ def catalog_lines():
 def peel(source, env, paths):
     plan = checked_plan()
     paths = set(paths)
-    peel_stages(source, env, paths, [(checked_presentation_plan(), PRESENTATION_PATCH)])
+    peel_stages(source, env, paths, [(checked_gradient_plan(), GRADIENT_PATCH),
+                                     (checked_presentation_plan(), PRESENTATION_PATCH)])
     previous = peel_stages(source, env, paths & {path for path, digest in plan['inputs'].items() if digest}, [(plan, PATCH)])
     entries = bytearray()
-    for path in sorted(paths & catalog_lines().keys()):
+    for path in sorted(paths & catalog_lines(LABELS).keys()):
         indexed = subprocess.run(['git', 'show', ':' + path], cwd=source, env=env, capture_output=True)
-        suffix = catalog_lines()[path]
-        if indexed.returncode == 0 and indexed.stdout.endswith(suffix):
-            data = indexed.stdout.removesuffix(suffix)
+        if indexed.returncode == 0:
+            data = previous_catalog(path, indexed.stdout)
+            if data == indexed.stdout:
+                continue
             blob = subprocess.check_output(['git', 'hash-object', '-w', '--stdin'], input=data, cwd=source, env=env).decode().strip()
             entries.extend(f'100644 {blob}\t{path}\0'.encode())
             previous[path] = data
@@ -82,14 +99,18 @@ def peel(source, env, paths):
     return previous
 
 
+def previous_catalog(path, data):
+    return data.removesuffix(catalog_lines(GRADIENT_LABELS)[path]).removesuffix(catalog_lines(LABELS)[path])
+
+
 def previous_bytes(source, path, data):
-    if path in catalog_lines():
-        return data.removesuffix(catalog_lines()[path])
+    if path in catalog_lines(LABELS):
+        return previous_catalog(path, data)
     plan = checked_plan()
     if not plan['inputs'].get(path):
         return data
-    current = checked_presentation_plan()['outputs'].get(path)
-    if hashlib.sha256(data).hexdigest() not in {plan['outputs'][path], current}:
+    digests = {stage['outputs'].get(path) for stage in (plan, checked_presentation_plan(), checked_gradient_plan())}
+    if hashlib.sha256(data).hexdigest() not in digests:
         return data
     with tempfile.TemporaryDirectory(prefix='before-chat-wallpaper-') as name:
         env = dict(os.environ, GIT_INDEX_FILE=str(Path(name) / 'index'))
@@ -100,14 +121,14 @@ def previous_bytes(source, path, data):
 
 def validate(source, swiftc, work):
     plan = checked_plan()
-    for path, digest in (plan['outputs'] | checked_presentation_plan()['outputs']).items():
+    for path, digest in (plan['outputs'] | checked_presentation_plan()['outputs'] | checked_gradient_plan()['outputs']).items():
         assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
         if path.endswith('.swift'):
             run([swiftc, '-frontend', '-parse', source / path])
 
-    labels = json.loads(LABELS.read_text())
+    labels = json.loads(LABELS.read_text()) | json.loads(GRADIENT_LABELS.read_text())
     languages = set(labels['NagramiX.ChatWallpaper.Title'])
-    assert len(labels) == 7 and len(languages) == 71
+    assert len(labels) == 15 and len(languages) == 71
     for language in languages:
         catalog = strings(source / f'{CATALOG}{language}.lproj/Localizable.strings')
         assert all(catalog[key] == values[language] for key, values in labels.items()), language
@@ -120,6 +141,14 @@ def validate(source, swiftc, work):
     chat_node = (source / CHAT_NODE).read_text()
     apply = block(controller, '@objc private func applyTapped(')
     assert 'NagramiXChatWallpaperSettings.apply(' in apply
+    assert 'gradient: self.draft.gradient' in apply
+    for name in ('gradientPaletteCell', 'gradientSpeedCell'):
+        cell = block(controller, f'private func {name}(')
+        assert 'self.draft.mode == .gradient' in cell and 'self.updateGradientPreview()' in cell
+        assert 'NagramiXChatWallpaperSettings.apply(' not in cell
+    assert 'self.preview.gradientColors(for: palette)' in controller
+    assert 'self.preview.show(self.draft)' in block(controller, 'private func updateGradientPreview(')
+    assert 'self.draft.gradient != self.applied.gradient' in block(controller, 'private var canApply:')
     assert 'Theme_Context_Apply, style: .plain' in controller
     assert 'applyItem.staysInRow = true' in controller and 'applyItem.isEnabled = self.canApply' in controller
     assert 'loadFileRepresentation(' in controller and 'self.importRequest == request, self.draft.mode == mode' in controller
@@ -163,6 +192,7 @@ def validate(source, swiftc, work):
     fixture = fixture.replace('/* PRESENTATION */', '\n\n'.join(block(view, marker) for marker in (
         'public func setVisible(', 'public func show(', 'private func refreshDisplay(',
     )))
+    fixture = fixture.replace('/* GRADIENT TIMING */', block(view, 'private func updateGradientSpeed('))
     fixture = fixture.replace('/* PLAYBACK */', '\n\n'.join(block(view, marker) for marker in (
         'public func setVideoPaused(', 'private func updateVideoPlayback(',
     )))

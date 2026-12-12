@@ -585,9 +585,45 @@ def apply(source):
             or set(wallpaper_presentation_plan['outputs']) != wallpaper_presentation_paths):
         raise ValueError('Invalid chat wallpaper presentation checkpoint')
 
+    gradient_patch = PORT / 'chat-wallpaper-gradient.patch'
+    gradient_plan = json.loads(gradient_patch.with_suffix('.json').read_text())
+    gradient_localization = PORT / 'chat-wallpaper-gradient-localization.json'
+    gradient_labels = json.loads(gradient_localization.read_text())
+    gradient_paths = {
+        'submodules/NagramiXCore/Sources/NagramiXChatWallpaperSettings.swift',
+        'submodules/SettingsUI/Sources/NagramiXChatWallpaperController.swift',
+        'submodules/WallpaperBackgroundNode/Sources/NagramiXChatWallpaperView.swift',
+    }
+    wallpaper_outputs = chat_wallpaper_plan['outputs'] | wallpaper_presentation_plan['outputs']
+    if (hashlib.sha256(gradient_patch.read_bytes()).hexdigest() != gradient_plan['patch_sha256']
+            or hashlib.sha256(gradient_localization.read_bytes()).hexdigest() != gradient_plan['localization_sha256']
+            or gradient_plan['upstream_pin'] != plan['target_pin']
+            or gradient_plan['base_tree'] != wallpaper_presentation_plan['native_tree']
+            or gradient_plan['inputs'] != {path: wallpaper_outputs[path] for path in gradient_paths}
+            or set(gradient_plan['outputs']) != gradient_paths
+            or set(gradient_labels) != {'NagramiX.ChatWallpaper.' + key for key in (
+                'Palette', 'ThemePalette', 'Twilight', 'North', 'Sunset', 'Slow', 'Normal', 'Fast')}
+            or any(set(values) != language_codes or not all(v.strip() for v in values.values()) for values in gradient_labels.values())):
+        raise ValueError('Invalid chat wallpaper gradient checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
+
+    def append_catalog_labels(stage, labels, env):
+        entries = bytearray()
+        for language in sorted(language_codes):
+            name = f'submodules/NagramiXCore/Resources/{language}.lproj/Localizable.strings'
+            data = git('show', ':' + name, env=env)
+            if any(key.encode() in data for key in labels) or not data.endswith(b'\n'):
+                raise ValueError(f'Unexpected {stage.stem} catalog: {name}')
+            new_labels = ''.join(
+                f'{json.dumps(key, ensure_ascii=False)} = {json.dumps(translations[language], ensure_ascii=False)};\n'
+                for key, translations in labels.items()
+            ).encode()
+            blob = git('hash-object', '-w', '--stdin', data=data + new_labels, env=env).decode().strip()
+            entries.extend(f'100644 {blob}\t{name}\0'.encode())
+        git('update-index', '-z', '--index-info', data=entries, env=env)
 
     pin = plan['target_pin']
     if git('rev-parse', 'HEAD').decode().strip() != pin or Path(git('rev-parse', '--show-toplevel').decode().strip()) != source:
@@ -872,19 +908,7 @@ def apply(source):
             for name, expected in checkpoint['outputs'].items():
                 if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
                     raise ValueError(f'{stage.stem} output changed: {name}')
-            entries = bytearray()
-            for language in sorted(language_codes):
-                name = f'submodules/NagramiXCore/Resources/{language}.lproj/Localizable.strings'
-                data = git('show', ':' + name, env=env)
-                if any(key.encode() in data for key in labels) or not data.endswith(b'\n'):
-                    raise ValueError(f'Unexpected {stage.stem} catalog: {name}')
-                new_labels = ''.join(
-                    f'{json.dumps(key, ensure_ascii=False)} = {json.dumps(translations[language], ensure_ascii=False)};\n'
-                    for key, translations in labels.items()
-                ).encode()
-                blob = git('hash-object', '-w', '--stdin', data=data + new_labels, env=env).decode().strip()
-                entries.extend(f'100644 {blob}\t{name}\0'.encode())
-            git('update-index', '-z', '--index-info', data=entries, env=env)
+            append_catalog_labels(stage, labels, env)
         if hashlib.sha256(git('show', ':' + tab_news_screen, env=env)).hexdigest() != tab_preview_plan['inputs'][tab_news_screen]:
             raise ValueError('Tab order chat preview input changed')
         git('apply', '--cached', '--whitespace=nowarn', str(tab_preview_patch), env=env)
@@ -902,6 +926,14 @@ def apply(source):
         for name, digest in wallpaper_presentation_plan['outputs'].items():
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
                 raise ValueError(f'Chat wallpaper presentation output changed: {name}')
+        for name, digest in gradient_plan['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Chat wallpaper gradient input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(gradient_patch), env=env)
+        for name, digest in gradient_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Chat wallpaper gradient output changed: {name}')
+        append_catalog_labels(gradient_patch, gradient_labels, env)
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to

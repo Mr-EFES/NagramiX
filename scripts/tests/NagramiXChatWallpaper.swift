@@ -7,6 +7,25 @@ private let wallpaperTestDirectory = FileManager.default.temporaryDirectory
 
 /* PARALLAX */
 
+private var mediaTime: Double = 0.0
+private func CACurrentMediaTime() -> Double { mediaTime }
+
+private enum CATransaction {
+    static func begin() {}
+    static func setDisableActions(_ disabled: Bool) {}
+    static func commit() {}
+}
+
+private final class LayerTime {
+    var speed: Float = 1.0
+    var beginTime = 0.0
+    var timeOffset = 0.0
+
+    func convertTime(_ time: Double, from _: LayerTime?) -> Double {
+        return (time - self.beginTime) * Double(self.speed) + self.timeOffset
+    }
+}
+
 private final class WallpaperSurface {
     private struct Photo {
         var image: URL?
@@ -19,10 +38,14 @@ private final class WallpaperSurface {
     private var videoPosition = 0.0
     private var displayedMode: NagramiXChatWallpaperMode?
     private var visible = false
+    private let layer = LayerTime()
+    private let blobs = [LayerTime(), LayerTime()]
     var window: Int?
     private(set) var isHidden = true
     private(set) var moving = false
     var stillImageURL: URL? { self.photoView.image }
+    var speed: Float { self.blobs[0].speed }
+    var animationTime: Double { self.blobs[0].convertTime(mediaTime, from: self.layer) }
 
     private static func stillImage(at url: URL) -> URL? {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
@@ -34,6 +57,8 @@ private final class WallpaperSurface {
     private func setNeedsLayout() {}
 
     /* PRESENTATION */
+
+    /* GRADIENT TIMING */
 }
 
 private final class PreviewPlayer {
@@ -124,6 +149,26 @@ private final class PreviewPlayback {
         precondition(NagramiXChatWallpaperMedia(fileExtension: "../outside").file(in: wallpaperTestDirectory).lastPathComponent == "wallpaper.mov")
         print("Wallpaper defaults, three modes, saved imports, cancellation, failure and replacement verified")
 
+        let legacy = Data(#"{"enabled":true,"selection":{"mode":"video"}}"#.utf8)
+        let legacyConfiguration = try JSONDecoder().decode(NagramiXChatWallpaperConfiguration.self, from: legacy)
+        precondition(legacyConfiguration.enabled && legacyConfiguration.selection.mode == .video)
+        precondition(legacyConfiguration.selection.gradient.palette == .theme && legacyConfiguration.selection.gradient.speed == .normal)
+        let colors: [UInt32] = [1, 2, 3]
+        let palettes = NagramiXChatWallpaperPalette.allCases.map { $0.colors(themeColors: colors) }
+        precondition(palettes.first == colors && Set(palettes).count == 4 && palettes.allSatisfy { $0.count == 3 })
+
+        var draft = configuration().selection
+        draft.mode = .gradient
+        draft.gradient.palette = .twilight
+        draft.gradient.speed = .fast
+        precondition(configuration().selection.gradient == NagramiXChatWallpaperGradient())
+        try NagramiXChatWallpaperSettings.apply(mode: .gradient, imported: nil, staging: nil, gradient: draft.gradient, in: defaults)
+        precondition(configuration().selection.gradient == draft.gradient)
+        precondition(configuration().selection.photo == photo && configuration().selection.video == replacement)
+        try NagramiXChatWallpaperSettings.apply(mode: .video, imported: nil, staging: nil, gradient: NagramiXChatWallpaperGradient(), in: defaults)
+        precondition(configuration().selection.gradient == draft.gradient)
+        print("Four palettes, draft-only preview, persisted speed and legacy preferences verified")
+
         let surface = WallpaperSurface()
         surface.show(NagramiXChatWallpaperSelection(mode: .gradient))
         precondition(!surface.isHidden && !surface.moving)
@@ -138,6 +183,19 @@ private final class PreviewPlayback {
         precondition(surface.moving && surface.stillImageURL == poster)
         surface.setVisible(false)
         precondition(!surface.moving && !surface.isHidden && surface.stillImageURL == poster)
+        precondition(surface.speed == 1.0)
+        mediaTime = 8.0
+        surface.show(draft)
+        let animationTime = surface.animationTime
+        precondition(surface.speed == 1.5)
+        mediaTime += 2.0
+        precondition(surface.animationTime == animationTime + 3.0)
+        let previousTime = surface.animationTime
+        draft.gradient.speed = .slow
+        surface.show(draft)
+        precondition(surface.speed == 0.65 && surface.animationTime == previousTime)
+        mediaTime += 2.0
+        precondition(abs(surface.animationTime - previousTime - 1.3) < 0.001)
         surface.show(nil)
         precondition(surface.isHidden && surface.stillImageURL == nil)
         print("Gradient, photo and video poster prepare before window attachment and remain across navigation")

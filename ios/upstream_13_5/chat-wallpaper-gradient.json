@@ -1,0 +1,17 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "99680f9d74d0178ff79706867861fdccccf62dbc",
+  "inputs": {
+    "submodules/NagramiXCore/Sources/NagramiXChatWallpaperSettings.swift": "7c789ecd4cac31bfd5314d1c963804f57adaa94824d904b400fff0af1d447ba0",
+    "submodules/SettingsUI/Sources/NagramiXChatWallpaperController.swift": "5ccbc75b8dd80956d0545916caa2b04a70f3c840044a214ad696f0d97189e1ef",
+    "submodules/WallpaperBackgroundNode/Sources/NagramiXChatWallpaperView.swift": "f8722d6c4e0b0f721b64bf779f9b71d20eceab132c00b8370a58c28d15d28a9c"
+  },
+  "outputs": {
+    "submodules/NagramiXCore/Sources/NagramiXChatWallpaperSettings.swift": "297d85ca3874a11e5aae04f9ee8faa828c649fe79e923c73e1b73094720dcf13",
+    "submodules/SettingsUI/Sources/NagramiXChatWallpaperController.swift": "8de1913447a1ccbf07e27a5095410adc6906b21dbca6a7416d759eb1825ac4f8",
+    "submodules/WallpaperBackgroundNode/Sources/NagramiXChatWallpaperView.swift": "1b9e00e7ed2c7190d29d1885eecdffe79065eff92b4f3121c5ac60e012ae1dd4"
+  },
+  "patch_sha256": "5e48193a0c87cf6febc2b7897150da3d5634a1ac524593387224a70385161d35",
+  "localization_sha256": "0742b232a7e844722e54a055784fd2a02aa602d361e16f16f8cd96e28203c527",
+  "native_tree": "f00a8fc636a52b60aa7e64064a0e37957ea72cf3"
+}
