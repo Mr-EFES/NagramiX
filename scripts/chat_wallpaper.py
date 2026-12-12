@@ -15,8 +15,10 @@ from validate_quick_format import block
 PATCH = PORT / 'chat-wallpaper.patch'
 PRESENTATION_PATCH = PORT / 'chat-wallpaper-presentation.patch'
 GRADIENT_PATCH = PORT / 'chat-wallpaper-gradient.patch'
+VIDEO_PATCH = PORT / 'chat-video-wallpaper.patch'
 LABELS = PORT / 'chat-wallpaper-localization.json'
 GRADIENT_LABELS = PORT / 'chat-wallpaper-gradient-localization.json'
+VIDEO_LABELS = PORT / 'chat-video-wallpaper-localization.json'
 CATALOG = 'submodules/NagramiXCore/Resources/'
 SETTINGS = 'submodules/NagramiXCore/Sources/NagramiXChatWallpaperSettings.swift'
 PAGE = 'submodules/SettingsUI/Sources/NagramiXChatWallpaperController.swift'
@@ -26,6 +28,10 @@ CHAT_NODE = 'submodules/TelegramUI/Sources/ChatControllerNode.swift'
 WALLPAPER = 'submodules/WallpaperBackgroundNode/'
 VIEW = WALLPAPER + 'Sources/NagramiXChatWallpaperView.swift'
 BACKGROUND = WALLPAPER + 'Sources/WallpaperBackgroundNode.swift'
+GRID = 'submodules/TelegramUI/Components/Settings/WallpaperGridScreen/Sources/'
+GALLERY = 'submodules/TelegramUI/Components/Settings/WallpaperGalleryScreen/Sources/WallpaperGalleryController.swift'
+PICKER = 'submodules/MediaPickerUI/Sources/MediaPickerScreen.swift'
+VIDEO_PAGE = GRID + 'NagramiXVideoWallpaperController.swift'
 
 
 @lru_cache(maxsize=1)
@@ -66,7 +72,20 @@ def checked_gradient_plan():
     return plan
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=1)
+def checked_video_plan():
+    plan = json.loads(VIDEO_PATCH.with_suffix('.json').read_text())
+    before = checked_gradient_plan()
+    assert plan['upstream_pin'] == before['upstream_pin'] and plan['base_tree'] == before['native_tree']
+    assert plan['inputs'].keys() == plan['outputs'].keys()
+    assert {path for path, digest in plan['inputs'].items() if digest is None} == {VIDEO_PAGE}
+    assert {path for path, digest in plan['outputs'].items() if digest is None} == {PAGE}
+    assert hashlib.sha256(VIDEO_PATCH.read_bytes()).hexdigest() == plan['patch_sha256']
+    assert hashlib.sha256(VIDEO_LABELS.read_bytes()).hexdigest() == plan['localization_sha256']
+    return plan
+
+
+@lru_cache(maxsize=3)
 def catalog_lines(labels_path):
     labels = json.loads(labels_path.read_text())
     return {
@@ -81,9 +100,12 @@ def catalog_lines(labels_path):
 def peel(source, env, paths):
     plan = checked_plan()
     paths = set(paths)
-    peel_stages(source, env, paths, [(checked_gradient_plan(), GRADIENT_PATCH),
-                                     (checked_presentation_plan(), PRESENTATION_PATCH)])
-    previous = peel_stages(source, env, paths & {path for path, digest in plan['inputs'].items() if digest}, [(plan, PATCH)])
+    video_plan = checked_video_plan()
+    previous = peel_stages(source, env, paths & {path for path, digest in video_plan['inputs'].items() if digest},
+                           [(video_plan, VIDEO_PATCH)])
+    previous.update(peel_stages(source, env, paths, [(checked_gradient_plan(), GRADIENT_PATCH),
+                                                    (checked_presentation_plan(), PRESENTATION_PATCH)]))
+    previous.update(peel_stages(source, env, paths & {path for path, digest in plan['inputs'].items() if digest}, [(plan, PATCH)]))
     entries = bytearray()
     for path in sorted(paths & catalog_lines(LABELS).keys()):
         indexed = subprocess.run(['git', 'show', ':' + path], cwd=source, env=env, capture_output=True)
@@ -100,99 +122,86 @@ def peel(source, env, paths):
 
 
 def previous_catalog(path, data):
-    return data.removesuffix(catalog_lines(GRADIENT_LABELS)[path]).removesuffix(catalog_lines(LABELS)[path])
+    return data.removesuffix(catalog_lines(VIDEO_LABELS)[path]).removesuffix(catalog_lines(GRADIENT_LABELS)[path]).removesuffix(catalog_lines(LABELS)[path])
 
 
 def previous_bytes(source, path, data):
     if path in catalog_lines(LABELS):
         return previous_catalog(path, data)
     plan = checked_plan()
-    if not plan['inputs'].get(path):
+    video_plan = checked_video_plan()
+    if not plan['inputs'].get(path) and not video_plan['inputs'].get(path):
         return data
-    digests = {stage['outputs'].get(path) for stage in (plan, checked_presentation_plan(), checked_gradient_plan())}
+    digests = {stage['outputs'].get(path) for stage in (plan, checked_presentation_plan(), checked_gradient_plan(), video_plan)}
     if hashlib.sha256(data).hexdigest() not in digests:
         return data
     with tempfile.TemporaryDirectory(prefix='before-chat-wallpaper-') as name:
         env = dict(os.environ, GIT_INDEX_FILE=str(Path(name) / 'index'))
         blob = subprocess.check_output(['git', 'hash-object', '-w', '--stdin'], input=data, cwd=source, env=env).decode().strip()
         run(['git', 'update-index', '--add', '--cacheinfo', '100644', blob, path], cwd=source, env=env)
-        return peel(source, env, [path])[path]
+        return peel(source, env, [path]).get(path, data)
 
 
 def validate(source, swiftc, work):
-    plan = checked_plan()
-    for path, digest in (plan['outputs'] | checked_presentation_plan()['outputs'] | checked_gradient_plan()['outputs']).items():
+    outputs = checked_plan()['outputs'] | checked_presentation_plan()['outputs'] | checked_gradient_plan()['outputs'] | checked_video_plan()['outputs']
+    for path, digest in outputs.items():
+        if digest is None:
+            assert not (source / path).exists(), path
+            continue
         assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
         if path.endswith('.swift'):
             run([swiftc, '-frontend', '-parse', source / path])
 
-    labels = json.loads(LABELS.read_text()) | json.loads(GRADIENT_LABELS.read_text())
+    labels = {}
+    for file in (LABELS, GRADIENT_LABELS, VIDEO_LABELS):
+        labels.update(json.loads(file.read_text()))
     languages = set(labels['NagramiX.ChatWallpaper.Title'])
-    assert len(labels) == 15 and len(languages) == 71
+    assert len(labels) == 16 and len(languages) == 71
     for language in languages:
         catalog = strings(source / f'{CATALOG}{language}.lproj/Localizable.strings')
         assert all(catalog[key] == values[language] for key, values in labels.items()), language
 
-    controller = (source / PAGE).read_text()
     ui = (source / UI).read_text()
+    grid = (source / (GRID + 'ThemeGridController.swift')).read_text()
+    custom_picker = (source / (GRID + 'CustomWallpaperMediaPicker.swift')).read_text()
+    picker = (source / PICKER).read_text()
+    controller = (source / VIDEO_PAGE).read_text()
     view = (source / VIEW).read_text()
     background = (source / BACKGROUND).read_text()
     chat = (source / CHAT).read_text()
     chat_node = (source / CHAT_NODE).read_text()
-    apply = block(controller, '@objc private func applyTapped(')
-    assert 'NagramiXChatWallpaperSettings.apply(' in apply
-    assert 'gradient: self.draft.gradient' in apply
-    for name in ('gradientPaletteCell', 'gradientSpeedCell'):
-        cell = block(controller, f'private func {name}(')
-        assert 'self.draft.mode == .gradient' in cell and 'self.updateGradientPreview()' in cell
-        assert 'NagramiXChatWallpaperSettings.apply(' not in cell
-    assert 'self.preview.gradientColors(for: palette)' in controller
-    assert 'self.preview.show(self.draft)' in block(controller, 'private func updateGradientPreview(')
-    assert 'self.draft.gradient != self.applied.gradient' in block(controller, 'private var canApply:')
-    assert 'Theme_Context_Apply, style: .plain' in controller
-    assert 'applyItem.staysInRow = true' in controller and 'applyItem.isEnabled = self.canApply' in controller
-    assert 'loadFileRepresentation(' in controller and 'self.importRequest == request, self.draft.mode == mode' in controller
-    assert 'addMutableTrack(withMediaType: .video' in controller and 'addMutableTrack(withMediaType: .audio' not in controller
-    assert 'self.preview.show(self.draft' in controller
-    assert 'if wallpaper.enabled {\n        wallpaperEntries.append(.chatWallpaperMode' in ui
-    assert 'updateAnimatedChatWallpaper: { NagramiXChatWallpaperSettings.setEnabled($0) }' in ui
-    assert 'NagramiXChatWallpaperController(context: context)' in ui
-    assert 'NotificationCenter.default.addObserver(forName: NagramiXChatWallpaperSettings.changedNotification' in ui
-    assert 'self.chatDisplayNode.setNagramiXChatWallpaperVisible(true)' in block(chat, 'override public func viewWillAppear(')
-    assert 'self.chatDisplayNode.setNagramiXChatWallpaperVisible(false)' in block(chat, 'override public func viewDidDisappear(')
-    assert 'setNagramiXChatWallpaperVisible' not in block(chat, 'override public func viewWillDisappear(')
-    assert 'self.preview.setVisible(true)' in block(controller, 'override func viewWillAppear(')
+    assert 'NagramiX.ChatWallpaper.Title' in ui and '.animatedChatWallpaper(wallpaper.enabled)' in ui
+    assert 'chatWallpaperMode' not in ui and 'NagramiXChatWallpaperSettings.setEnabled($0)' in ui
+    assert 'if case .generic = strongSelf.mode {' in grid and 'videoApplied: videoApplied' in grid
+    assert '.assets(nil, .wallpaper)' in custom_picker and 'allowsWallpaperVideos: allowsVideo' in custom_picker
+    assert 'videoApplied != nil && NagramiXChatWallpaperSettings.configuration().enabled' in custom_picker
+    assert '(mode == .wallpaper && !controller.allowsWallpaperVideos)' in picker
+    assert 'NagramiXVideoWallpaperController(context: context, asset: asset, applied: videoApplied)' in custom_picker
+    assert 'WallpaperGalleryController(context: context, source: .asset(asset), mode: mode)' in custom_picker
+    for path in (GALLERY, GRID + 'WallpaperUtils.swift', GRID + 'ThemeGridController.swift'):
+        assert 'NagramiXChatWallpaperSettings.clearVideo(ifCurrent: videoId)' in (source / path).read_text()
+    assert 'chatWallpaper == nil && (chatTheme?.isEmpty ?? true)' in chat
+    assert 'self.nagramiXWallpaperScreenVisible = true' in block(chat, 'override public func viewWillAppear(')
+    assert 'self.nagramiXWallpaperScreenVisible = false' in block(chat, 'override public func viewDidDisappear(')
     assert 'self.ownsBackgroundNode' in block(chat_node, 'func setNagramiXChatWallpaperVisible(')
-    assert 'self.layer.insertSublayer(wallpaperView.layer, below: self.dimLayer)' in background
-    assert 'self.bindToChatSettings' not in controller and 'wallpaperView.bindToChatSettings()' in background
-    assert 'isUserInteractionEnabled = false' in view and 'configuration().visibleSelection' in view
-    assert 'motion.repeatCount = .infinity' in view and 'UIInterpolatingMotionEffect' not in view
-    assert 'self.gradientMotionSize != self.bounds.size' in block(view, 'private func startGradientMotion(')
-    assert 'self.startParallaxMotion()' in block(view, 'private func updateMotion(')
-    assert 'SharedDisplayLinkDriver.shared.add(framesPerSecond: .max)' in block(view, 'private func startParallaxMotion(')
-    assert 'self.parallax.update(tilt: tilt, elapsed: elapsed)' in block(view, 'private func updateParallax(')
-    assert 'self.displayedMode == .parallax ? NagramiXWallpaperParallax.maximumOffset + 2.0 : 0.0' in block(view, 'override func layoutSubviews(')
+    assert 'self.layer.insertSublayer(wallpaperView.layer, above: self.dimLayer)' in background
+    assert 'NagramiXChatWallpaperSettings.configuration().visibleVideo' in view
+    assert 'self.blurView.isHidden = video?.blurred != true' in view and 'video?.dimming' in view
     assert 'AVPlayerLooper' in view and 'player.isMuted = true' in view
     assert 'isLowPowerModeEnabled' in view and 'UIAccessibility.isReduceMotionEnabled' in view
-    preview_button = block(controller, '@objc private func togglePreviewPlayback(')
-    assert 'self.updatePreviewPlayback()' in preview_button and 'self.refresh()' not in preview_button
-    assert 'self.preview.setVideoPaused(self.previewPaused)' in block(controller, 'private func updatePreviewPlayback(')
-    stop_motion = block(view, 'private func stopMotion(')
-    assert 'self.movieLayer.player = nil' in stop_motion and 'self.player?.removeAllItems()' in stop_motion
-    assert 'self.motionManager?.stopDeviceMotionUpdates()' in stop_motion and 'self.parallaxLink?.invalidate()' in stop_motion
-    start_video = block(view, 'private func startVideo(')
-    assert 'self.player === player' in start_video and start_video.count('self.updateVideoPlayback()') == 2
+    assert 'requestAVAsset(forVideo:' in controller and 'addMutableTrack(withMediaType: .video' in controller
+    assert 'addMutableTrack(withMediaType: .audio' not in controller
+    assert 'NagramiXChatWallpaperSettings.apply(video: self.video, staging: staging)' in block(controller, 'private func applyPressed(')
+    assert 'self.preview.setVideoPaused(self.paused)' in block(controller, 'private func togglePlayback(')
+    assert 'doneButtonType: .set' in controller and 'self.toolbar.updateLayout(' in controller
+    assert 'self.movieLayer.player = nil' in block(view, 'private func stopVideo(')
+    assert 'self.player === player' in block(view, 'private func startVideo(')
 
     production = (source / SETTINGS).read_text()
     original_root = block(production, 'private static func root(')
     isolated_root = original_root.split('{', 1)[0] + '{ return wallpaperTestDirectory }'
     fixture = (Path(__file__).with_name('tests') / 'NagramiXChatWallpaper.swift').read_text()
     fixture = fixture.replace('/* SETTINGS */', production.replace(original_root, isolated_root))
-    fixture = fixture.replace('/* PARALLAX */', block(view, 'private struct NagramiXWallpaperParallax'))
-    fixture = fixture.replace('/* PRESENTATION */', '\n\n'.join(block(view, marker) for marker in (
-        'public func setVisible(', 'public func show(', 'private func refreshDisplay(',
-    )))
-    fixture = fixture.replace('/* GRADIENT TIMING */', block(view, 'private func updateGradientSpeed('))
     fixture = fixture.replace('/* PLAYBACK */', '\n\n'.join(block(view, marker) for marker in (
         'public func setVideoPaused(', 'private func updateVideoPlayback(',
     )))

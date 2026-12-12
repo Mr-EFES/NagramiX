@@ -606,6 +606,23 @@ def apply(source):
             or any(set(values) != language_codes or not all(v.strip() for v in values.values()) for values in gradient_labels.values())):
         raise ValueError('Invalid chat wallpaper gradient checkpoint')
 
+    video_wallpaper_patch = PORT / 'chat-video-wallpaper.patch'
+    video_wallpaper_plan = json.loads(video_wallpaper_patch.with_suffix('.json').read_text())
+    video_wallpaper_localization = PORT / 'chat-video-wallpaper-localization.json'
+    video_wallpaper_labels = json.loads(video_wallpaper_localization.read_text())
+    video_view = 'submodules/TelegramUI/Components/Settings/WallpaperGridScreen/Sources/NagramiXVideoWallpaperController.swift'
+    retired_wallpaper_page = 'submodules/SettingsUI/Sources/NagramiXChatWallpaperController.swift'
+    if (hashlib.sha256(video_wallpaper_patch.read_bytes()).hexdigest() != video_wallpaper_plan['patch_sha256']
+            or hashlib.sha256(video_wallpaper_localization.read_bytes()).hexdigest() != video_wallpaper_plan['localization_sha256']
+            or video_wallpaper_plan['upstream_pin'] != plan['target_pin']
+            or video_wallpaper_plan['base_tree'] != gradient_plan['native_tree']
+            or video_wallpaper_plan['inputs'].keys() != video_wallpaper_plan['outputs'].keys()
+            or {path for path, digest in video_wallpaper_plan['inputs'].items() if digest is None} != {video_view}
+            or {path for path, digest in video_wallpaper_plan['outputs'].items() if digest is None} != {retired_wallpaper_page}
+            or set(video_wallpaper_labels) != {'NagramiX.ChatWallpaper.Dimming'}
+            or any(set(values) != language_codes or not all(v.strip() for v in values.values()) for values in video_wallpaper_labels.values())):
+        raise ValueError('Invalid native video wallpaper checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -934,6 +951,20 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
                 raise ValueError(f'Chat wallpaper gradient output changed: {name}')
         append_catalog_labels(gradient_patch, gradient_labels, env)
+        for name, digest in video_wallpaper_plan['inputs'].items():
+            if digest is None:
+                if git('ls-files', '--', name, env=env):
+                    raise ValueError(f'Native video wallpaper path already exists: {name}')
+            elif hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Native video wallpaper input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(video_wallpaper_patch), env=env)
+        for name, digest in video_wallpaper_plan['outputs'].items():
+            if digest is None:
+                if git('ls-files', '--', name, env=env):
+                    raise ValueError(f'Retired wallpaper path is still present: {name}')
+            elif hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Native video wallpaper output changed: {name}')
+        append_catalog_labels(video_wallpaper_patch, video_wallpaper_labels, env)
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to
