@@ -570,6 +570,21 @@ def apply(source):
             or set(picker_draft_plan['outputs']) != {picker_menu}):
         raise ValueError('Invalid picker caption draft checkpoint')
 
+    wallpaper_presentation_patch = PORT / 'chat-wallpaper-presentation.patch'
+    wallpaper_presentation_plan = json.loads(wallpaper_presentation_patch.with_suffix('.json').read_text())
+    wallpaper_presentation_paths = {
+        'submodules/SettingsUI/Sources/NagramiXChatWallpaperController.swift',
+        'submodules/TelegramUI/Sources/ChatController.swift',
+        'submodules/WallpaperBackgroundNode/Sources/NagramiXChatWallpaperView.swift',
+        'submodules/WallpaperBackgroundNode/Sources/WallpaperBackgroundNode.swift',
+    }
+    if (hashlib.sha256(wallpaper_presentation_patch.read_bytes()).hexdigest() != wallpaper_presentation_plan['patch_sha256']
+            or wallpaper_presentation_plan['upstream_pin'] != plan['target_pin']
+            or wallpaper_presentation_plan['base_tree'] != picker_draft_plan['native_tree']
+            or wallpaper_presentation_plan['inputs'] != {path: chat_wallpaper_plan['outputs'][path] for path in wallpaper_presentation_paths}
+            or set(wallpaper_presentation_plan['outputs']) != wallpaper_presentation_paths):
+        raise ValueError('Invalid chat wallpaper presentation checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -880,6 +895,13 @@ def apply(source):
         git('apply', '--cached', '--whitespace=nowarn', str(picker_draft_patch), env=env)
         if hashlib.sha256(git('show', ':' + picker_menu, env=env)).hexdigest() != picker_draft_plan['outputs'][picker_menu]:
             raise ValueError('Picker caption draft output changed')
+        for name, digest in wallpaper_presentation_plan['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Chat wallpaper presentation input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(wallpaper_presentation_patch), env=env)
+        for name, digest in wallpaper_presentation_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Chat wallpaper presentation output changed: {name}')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to

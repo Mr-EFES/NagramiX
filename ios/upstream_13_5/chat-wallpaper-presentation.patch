@@ -1,0 +1,298 @@
+diff --git a/submodules/SettingsUI/Sources/NagramiXChatWallpaperController.swift b/submodules/SettingsUI/Sources/NagramiXChatWallpaperController.swift
+index df7315450f052cef081e612239fc928ed531d7cb..068e085c68eb3baee2de07a50fdf47ee0f948956 100644
+--- a/submodules/SettingsUI/Sources/NagramiXChatWallpaperController.swift
++++ b/submodules/SettingsUI/Sources/NagramiXChatWallpaperController.swift
+@@ -191,13 +191,13 @@ final class NagramiXChatWallpaperController: ViewController, UITableViewDataSour
+         self.tableView.tableHeaderView = self.previewHeader
+     }
+ 
+-    override func viewDidAppear(_ animated: Bool) {
+-        super.viewDidAppear(animated)
++    override func viewWillAppear(_ animated: Bool) {
++        super.viewWillAppear(animated)
+         self.preview.setVisible(true)
+     }
+ 
+-    override func viewWillDisappear(_ animated: Bool) {
+-        super.viewWillDisappear(animated)
++    override func viewDidDisappear(_ animated: Bool) {
++        super.viewDidDisappear(animated)
+         self.preview.setVisible(false)
+     }
+ 
+diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/TelegramUI/Sources/ChatController.swift
+index cfc939925e09471a7ac774e86c2a4268bb56edb9..faf633f035b9361244be86a31822bba66d486fa5 100644
+--- a/submodules/TelegramUI/Sources/ChatController.swift
++++ b/submodules/TelegramUI/Sources/ChatController.swift
+@@ -7821,6 +7821,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+ 
+     override public func viewWillAppear(_ animated: Bool) {
+         super.viewWillAppear(animated)
++        self.chatDisplayNode.setNagramiXChatWallpaperVisible(true)
+         self.nagramiXRefreshFreeContent()
+         self.forwardSideListAppearance(.willAppear, animated: animated)
+ 
+@@ -8182,7 +8183,6 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+ 
+     override public func viewDidAppear(_ animated: Bool) {
+         super.viewDidAppear(animated)
+-        self.chatDisplayNode.setNagramiXChatWallpaperVisible(true)
+         self.nagramiXVisibleForDeferredReactions = true
+         self.nagramiXFlushDeferredReactionsIfActive()
+         self.forwardSideListAppearance(.didAppear, animated: animated)
+@@ -8637,6 +8637,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+     override public func viewDidDisappear(_ animated: Bool) {
+         self.nagramiXCancelAuthorSelection()
+         super.viewDidDisappear(animated)
++        self.chatDisplayNode.setNagramiXChatWallpaperVisible(false)
+         self.forwardSideListAppearance(.didDisappear, animated: animated)
+         self.chatDisplayNode.companionIsVisible = false
+         // Covered by another screen or popped: its unread counters are not on screen.
+@@ -8645,7 +8646,6 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+     
+     override public func viewWillDisappear(_ animated: Bool) {
+         super.viewWillDisappear(animated)
+-        self.chatDisplayNode.setNagramiXChatWallpaperVisible(false)
+         self.nagramiXVisibleForDeferredReactions = false
+         self.nagramiXFlushDeferredReactionsIfActive()
+         self.forwardSideListAppearance(.willDisappear, animated: animated)
+diff --git a/submodules/WallpaperBackgroundNode/Sources/NagramiXChatWallpaperView.swift b/submodules/WallpaperBackgroundNode/Sources/NagramiXChatWallpaperView.swift
+index 9a42d8dda8c6ac288d582ab08b3c286f48a00163..35294318e38ee5b7458e1a5bb43eab216fe49f93 100644
+--- a/submodules/WallpaperBackgroundNode/Sources/NagramiXChatWallpaperView.swift
++++ b/submodules/WallpaperBackgroundNode/Sources/NagramiXChatWallpaperView.swift
+@@ -1,12 +1,38 @@
+ import Foundation
+ import UIKit
+ import AVFoundation
++import CoreMotion
+ import Display
+ import NagramiXCore
+ import TelegramCore
++import simd
++
++private struct NagramiXWallpaperParallax {
++    static let maximumOffset: CGFloat = 8.0
++    private(set) var offset = CGPoint.zero
++
++    mutating func update(tilt: CGPoint, elapsed: CGFloat) -> CGPoint {
++        // A delayed frame should advance the filter by at most one short step.
++        let step = min(1.0 / 30.0, max(0.0, elapsed))
++        let response = 1.0 - exp(-step / 0.18)
++        func target(_ value: CGFloat) -> CGFloat {
++            let magnitude = min(1.0, max(0.0, (abs(value) - 0.015) / 0.45))
++            return Self.maximumOffset * magnitude * (value < 0.0 ? -1.0 : 1.0)
++        }
++        self.offset.x += (target(tilt.x) - self.offset.x) * response
++        self.offset.y += (target(tilt.y) - self.offset.y) * response
++        return self.offset
++    }
++}
+ 
+ /// One wallpaper surface for the chat and the settings preview. It owns visual state only.
+ public final class NagramiXChatWallpaperView: UIView {
++    private static let stillImages: NSCache<NSURL, UIImage> = {
++        let cache = NSCache<NSURL, UIImage>()
++        cache.countLimit = 2
++        return cache
++    }()
++
+     private let photoView = UIImageView()
+     private let shade = CALayer()
+     private let blobs = [CAGradientLayer(), CAGradientLayer()]
+@@ -21,6 +47,11 @@ public final class NagramiXChatWallpaperView: UIView {
+     private var videoPosition = CMTime.zero
+     private var displayedMode: NagramiXChatWallpaperMode?
+     private var palette: [UIColor] = []
++    private var gradientMotionSize: CGSize?
++    private var motionManager: CMMotionManager?
++    private var parallaxLink: SharedDisplayLinkDriver.Link?
++    private var parallaxReference: (attitude: simd_quatd, orientation: UIInterfaceOrientation)?
++    private var parallax = NagramiXWallpaperParallax()
+     private var tracksSettings = false
+     private var visible = false
+     private var videoPaused = false
+@@ -65,6 +96,8 @@ public final class NagramiXChatWallpaperView: UIView {
+     }
+ 
+     deinit {
++        self.parallaxLink?.invalidate()
++        self.motionManager?.stopDeviceMotionUpdates()
+         self.player?.pause()
+         for observer in self.observers {
+             NotificationCenter.default.removeObserver(observer)
+@@ -100,7 +133,7 @@ public final class NagramiXChatWallpaperView: UIView {
+     public func setVisible(_ visible: Bool) {
+         guard self.visible != visible else { return }
+         self.visible = visible
+-        self.refreshDisplay()
++        self.updateMotion()
+     }
+ 
+     public func setVideoPaused(_ paused: Bool) {
+@@ -118,14 +151,17 @@ public final class NagramiXChatWallpaperView: UIView {
+ 
+     public override func didMoveToWindow() {
+         super.didMoveToWindow()
+-        self.refreshDisplay()
++        self.updateMotion()
+     }
+ 
+     public override func layoutSubviews() {
+         super.layoutSubviews()
+         CATransaction.begin()
+         CATransaction.setDisableActions(true)
+-        self.photoView.frame = self.bounds.insetBy(dx: -16, dy: -16)
++        let overscan = self.displayedMode == .parallax ? NagramiXWallpaperParallax.maximumOffset + 2.0 : 0.0
++        let photoFrame = self.bounds.insetBy(dx: -overscan, dy: -overscan)
++        self.photoView.bounds = CGRect(origin: .zero, size: photoFrame.size)
++        self.photoView.center = CGPoint(x: photoFrame.midX, y: photoFrame.midY)
+         self.movieLayer.frame = self.bounds
+         self.shade.frame = self.bounds
+         for (index, blob) in self.blobs.enumerated() {
+@@ -144,7 +180,9 @@ public final class NagramiXChatWallpaperView: UIView {
+     }
+ 
+     private func refreshDisplay() {
+-        let mode = self.window != nil && self.visible ? self.selection?.mode : nil
++        // Prepare the selected still image or gradient before the navigation transition.
++        // Window attachment and visibility control animation only.
++        let mode = self.selection?.mode
+         var imageURL: URL?
+         var mediaURL: URL?
+         if mode != nil && mode != .gradient, let media = self.selection?.media {
+@@ -157,14 +195,25 @@ public final class NagramiXChatWallpaperView: UIView {
+             self.videoPosition = .zero
+             self.file = mediaURL
+             self.displayedMode = mode
+-            self.photoView.image = imageURL.flatMap { UIImage(contentsOfFile: $0.path) }
++            self.photoView.image = imageURL.flatMap { Self.stillImage(at: $0) }
+             self.photoView.isHidden = self.photoView.image == nil
+             self.updatePalette()
++            self.setNeedsLayout()
+         }
+         self.isHidden = mode != .gradient && self.photoView.image == nil
+         self.updateMotion()
+     }
+ 
++    private static func stillImage(at url: URL) -> UIImage? {
++        if let image = self.stillImages.object(forKey: url as NSURL) {
++            return image
++        }
++        guard let image = UIImage(contentsOfFile: url.path) else { return nil }
++        let prepared = image.preparingForDisplay() ?? image
++        self.stillImages.setObject(prepared, forKey: url as NSURL)
++        return prepared
++    }
++
+     private func updatePalette() {
+         let gradient = self.displayedMode == .gradient
+         self.backgroundColor = gradient ? (self.palette.first ?? UIColor(rgb: 0x161b38)) : .clear
+@@ -193,15 +242,7 @@ public final class NagramiXChatWallpaperView: UIView {
+         case .gradient?:
+             self.startGradientMotion()
+         case .parallax?:
+-            let horizontal = UIInterpolatingMotionEffect(keyPath: "center.x", type: .tiltAlongHorizontalAxis)
+-            horizontal.minimumRelativeValue = -12.0
+-            horizontal.maximumRelativeValue = 12.0
+-            let vertical = UIInterpolatingMotionEffect(keyPath: "center.y", type: .tiltAlongVerticalAxis)
+-            vertical.minimumRelativeValue = -12.0
+-            vertical.maximumRelativeValue = 12.0
+-            let group = UIMotionEffectGroup()
+-            group.motionEffects = [horizontal, vertical]
+-            self.photoView.addMotionEffect(group)
++            self.startParallaxMotion()
+         case .video?:
+             self.startVideo()
+         case nil:
+@@ -209,8 +250,46 @@ public final class NagramiXChatWallpaperView: UIView {
+         }
+     }
+ 
++    private func startParallaxMotion() {
++        let manager = CMMotionManager()
++        guard manager.isDeviceMotionAvailable else { return }
++        manager.deviceMotionUpdateInterval = 1.0 / 60.0
++        manager.startDeviceMotionUpdates(using: .xArbitraryZVertical)
++        self.motionManager = manager
++        self.parallaxLink = SharedDisplayLinkDriver.shared.add(framesPerSecond: .max) { [weak self] elapsed in
++            self?.updateParallax(elapsed: elapsed)
++        }
++    }
++
++    private func updateParallax(elapsed: CGFloat) {
++        guard let quaternion = self.motionManager?.deviceMotion?.attitude.quaternion else { return }
++        let attitude = simd_quatd(ix: quaternion.x, iy: quaternion.y, iz: quaternion.z, r: quaternion.w)
++        let orientation = self.window?.windowScene?.interfaceOrientation ?? .portrait
++        if self.parallaxReference?.orientation != orientation {
++            self.parallaxReference = (attitude, orientation)
++        }
++        guard let reference = self.parallaxReference else { return }
++        let normal = simd_act(attitude.conjugate * reference.attitude, SIMD3<Double>(0.0, 0.0, 1.0))
++        let x = CGFloat(normal.x)
++        let y = CGFloat(normal.y)
++        let tilt: CGPoint
++        switch orientation {
++        case .landscapeLeft:
++            tilt = CGPoint(x: y, y: x)
++        case .landscapeRight:
++            tilt = CGPoint(x: -y, y: -x)
++        case .portraitUpsideDown:
++            tilt = CGPoint(x: -x, y: y)
++        default:
++            tilt = CGPoint(x: x, y: -y)
++        }
++        let offset = self.parallax.update(tilt: tilt, elapsed: elapsed)
++        self.photoView.transform = CGAffineTransform(translationX: offset.x, y: offset.y)
++    }
++
+     private func startGradientMotion() {
+-        guard !self.bounds.isEmpty else { return }
++        guard !self.bounds.isEmpty, self.gradientMotionSize != self.bounds.size else { return }
++        self.gradientMotionSize = self.bounds.size
+         for (index, blob) in self.blobs.enumerated() {
+             let center = self.blobCenter(index)
+             let sign: CGFloat = index == 0 ? 1 : -1
+@@ -271,12 +350,17 @@ public final class NagramiXChatWallpaperView: UIView {
+     private func stopMotion(preserveVideoPosition: Bool = false) {
+         guard self.running else { return }
+         self.running = false
++        self.gradientMotionSize = nil
+         for blob in self.blobs {
+             blob.removeAnimation(forKey: "wallpaperMotion")
+         }
+-        for effect in self.photoView.motionEffects {
+-            self.photoView.removeMotionEffect(effect)
+-        }
++        self.parallaxLink?.invalidate()
++        self.parallaxLink = nil
++        self.motionManager?.stopDeviceMotionUpdates()
++        self.motionManager = nil
++        self.parallaxReference = nil
++        self.parallax = NagramiXWallpaperParallax()
++        self.photoView.transform = .identity
+         self.playerReady = nil
+         if preserveVideoPosition, !self.videoSeekInProgress, let player = self.player {
+             self.videoPosition = player.currentTime()
+diff --git a/submodules/WallpaperBackgroundNode/Sources/WallpaperBackgroundNode.swift b/submodules/WallpaperBackgroundNode/Sources/WallpaperBackgroundNode.swift
+index 4e7f974270c22da28a97fbd4f28c880b46820b81..28704fb2b85e76b9e60de02338c80ef1fed460cc 100644
+--- a/submodules/WallpaperBackgroundNode/Sources/WallpaperBackgroundNode.swift
++++ b/submodules/WallpaperBackgroundNode/Sources/WallpaperBackgroundNode.swift
+@@ -1307,7 +1307,8 @@ public final class WallpaperBackgroundNodeImpl: ASDisplayNode, WallpaperBackgrou
+ 
+     public func setNagramiXChatWallpaperVisible(_ visible: Bool) {
+         if self.nagramiXChatWallpaperView == nil && visible {
+-            let wallpaperView = NagramiXChatWallpaperView(frame: self.bounds)
++            let frame = self.validLayout.map { CGRect(origin: .zero, size: $0.0) } ?? self.bounds
++            let wallpaperView = NagramiXChatWallpaperView(frame: frame)
+             self.nagramiXChatWallpaperView = wallpaperView
+             wallpaperView.usePalette(from: self.wallpaper, dark: self.bubbleTheme?.overallDarkAppearance ?? true)
+             self.view.addSubview(wallpaperView)
+@@ -1341,7 +1342,7 @@ public final class WallpaperBackgroundNodeImpl: ASDisplayNode, WallpaperBackgrou
+             }
+         }
+         
+-        if let _ = previousWallpaper, animated {
++        if let _ = previousWallpaper, animated, self.nagramiXChatWallpaperView?.isHidden != false {
+             if let snapshotView = self.view.snapshotView(afterScreenUpdates: false) {
+                 self.view.addSubview(snapshotView)
+                 snapshotView.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.3, removeOnCompletion: false, completion: { _ in

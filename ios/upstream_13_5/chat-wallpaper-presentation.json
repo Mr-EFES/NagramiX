@@ -1,0 +1,18 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "747697c934b9ee22e00c77e55c6ef55f51be7cae",
+  "inputs": {
+    "submodules/SettingsUI/Sources/NagramiXChatWallpaperController.swift": "3744a835a0af9f142c7f6aa02b9d84b47674e8c6d31c5197eb3b6319c25a5016",
+    "submodules/TelegramUI/Sources/ChatController.swift": "aa339ea39d928cf357721f74e42f2f5568eea9b1eb3e61b9388f40a2a5f79488",
+    "submodules/WallpaperBackgroundNode/Sources/NagramiXChatWallpaperView.swift": "9d1a3597a812cbafd928a6a3b3bf7d814a932f8c6d5fdfed87eae47b4d53b938",
+    "submodules/WallpaperBackgroundNode/Sources/WallpaperBackgroundNode.swift": "a6deb39300b91592315a319fb1bac3cdbc68f0f9758e0d9bcd4f8a990198e544"
+  },
+  "outputs": {
+    "submodules/SettingsUI/Sources/NagramiXChatWallpaperController.swift": "5ccbc75b8dd80956d0545916caa2b04a70f3c840044a214ad696f0d97189e1ef",
+    "submodules/TelegramUI/Sources/ChatController.swift": "86494fa7750921636dbaf2e5c96a36677fa5b34f2768445cae164b27042f2e5d",
+    "submodules/WallpaperBackgroundNode/Sources/NagramiXChatWallpaperView.swift": "f8722d6c4e0b0f721b64bf779f9b71d20eceab132c00b8370a58c28d15d28a9c",
+    "submodules/WallpaperBackgroundNode/Sources/WallpaperBackgroundNode.swift": "2dc15c4d96f68f8f8878806f99d4688cd64a82475358ae51887d4c574f2565a6"
+  },
+  "patch_sha256": "3965098deb99193b81d3d35b60d558b3dc8db3d2ab51615f097dc9bf83bfb13d",
+  "native_tree": "99680f9d74d0178ff79706867861fdccccf62dbc"
+}

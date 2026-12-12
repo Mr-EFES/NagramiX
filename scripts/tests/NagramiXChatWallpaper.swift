@@ -5,6 +5,37 @@ private let wallpaperTestDirectory = FileManager.default.temporaryDirectory
 
 /* SETTINGS */
 
+/* PARALLAX */
+
+private final class WallpaperSurface {
+    private struct Photo {
+        var image: URL?
+        var isHidden = true
+    }
+    private var photoView = Photo()
+    private var selection: NagramiXChatWallpaperSelection?
+    private var staging: URL?
+    private var file: URL?
+    private var videoPosition = 0.0
+    private var displayedMode: NagramiXChatWallpaperMode?
+    private var visible = false
+    var window: Int?
+    private(set) var isHidden = true
+    private(set) var moving = false
+    var stillImageURL: URL? { self.photoView.image }
+
+    private static func stillImage(at url: URL) -> URL? {
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    private func stopMotion() { self.moving = false }
+    private func updateMotion() { self.moving = self.window != nil && self.visible && !self.isHidden }
+    private func updatePalette() {}
+    private func setNeedsLayout() {}
+
+    /* PRESENTATION */
+}
+
 private final class PreviewPlayer {
     var position = 12.5
     var isPlaying = true
@@ -92,6 +123,42 @@ private final class PreviewPlayback {
         precondition(files.fileExists(atPath: NagramiXChatWallpaperSettings.directory(for: photo).path))
         precondition(NagramiXChatWallpaperMedia(fileExtension: "../outside").file(in: wallpaperTestDirectory).lastPathComponent == "wallpaper.mov")
         print("Wallpaper defaults, three modes, saved imports, cancellation, failure and replacement verified")
+
+        let surface = WallpaperSurface()
+        surface.show(NagramiXChatWallpaperSelection(mode: .gradient))
+        precondition(!surface.isHidden && !surface.moving)
+        surface.show(NagramiXChatWallpaperSelection(mode: .parallax, photo: photo))
+        precondition(!surface.isHidden && !surface.moving)
+        precondition(surface.stillImageURL == photo.file(in: NagramiXChatWallpaperSettings.directory(for: photo)))
+        surface.show(configuration().visibleSelection)
+        let poster = replacement.poster(in: NagramiXChatWallpaperSettings.directory(for: replacement))
+        precondition(!surface.isHidden && !surface.moving && surface.stillImageURL == poster)
+        surface.window = 1
+        surface.setVisible(true)
+        precondition(surface.moving && surface.stillImageURL == poster)
+        surface.setVisible(false)
+        precondition(!surface.moving && !surface.isHidden && surface.stillImageURL == poster)
+        surface.show(nil)
+        precondition(surface.isHidden && surface.stillImageURL == nil)
+        print("Gradient, photo and video poster prepare before window attachment and remain across navigation")
+
+        let tilt = CGPoint(x: 0.6, y: -0.6)
+        var parallax = NagramiXWallpaperParallax()
+        precondition(parallax.update(tilt: CGPoint(x: -0.01, y: 0.01), elapsed: 1.0 / 60.0) == .zero)
+        let first = parallax.update(tilt: tilt, elapsed: 1.0 / 60.0)
+        precondition(first.x > 0.0 && first.x < 1.0 && first.y == -first.x)
+        for _ in 0 ..< 59 { _ = parallax.update(tilt: tilt, elapsed: 1.0 / 60.0) }
+        precondition(parallax.offset.x > 7.9 && parallax.offset.x <= NagramiXWallpaperParallax.maximumOffset)
+        let beforeHitch = parallax.offset
+        let afterHitch = parallax.update(tilt: CGPoint(x: -0.6, y: 0.6), elapsed: 0.5)
+        precondition(afterHitch.x > 0 && beforeHitch.x - afterHitch.x < 3.0)
+
+        var fastDisplay = NagramiXWallpaperParallax()
+        var slowDisplay = NagramiXWallpaperParallax()
+        for _ in 0 ..< 60 { _ = fastDisplay.update(tilt: tilt, elapsed: 1.0 / 120.0) }
+        for _ in 0 ..< 15 { _ = slowDisplay.update(tilt: tilt, elapsed: 1.0 / 30.0) }
+        precondition(abs(fastDisplay.offset.x - slowDisplay.offset.x) < 0.001)
+        print("Parallax rejects small sensor noise and limits jumps, with consistent motion at 30 and 120 fps")
 
         let preview = PreviewPlayback()
         let player = PreviewPlayer()

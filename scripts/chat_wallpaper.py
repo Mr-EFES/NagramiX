@@ -13,6 +13,7 @@ from validate_localization_standard import strings
 from validate_quick_format import block
 
 PATCH = PORT / 'chat-wallpaper.patch'
+PRESENTATION_PATCH = PORT / 'chat-wallpaper-presentation.patch'
 LABELS = PORT / 'chat-wallpaper-localization.json'
 CATALOG = 'submodules/NagramiXCore/Resources/'
 SETTINGS = 'submodules/NagramiXCore/Sources/NagramiXChatWallpaperSettings.swift'
@@ -40,6 +41,17 @@ def checked_plan():
 
 
 @lru_cache(maxsize=1)
+def checked_presentation_plan():
+    plan = json.loads(PRESENTATION_PATCH.with_suffix('.json').read_text())
+    base = json.loads((PORT / 'picker-caption-draft.json').read_text())
+    assert plan['upstream_pin'] == base['upstream_pin'] and plan['base_tree'] == base['native_tree']
+    assert plan['inputs'] == {path: checked_plan()['outputs'][path] for path in (CHAT, PAGE, VIEW, BACKGROUND)}
+    assert plan['inputs'].keys() == plan['outputs'].keys()
+    assert hashlib.sha256(PRESENTATION_PATCH.read_bytes()).hexdigest() == plan['patch_sha256']
+    return plan
+
+
+@lru_cache(maxsize=1)
 def catalog_lines():
     labels = json.loads(LABELS.read_text())
     return {
@@ -54,6 +66,7 @@ def catalog_lines():
 def peel(source, env, paths):
     plan = checked_plan()
     paths = set(paths)
+    peel_stages(source, env, paths, [(checked_presentation_plan(), PRESENTATION_PATCH)])
     previous = peel_stages(source, env, paths & {path for path, digest in plan['inputs'].items() if digest}, [(plan, PATCH)])
     entries = bytearray()
     for path in sorted(paths & catalog_lines().keys()):
@@ -73,7 +86,10 @@ def previous_bytes(source, path, data):
     if path in catalog_lines():
         return data.removesuffix(catalog_lines()[path])
     plan = checked_plan()
-    if not plan['inputs'].get(path) or hashlib.sha256(data).hexdigest() != plan['outputs'][path]:
+    if not plan['inputs'].get(path):
+        return data
+    current = checked_presentation_plan()['outputs'].get(path)
+    if hashlib.sha256(data).hexdigest() not in {plan['outputs'][path], current}:
         return data
     with tempfile.TemporaryDirectory(prefix='before-chat-wallpaper-') as name:
         env = dict(os.environ, GIT_INDEX_FILE=str(Path(name) / 'index'))
@@ -84,7 +100,7 @@ def previous_bytes(source, path, data):
 
 def validate(source, swiftc, work):
     plan = checked_plan()
-    for path, digest in plan['outputs'].items():
+    for path, digest in (plan['outputs'] | checked_presentation_plan()['outputs']).items():
         assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
         if path.endswith('.swift'):
             run([swiftc, '-frontend', '-parse', source / path])
@@ -113,13 +129,20 @@ def validate(source, swiftc, work):
     assert 'updateAnimatedChatWallpaper: { NagramiXChatWallpaperSettings.setEnabled($0) }' in ui
     assert 'NagramiXChatWallpaperController(context: context)' in ui
     assert 'NotificationCenter.default.addObserver(forName: NagramiXChatWallpaperSettings.changedNotification' in ui
-    assert 'self.chatDisplayNode.setNagramiXChatWallpaperVisible(true)' in block(chat, 'override public func viewDidAppear(')
-    assert 'self.chatDisplayNode.setNagramiXChatWallpaperVisible(false)' in block(chat, 'override public func viewWillDisappear(')
+    assert 'self.chatDisplayNode.setNagramiXChatWallpaperVisible(true)' in block(chat, 'override public func viewWillAppear(')
+    assert 'self.chatDisplayNode.setNagramiXChatWallpaperVisible(false)' in block(chat, 'override public func viewDidDisappear(')
+    assert 'setNagramiXChatWallpaperVisible' not in block(chat, 'override public func viewWillDisappear(')
+    assert 'self.preview.setVisible(true)' in block(controller, 'override func viewWillAppear(')
     assert 'self.ownsBackgroundNode' in block(chat_node, 'func setNagramiXChatWallpaperVisible(')
     assert 'self.layer.insertSublayer(wallpaperView.layer, below: self.dimLayer)' in background
     assert 'self.bindToChatSettings' not in controller and 'wallpaperView.bindToChatSettings()' in background
     assert 'isUserInteractionEnabled = false' in view and 'configuration().visibleSelection' in view
-    assert 'motion.repeatCount = .infinity' in view and 'UIInterpolatingMotionEffect' in view
+    assert 'motion.repeatCount = .infinity' in view and 'UIInterpolatingMotionEffect' not in view
+    assert 'self.gradientMotionSize != self.bounds.size' in block(view, 'private func startGradientMotion(')
+    assert 'self.startParallaxMotion()' in block(view, 'private func updateMotion(')
+    assert 'SharedDisplayLinkDriver.shared.add(framesPerSecond: .max)' in block(view, 'private func startParallaxMotion(')
+    assert 'self.parallax.update(tilt: tilt, elapsed: elapsed)' in block(view, 'private func updateParallax(')
+    assert 'self.displayedMode == .parallax ? NagramiXWallpaperParallax.maximumOffset + 2.0 : 0.0' in block(view, 'override func layoutSubviews(')
     assert 'AVPlayerLooper' in view and 'player.isMuted = true' in view
     assert 'isLowPowerModeEnabled' in view and 'UIAccessibility.isReduceMotionEnabled' in view
     preview_button = block(controller, '@objc private func togglePreviewPlayback(')
@@ -127,6 +150,7 @@ def validate(source, swiftc, work):
     assert 'self.preview.setVideoPaused(self.previewPaused)' in block(controller, 'private func updatePreviewPlayback(')
     stop_motion = block(view, 'private func stopMotion(')
     assert 'self.movieLayer.player = nil' in stop_motion and 'self.player?.removeAllItems()' in stop_motion
+    assert 'self.motionManager?.stopDeviceMotionUpdates()' in stop_motion and 'self.parallaxLink?.invalidate()' in stop_motion
     start_video = block(view, 'private func startVideo(')
     assert 'self.player === player' in start_video and start_video.count('self.updateVideoPlayback()') == 2
 
@@ -135,6 +159,10 @@ def validate(source, swiftc, work):
     isolated_root = original_root.split('{', 1)[0] + '{ return wallpaperTestDirectory }'
     fixture = (Path(__file__).with_name('tests') / 'NagramiXChatWallpaper.swift').read_text()
     fixture = fixture.replace('/* SETTINGS */', production.replace(original_root, isolated_root))
+    fixture = fixture.replace('/* PARALLAX */', block(view, 'private struct NagramiXWallpaperParallax'))
+    fixture = fixture.replace('/* PRESENTATION */', '\n\n'.join(block(view, marker) for marker in (
+        'public func setVisible(', 'public func show(', 'private func refreshDisplay(',
+    )))
     fixture = fixture.replace('/* PLAYBACK */', '\n\n'.join(block(view, marker) for marker in (
         'public func setVideoPaused(', 'private func updateVideoPlayback(',
     )))
