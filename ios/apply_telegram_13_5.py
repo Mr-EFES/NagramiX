@@ -551,6 +551,15 @@ def apply(source):
             or any(set(values) != language_codes or not all(v.strip() for v in values.values()) for values in chat_wallpaper_labels.values())):
         raise ValueError('Invalid animated chat wallpaper checkpoint')
 
+    tab_preview_patch = PORT / 'tab-order-chat-preview.patch'
+    tab_preview_plan = json.loads(tab_preview_patch.with_suffix('.json').read_text())
+    if (hashlib.sha256(tab_preview_patch.read_bytes()).hexdigest() != tab_preview_plan['patch_sha256']
+            or tab_preview_plan['upstream_pin'] != plan['target_pin']
+            or tab_preview_plan['base_tree'] != chat_wallpaper_plan['native_tree']
+            or tab_preview_plan['inputs'] != tab_news_plan['outputs']
+            or set(tab_preview_plan['outputs']) != {tab_news_screen}):
+        raise ValueError('Invalid tab order chat preview checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -851,6 +860,11 @@ def apply(source):
                 blob = git('hash-object', '-w', '--stdin', data=data + new_labels, env=env).decode().strip()
                 entries.extend(f'100644 {blob}\t{name}\0'.encode())
             git('update-index', '-z', '--index-info', data=entries, env=env)
+        if hashlib.sha256(git('show', ':' + tab_news_screen, env=env)).hexdigest() != tab_preview_plan['inputs'][tab_news_screen]:
+            raise ValueError('Tab order chat preview input changed')
+        git('apply', '--cached', '--whitespace=nowarn', str(tab_preview_patch), env=env)
+        if hashlib.sha256(git('show', ':' + tab_news_screen, env=env)).hexdigest() != tab_preview_plan['outputs'][tab_news_screen]:
+            raise ValueError('Tab order chat preview output changed')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to

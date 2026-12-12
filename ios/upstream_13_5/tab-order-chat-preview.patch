@@ -1,0 +1,277 @@
+diff --git a/submodules/SettingsUI/Sources/NagramiXTabOrderController.swift b/submodules/SettingsUI/Sources/NagramiXTabOrderController.swift
+index d3a3c09365c76d386f04ee3d938b7cb78f20ab48..92530ce519df5dea259b81071790b9a1250d8854 100644
+--- a/submodules/SettingsUI/Sources/NagramiXTabOrderController.swift
++++ b/submodules/SettingsUI/Sources/NagramiXTabOrderController.swift
+@@ -2,8 +2,10 @@ import UIKit
+ import AsyncDisplayKit
+ import AccountContext
+ import AppBundle
++import ChatListUI
+ import Display
+ import GlassBackgroundComponent
++import ItemListUI
+ import NagramiXCore
+ import NewsFeedSupport
+ import PresentationDataUtils
+@@ -37,7 +39,15 @@ private extension NagramiXRootTab {
+     }
+ }
+ 
++private func nagramiXTabOrderPreviewEntries(_ entries: [ChatListNodeEntry]) -> [ChatListNodeEntry] {
++    return Array(entries.reversed().lazy.filter { entry in
++        guard case let .PeerEntry(chat) = entry else { return false }
++        return chat.promoInfo == nil && chat.peer.peer != nil
++    }.prefix(3))
++}
++
+ final class NagramiXTabOrderController: ViewController, UITableViewDataSource, UITableViewDelegate {
++    private let context: AccountContext
+     private var presentation: PresentationData
+     private var draft = NagramiXTabOrderDraft(order: NagramiXTabOrder.current())
+     private var settings = NagramiXTabSettings.current
+@@ -45,10 +55,15 @@ final class NagramiXTabOrderController: ViewController, UITableViewDataSource, U
+     private var validLayout: ContainerViewLayout?
+     private let presentationDisposable = MetaDisposable()
+     private let newsDisposable = MetaDisposable()
++    private let chatPreviewDisposable = MetaDisposable()
+     private var settingsObserver: NSObjectProtocol?
+ 
+     private let scrollView = UIScrollView()
+     private let previewLabel = UILabel()
++    private let previewCard = UIView()
++    private let previewRows = ASDisplayNode()
++    private let previewEmpty = UILabel()
++    private let previewLoading = UIActivityIndicatorView(style: .medium)
+     private let previewGlass = GlassBackgroundView(frame: .zero)
+     private let previewStack = UIStackView()
+     private let orderLabel = UILabel()
+@@ -56,8 +71,31 @@ final class NagramiXTabOrderController: ViewController, UITableViewDataSource, U
+     private let resetButton = UIButton(type: .system)
+     private var previewOrder: [NagramiXRootTab] = []
+     private var reorderedTab: NagramiXRootTab?
++    private let previewLocation: ChatListControllerLocation = .chatList(groupId: .root)
++    private let chatPreviewQueue = Queue(name: "NagramiX.TabOrderChatPreview", qos: .userInitiated)
++    private lazy var chatPreviewPresentation = Promise(self.makeChatPreviewPresentation())
++    private var chatPreviewEntries: [ChatListNodeEntry] = []
++    private var chatPreviewItems: [ListViewItem] = []
++    private var chatPreviewWidth: CGFloat?
++    private var chatPreviewHeight: CGFloat = 0.0
++    private lazy var chatPreviewInteraction = ChatListNodeInteraction(
++        context: self.context, animationCache: self.context.animationCache, animationRenderer: self.context.animationRenderer,
++        activateSearch: {}, peerSelected: { _, _, _, _, _ in }, disabledPeerSelected: { _, _, _ in },
++        togglePeerSelected: { _, _ in }, togglePeersSelection: { _, _ in }, additionalCategorySelected: { _ in },
++        messageSelected: { _, _, _, _ in }, groupSelected: { _ in }, addContact: { _ in }, setPeerIdWithRevealedOptions: { _, _ in },
++        setItemPinned: { _, _ in }, setPeerMuted: { _, _ in }, setPeerThreadMuted: { _, _, _ in }, deletePeer: { _, _ in },
++        deletePeerThread: { _, _ in }, setPeerThreadStopped: { _, _, _ in }, setPeerThreadPinned: { _, _, _ in },
++        setPeerThreadHidden: { _, _, _ in }, updatePeerGrouping: { _, _ in }, togglePeerMarkedUnread: { _, _ in },
++        toggleArchivedFolderHiddenByDefault: {}, toggleThreadsSelection: { _, _ in }, hidePsa: { _ in }, activateChatPreview: nil,
++        present: { _ in }, openForumThread: { _, _ in }, openStorageManagement: {}, openPasswordSetup: {}, openPremiumIntro: {},
++        openPremiumGift: { _, _ in }, openPremiumManagement: {}, openActiveSessions: {}, openBirthdaySetup: {},
++        performActiveSessionAction: { _, _ in }, performBotConnectionReviewAction: { _, _ in }, openChatFolderUpdates: {},
++        hideChatFolderUpdates: {}, openStories: { _, _ in }, openStarsTopup: { _ in }, editPeer: { _ in }, openWebApp: { _ in },
++        openPhotoSetup: {}, openAdInfo: { _, _ in }, openAccountFreezeInfo: {}, openUrl: { _ in }
++    )
+ 
+     init(context: AccountContext) {
++        self.context = context
+         self.presentation = context.sharedContext.currentPresentationData.with { $0 }
+         self.newsAvailable = isNewsFeedEnabled(appConfiguration: context.currentAppConfiguration.with { $0 }, isPremium: context.isPremium)
+         super.init(navigationBarPresentationData: NavigationBarPresentationData(presentationData: self.presentation))
+@@ -68,6 +106,18 @@ final class NagramiXTabOrderController: ViewController, UITableViewDataSource, U
+         self.previewLabel.accessibilityTraits = .header
+         self.orderLabel.accessibilityTraits = .header
+ 
++        self.previewCard.layer.cornerRadius = 20.0
++        self.previewCard.layer.borderWidth = UIScreenPixel
++        self.previewCard.clipsToBounds = true
++        self.previewCard.isUserInteractionEnabled = false
++        self.previewEmpty.numberOfLines = 0
++        self.previewEmpty.textAlignment = .center
++        self.previewEmpty.isHidden = true
++        self.previewLoading.startAnimating()
++        self.previewCard.addSubview(self.previewRows.view)
++        self.previewCard.addSubview(self.previewEmpty)
++        self.previewCard.addSubview(self.previewLoading)
++        self.previewCard.addSubview(self.previewGlass)
+         self.previewStack.axis = .horizontal
+         self.previewStack.distribution = .fillEqually
+         self.previewStack.semanticContentAttribute = .forceLeftToRight
+@@ -92,12 +142,19 @@ final class NagramiXTabOrderController: ViewController, UITableViewDataSource, U
+         self.settingsObserver = NotificationCenter.default.addObserver(forName: NagramiXTabSettings.changedNotification, object: nil, queue: .main) { [weak self] _ in
+             guard let self else { return }
+             let previous = self.draft.order
++            let previousSettings = self.settings
+             self.draft.synchronize(NagramiXTabOrder.current())
+             self.settings = NagramiXTabSettings.current
+             if previous != self.draft.order {
+                 self.reorderedTab = nil
+                 self.tableView.reloadData()
+             }
++            if previousSettings.unreadChatsFirst != self.settings.unreadChatsFirst {
++                self.subscribeChatPreview()
++            }
++            if previousSettings.compactChatList != self.settings.compactChatList {
++                self.chatPreviewWidth = nil
++            }
+             self.updateControls()
+         }
+         self.presentationDisposable.set((context.sharedContext.presentationData |> deliverOnMainQueue).start(next: { [weak self] value in
+@@ -129,6 +186,7 @@ final class NagramiXTabOrderController: ViewController, UITableViewDataSource, U
+     deinit {
+         self.presentationDisposable.dispose()
+         self.newsDisposable.dispose()
++        self.chatPreviewDisposable.dispose()
+         if let settingsObserver = self.settingsObserver {
+             NotificationCenter.default.removeObserver(settingsObserver)
+         }
+@@ -137,11 +195,12 @@ final class NagramiXTabOrderController: ViewController, UITableViewDataSource, U
+     override func loadDisplayNode() {
+         self.displayNode = ASDisplayNode()
+         self.displayNode.view.addSubview(self.scrollView)
+-        for view in [self.previewLabel, self.previewGlass, self.orderLabel, self.tableView, self.resetButton] {
++        for view in [self.previewLabel, self.previewCard, self.orderLabel, self.tableView, self.resetButton] {
+             self.scrollView.addSubview(view)
+         }
+         self.displayNodeDidLoad()
+         self.refresh()
++        self.subscribeChatPreview()
+     }
+ 
+     override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
+@@ -155,8 +214,8 @@ final class NagramiXTabOrderController: ViewController, UITableViewDataSource, U
+         let strings = self.presentation.strings
+         self.statusBar.statusBarStyle = theme.rootController.statusBarStyle.style
+         self.title = strings.nagramiXLocalized("NagramiX.TabOrder.Title")
+-        self.previewLabel.text = strings.nagramiXLocalized("NagramiX.Fonts.Preview")
+-        self.orderLabel.text = strings.nagramiXLocalized("NagramiX.TabOrder.Edit")
++        self.previewLabel.text = strings.nagramiXLocalized("NagramiX.Fonts.Preview").uppercased()
++        self.orderLabel.text = strings.nagramiXLocalized("NagramiX.TabOrder.Edit").uppercased()
+         let font = Font.medium(max(14.0, self.presentation.listsFontSize.itemListBaseFontSize - 2.0))
+         for label in [self.previewLabel, self.orderLabel] {
+             label.font = font
+@@ -164,6 +223,14 @@ final class NagramiXTabOrderController: ViewController, UITableViewDataSource, U
+         }
+         self.tableView.separatorColor = theme.list.itemBlocksSeparatorColor
+         self.tableView.backgroundColor = theme.list.itemBlocksBackgroundColor
++        self.previewCard.backgroundColor = theme.chatList.backgroundColor
++        self.previewCard.layer.borderColor = theme.list.itemBlocksSeparatorColor.cgColor
++        self.previewEmpty.text = strings.ChatList_EmptyChatList
++        self.previewEmpty.font = font
++        self.previewEmpty.textColor = theme.list.itemSecondaryTextColor
++        self.previewLoading.color = theme.list.itemSecondaryTextColor
++        self.chatPreviewPresentation.set(.single(self.makeChatPreviewPresentation()))
++        self.chatPreviewWidth = nil
+         self.resetButton.setTitle(strings.nagramiXLocalized("NagramiX.TabOrder.Reset"), for: .normal)
+         self.resetButton.setTitleColor(theme.list.itemAccentColor, for: .normal)
+         self.resetButton.setTitleColor(theme.list.itemSecondaryTextColor, for: .disabled)
+@@ -191,6 +258,85 @@ final class NagramiXTabOrderController: ViewController, UITableViewDataSource, U
+         self.arrange()
+     }
+ 
++    private func subscribeChatPreview() {
++        let location: ChatListNodeLocation = .initial(count: 6, filter: nil)
++        let previewLocation = self.previewLocation
++        let accountPeerId = self.context.account.peerId
++        let mode = ChatListNodeMode.chatList(appendContacts: false)
++        let chats = self.settings.unreadChatsFirst
++            ? nagramiXUnreadChatListView(chatListLocation: previewLocation, location: location, account: self.context.account)
++            : chatListViewForLocation(chatListLocation: previewLocation, location: location, account: self.context.account, shouldLoadCanMessagePeer: false)
++        let previewUpdates = combineLatest(queue: self.chatPreviewQueue, chats, self.chatPreviewPresentation.get())
++        |> map { update, presentation -> ([ChatListNodeEntry], Bool, ChatListPresentationData) in
++            let state = ChatListNodeState(presentationData: presentation, editing: false, peerIdWithRevealedOptions: nil, selectedPeerIds: [],
++                foundPeers: [], selectedPeerMap: [:], selectedAdditionalCategoryIds: [], peerInputActivities: nil, pendingRemovalItemIds: [],
++                pendingClearHistoryPeerIds: [], hiddenItemShouldBeTemporaryRevealed: false, hiddenPsaPeerId: nil, selectedThreadIds: [], archiveStoryState: nil)
++            var (entries, isLoading) = chatListNodeEntriesForView(view: update.list, state: state, savedMessagesPeer: nil, foundPeers: [],
++                hideArchivedFolderByDefault: true, displayArchiveIntro: false, mode: mode, chatListLocation: previewLocation,
++                contacts: [], accountPeerId: accountPeerId, isMainTab: true)
++            if update.nagramiXUnreadChatsFirst {
++                nagramiXSortUnreadChatListEntries(&entries)
++            }
++            return (nagramiXTabOrderPreviewEntries(entries), isLoading, presentation)
++        }
++        |> deliverOnMainQueue
++        self.chatPreviewDisposable.set(previewUpdates.start(next: { [weak self] preview, isLoading, presentation in
++            guard let self else { return }
++            self.updateChatPreview(preview, isLoading: isLoading, presentation: presentation, mode: mode)
++        }))
++    }
++
++    private func makeChatPreviewPresentation() -> ChatListPresentationData {
++        let value = self.presentation
++        return ChatListPresentationData(theme: value.theme, fontSize: value.listsFontSize, strings: value.strings,
++            dateTimeFormat: value.dateTimeFormat, nameSortOrder: value.nameSortOrder, nameDisplayOrder: value.nameDisplayOrder, disableAnimations: true)
++    }
++
++    private func updateChatPreview(_ preview: [ChatListNodeEntry], isLoading: Bool, presentation: ChatListPresentationData, mode: ChatListNodeMode) {
++        self.previewEmpty.isHidden = !preview.isEmpty || isLoading
++        if preview.isEmpty && isLoading {
++            self.previewLoading.startAnimating()
++        } else {
++            self.previewLoading.stopAnimating()
++        }
++        guard self.chatPreviewEntries != preview else { return }
++        self.chatPreviewEntries = preview
++        self.chatPreviewItems = chatListNodeItems(context: self.context, nodeInteraction: self.chatPreviewInteraction,
++            location: self.previewLocation, isPremium: self.context.isPremium, filterData: nil, chatListFilters: nil,
++            mode: mode, entries: preview, presentationData: presentation)
++        self.chatPreviewWidth = nil
++        self.arrange()
++    }
++
++    private func layoutChatPreview(width: CGFloat) -> CGFloat {
++        if self.chatPreviewWidth == width { return self.chatPreviewHeight }
++        self.chatPreviewWidth = width
++        self.previewRows.subnodes?.forEach { $0.removeFromSupernode() }
++        let params = ListViewItemLayoutParams(width: width, leftInset: 0.0, rightInset: 0.0, availableHeight: self.validLayout?.size.height ?? width)
++        var y: CGFloat = 0.0
++        let items = self.chatPreviewItems
++        for (index, item) in items.enumerated() {
++            let neighbors = ListViewItemNeighbors(previous: index > 0 ? items[index - 1].neighborDescriptor : nil,
++                next: index + 1 < items.count ? items[index + 1].neighborDescriptor : nil)
++            // Same main-queue layout as the chat-list preview in Appearance.
++            item.nodeConfiguredForParams(async: { $0() }, params: params, synchronousLoads: false, neighbors: neighbors, completion: { node, apply in
++                apply().1(ListViewItemApply())
++                let height = node.frame.height
++                node.frame = CGRect(x: 0.0, y: y, width: width, height: height)
++                node.isUserInteractionEnabled = false
++                self.previewRows.addSubnode(node)
++                y += height
++            })
++        }
++        self.previewRows.frame = CGRect(x: 0.0, y: 0.0, width: width, height: y)
++        let emptySize = self.previewEmpty.sizeThatFits(CGSize(width: max(1.0, width - 24.0), height: .greatestFiniteMagnitude))
++        let height = items.isEmpty ? max(76.0, ceil(emptySize.height) + 24.0) : y
++        self.previewEmpty.frame = CGRect(x: 12.0, y: 0.0, width: max(1.0, width - 24.0), height: height)
++        self.previewLoading.center = CGPoint(x: width * 0.5, y: height * 0.5)
++        self.chatPreviewHeight = height
++        return height
++    }
++
+     private func updatePreview() {
+         let order = NagramiXTabOrder.visible(self.draft.order, settings: self.settings, newsAvailable: self.newsAvailable)
+         guard self.previewOrder != order else { return }
+@@ -202,7 +348,7 @@ final class NagramiXTabOrderController: ViewController, UITableViewDataSource, U
+         let theme = self.presentation.theme
+         let barTheme = theme.rootController.tabBar
+         for tab in order {
+-            let selected = tab == .settings
++            let selected = tab == .chats
+             let icon = UIImageView(image: tab.icon)
+             icon.contentMode = .scaleAspectFit
+             icon.tintColor = selected ? barTheme.selectedIconColor : barTheme.iconColor
+@@ -255,10 +401,13 @@ final class NagramiXTabOrderController: ViewController, UITableViewDataSource, U
+         y += previewLabelHeight + 10.0
+         let previewWidth = self.settings.wideTabBar ? width : min(width, CGFloat(self.previewOrder.count) * 73.0 + 8.0)
+         let previewSize = CGSize(width: previewWidth, height: 57.0)
+-        self.previewGlass.frame = CGRect(x: floor((layout.size.width - previewWidth) * 0.5), y: y, width: previewWidth, height: previewSize.height)
++        let rowsHeight = self.layoutChatPreview(width: width)
++        let previewHeight = rowsHeight + previewSize.height + 5.0
++        self.previewCard.frame = CGRect(x: inset, y: y, width: width, height: previewHeight)
++        self.previewGlass.frame = CGRect(x: floor((width - previewWidth) * 0.5), y: rowsHeight, width: previewWidth, height: previewSize.height)
+         self.previewGlass.update(size: previewSize, cornerRadius: 28.5, isDark: self.presentation.theme.overallDarkAppearance, tintColor: .init(kind: .panel), transition: .immediate)
+         self.previewStack.frame = CGRect(origin: .zero, size: previewSize).insetBy(dx: 4.0, dy: 4.0)
+-        y += previewSize.height + 24.0
++        y += previewHeight + 24.0
+ 
+         let orderLabelHeight = ceil(self.orderLabel.sizeThatFits(labelLimit).height)
+         self.orderLabel.frame = CGRect(x: inset + 9.0, y: y, width: labelWidth, height: orderLabelHeight)

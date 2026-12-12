@@ -6,11 +6,13 @@ from pathlib import Path
 import subprocess
 import tempfile
 from profile_background_effect import peel as peel_profile_background, previous_bytes as before_profile_background
+from retained_audio_on_device import peel_stages
 
 ROOT = Path(__file__).resolve().parents[1]
 PORT = ROOT / 'ios/upstream_13_5'
 PATCH = PORT / 'tab-order-settings.patch'
 NEWS_PATCH = PORT / 'tab-order-news-configuration.patch'
+PREVIEW_PATCH = PORT / 'tab-order-chat-preview.patch'
 SCREEN = 'submodules/SettingsUI/Sources/NagramiXTabOrderController.swift'
 
 
@@ -33,6 +35,16 @@ def checked_news_plan(tab_order):
     return plan
 
 
+def checked_preview_plan():
+    plan = json.loads(PREVIEW_PATCH.with_suffix('.json').read_bytes())
+    wallpaper = json.loads((PORT / 'chat-wallpaper.json').read_bytes())
+    news = checked_news_plan(checked_plan())
+    assert plan['upstream_pin'] == news['upstream_pin'] and plan['base_tree'] == wallpaper['native_tree']
+    assert plan['inputs'] == news['outputs'] and set(plan['outputs']) == {SCREEN}
+    assert hashlib.sha256(PREVIEW_PATCH.read_bytes()).hexdigest() == plan['patch_sha256']
+    return plan
+
+
 def peel(source, env, paths):
     plan = checked_plan()
     selected = set(paths) & plan['outputs'].keys()
@@ -44,6 +56,7 @@ def peel(source, env, paths):
         return subprocess.check_output(['git', *map(str, args)], cwd=source, env=env)
 
     if SCREEN in selected and git('ls-files', '--', SCREEN):
+        peel_stages(source, env, [SCREEN], [(checked_preview_plan(), PREVIEW_PATCH)])
         news_plan = checked_news_plan(plan)
         if hashlib.sha256(git('show', ':' + SCREEN)).hexdigest() == news_plan['outputs'][SCREEN]:
             git('apply', '--cached', '--reverse', '--whitespace=nowarn', NEWS_PATCH)

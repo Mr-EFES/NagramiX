@@ -11,7 +11,7 @@ import tempfile
 
 from doh_empty_action_runtime import library
 from profile_background_effect import TITLE as EFFECT_TITLE, previous_bytes as before_profile_background
-from tab_order_settings import PORT, SCREEN, checked_news_plan, checked_plan, previous_bytes
+from tab_order_settings import PORT, SCREEN, checked_plan, checked_preview_plan, previous_bytes
 from validate_local_copy_delivery import execute
 from validate_quick_format import block
 from validate_localization_standard import strings
@@ -62,6 +62,43 @@ def check_news_observation(source, swiftc, work, controller):
                               text=True, capture_output=True)
     assert rejected.returncode != 0 and "has no member 'appConfiguration'" in rejected.stderr, rejected.stderr
     print('Original №277 AccountContext member access rejected by Swift', flush=True)
+
+
+def check_chat_preview(swiftc, work, controller):
+    subscribe = block(controller, 'private func subscribeChatPreview()')
+    assert 'private let previewLocation: ChatListControllerLocation = .chatList(groupId: .root)' in controller
+    assert '.initial(count: 6, filter: nil)' in subscribe and subscribe.count('account: self.context.account') == 2
+    assert 'nagramiXUnreadChatListView(' in subscribe and 'shouldLoadCanMessagePeer: false' in subscribe
+    assert 'combineLatest(queue: self.chatPreviewQueue' in subscribe and '|> deliverOnMainQueue' in subscribe
+    assert 'nagramiXSortUnreadChatListEntries(&entries)' in subscribe and 'nagramiXTabOrderPreviewEntries(entries)' in subscribe
+    update = block(controller, 'private func updateChatPreview(')
+    assert 'chatListNodeItems(context: self.context' in update
+    assert 'self.previewCard.isUserInteractionEnabled = false' in controller
+    assert 'let selected = tab == .chats' in block(controller, 'private func updatePreview()')
+    assert 'startAnimating()' in update and 'strings.ChatList_EmptyChatList' in controller
+
+    production = block(controller, 'private func nagramiXTabOrderPreviewEntries(')
+    fixture = '''
+struct PreviewPeer: Equatable { let peer: Int? }
+struct PreviewChat: Equatable { let peer: PreviewPeer; let promoInfo: Int? }
+enum ChatListNodeEntry: Equatable { case PeerEntry(PreviewChat), archive, contact }
+
+@main struct TabOrderChatPreviewChecks {
+    static func main() {
+        func chat(_ peer: Int?, promotion: Int? = nil) -> ChatListNodeEntry {
+            return .PeerEntry(PreviewChat(peer: PreviewPeer(peer: peer), promoInfo: promotion))
+        }
+        let rows: [ChatListNodeEntry] = [chat(1), chat(2), chat(3), .contact, chat(4), chat(nil), .archive, chat(5, promotion: 5)]
+        precondition(nagramiXTabOrderPreviewEntries(rows) == [chat(4), chat(3), chat(2)])
+        precondition(nagramiXTabOrderPreviewEntries([.archive, chat(1)]) == [chat(1)])
+        precondition(nagramiXTabOrderPreviewEntries([.contact, chat(nil), .archive]).isEmpty)
+        precondition(nagramiXTabOrderPreviewEntries([]).isEmpty)
+        print("Tab order preview preserves the first three native conversations and handles short and empty lists")
+    }
+}
+'''
+    for result in execute(swiftc, work, 'TabOrderChatPreview', production + '\n' + fixture):
+        print(result['mode'], result['output'], flush=True)
 
 
 def validate(source, swiftc):
@@ -120,7 +157,7 @@ def validate(source, swiftc):
 
     paths = [path for path in plan['outputs'] if path.endswith('.swift')]
     subprocess.run([str(swiftc), '-frontend', '-parse', *[str(source / path) for path in paths]], check=True)
-    for path, digest in (plan['outputs'] | checked_news_plan(plan)['outputs']).items():
+    for path, digest in (plan['outputs'] | checked_preview_plan()['outputs']).items():
         assert hashlib.sha256(before_profile_background(source, path, (source / path).read_bytes())).hexdigest() == digest, path
 
     permutations = list(itertools.permutations(('contacts', 'calls', 'chats', 'news', 'settings')))
@@ -132,6 +169,7 @@ def validate(source, swiftc):
         for result in runs:
             print(result['mode'], result['output'], flush=True)
         check_news_observation(source, swiftc, work, controller)
+        check_chat_preview(swiftc, work, controller)
     icon_count = len(switches) + len(re.findall(r'case \.', privacy)) - 1
     print(f'{icon_count} semantic switch icons, 71 catalogs, {len(paths)} production Swift files parsed', flush=True)
 
