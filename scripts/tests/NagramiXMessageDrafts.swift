@@ -25,6 +25,16 @@ enum TelegramEngine {
 
 /* PREDICATE */
 
+/* KEY STORAGE */
+struct ValueBoxKey {
+    let memory: UnsafeMutableRawPointer
+    let length: Int
+    private let impl: ValueBoxKeyImpl
+    /* KEY INIT */
+    /* KEY SET */
+    /* KEY GET */
+}
+
 protocol PostboxView {}
 protocol MutablePostboxView {}
 struct DraftRecord { let overrideChatTimestamp: Int32? }
@@ -64,6 +74,10 @@ private enum Settings {
 
 @main struct MessageDraftChecks {
     static func main() {
+        /* DRAFT RANGE */
+        precondition(start.getInt64(0) == Int64.min)
+        precondition(end.getInt64(0) == Int64.max)
+
         defer { Settings.draftDefaults.removePersistentDomain(forName: Settings.suite) }
         precondition(Settings.messageDraftsEnabled)
         Settings.draftDefaults.set(false, forKey: Settings.Key.messageDrafts)
@@ -100,6 +114,6 @@ private enum Settings {
         precondition(!folders.isLocked(.filter(draftId), isPremium: false))
         precondition(!folders.isLocked(.filter(100), isPremium: false))
         precondition(folders.isLocked(.filter(101), isPremium: false))
-        print("17 message draft checks")
+        print("20 message draft checks")
     }
 }

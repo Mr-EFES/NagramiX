@@ -1,0 +1,12 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "22854c335bc36aa70b84b479c20b4cf2580e95f6",
+  "inputs": {
+    "submodules/Postbox/Sources/PeerChatInterfaceStateTable.swift": "5433653159f9fe5c7bcded292bb52fae82802cc6d5b98c30a8525a0ee340a701"
+  },
+  "outputs": {
+    "submodules/Postbox/Sources/PeerChatInterfaceStateTable.swift": "b622384c2d4c884a77e2b628f1529f07b8659d30e41a0fb45bcbea655d11e71e"
+  },
+  "patch_sha256": "69f5d651938baf2ed41e5a4a9db26d502a7b7b24b24f27f72849b5afc5627371",
+  "native_tree": "de3a107caa8e3cc8b2794facab38935f24a2ab16"
+}

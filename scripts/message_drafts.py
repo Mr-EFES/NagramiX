@@ -15,6 +15,8 @@ from validate_quick_format import block
 
 PATCH = PORT / 'message-drafts.patch'
 ENGINE_PATCH = PORT / 'message-drafts-engine.patch'
+RANGE_PATCH = PORT / 'message-drafts-range.patch'
+TABLE = 'submodules/Postbox/Sources/PeerChatInterfaceStateTable.swift'
 ENGINE = 'submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift'
 LOCATION = 'submodules/ChatListUI/Sources/Node/ChatListNodeLocation.swift'
 LABELS = PORT / 'message-drafts-localization.json'
@@ -46,10 +48,21 @@ def engine_plan():
     return plan
 
 
+@lru_cache(maxsize=1)
+def range_plan():
+    plan = json.loads(RANGE_PATCH.with_suffix('.json').read_text())
+    assert plan['upstream_pin'] == engine_plan()['upstream_pin']
+    assert plan['base_tree'] == engine_plan()['native_tree']
+    assert plan['inputs'] == {TABLE: checked_plan()['outputs'][TABLE]}
+    assert set(plan['outputs']) == {TABLE}
+    assert hashlib.sha256(RANGE_PATCH.read_bytes()).hexdigest() == plan['patch_sha256']
+    return plan
+
+
 def peel(source, env, paths):
     plan = checked_plan()
     paths = set(paths)
-    previous = peel_stages(source, env, paths, [(engine_plan(), ENGINE_PATCH)])
+    previous = peel_stages(source, env, paths, [(range_plan(), RANGE_PATCH), (engine_plan(), ENGINE_PATCH)])
     previous.update(peel_storage_management(source, env, paths))
     previous.update(peel_stages(source, env, paths & {path for path, digest in plan['inputs'].items() if digest},
                                [(plan, PATCH)]))
@@ -60,9 +73,9 @@ def previous_bytes(source, path, data):
     data = before_storage_management(source, path, data)
     plan = checked_plan()
     digest = hashlib.sha256(data).hexdigest()
-    matches_engine = digest == engine_plan()['outputs'].get(path)
+    matches_fix = digest in (range_plan()['outputs'].get(path), engine_plan()['outputs'].get(path))
     matches_existing_draft = plan['inputs'].get(path) and digest == plan['outputs'][path]
-    if not (matches_engine or matches_existing_draft):
+    if not (matches_fix or matches_existing_draft):
         return data
     with tempfile.TemporaryDirectory(prefix='before-message-drafts-') as name:
         env = dict(os.environ, GIT_INDEX_FILE=str(Path(name) / 'index'))
@@ -73,7 +86,7 @@ def previous_bytes(source, path, data):
 
 def validate(source, swiftc, work):
     plan = checked_plan()
-    outputs = plan['outputs'] | engine_plan()['outputs']
+    outputs = plan['outputs'] | engine_plan()['outputs'] | range_plan()['outputs']
     for path, digest in outputs.items():
         assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
     run([swiftc, '-frontend', '-parse', *[source / path for path in outputs if path.endswith('.swift')]])
@@ -101,6 +114,14 @@ def validate(source, swiftc, work):
     assert 'let previous = self.shared.lastRegularFolder' in drafts_tab
 
     fixture = (Path(__file__).with_name('tests') / 'NagramiXMessageDrafts.swift').read_text()
+    # Compile the actual scan bounds against Postbox's key API even though the view uses an in-memory table.
+    key = (source / TABLE).with_name('ValueBoxKey.swift').read_text()
+    fixture = fixture.replace('/* KEY STORAGE */', block(key, 'private final class ValueBoxKeyImpl {'))
+    fixture = fixture.replace('/* KEY INIT */', block(key, 'public init(length: Int)'))
+    fixture = fixture.replace('/* KEY SET */', block(key, 'public func setInt64('))
+    fixture = fixture.replace('/* KEY GET */', block(key, 'public func getInt64('))
+    scan = block((source / TABLE).read_text(), 'func draftTimestamps()')
+    fixture = fixture.replace('/* DRAFT RANGE */', scan[scan.index('let start ='):scan.index('var result:')])
     state = (source / PAGE_STATE).read_text().split('/// The root', 1)[1]
     fixture = fixture.replace('/* PAGE STATE */', '/// The root' + state)
     fixture = fixture.replace('/* VIEW */', (source / VIEW).read_text())

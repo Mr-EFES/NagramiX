@@ -1,0 +1,16 @@
+diff --git a/submodules/Postbox/Sources/PeerChatInterfaceStateTable.swift b/submodules/Postbox/Sources/PeerChatInterfaceStateTable.swift
+index caff9e353a3eee1fbf33b3a031b5177045c70d4e..3c29d603a4e56a8406b5d7b39db88b2afd968a58 100644
+--- a/submodules/Postbox/Sources/PeerChatInterfaceStateTable.swift
++++ b/submodules/Postbox/Sources/PeerChatInterfaceStateTable.swift
+@@ -29,9 +29,9 @@ final class PeerChatInterfaceStateTable: Table {
+     
+     func draftTimestamps() -> [PeerId: Int32] {
+         let start = ValueBoxKey(length: 8)
+-        start.setInt64(0, Int64.min)
++        start.setInt64(0, value: Int64.min)
+         let end = ValueBoxKey(length: 8)
+-        end.setInt64(0, Int64.max)
++        end.setInt64(0, value: Int64.max)
+         var result: [PeerId: Int32] = [:]
+         self.valueBox.range(self.table, start: start, end: end, values: { key, value in
+             if let state = try? AdaptedPostboxDecoder().decode(StoredPeerChatInterfaceState.self, from: value.makeData()),

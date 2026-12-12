@@ -670,6 +670,16 @@ def apply(source):
             or drafts_engine_plan['inputs'].keys() != drafts_engine_plan['outputs'].keys()):
         raise ValueError('Invalid message drafts engine checkpoint')
 
+    drafts_range_patch = PORT / 'message-drafts-range.patch'
+    drafts_range_plan = json.loads(drafts_range_patch.with_suffix('.json').read_text())
+    draft_table = 'submodules/Postbox/Sources/PeerChatInterfaceStateTable.swift'
+    if (hashlib.sha256(drafts_range_patch.read_bytes()).hexdigest() != drafts_range_plan['patch_sha256']
+            or drafts_range_plan['upstream_pin'] != plan['target_pin']
+            or drafts_range_plan['base_tree'] != drafts_engine_plan['native_tree']
+            or drafts_range_plan['inputs'] != {draft_table: drafts_plan['outputs'][draft_table]}
+            or set(drafts_range_plan['outputs']) != {draft_table}):
+        raise ValueError('Invalid message drafts range checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -1038,15 +1048,19 @@ def apply(source):
         append_catalog_labels(storage_patch, storage_labels, env)
         if git('write-tree', env=env).decode().strip() != storage_plan['native_tree']:
             raise ValueError('Storage management tree does not match the checkpoint')
-        for name, digest in drafts_engine_plan['inputs'].items():
-            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
-                raise ValueError(f'Message drafts engine input changed: {name}')
-        git('apply', '--cached', '--whitespace=nowarn', str(drafts_engine_patch), env=env)
-        for name, digest in drafts_engine_plan['outputs'].items():
-            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
-                raise ValueError(f'Message drafts engine output changed: {name}')
-        if git('write-tree', env=env).decode().strip() != drafts_engine_plan['native_tree']:
-            raise ValueError('Message drafts engine tree does not match the checkpoint')
+        for stage, checkpoint in (
+            (drafts_engine_patch, drafts_engine_plan),
+            (drafts_range_patch, drafts_range_plan),
+        ):
+            for name, digest in checkpoint['inputs'].items():
+                if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                    raise ValueError(f'{stage.stem} input changed: {name}')
+            git('apply', '--cached', '--whitespace=nowarn', str(stage), env=env)
+            for name, digest in checkpoint['outputs'].items():
+                if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                    raise ValueError(f'{stage.stem} output changed: {name}')
+            if git('write-tree', env=env).decode().strip() != checkpoint['native_tree']:
+                raise ValueError(f'{stage.stem} tree does not match the checkpoint')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to
