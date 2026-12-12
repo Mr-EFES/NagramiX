@@ -1,0 +1,16 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "20fede6109207dc8027641ac9b4ee65595b64328",
+  "inputs": {
+    "submodules/ChatListUI/Sources/NagramiXDraftFolder.swift": "4ce57dc6723a306d7140818de229ab2a4d500014a06103a45f215efd18c1e8aa",
+    "submodules/ChatListUI/Sources/Node/ChatListNodeLocation.swift": "f94fb6521cae96e70974e4961a2aa8c063d0140bf2ecd0568c92a062c661e7a5",
+    "submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift": "e84f1fd24335fef3403730a201e0a759d2963f162910d66ef508342b7d43688c"
+  },
+  "outputs": {
+    "submodules/ChatListUI/Sources/NagramiXDraftFolder.swift": "66f564d2e047aa921c1bae9bde047574fcb8a309ea4aa575cb4c4cd13d2a90db",
+    "submodules/ChatListUI/Sources/Node/ChatListNodeLocation.swift": "c93378cda12cce6c7b40f43eefb942fd31930b4f0f2c3ddef25bd60f171d8324",
+    "submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift": "65eef2e9ea5ea2b8de7c03e63fe13a82c8f773b27e125cc9afd8b4541d2ffd06"
+  },
+  "patch_sha256": "29f6eb43d9164d90f6c9d2bb6986a9826a0220e57f504ecd991e433a3620c990",
+  "native_tree": "22854c335bc36aa70b84b479c20b4cf2580e95f6"
+}

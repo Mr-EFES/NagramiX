@@ -16,7 +16,11 @@ enum Namespaces {
 }
 enum NagramiXDraftFolder {
     /* DRAFT ID */
-    /* DRAFT PREDICATE */
+}
+enum TelegramEngine {
+    enum Messages {
+        /* DRAFT PREDICATE */
+    }
 }
 
 /* PREDICATE */
@@ -86,7 +90,7 @@ private enum Settings {
         precondition(view.refreshDueToExternalTransaction(postbox: account))
         precondition(snapshot().isEmpty)
 
-        let predicate = NagramiXDraftFolder.predicate(peerIds: [9])
+        let predicate = TelegramEngine.Messages.chatListDraftPredicate(peerIds: [9])
         precondition(predicate.exactPeerIds == [9])
         precondition(predicate.includes(peer: Peer(id: 9, associatedPeerId: 1), groupId: .archive, isRemovedFromTotalUnreadCount: false, isUnread: false, isContact: true, messageCounterResult: nil))
         precondition(!predicate.includes(peer: Peer(id: 1, associatedPeerId: nil), groupId: .root, isRemovedFromTotalUnreadCount: false, isUnread: false, isContact: true, messageCounterResult: nil))

@@ -662,6 +662,14 @@ def apply(source):
                    for value in values.values()) for key, values in storage_labels.items())):
         raise ValueError('Invalid storage management checkpoint')
 
+    drafts_engine_patch = PORT / 'message-drafts-engine.patch'
+    drafts_engine_plan = json.loads(drafts_engine_patch.with_suffix('.json').read_text())
+    if (hashlib.sha256(drafts_engine_patch.read_bytes()).hexdigest() != drafts_engine_plan['patch_sha256']
+            or drafts_engine_plan['upstream_pin'] != plan['target_pin']
+            or drafts_engine_plan['base_tree'] != storage_plan['native_tree']
+            or drafts_engine_plan['inputs'].keys() != drafts_engine_plan['outputs'].keys()):
+        raise ValueError('Invalid message drafts engine checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -1030,6 +1038,15 @@ def apply(source):
         append_catalog_labels(storage_patch, storage_labels, env)
         if git('write-tree', env=env).decode().strip() != storage_plan['native_tree']:
             raise ValueError('Storage management tree does not match the checkpoint')
+        for name, digest in drafts_engine_plan['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Message drafts engine input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(drafts_engine_patch), env=env)
+        for name, digest in drafts_engine_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Message drafts engine output changed: {name}')
+        if git('write-tree', env=env).decode().strip() != drafts_engine_plan['native_tree']:
+            raise ValueError('Message drafts engine tree does not match the checkpoint')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to

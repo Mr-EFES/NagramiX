@@ -1,0 +1,113 @@
+diff --git a/submodules/ChatListUI/Sources/NagramiXDraftFolder.swift b/submodules/ChatListUI/Sources/NagramiXDraftFolder.swift
+index fe28a4a3dd5618fd45b4427f71a52fb4dad50b12..e51ef4d331b1a17e5c6c5c620324b15aea8c59cc 100644
+--- a/submodules/ChatListUI/Sources/NagramiXDraftFolder.swift
++++ b/submodules/ChatListUI/Sources/NagramiXDraftFolder.swift
+@@ -1,6 +1,5 @@
+ import Foundation
+ import AccountContext
+-import Postbox
+ import SwiftSignalKit
+ import TelegramCore
+ import NagramiXCore
+@@ -9,15 +8,6 @@ import NagramiXCore
+ public enum NagramiXDraftFolder {
+     public static let id = Int32.min + 1
+ 
+-    static func timestamps(postbox: Postbox) -> Signal<[EnginePeer.Id: Int32], NoError> {
+-        let key = PostboxViewKey.chatListDrafts
+-        return postbox.combinedView(keys: [key])
+-        |> map { view in
+-            return (view.views[key] as? ChatListDraftsView)?.timestamps ?? [:]
+-        }
+-        |> distinctUntilChanged
+-    }
+-
+     public static func count(context: AccountContext) -> Signal<Int, NoError> {
+         let enabled: Signal<Bool, NoError> = Signal { subscriber in
+             let center = NotificationCenter.default
+@@ -33,7 +23,7 @@ public enum NagramiXDraftFolder {
+             guard enabled else {
+                 return .single(0)
+             }
+-            return self.timestamps(postbox: context.account.postbox) |> map { $0.count }
++            return context.engine.messages.chatListDraftTimestamps() |> map { $0.count }
+         }
+         return .single(0) |> then(count) |> distinctUntilChanged
+     }
+@@ -42,11 +32,4 @@ public enum NagramiXDraftFolder {
+         let data = ChatListFilterData(isShared: false, hasSharedLinks: false, categories: [], excludeMuted: false, excludeRead: false, excludeArchived: false, includePeers: ChatListFilterIncludePeers(), excludePeers: [], color: nil)
+         return .filter(id: self.id, title: ChatFolderTitle(text: title, entities: [], enableAnimations: false), emoticon: nil, data: data)
+     }
+-
+-    static func predicate(peerIds: Set<EnginePeer.Id>) -> ChatListFilterPredicate {
+-        // Match actual IDs, including secret chats whose cloud identity is shared with a different row.
+-        return ChatListFilterPredicate(includePeerIds: [], excludePeerIds: [], pinnedPeerIds: [], messageCounterKind: nil, includeAdditionalPeerGroupIds: [Namespaces.PeerGroup.archive], exactPeerIds: peerIds.sorted()) { peer, _, _, _, _ in
+-            return peerIds.contains(peer.id)
+-        }
+-    }
+ }
+diff --git a/submodules/ChatListUI/Sources/Node/ChatListNodeLocation.swift b/submodules/ChatListUI/Sources/Node/ChatListNodeLocation.swift
+index 1071404bad9ecd9414e3c8435b9c5e16b0fb423e..be29d9bf5930b092cdedf3e6f09ab4eb692d6080 100644
+--- a/submodules/ChatListUI/Sources/Node/ChatListNodeLocation.swift
++++ b/submodules/ChatListUI/Sources/Node/ChatListNodeLocation.swift
+@@ -226,7 +226,7 @@ func chatListUnreadOnlyFilterPredicate(base: ChatListFilterPredicate?) -> ChatLi
+ 
+ public func chatListViewForLocation(chatListLocation: ChatListControllerLocation, location: ChatListNodeLocation, account: Account, shouldLoadCanMessagePeer: Bool, unreadOnly: Bool = false, navigationCount: Int = 80) -> Signal<ChatListNodeViewUpdate, NoError> {
+     if location.filter?.id == NagramiXDraftFolder.id {
+-        return NagramiXDraftFolder.timestamps(postbox: account.postbox)
++        return TelegramEngine(account: account).messages.chatListDraftTimestamps()
+         |> mapToSignal { timestamps -> Signal<ChatListNodeViewUpdate, NoError> in
+             if timestamps.isEmpty {
+                 let list = EngineChatList(items: [], groupItems: [], additionalItems: [], hasEarlier: false, hasLater: false, isLoading: false)
+@@ -245,7 +245,7 @@ private func chatListViewForLocation(chatListLocation: ChatListControllerLocatio
+     case let .chatList(groupId):
+         var filterPredicate: ChatListFilterPredicate?
+         if let draftPeerIds {
+-            filterPredicate = NagramiXDraftFolder.predicate(peerIds: draftPeerIds)
++            filterPredicate = TelegramEngine.Messages.chatListDraftPredicate(peerIds: draftPeerIds)
+         } else if let filter = location.filter, case let .filter(_, _, _, data) = filter {
+             filterPredicate = chatListFilterPredicate(filter: data, accountPeerId: account.peerId)
+         } else {
+@@ -530,13 +530,13 @@ private func chatListViewForLocation(chatListLocation: ChatListControllerLocatio
+ /// selection toolbar's Read All and a folder's Read All, on both chat list screens.
+ public func chatListMarkAllChatsRead(context: AccountContext, groupId: EngineChatList.Group, filter: ChatListFilter?) -> Signal<Never, NoError> {
+     if filter?.id == NagramiXDraftFolder.id {
+-        return NagramiXDraftFolder.timestamps(postbox: context.account.postbox)
++        return context.engine.messages.chatListDraftTimestamps()
+         |> take(1)
+         |> mapToSignal { timestamps -> Signal<Never, NoError> in
+             guard !timestamps.isEmpty else {
+                 return .complete()
+             }
+-            let predicate = NagramiXDraftFolder.predicate(peerIds: Set(timestamps.keys))
++            let predicate = TelegramEngine.Messages.chatListDraftPredicate(peerIds: Set(timestamps.keys))
+             return context.engine.messages.markAllChatsAsReadInteractively(items: [
+                 (groupId: .root, filterPredicate: predicate),
+                 (groupId: .archive, filterPredicate: predicate)
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift
+index d6c90be932932f618a9fd91f8880a97f7df2410d..0dfb0794bc42933f0bbb09b069ae849d20dc6356 100644
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift
+@@ -734,6 +734,22 @@ public extension TelegramEngine {
+             }
+         }
+ 
++        public func chatListDraftTimestamps() -> Signal<[EnginePeer.Id: Int32], NoError> {
++            let key = PostboxViewKey.chatListDrafts
++            return self.account.postbox.combinedView(keys: [key])
++            |> map { view in
++                return (view.views[key] as? ChatListDraftsView)?.timestamps ?? [:]
++            }
++            |> distinctUntilChanged
++        }
++
++        public static func chatListDraftPredicate(peerIds: Set<EnginePeer.Id>) -> ChatListFilterPredicate {
++            // Match actual IDs, including secret chats whose cloud identity is shared with a different row.
++            return ChatListFilterPredicate(includePeerIds: [], excludePeerIds: [], pinnedPeerIds: [], messageCounterKind: nil, includeAdditionalPeerGroupIds: [Namespaces.PeerGroup.archive], exactPeerIds: peerIds.sorted()) { peer, _, _, _, _ in
++                return peerIds.contains(peer.id)
++            }
++        }
++
+         public func chatList(group: EngineChatList.Group, count: Int) -> Signal<EngineChatList, NoError> {
+             let accountPeerId = self.account.peerId
+             return self.account.postbox.tailChatListView(groupId: group._asGroup(), count: count, summaryComponents: ChatListEntrySummaryComponents())

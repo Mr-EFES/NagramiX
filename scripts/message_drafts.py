@@ -14,6 +14,9 @@ from validate_localization_standard import strings
 from validate_quick_format import block
 
 PATCH = PORT / 'message-drafts.patch'
+ENGINE_PATCH = PORT / 'message-drafts-engine.patch'
+ENGINE = 'submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift'
+LOCATION = 'submodules/ChatListUI/Sources/Node/ChatListNodeLocation.swift'
 LABELS = PORT / 'message-drafts-localization.json'
 VIEW = 'submodules/Postbox/Sources/ChatListDraftsView.swift'
 PREDICATE = 'submodules/Postbox/Sources/ChatListView.swift'
@@ -35,10 +38,19 @@ def checked_plan():
     return plan
 
 
+@lru_cache(maxsize=1)
+def engine_plan():
+    plan = json.loads(ENGINE_PATCH.with_suffix('.json').read_text())
+    assert set(plan['outputs']) == set(plan['inputs']) == {FOLDER, LOCATION, ENGINE}
+    assert hashlib.sha256(ENGINE_PATCH.read_bytes()).hexdigest() == plan['patch_sha256']
+    return plan
+
+
 def peel(source, env, paths):
     plan = checked_plan()
     paths = set(paths)
-    previous = peel_storage_management(source, env, paths)
+    previous = peel_stages(source, env, paths, [(engine_plan(), ENGINE_PATCH)])
+    previous.update(peel_storage_management(source, env, paths))
     previous.update(peel_stages(source, env, paths & {path for path, digest in plan['inputs'].items() if digest},
                                [(plan, PATCH)]))
     return previous
@@ -47,7 +59,10 @@ def peel(source, env, paths):
 def previous_bytes(source, path, data):
     data = before_storage_management(source, path, data)
     plan = checked_plan()
-    if not plan['inputs'].get(path) or hashlib.sha256(data).hexdigest() != plan['outputs'][path]:
+    digest = hashlib.sha256(data).hexdigest()
+    matches_engine = digest == engine_plan()['outputs'].get(path)
+    matches_existing_draft = plan['inputs'].get(path) and digest == plan['outputs'][path]
+    if not (matches_engine or matches_existing_draft):
         return data
     with tempfile.TemporaryDirectory(prefix='before-message-drafts-') as name:
         env = dict(os.environ, GIT_INDEX_FILE=str(Path(name) / 'index'))
@@ -58,9 +73,10 @@ def previous_bytes(source, path, data):
 
 def validate(source, swiftc, work):
     plan = checked_plan()
-    for path, digest in plan['outputs'].items():
+    outputs = plan['outputs'] | engine_plan()['outputs']
+    for path, digest in outputs.items():
         assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
-    run([swiftc, '-frontend', '-parse', *[source / path for path in plan['outputs'] if path.endswith('.swift')]])
+    run([swiftc, '-frontend', '-parse', *[source / path for path in outputs if path.endswith('.swift')]])
 
     labels = json.loads(LABELS.read_text())
     assert set(labels) == {'NagramiX.MessageDrafts.Tab', 'NagramiX.MessageDrafts.Settings'}
@@ -77,7 +93,8 @@ def validate(source, swiftc, work):
     assert '.messageDrafts(settings.messageDrafts)' in ui
     assert 'updateMessageDrafts: { value in update { $0.messageDrafts = value } }' in ui
     folder = (source / FOLDER).read_text()
-    assert 'return self.timestamps(postbox: context.account.postbox) |> map { $0.count }' in folder
+    assert 'return context.engine.messages.chatListDraftTimestamps() |> map { $0.count }' in folder
+    run(['python3', source / 'build-system/Make/PostboxImportCheck.py', source])
     assert 'if let peerIds = self.filterPredicate?.exactPeerIds {' in (source / PREDICATE).read_text()
     drafts_tab = (source / PAGE_STATE).with_name('ChatListV2ScreenFolders.swift').read_text()
     assert 'order.insert(.filter(draftId), at: allPageIndex + 1)' in drafts_tab
@@ -88,7 +105,7 @@ def validate(source, swiftc, work):
     fixture = fixture.replace('/* PAGE STATE */', '/// The root' + state)
     fixture = fixture.replace('/* VIEW */', (source / VIEW).read_text())
     fixture = fixture.replace('/* PREDICATE */', block((source / PREDICATE).read_text(), 'public struct ChatListFilterPredicate {'))
-    fixture = fixture.replace('/* DRAFT PREDICATE */', block(folder, 'static func predicate(peerIds:'))
+    fixture = fixture.replace('/* DRAFT PREDICATE */', block((source / ENGINE).read_text(), 'static func chatListDraftPredicate(peerIds:'))
     fixture = fixture.replace('/* DRAFT ID */', next(line for line in folder.splitlines() if 'static let id =' in line))
     getter = block(settings, 'public static var messageDraftsEnabled: Bool')
     fixture = fixture.replace('/* ENABLED */', getter.replace('UserDefaults.standard', 'draftDefaults'))
