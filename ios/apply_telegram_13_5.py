@@ -560,6 +560,16 @@ def apply(source):
             or set(tab_preview_plan['outputs']) != {tab_news_screen}):
         raise ValueError('Invalid tab order chat preview checkpoint')
 
+    picker_draft_patch = PORT / 'picker-caption-draft.patch'
+    picker_draft_plan = json.loads(picker_draft_patch.with_suffix('.json').read_text())
+    picker_menu = 'submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift'
+    if (hashlib.sha256(picker_draft_patch.read_bytes()).hexdigest() != picker_draft_plan['patch_sha256']
+            or picker_draft_plan['upstream_pin'] != plan['target_pin']
+            or picker_draft_plan['base_tree'] != tab_preview_plan['native_tree']
+            or picker_draft_plan['inputs'] != {picker_menu: replacement_plan['outputs'][picker_menu]}
+            or set(picker_draft_plan['outputs']) != {picker_menu}):
+        raise ValueError('Invalid picker caption draft checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -865,6 +875,11 @@ def apply(source):
         git('apply', '--cached', '--whitespace=nowarn', str(tab_preview_patch), env=env)
         if hashlib.sha256(git('show', ':' + tab_news_screen, env=env)).hexdigest() != tab_preview_plan['outputs'][tab_news_screen]:
             raise ValueError('Tab order chat preview output changed')
+        if hashlib.sha256(git('show', ':' + picker_menu, env=env)).hexdigest() != picker_draft_plan['inputs'][picker_menu]:
+            raise ValueError('Picker caption draft input changed')
+        git('apply', '--cached', '--whitespace=nowarn', str(picker_draft_patch), env=env)
+        if hashlib.sha256(git('show', ':' + picker_menu, env=env)).hexdigest() != picker_draft_plan['outputs'][picker_menu]:
+            raise ValueError('Picker caption draft output changed')
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to

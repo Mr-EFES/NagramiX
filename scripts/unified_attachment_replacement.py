@@ -11,6 +11,7 @@ from profile_background_effect import peel as peel_profile_background, previous_
 from tab_order_settings import checked_news_plan, checked_plan as checked_tab_order_plan
 from tab_order_settings import peel as peel_tab_order, previous_bytes as before_tab_order
 from retained_audio_on_device import peel as peel_retained_audio, previous_bytes as before_retained_audio
+from retained_audio_on_device import peel_stages
 
 ROOT = Path(__file__).resolve().parents[1]
 STAGE = 'unified-attachment-replacement'
@@ -18,6 +19,8 @@ PORT = ROOT / 'ios/upstream_13_5'
 PATCH = PORT / (STAGE + '.patch')
 CONTROLLER_PATCH = PORT / 'attachment-replacement-controller-api.patch'
 ACCESSORY_PANEL = 'submodules/TelegramUI/Sources/ChatInterfaceStateAccessoryPanels.swift'
+PICKER_MENU = 'submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift'
+PICKER_DRAFT_PATCH = PORT / 'picker-caption-draft.patch'
 
 
 def checked_plan():
@@ -38,9 +41,20 @@ def checked_controller_plan(unified):
     return plan
 
 
+def checked_picker_draft_plan():
+    plan = json.loads(PICKER_DRAFT_PATCH.with_suffix('.json').read_text())
+    base = json.loads((PORT / 'tab-order-chat-preview.json').read_text())
+    assert plan['upstream_pin'] == base['upstream_pin'] and plan['base_tree'] == base['native_tree']
+    assert plan['inputs'] == {PICKER_MENU: checked_plan()['outputs'][PICKER_MENU]}
+    assert set(plan['outputs']) == {PICKER_MENU}
+    assert hashlib.sha256(PICKER_DRAFT_PATCH.read_bytes()).hexdigest() == plan['patch_sha256']
+    return plan
+
+
 def peel(source, env, paths=None):
     plan = checked_plan()
     paths = plan['outputs'].keys() if paths is None else paths
+    peel_stages(source, env, paths, [(checked_picker_draft_plan(), PICKER_DRAFT_PATCH)])
     peel_profile_background(source, env, set(paths) - checked_tab_order_plan()['outputs'].keys())
     peel_article(source, env, paths)
     peel_retained_audio(source, env, paths)
@@ -79,6 +93,8 @@ def previous_bytes(source, path):
     if path not in plan['outputs'] or hashlib.sha256(data).hexdigest() == plan['inputs'][path]:
         return data
     expected = {plan['outputs'][path]}
+    if path == PICKER_MENU:
+        expected.add(checked_picker_draft_plan()['outputs'][path])
     if path == ACCESSORY_PANEL:
         expected.add(checked_controller_plan(plan)['outputs'][path])
     assert hashlib.sha256(data).hexdigest() in expected, path

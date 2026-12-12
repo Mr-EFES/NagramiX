@@ -1,0 +1,19 @@
+diff --git a/submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift b/submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift
+index ff8589c9b9d177b377dc1c0ddf672c7805551283..7a9defdf3e03c75a131bfad6cbfd3b8361d1ea77 100644
+--- a/submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift
++++ b/submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift
+@@ -2516,10 +2516,12 @@ extension ChatControllerImpl {
+                     if case let .message(text, _, _, _, _, _, _, _, _, _) = item.message { return !text.isEmpty }
+                     return false
+                 }
+-                if let self, !result.isEmpty, !inputText.string.isEmpty, containsCaption || pickedCaption?.length == 0,
++                // The picker was seeded from draftAtSelection. Compare the stored draft, since projecting
++                // it again can create new custom emoji attributes that compare by object identity.
++                if let self, !attachmentOnly, !result.isEmpty, inputText.length > 0, containsCaption || pickedCaption?.length == 0,
+                    self.presentationInterfaceState.interfaceState.editMessage == nil,
+                    self.presentationInterfaceState.interfaceState.composeInputState.content == draftAtSelection.content,
+-                   draftAtSelection.inputText == inputText {
++                   (self.chatDisplayNode.textInputPanelNode?.inputTextState.content ?? draftAtSelection.content) == draftAtSelection.content {
+                     self.clearInputText()
+                 }
+                 return result

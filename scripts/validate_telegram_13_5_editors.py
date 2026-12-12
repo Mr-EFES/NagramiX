@@ -2,6 +2,7 @@
 """Exercise the Telegram 13.5 chat editor callback and attachment handoffs."""
 import argparse
 import hashlib
+import os
 from pathlib import Path
 import tempfile
 import subprocess
@@ -14,7 +15,9 @@ from validate_quick_format import block
 from validate_release_095_apple_preflight import canonical_projection
 from validate_edit_callback_capture import validate_callbacks
 from validate_local_copy_delivery import execute
-from unified_attachment_replacement import ACCESSORY_PANEL, checked_controller_plan, checked_plan
+from retained_audio_on_device import peel_stages
+from unified_attachment_replacement import (ACCESSORY_PANEL, PICKER_DRAFT_PATCH, PICKER_MENU,
+                                            checked_controller_plan, checked_picker_draft_plan, checked_plan)
 
 
 UI = 'submodules/TelegramUI/'
@@ -180,6 +183,29 @@ def validate_expanded_input(source, editor):
         assert 'withUpdatedEffectiveInputState(ChatTextInputState(content: content,' in block(expanded, action)
 
 
+def validate_picker_caption_draft(source, swiftc, work):
+    plan = checked_picker_draft_plan()
+    current = (source / PICKER_MENU).read_bytes()
+    assert hashlib.sha256(current).hexdigest() == plan['outputs'][PICKER_MENU]
+    node = (source / (UI + 'Sources/ChatControllerNode.swift')).read_text()
+    panel = (source / (UI + 'Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift')).read_text()
+    assert 'private(set) var textInputPanelNode: ChatTextInputPanelNode?' in node
+    assert 'public var inputTextState: ChatTextInputState' in panel
+    env = dict(os.environ, GIT_INDEX_FILE=str(work / 'picker-draft-index'))
+    blob = subprocess.check_output(['git', 'hash-object', '-w', '--stdin'], input=current, cwd=source).decode().strip()
+    subprocess.run(['git', 'update-index', '--add', '--cacheinfo', '100644', blob, PICKER_MENU], cwd=source, env=env, check=True)
+    previous = peel_stages(source, env, [PICKER_MENU], [(plan, PICKER_DRAFT_PATCH)])[PICKER_MENU]
+
+    def caption_map(data):
+        text = block(data.decode(), 'private func sendAttachmentPreparedMediaMessages(')
+        return block(text, 'let prepared = selection |> map').split('map ', 1)[1]
+
+    fixture = (Path(__file__).with_name('tests') / 'NagramiXPickerCaptionDraft.swift').read_text()
+    code = fixture.replace('/* PREVIOUS CAPTION MAP */', caption_map(previous)).replace('/* FIXED CAPTION MAP */', caption_map(current))
+    for result in execute(swiftc, work, 'PickerCaptionDraft', code):
+        print(result['mode'], result['output'], flush=True)
+
+
 def validate(source, swiftc):
     menu = (source / captions.MENU).read_text()
     chat = (source / 'submodules/TelegramUI/Sources/ChatController.swift').read_text()
@@ -194,6 +220,7 @@ def validate(source, swiftc):
     with tempfile.TemporaryDirectory(prefix='nagramix-13-5-editors-') as name:
         work = Path(name)
         validate_attachment_replacement(source, swiftc, work)
+        validate_picker_caption_draft(source, swiftc, work)
         validate_callbacks(source, swiftc, work)
         validate_identity((source / captions.REQUEST).read_text(), swiftc, work)
         # Only the test host uses the historical wire and editor stubs. The functions
