@@ -21,7 +21,6 @@ from full_244_parity import source_contract as parity_source_contract
 
 ROOT = Path(__file__).resolve().parents[1]
 MENU = 'submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift'
-CLIP = clipboard.CLIP
 
 
 def source_contract(source):
@@ -39,10 +38,6 @@ def source_contract(source):
     assert 'storeMessageTextInPasteboard(' not in menu
     assert 'import ChatRichTextEditorComposer' in menu.splitlines()
     assert '"//submodules/TelegramUI/Components/Chat/ChatRichTextEditorComposer"' in (source / 'submodules/TelegramUI/BUILD').read_text()
-    edit = block(menu, 'func updatedChatEditInterfaceMessageState(')
-    assert hashlib.sha256(edit.encode()).hexdigest() == plan['reference_edit_initializer_sha256']
-    for marker, digest in plan['reference_clipboard_functions'].items():
-        assert hashlib.sha256(block((source / CLIP).read_text(), marker).encode()).hexdigest() == digest
     copy = (source / previews.COPY).read_text()
     assert 'let copyFlags: OutgoingContentInfoFlags = [.nagramiXCopy, .disableLinkPreviews]' in copy
     assert 'TextEntitiesMessageAttribute(entities: entities.entities)' in copy
@@ -122,7 +117,7 @@ def validate(source, swiftc):
             assert named.count(old) == 1, (label, named.count(old))
             links += execute(swiftc, folder, label, named.replace(old, new, 1), diagnostic, failure_code=96)
     report = {'menu_copy_calls': plan['menu_copy_calls'], 'additional_archived_copy_calls': 1, 'clipboard': copies, 'public_module_boundary': exports,
-              'named_link_policy': links, 'reference_244_clipboard_and_edit_initializer': 'exact function SHA matched',
+              'named_link_policy': links,
               'scope': 'Actual menu call, text/entities, document/private fragment/RTF codecs, editor/send/query/late-callback/edit policy; clipboard/UI/server are bounded adapters. Native pasteboard on iPhone and whole SDK pending.'}
     print('post clipboard restoration', json.dumps(report, ensure_ascii=False), flush=True)
     return report

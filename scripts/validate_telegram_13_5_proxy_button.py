@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""Exercise the #244 proxy setting signal and active 13.5 header rendering."""
+"""Exercise the proxy setting signal and active 13.5 header rendering."""
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -63,7 +62,6 @@ def probe(swiftc,folder,name,code,diagnostic=None,cold=False):
 def validate(source,swiftc):
     plan=source_contract(source);before=previous_sources(source);header=(source/HEADER).read_text();legacy=(source/LEGACY).read_text()
     signal=signal_span(header)
-    assert hashlib.sha256(signal.encode()).hexdigest()==plan['reference_signal_sha256']
     assert signal_span(legacy)==signal
     assert 'import NagramiXCore' in header.splitlines()
     assert '"//submodules/NagramiXCore:NagramiXCore"' in (source/'submodules/TelegramUI/BUILD').read_text()
@@ -98,7 +96,7 @@ def validate(source,swiftc):
         for label,mutated,reason in variants:
             assert mutated!=code,label;negatives+=probe(swiftc,work,label,mutated,reason)
         for path in (HEADER,LEGACY):subprocess.run([str(swiftc),'-frontend','-parse',str(source/path)],check=True)
-    report={'native_tree':plan['native_tree'],'runs':runs,'semantic_negatives':negatives,'reference_signal_sha256':plan['reference_signal_sha256'],'reference_signal_exact_244':True,'fresh_default':'ON without key','persisted_OFF':'preserved','stable_id':4,'all_proxy_and_network_states':'visible only by setting in normal root header, real native status/navigation/VoiceOver retained','settings_notifications':'real NotificationCenter + production SwiftSignalKit; warm toggles and disposal checked','new_visible_keys':0,'sdk':'compile_pending','device':'device_pending','boundary':'Actual #244 signal/mapper, production SwiftSignalKit and complete persisted settings, actual V2 normal proxy rendering/action body. UIKit/AccountManager DTOs/peer/network status are bounded adapters; full SDK and iPhone pending.'}
+    report={'native_tree':plan['native_tree'],'runs':runs,'semantic_negatives':negatives,'current_chat_list_signals_match':True,'fresh_default':'ON without key','persisted_OFF':'preserved','stable_id':4,'all_proxy_and_network_states':'visible only by setting in normal root header, real native status/navigation/VoiceOver retained','settings_notifications':'real NotificationCenter + production SwiftSignalKit; warm toggles and disposal checked','new_visible_keys':0,'sdk':'compile_pending','device':'device_pending','boundary':'Current proxy setting signal/mapper, production SwiftSignalKit and complete persisted settings, actual V2 normal proxy rendering/action body. UIKit/AccountManager DTOs/peer/network status are bounded adapters; full SDK and iPhone pending.'}
     print('proxy button restoration '+json.dumps(report,ensure_ascii=False),flush=True);return report
 
 

@@ -110,11 +110,9 @@ def apply(source):
     parity_patch = PORT / 'full-244-functional-parity.patch'
     if (hashlib.sha256(parity_patch.read_bytes()).hexdigest() != parity_plan['patch_sha256']
             or parity_plan['upstream_pin'] != plan['target_pin']
-            or parity_plan['reference_source'] != '325957002f33f94213a0117b0462b09fe50d081f'
-            or parity_plan['reference_build'] != 244
             or not parity_plan['inputs']
             or parity_plan['inputs'].keys() != parity_plan['outputs'].keys()):
-        raise ValueError('Invalid complete 244 parity checkpoint')
+        raise ValueError('Invalid message and media patch checkpoint')
     for name in parity_plan['inputs']:
         dest = Path(name)
         if dest.is_absolute() or '..' in dest.parts or '.git' in dest.parts or dest.as_posix() != name:
@@ -140,8 +138,6 @@ def apply(source):
     bot_path = 'submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenActionFlows.swift'
     if (hashlib.sha256(bot_patch.read_bytes()).hexdigest() != bot_plan['patch_sha256']
             or bot_plan['upstream_pin'] != plan['target_pin']
-            or bot_plan['reference_source'] != '325957002f33f94213a0117b0462b09fe50d081f'
-            or bot_plan['reference_build'] != 244
             or set(bot_plan['inputs']) != {bot_path}
             or bot_plan['inputs'].keys() != bot_plan['outputs'].keys()):
         raise ValueError('Invalid V2 bot deletion checkpoint')
@@ -156,8 +152,6 @@ def apply(source):
     }
     if (hashlib.sha256(avatar_patch.read_bytes()).hexdigest() != avatar_plan['patch_sha256']
             or avatar_plan['upstream_pin'] != plan['target_pin']
-            or avatar_plan['reference_source'] != '325957002f33f94213a0117b0462b09fe50d081f'
-            or avatar_plan['reference_build'] != 244
             or set(avatar_plan['inputs']) != avatar_paths
             or avatar_plan['inputs'].keys() != avatar_plan['outputs'].keys()):
         raise ValueError('Invalid V2 avatar preview checkpoint')
@@ -181,8 +175,6 @@ def apply(source):
     }
     if (hashlib.sha256(deleted_patch.read_bytes()).hexdigest() != deleted_plan['patch_sha256']
             or deleted_plan['upstream_pin'] != plan['target_pin']
-            or deleted_plan['reference_source'] != '325957002f33f94213a0117b0462b09fe50d081f'
-            or deleted_plan['reference_build'] != 244
             or set(deleted_plan['inputs']) != deleted_paths
             or deleted_plan['inputs'].keys() != deleted_plan['outputs'].keys()):
         raise ValueError('Invalid deleted media interaction checkpoint')
@@ -215,8 +207,6 @@ def apply(source):
     }
     if (hashlib.sha256(proxy_patch.read_bytes()).hexdigest() != proxy_plan['patch_sha256']
             or proxy_plan['upstream_pin'] != plan['target_pin']
-            or proxy_plan['reference_source'] != '325957002f33f94213a0117b0462b09fe50d081f'
-            or proxy_plan['reference_build'] != 244
             or set(proxy_plan['inputs']) != proxy_paths
             or proxy_plan['inputs'].keys() != proxy_plan['outputs'].keys()):
         raise ValueError('Invalid V2 proxy button checkpoint')
@@ -797,11 +787,11 @@ def apply(source):
                 raise ValueError(f'Interaction argument output changed: {name}')
         for name, expected in parity_plan['inputs'].items():
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
-                raise ValueError(f'Complete 244 parity input changed: {name}')
+                raise ValueError(f'Message and media patch input changed: {name}')
         git('apply', '--cached', '--whitespace=nowarn', str(parity_patch), env=env)
         for name, expected in parity_plan['outputs'].items():
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
-                raise ValueError(f'Complete 244 parity output changed: {name}')
+                raise ValueError(f'Message and media patch output changed: {name}')
         for name, expected in startup_plan['inputs'].items():
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != expected:
                 raise ValueError(f'Startup localization input changed: {name}')

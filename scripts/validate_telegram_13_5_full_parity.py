@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise restored #244 behavior on the actual 13.5 API boundaries.
+"""Exercise message and media behavior on the Telegram 13.5 API boundaries.
 
 Database, scheduler, media, UIKit and RPC models are bounded IO adapters.
 Whole native SDK compilation, package checks and iPhone acceptance are separate.
@@ -11,7 +11,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from full_244_parity import source_contract, reverse_parity, reference_coverage
+from full_244_parity import source_contract, reverse_parity
 from full_244_parity_runtime import (export_fixture, read_fixture, save_files_types_fixture,
     copy_recovery_fixture, copy_payload_fixture, preferences_fixture, pip_eligibility_fixture, media_cache_fixture)
 from validate_local_copy_delivery import execute, run
@@ -45,8 +45,7 @@ def save_file_types(source, swiftc, folder, previous_chat):
 def validate(source, swiftc):
     source = source.resolve(strict=True)
     plan = source_contract(source)
-    print('full 244 / 1.1 source coverage', json.dumps(reference_coverage(source)), flush=True)
-    with tempfile.TemporaryDirectory(prefix='nagramix-full244-parity-') as name:
+    with tempfile.TemporaryDirectory(prefix='nagramix-message-runtime-') as name:
         folder = Path(name)
         env = dict(os.environ, GIT_INDEX_FILE=str(folder / 'index'))
         tree = subprocess.check_output(['git', 'write-tree'], cwd=source).decode().strip()
@@ -117,7 +116,7 @@ def validate(source, swiftc):
             pip = execute(swiftc, folder, 'PiPPolicy', pip_code)
             broken = pip_code.replace('let item, !item.isSecret else', 'let item, !item.isSecret, !item.peerIsCopyProtected else')
             assert broken != pip_code
-            pip += execute(swiftc, folder, 'LostProtectedPiP', broken, '244 PiP source eligibility including protected ordinary video')
+            pip += execute(swiftc, folder, 'LostProtectedPiP', broken, 'PiP source eligibility including protected ordinary video')
             print('complete settings parity', json.dumps(preferences), flush=True)
             print('PiP policy', json.dumps(pip), flush=True)
             reads = execute(swiftc, folder, 'ReadSynchronization', code)

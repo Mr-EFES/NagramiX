@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check actual V2 avatar wiring, preference gates and #244 preview transition."""
+"""Check actual V2 avatar wiring, preference gates and preview transition."""
 import argparse
 import hashlib
 import json
@@ -36,7 +36,7 @@ def bodies(source):
     normalized = normalized.replace('guard let self, let host,', 'guard let self,').replace('next: { [weak self, weak host]', 'next: { [weak self]')
     normalized = normalized.replace('self.clearRowHighlight()', 'self.chatListDisplayNode.mainContainerNode.currentItemNode.clearHighlightAnimated(true)')
     normalized = normalized.replace('host.chatListFilter?.id', 'self.chatListDisplayNode.mainContainerNode.currentItemNode.chatListFilter?.id')
-    assert normalized == legacy, '#244 route changed beyond V2 ownership/highlight adaptation'
+    assert normalized == legacy, 'V2 and legacy chat list preview routes differ beyond ownership/highlight adaptation'
     assert row.replace(route + '\n\n', '', 1).replace('\nimport NagramiXCore', '', 1).encode() == before[ROW]
     historical_host = before_message_drafts(source, HOST, host.encode()).decode()
     host_previous = historical_host.replace('    var nagramiXOpenChatWithoutReadReceipts: ((ChatListItem) -> Void)?\n', '', 1).replace(bridge + '\n', '', 1)
@@ -136,7 +136,7 @@ def validate(source, swiftc):
     report = {'stage': 'avatar-message-preview-v2', 'native_tree': plan['native_tree'], 'runs': runs, 'semantic_negatives': negatives,
               'public_callback_cross_module': 'passed; internal-only declaration rejected',
               'row_editing_cross_module': 'passed; original internal declaration reproduced the #273 error',
-              'previous_244_route_body': 'unchanged except V2 host lifetime/filter and existing clearRowHighlight API',
+              'current_chat_list_routes_match': True,
               'input_panel_guards': 5, 'swift_parse_files': 4, 'settings_default': 'fresh ON; existing persisted OFF retained',
               'sdk': 'compile_pending', 'device': 'device_pending',
               'boundaries': 'Actual activation, eligibility, V2 bridge/route, preference observer and reply/copy commit/staging bodies. UIKit/navigation, peer/Signal/engine and UI state adapters are bounded; full SDK and iPhone remain pending.'}

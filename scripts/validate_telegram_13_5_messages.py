@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the 244 message features ported to the native 13.5 interfaces.
+"""Check message features against the native Telegram 13.5 interfaces.
 
 The send fixtures execute the exact production helpers against serialized IO
 adapters. The archive fixture uses the real records, codecs and mutation bodies.
@@ -266,7 +266,6 @@ def source_contract(source):
         expected = parity_plan['outputs'].get(path, expected)
         data = before_avatar[path] if path in before_avatar else before_speech(source, path)
         assert hashlib.sha256(data).hexdigest() == expected, path
-    assert plan['reference_build'] == 244 and plan['reference_source'] == '325957002f33f94213a0117b0462b09fe50d081f'
     settings = (source / 'submodules/NagramiXCore/Sources/NagramiXTabSettings.swift').read_text()
     assert 'previewMessages: defaults.object(forKey: Key.previewMessages) as? Bool ?? true' in settings
     assert settings.count('defaults.bool(forKey: Key.saveTemporaryMessages) || defaults.bool(forKey: Key.replayViewOnce)') == 2

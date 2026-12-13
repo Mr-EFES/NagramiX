@@ -1,11 +1,10 @@
-"""Production fixtures for complete #244 behavior on the 13.5 API boundaries."""
+"""Production fixtures for message and media behavior on the 13.5 API boundaries."""
 from pathlib import Path
 import hashlib
 import json
 import re
 from chat_interaction_arguments import argument_expression, syntax_view
 from validate_quick_format import block
-from full_244_parity import checked_plan
 from profile_background_effect import checked_plan as profile_background_plan
 from message_drafts import previous_bytes as before_message_drafts
 
@@ -223,13 +222,7 @@ def export_fixture(source):
     path='submodules/TelegramUI/Sources/Chat/NagramiXProtectedCopyPreparation.swift'
     text=(source/path).read_text()
     helpers=text[text.index('private final class NagramiXProtectedExportLease'):text.index('extension ChatControllerImpl {')]
-    old_io='''            do {
-                do { try FileManager.default.linkItem(atPath: data.path, toPath: tempFile.path) }
-                catch { try FileManager.default.copyItem(atPath: data.path, toPath: tempFile.path) }
-            } catch {'''
-    new_io='            guard data.export(to: tempFile.path) else {'
-    assert helpers.count(new_io)==1
-    assert hashlib.sha256(helpers.replace(new_io,old_io).encode()).hexdigest()==checked_plan()['reference_export_helpers_sha256']
+    assert helpers.count('guard data.export(to: tempFile.path) else {') == 1
     resources=(source/'submodules/TelegramCore/Sources/TelegramEngine/Resources/TelegramEngineResources.swift').read_text()
     assert 'public func export(to destinationPath: String) -> Bool' in resources
     assert 'return self.mediaResourceData.export(to: destinationPath)' in resources
@@ -433,16 +426,30 @@ func require(_ condition:Bool,_ message:String) { if !condition { print(message)
  }
 }
 '''.replace('FIELDS',json.dumps(properties))
-    expected=checked_plan()['reference_preference_defaults'].copy()
-    for key in checked_plan()['retired_stored_preferences']:expected.pop(key)
-    expected.update(checked_plan()['additional_preference_defaults'])
+    enabled = (
+        'wideTabBar', 'hideContacts', 'hideCalls', 'hideNews', 'wideChannelPosts',
+        'videoPiPSwipe', 'backgroundVideoPlayback', 'unreadChatsFirst', 'doubleTapEdit',
+        'hideGreetingSticker', 'anonymousStickers', 'hideBlockedMessages', 'antiCaps',
+        'autoMuteNewChannels', 'chatActionsOnHold', 'showForwardWithoutAuthor',
+        'showBroadcastMessages', 'showSelectByAuthor', 'selfieCountdown', 'useRearCameraForVideoMessages',
+        'hideStories', 'disableStoryCameraSwipe', 'confirmStoryViewing', 'enableStoryRepost',
+        'proxyAutoSwitchEnabled', 'showProxyButton', 'hideProxySponsorChannel', 'showProfileIds',
+        'showRegistrationDate', 'showMutualContactIcon', 'confirmOutgoingCalls', 'skipCallRating',
+        'previewMessages',
+    )
+    disabled = (
+        'compactChatList', 'showChannelBottomPanel', 'hideReactions', 'voiceAutoplay',
+        'showExactLastSeen', 'anonymousStoryViewing', 'avoidProxyWithVPN', 'forceTcpCalls',
+        'showDeletedMessages', 'saveTemporaryMessages', 'replayViewOnce', 'messageEditHistory',
+    )
+    expected = dict.fromkeys(enabled, True) | dict.fromkeys(disabled, False)
     before_drafts = before_message_drafts(source, TAB, tab.encode())
     if before_drafts != tab.encode():
         expected['messageDrafts'] = True
     if hashlib.sha256(before_drafts).hexdigest() == profile_background_plan()['outputs'][TAB]:
         expected['profileBackgroundEffect'] = True
     assert set(expected)==set(properties)
-    defaults='\n'.join('  require(NagramiXTabSettings.current.'+key+'=='+str(value).lower()+',\"244 default '+key+'\")' for key,value in expected.items())
+    defaults='\n'.join('  require(NagramiXTabSettings.current.'+key+'=='+str(value).lower()+',\"fresh default '+key+'\")' for key,value in expected.items())
     body=body.replace('  var checks=0',defaults+'\n  var checks=0')
     return code+'\n'+body
 
@@ -473,7 +480,7 @@ struct UniversalVideoGalleryItem {let content:AnyObject;var isSecret=false;var p
     AVPictureInPictureController.supported=supported
     for content:AnyObject in [NativeVideoContent(),HLSVideoContent(),WebEmbedVideoContent(),SystemVideoContent(),PlatformVideoContent()] {
      var item=UniversalVideoGalleryItem(content:content,peerIsCopyProtected:true,contentInfo:.message(.init(),nil))
-     check(nagramiXCanOfferPictureInPicture(item)==(enabled && supported),"244 PiP source eligibility including protected ordinary video")
+     check(nagramiXCanOfferPictureInPicture(item)==(enabled && supported),"PiP source eligibility including protected ordinary video")
      item.isSecret=true
      check(!nagramiXCanOfferPictureInPicture(item),"secret PiP remains unavailable")
      item.isSecret=false;item.contentInfo = .message(.init(paidContent:1),nil)

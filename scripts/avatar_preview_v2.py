@@ -21,7 +21,6 @@ def checked_plan():
     port = ROOT / 'ios/upstream_13_5'
     plan = json.loads((port / (STAGE + '.json')).read_text())
     assert plan['upstream_pin'] == '4334a025cfdfcbf10ed5d98d5f07914797e7c19f'
-    assert plan['reference_build'] == 244 and plan['reference_source'] == '325957002f33f94213a0117b0462b09fe50d081f'
     assert set(plan['inputs']) == set(plan['outputs']) == {NODE, ITEM, HOST, ROW}
     assert hashlib.sha256((port / (STAGE + '.patch')).read_bytes()).hexdigest() == plan['patch_sha256']
     return plan

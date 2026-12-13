@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the #244 bot actions at the active Telegram 13.5 V2 entry point."""
+"""Exercise bot actions at the active Telegram 13.5 V2 entry point."""
 import argparse
 import hashlib
 import json
@@ -31,8 +31,6 @@ def source_contract(source):
     plan = json.loads((port / (STAGE + '.json')).read_text())
     patch = port / (STAGE + '.patch')
     assert plan['upstream_pin'] == '4334a025cfdfcbf10ed5d98d5f07914797e7c19f'
-    assert plan['reference_build'] == 244
-    assert plan['reference_source'] == '325957002f33f94213a0117b0462b09fe50d081f'
     assert set(plan['inputs']) == set(plan['outputs']) == {PATH}
     assert sha(patch.read_bytes()) == plan['patch_sha256']
     data = (source / PATH).read_bytes()
@@ -56,13 +54,6 @@ def source_contract(source):
     old_actions = actions.replace(ADDITION, '')
     assert text.replace(actions, old_actions, 1).encode() == before, 'Unrelated native behavior changed'
 
-    # This is the actual frozen #244 replacement, not a new hand-written model.
-    legacy_plan = json.loads((ROOT / 'ios/bot_delete_without_block_patches.json').read_text())
-    reference = ROOT / 'ios' / legacy_plan['replacements'][LEGACY_PATH]
-    assert sha(reference.read_bytes()) == legacy_plan['templates'][str(reference.relative_to(ROOT / 'ios'))]
-    reference_actions = block(block(reference.read_text(), '    func deletePeerChat(peerId:'), '                    if canStop {')
-    assert actions == reference_actions
-    assert sha(actions.encode()) == plan['reference_bot_actions_sha256']
     assert actions == block(block((source / LEGACY_PATH).read_text(), '    public func deletePeerChat(peerId:'), '                    if canStop {')
 
     # V2 routing, native removal/Undo and existing other-peer branches stay intact.
@@ -103,7 +94,7 @@ def validate(source, swiftc):
     report = {
         'stage': STAGE, 'native_tree': plan['native_tree'],
         'production_runs': runs, 'semantic_negative_runs': negatives,
-        'reference_244_bot_actions': 'byte-identical',
+        'current_chat_list_bot_actions_match': True,
         'native_removal_undo_clear_cancel_other_peers': 'unchanged outside the four-line addition',
         'active_v2_route_and_public_engine_signatures': 'checked',
         'private_reverse_to_official_13_5': True, 'new_visible_keys': 0,

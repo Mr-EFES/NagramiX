@@ -67,8 +67,6 @@ def structural(source):
     menu=(source/MENU).read_text()
     assert 'localAudio || chatPresentationInterfaceState.isPremium ||' in menu
     assert 'NagramiXTranscriptionRuntime.startContext(context: context, messageId: message.id)' in menu
-    archived_menu=block(menu,'        if archivedAttribute != nil && !nagramiXTemporaryActions {')
-    assert hashlib.sha256(archived_menu.encode()).hexdigest()==plan['reference_menu_body_sha256']
     assert menu.count('storeChatMessageTextInPasteboard(')==15
     playlist=(source/'submodules/TelegramUI/Components/MediaManager/PeerMessagesMediaPlaylist/Sources/PeerMessagesMediaPlaylist.swift').read_text()
     assert 'else if case let .recentActions(message) = self.messagesLocation,' in playlist

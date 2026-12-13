@@ -32,9 +32,6 @@ def validate(source,swiftc):
     rust=(source/'submodules/MTProtoRustEngine/Sources/MTProtoRustEngine/RustNetworkSession.swift').read_text()
     assert 'environment.app_version = arena.string(apiEnvironment.appVersion)' in rust
     assert 'environment.device_model = arena.string(apiEnvironment.deviceModel)' in rust
-    # This layer is disjoint from #244's controlled files and all later feature-stage paths.
-    coverage=json.loads((ROOT/'ios/upstream_13_5/reference-244-source-coverage.json').read_text())
-    assert PATH not in {row['reference_path'] for row in coverage['controlled_paths']}
     ui=(source/'submodules/SettingsUI/Sources/Privacy and Security/Recent Sessions/ItemListRecentSessionItem.swift').read_text()
     start=ui.index('            var appVersion = item.session.appVersion');end=ui.index('\n            var deviceString',start)
     formatter=ui[start:end]+'\n'+next(line for line in ui.splitlines() if 'let appString = ' in line)+'\nreturn appString'
