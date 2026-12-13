@@ -707,6 +707,15 @@ def apply(source):
             or crash_name_plan['inputs'].keys() != crash_name_plan['outputs'].keys()):
         raise ValueError('Invalid crash report archive name checkpoint')
 
+    tab_preview_layout_patch = PORT / 'tab-order-preview-layout.patch'
+    tab_preview_layout_plan = json.loads(tab_preview_layout_patch.with_suffix('.json').read_text())
+    if (hashlib.sha256(tab_preview_layout_patch.read_bytes()).hexdigest() != tab_preview_layout_plan['patch_sha256']
+            or tab_preview_layout_plan['upstream_pin'] != plan['target_pin']
+            or tab_preview_layout_plan['base_tree'] != crash_name_plan['native_tree']
+            or tab_preview_layout_plan['inputs'] != tab_preview_plan['outputs']
+            or set(tab_preview_layout_plan['outputs']) != {tab_news_screen}):
+        raise ValueError('Invalid tab order preview layout checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1079,6 +1088,7 @@ def apply(source):
             (storage_size_patch, storage_size_plan),
             (wallpaper_sdk_patch, wallpaper_sdk_plan),
             (crash_name_patch, crash_name_plan),
+            (tab_preview_layout_patch, tab_preview_layout_plan),
         ):
             for name, digest in checkpoint['inputs'].items():
                 if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:

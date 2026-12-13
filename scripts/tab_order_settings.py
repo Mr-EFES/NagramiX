@@ -13,6 +13,7 @@ PORT = ROOT / 'ios/upstream_13_5'
 PATCH = PORT / 'tab-order-settings.patch'
 NEWS_PATCH = PORT / 'tab-order-news-configuration.patch'
 PREVIEW_PATCH = PORT / 'tab-order-chat-preview.patch'
+PREVIEW_LAYOUT_PATCH = PORT / 'tab-order-preview-layout.patch'
 SCREEN = 'submodules/SettingsUI/Sources/NagramiXTabOrderController.swift'
 
 
@@ -45,6 +46,15 @@ def checked_preview_plan():
     return plan
 
 
+def checked_preview_layout_plan():
+    plan = json.loads(PREVIEW_LAYOUT_PATCH.with_suffix('.json').read_bytes())
+    base = json.loads((PORT / 'crash-report-archive-name.json').read_bytes())
+    assert plan['upstream_pin'] == base['upstream_pin'] and plan['base_tree'] == base['native_tree']
+    assert plan['inputs'] == checked_preview_plan()['outputs'] and set(plan['outputs']) == {SCREEN}
+    assert hashlib.sha256(PREVIEW_LAYOUT_PATCH.read_bytes()).hexdigest() == plan['patch_sha256']
+    return plan
+
+
 def peel(source, env, paths):
     plan = checked_plan()
     selected = set(paths) & plan['outputs'].keys()
@@ -56,7 +66,10 @@ def peel(source, env, paths):
         return subprocess.check_output(['git', *map(str, args)], cwd=source, env=env)
 
     if SCREEN in selected and git('ls-files', '--', SCREEN):
-        peel_stages(source, env, [SCREEN], [(checked_preview_plan(), PREVIEW_PATCH)])
+        peel_stages(source, env, [SCREEN], [
+            (checked_preview_layout_plan(), PREVIEW_LAYOUT_PATCH),
+            (checked_preview_plan(), PREVIEW_PATCH),
+        ])
         news_plan = checked_news_plan(plan)
         if hashlib.sha256(git('show', ':' + SCREEN)).hexdigest() == news_plan['outputs'][SCREEN]:
             git('apply', '--cached', '--reverse', '--whitespace=nowarn', NEWS_PATCH)

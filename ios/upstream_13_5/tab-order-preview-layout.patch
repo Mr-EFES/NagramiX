@@ -1,0 +1,38 @@
+diff --git a/submodules/SettingsUI/Sources/NagramiXTabOrderController.swift b/submodules/SettingsUI/Sources/NagramiXTabOrderController.swift
+index 92530ce519df5dea259b81071790b9a1250d8854..f674e79f677605aa1857ee0acb4371c98b5df7fd 100644
+--- a/submodules/SettingsUI/Sources/NagramiXTabOrderController.swift
++++ b/submodules/SettingsUI/Sources/NagramiXTabOrderController.swift
+@@ -43,7 +43,7 @@ private func nagramiXTabOrderPreviewEntries(_ entries: [ChatListNodeEntry]) -> [
+     return Array(entries.reversed().lazy.filter { entry in
+         guard case let .PeerEntry(chat) = entry else { return false }
+         return chat.promoInfo == nil && chat.peer.peer != nil
+-    }.prefix(3))
++    }.prefix(4))
+ }
+ 
+ final class NagramiXTabOrderController: ViewController, UITableViewDataSource, UITableViewDelegate {
+@@ -259,7 +259,7 @@ final class NagramiXTabOrderController: ViewController, UITableViewDataSource, U
+     }
+ 
+     private func subscribeChatPreview() {
+-        let location: ChatListNodeLocation = .initial(count: 6, filter: nil)
++        let location: ChatListNodeLocation = .initial(count: 8, filter: nil)
+         let previewLocation = self.previewLocation
+         let accountPeerId = self.context.account.peerId
+         let mode = ChatListNodeMode.chatList(appendContacts: false)
+@@ -425,12 +425,12 @@ final class NagramiXTabOrderController: ViewController, UITableViewDataSource, U
+         self.tableView.rowHeight = max(50.0, ceil(maxTextHeight) + 18.0)
+         let listHeight = self.tableView.rowHeight * CGFloat(self.draft.order.count)
+         self.tableView.frame = CGRect(x: inset, y: y, width: width, height: listHeight)
+-        y += listHeight + 18.0
++        let resetY = self.tableView.frame.maxY + 24.0
+ 
+         let resetLimit = CGSize(width: max(1.0, width - 24.0), height: .greatestFiniteMagnitude)
+         let resetHeight = max(45.0, ceil(self.resetButton.titleLabel?.sizeThatFits(resetLimit).height ?? 0.0) + 18.0)
+-        self.resetButton.frame = CGRect(x: inset, y: y, width: width, height: resetHeight)
+-        self.scrollView.contentSize = CGSize(width: layout.size.width, height: y + resetHeight + 20.0)
++        self.resetButton.frame = CGRect(x: inset, y: resetY, width: width, height: resetHeight)
++        self.scrollView.contentSize = CGSize(width: layout.size.width, height: self.resetButton.frame.maxY + 20.0)
+     }
+ 
+     @objc private func resetTapped() {

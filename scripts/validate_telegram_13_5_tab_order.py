@@ -11,7 +11,7 @@ import tempfile
 
 from doh_empty_action_runtime import library
 from profile_background_effect import TITLE as EFFECT_TITLE, previous_bytes as before_profile_background
-from tab_order_settings import PORT, SCREEN, checked_plan, checked_preview_plan, previous_bytes
+from tab_order_settings import PORT, SCREEN, checked_plan, checked_preview_layout_plan, previous_bytes
 from validate_local_copy_delivery import execute
 from validate_quick_format import block
 from validate_localization_standard import strings
@@ -67,7 +67,7 @@ def check_news_observation(source, swiftc, work, controller):
 def check_chat_preview(swiftc, work, controller):
     subscribe = block(controller, 'private func subscribeChatPreview()')
     assert 'private let previewLocation: ChatListControllerLocation = .chatList(groupId: .root)' in controller
-    assert '.initial(count: 6, filter: nil)' in subscribe and subscribe.count('account: self.context.account') == 2
+    assert '.initial(count: 8, filter: nil)' in subscribe and subscribe.count('account: self.context.account') == 2
     assert 'nagramiXUnreadChatListView(' in subscribe and 'shouldLoadCanMessagePeer: false' in subscribe
     assert 'combineLatest(queue: self.chatPreviewQueue' in subscribe and '|> deliverOnMainQueue' in subscribe
     assert 'nagramiXSortUnreadChatListEntries(&entries)' in subscribe and 'nagramiXTabOrderPreviewEntries(entries)' in subscribe
@@ -76,6 +76,13 @@ def check_chat_preview(swiftc, work, controller):
     assert 'self.previewCard.isUserInteractionEnabled = false' in controller
     assert 'let selected = tab == .chats' in block(controller, 'private func updatePreview()')
     assert 'startAnimating()' in update and 'strings.ChatList_EmptyChatList' in controller
+    layout = block(controller, 'private func arrange()')
+    assert 'let rowsHeight = self.layoutChatPreview(width: width)' in layout
+    assert 'y: rowsHeight, width: previewWidth, height: previewSize.height)' in layout
+    assert 'let previewHeight = rowsHeight + previewSize.height + 5.0' in layout
+    assert 'let resetY = self.tableView.frame.maxY + 24.0' in layout
+    assert 'self.resetButton.frame = CGRect(x: inset, y: resetY, width: width, height: resetHeight)' in layout
+    assert 'height: self.resetButton.frame.maxY + 20.0' in layout
 
     production = block(controller, 'private func nagramiXTabOrderPreviewEntries(')
     fixture = '''
@@ -88,12 +95,13 @@ enum ChatListNodeEntry: Equatable { case PeerEntry(PreviewChat), archive, contac
         func chat(_ peer: Int?, promotion: Int? = nil) -> ChatListNodeEntry {
             return .PeerEntry(PreviewChat(peer: PreviewPeer(peer: peer), promoInfo: promotion))
         }
-        let rows: [ChatListNodeEntry] = [chat(1), chat(2), chat(3), .contact, chat(4), chat(nil), .archive, chat(5, promotion: 5)]
-        precondition(nagramiXTabOrderPreviewEntries(rows) == [chat(4), chat(3), chat(2)])
+        let rows: [ChatListNodeEntry] = [chat(0), chat(1), chat(2), chat(3), .contact, chat(4), chat(nil), .archive, chat(5, promotion: 5)]
+        precondition(nagramiXTabOrderPreviewEntries(rows) == [chat(4), chat(3), chat(2), chat(1)])
+        precondition(nagramiXTabOrderPreviewEntries([chat(1), chat(2), chat(3), chat(4)]) == [chat(4), chat(3), chat(2), chat(1)])
         precondition(nagramiXTabOrderPreviewEntries([.archive, chat(1)]) == [chat(1)])
         precondition(nagramiXTabOrderPreviewEntries([.contact, chat(nil), .archive]).isEmpty)
         precondition(nagramiXTabOrderPreviewEntries([]).isEmpty)
-        print("Tab order preview preserves the first three native conversations and handles short and empty lists")
+        print("Tab order preview shows up to four native conversations in order, and handles short and empty lists")
     }
 }
 '''
@@ -158,7 +166,7 @@ def validate(source, swiftc):
 
     paths = [path for path in plan['outputs'] if path.endswith('.swift')]
     subprocess.run([str(swiftc), '-frontend', '-parse', *[str(source / path) for path in paths]], check=True)
-    for path, digest in (plan['outputs'] | checked_preview_plan()['outputs']).items():
+    for path, digest in (plan['outputs'] | checked_preview_layout_plan()['outputs']).items():
         assert hashlib.sha256(before_profile_background(source, path, (source / path).read_bytes())).hexdigest() == digest, path
 
     permutations = list(itertools.permutations(('contacts', 'calls', 'chats', 'news', 'settings')))
