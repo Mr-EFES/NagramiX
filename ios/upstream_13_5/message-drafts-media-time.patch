@@ -1,0 +1,221 @@
+diff --git a/submodules/ChatListUI/Sources/Node/ChatListItem.swift b/submodules/ChatListUI/Sources/Node/ChatListItem.swift
+index 3ba2cb812ac93f6c12dd34a382fff5cdd9bbb7fa..a21e515bf1dae7fc21f764e195116ce8696b5401 100644
+--- a/submodules/ChatListUI/Sources/Node/ChatListItem.swift
++++ b/submodules/ChatListUI/Sources/Node/ChatListItem.swift
+@@ -152,6 +152,15 @@ public enum ChatListItemContent {
+         public var hasUnseenPollVotes: Bool
+         public var draftState: DraftState?
+         public var mediaDraftContentType: EngineChatList.MediaDraftContentType?
++        public var mediaDraftTimestamp: Int32?
++
++        var draftTimestamp: Int32? {
++            if let mediaDraftTimestamp = self.mediaDraftTimestamp, mediaDraftTimestamp > 0, self.draftState?.text.isEmpty != false {
++                return mediaDraftTimestamp
++            }
++            return self.draftState?.timestamp
++        }
++
+         public var inputActivities: [(EnginePeer, PeerInputActivity)]?
+         public var promoInfo: ChatListNodeEntryPromoInfo?
+         public var ignoreUnreadBadge: Bool
+@@ -183,6 +192,7 @@ public enum ChatListItemContent {
+             hasUnseenPollVotes: Bool,
+             draftState: DraftState?,
+             mediaDraftContentType: EngineChatList.MediaDraftContentType?,
++            mediaDraftTimestamp: Int32? = nil,
+             inputActivities: [(EnginePeer, PeerInputActivity)]?,
+             promoInfo: ChatListNodeEntryPromoInfo?,
+             ignoreUnreadBadge: Bool,
+@@ -211,6 +221,7 @@ public enum ChatListItemContent {
+             self.hasUnseenPollVotes = hasUnseenPollVotes
+             self.draftState = draftState
+             self.mediaDraftContentType = mediaDraftContentType
++            self.mediaDraftTimestamp = mediaDraftTimestamp
+             self.inputActivities = inputActivities
+             self.promoInfo = promoInfo
+             self.ignoreUnreadBadge = ignoreUnreadBadge
+@@ -3877,7 +3888,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+             case let .groupReference(groupReferenceData):
+                 rowTimestamp = groupReferenceData.message?.index.timestamp
+             case let .peer(peerData):
+-                if item.filterData?.isDrafts == true, let draftTimestamp = peerData.draftState?.timestamp {
++                if item.filterData?.isDrafts == true, let draftTimestamp = peerData.draftTimestamp {
+                     rowTimestamp = draftTimestamp
+                 } else {
+                     rowTimestamp = peerData.messages.first?.index.timestamp
+diff --git a/submodules/ChatListUI/Sources/Node/ChatListNode.swift b/submodules/ChatListUI/Sources/Node/ChatListNode.swift
+index e07b736a10d0e0234e9459c479f02ae06ed39eab..9885690fd3b188304e0d58bd58f7fcf4939306c0 100644
+--- a/submodules/ChatListUI/Sources/Node/ChatListNode.swift
++++ b/submodules/ChatListUI/Sources/Node/ChatListNode.swift
+@@ -496,6 +496,7 @@ private func chatListPeerSelectionRowItem(context: AccountContext, nodeInteracti
+             hasUnseenPollVotes: peerEntry.hasUnseenPollVotes,
+             draftState: peerEntry.draftState,
+             mediaDraftContentType: peerEntry.mediaDraftContentType,
++            mediaDraftTimestamp: peerEntry.mediaDraftTimestamp,
+             inputActivities: peerEntry.inputActivities,
+             promoInfo: nil,
+             ignoreUnreadBadge: false,
+@@ -613,6 +614,7 @@ private func mappedInsertEntries(context: AccountContext, nodeInteraction: ChatL
+                             hasUnseenPollVotes: hasUnseenPollVotes,
+                             draftState: draftState,
+                             mediaDraftContentType: peerEntry.mediaDraftContentType,
++                            mediaDraftTimestamp: peerEntry.mediaDraftTimestamp,
+                             inputActivities: inputActivities,
+                             promoInfo: promoInfo,
+                             ignoreUnreadBadge: false,
+@@ -997,6 +999,7 @@ private func mappedUpdateEntries(context: AccountContext, nodeInteraction: ChatL
+                                 hasUnseenPollVotes: hasUnseenPollVotes,
+                                 draftState: draftState,
+                                 mediaDraftContentType: peerEntry.mediaDraftContentType,
++                                mediaDraftTimestamp: peerEntry.mediaDraftTimestamp,
+                                 inputActivities: inputActivities,
+                                 promoInfo: promoInfo,
+                                 ignoreUnreadBadge: false,
+diff --git a/submodules/ChatListUI/Sources/Node/ChatListNodeEntries.swift b/submodules/ChatListUI/Sources/Node/ChatListNodeEntries.swift
+index ae01f8e9e164678db350177e89bd667928b064e7..e77b3b77e640e8edd9e8fbd56b782a409cccc9f9 100644
+--- a/submodules/ChatListUI/Sources/Node/ChatListNodeEntries.swift
++++ b/submodules/ChatListUI/Sources/Node/ChatListNodeEntries.swift
+@@ -111,6 +111,7 @@ public enum ChatListNodeEntry: Comparable, Identifiable {
+         public internal(set) var isRemovedFromTotalUnreadCount: Bool
+         public internal(set) var draftState: ChatListItemContent.DraftState?
+         public internal(set) var mediaDraftContentType: EngineChatList.MediaDraftContentType?
++        public internal(set) var mediaDraftTimestamp: Int32?
+         public internal(set) var peer: EngineRenderedPeer
+         public internal(set) var avatarPeer: EngineRenderedPeer?
+         public internal(set) var threadInfo: ChatListItemContent.ThreadInfo?
+@@ -141,6 +142,7 @@ public enum ChatListNodeEntry: Comparable, Identifiable {
+             isRemovedFromTotalUnreadCount: Bool,
+             draftState: ChatListItemContent.DraftState?,
+             mediaDraftContentType: EngineChatList.MediaDraftContentType?,
++            mediaDraftTimestamp: Int32? = nil,
+             peer: EngineRenderedPeer,
+             avatarPeer: EngineRenderedPeer? = nil,
+             threadInfo: ChatListItemContent.ThreadInfo?,
+@@ -170,6 +172,7 @@ public enum ChatListNodeEntry: Comparable, Identifiable {
+             self.isRemovedFromTotalUnreadCount = isRemovedFromTotalUnreadCount
+             self.draftState = draftState
+             self.mediaDraftContentType = mediaDraftContentType
++            self.mediaDraftTimestamp = mediaDraftTimestamp
+             self.peer = peer
+             self.avatarPeer = avatarPeer
+             self.threadInfo = threadInfo
+@@ -267,7 +270,7 @@ public enum ChatListNodeEntry: Comparable, Identifiable {
+             } else if (lhs.draftState != nil) != (rhs.draftState != nil) {
+                 return false
+             }
+-            if lhs.mediaDraftContentType != rhs.mediaDraftContentType {
++            if lhs.mediaDraftContentType != rhs.mediaDraftContentType || lhs.mediaDraftTimestamp != rhs.mediaDraftTimestamp {
+                 return false
+             }
+             if lhs.editing != rhs.editing {
+@@ -834,6 +837,7 @@ public func chatListNodeEntriesForView(view: EngineChatList, state: ChatListNode
+             isRemovedFromTotalUnreadCount: entry.isMuted,
+             draftState: draftState,
+             mediaDraftContentType: entry.mediaDraftContentType,
++            mediaDraftTimestamp: entry.mediaDraftTimestamp,
+             peer: entry.renderedPeer,
+             threadInfo: threadInfo,
+             presence: entry.presence,
+@@ -896,6 +900,7 @@ public func chatListNodeEntriesForView(view: EngineChatList, state: ChatListNode
+                         isRemovedFromTotalUnreadCount: foundPeerItem?.isMuted ?? false,
+                         draftState: nil,
+                         mediaDraftContentType: foundPeerItem?.mediaDraftContentType,
++                        mediaDraftTimestamp: foundPeerItem?.mediaDraftTimestamp,
+                         peer: EngineRenderedPeer(peerId: peer.0.id, peers: peers, associatedMedia: [:]),
+                         threadInfo: nil,
+                         presence: foundPeerItem?.presence,
+@@ -934,6 +939,7 @@ public func chatListNodeEntriesForView(view: EngineChatList, state: ChatListNode
+                 isRemovedFromTotalUnreadCount: savedMessagesItem?.isMuted ?? false,
+                 draftState: nil,
+                 mediaDraftContentType: savedMessagesItem?.mediaDraftContentType,
++                mediaDraftTimestamp: savedMessagesItem?.mediaDraftTimestamp,
+                 peer: EngineRenderedPeer(peerId: savedMessagesPeer.id, peers: [savedMessagesPeer.id: savedMessagesPeer], associatedMedia: [:]),
+                 threadInfo: nil,
+                 presence: nil,
+@@ -994,6 +1000,7 @@ public func chatListNodeEntriesForView(view: EngineChatList, state: ChatListNode
+                         isRemovedFromTotalUnreadCount: item.item.isMuted,
+                         draftState: draftState,
+                         mediaDraftContentType: item.item.mediaDraftContentType,
++                        mediaDraftTimestamp: item.item.mediaDraftTimestamp,
+                         peer: item.item.renderedPeer,
+                         threadInfo: item.item.threadData.flatMap {
+                             return ChatListItemContent.ThreadInfo(id: threadId, info: $0.info, isOwnedByMe: $0.isOwnedByMe, isClosed: $0.isClosed, isHidden: $0.isHidden, threadPeer: nil)
+@@ -1183,6 +1190,7 @@ public func chatListSideListAllThreadsEntry(entries: [ChatListNodeEntry], parent
+     data.hasUnseenPollVotes = false
+     data.draftState = nil
+     data.mediaDraftContentType = nil
++    data.mediaDraftTimestamp = nil
+     data.inputActivities = nil
+     data.editing = false
+     data.hasActiveRevealControls = false
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/ChatList.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/ChatList.swift
+index f513112042badd72cf852b14345b3e91ece7e0e3..5ea3b4fc27e9ca4bf2d341c573c08fa9624f08f6 100644
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/ChatList.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/ChatList.swift
+@@ -166,6 +166,7 @@ public final class EngineChatList: Equatable {
+         public let displayAsTopicList: Bool
+         public let isPremiumRequiredToMessage: Bool
+         public let mediaDraftContentType: EngineChatList.MediaDraftContentType?
++        public let mediaDraftTimestamp: Int32?
+         /// The server marked the chat as spam: the row shows the SPAM badge.
+         public let isSpam: Bool
+ 
+@@ -191,6 +192,7 @@ public final class EngineChatList: Equatable {
+             displayAsTopicList: Bool,
+             isPremiumRequiredToMessage: Bool,
+             mediaDraftContentType: EngineChatList.MediaDraftContentType?,
++            mediaDraftTimestamp: Int32? = nil,
+             isSpam: Bool = false
+         ) {
+             self.id = id
+@@ -214,6 +216,7 @@ public final class EngineChatList: Equatable {
+             self.displayAsTopicList = displayAsTopicList
+             self.isPremiumRequiredToMessage = isPremiumRequiredToMessage
+             self.mediaDraftContentType = mediaDraftContentType
++            self.mediaDraftTimestamp = mediaDraftTimestamp
+             self.isSpam = isSpam
+         }
+         
+@@ -281,7 +284,7 @@ public final class EngineChatList: Equatable {
+             if lhs.isSpam != rhs.isSpam {
+                 return false
+             }
+-            if lhs.mediaDraftContentType != rhs.mediaDraftContentType {
++            if lhs.mediaDraftContentType != rhs.mediaDraftContentType || lhs.mediaDraftTimestamp != rhs.mediaDraftTimestamp {
+                 return false
+             }
+             return true
+@@ -463,6 +466,7 @@ public extension EngineChatList.Item {
+             displayAsTopicList: self.displayAsTopicList,
+             isPremiumRequiredToMessage: self.isPremiumRequiredToMessage,
+             mediaDraftContentType: self.mediaDraftContentType,
++            mediaDraftTimestamp: self.mediaDraftTimestamp,
+             isSpam: self.isSpam
+         )
+     }
+@@ -560,13 +564,13 @@ extension EngineChatList.Item {
+             }
+             
+             var draft: EngineChatList.Draft?
+-            var mediaDraftContentType: EngineChatList.MediaDraftContentType?
++            var mediaDraftState: MediaDraftState?
+             if let embeddedState = embeddedState, let _ = embeddedState.overrideChatTimestamp {
+                 if let opaqueState = _internal_decodeStoredChatInterfaceState(state: embeddedState) {
+                     if let input = opaqueState.synchronizeableInputState {
+                         draft = EngineChatList.Draft(text: input.text, entities: input.entities, timestamp: input.timestamp)
+                     }
+-                    mediaDraftContentType = opaqueState.mediaDraftState?.contentType
++                    mediaDraftState = opaqueState.mediaDraftState
+                 }
+             }
+             
+@@ -623,7 +627,8 @@ extension EngineChatList.Item {
+                 storyStats: entryData.storyStats,
+                 displayAsTopicList: displayAsTopicList,
+                 isPremiumRequiredToMessage: isPremiumRequiredToMessage,
+-                mediaDraftContentType: mediaDraftContentType,
++                mediaDraftContentType: mediaDraftState?.contentType,
++                mediaDraftTimestamp: mediaDraftState?.timestamp,
+                 isSpam: isSpam
+             )
+         case .HoleEntry:

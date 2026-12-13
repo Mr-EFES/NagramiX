@@ -16,6 +16,11 @@ from validate_quick_format import block
 PATCH = PORT / 'message-drafts.patch'
 ENGINE_PATCH = PORT / 'message-drafts-engine.patch'
 RANGE_PATCH = PORT / 'message-drafts-range.patch'
+MEDIA_TIME_PATCH = PORT / 'message-drafts-media-time.patch'
+CHAT_LIST = 'submodules/TelegramCore/Sources/TelegramEngine/Messages/ChatList.swift'
+ROW = 'submodules/ChatListUI/Sources/Node/ChatListItem.swift'
+ENTRIES = 'submodules/ChatListUI/Sources/Node/ChatListNodeEntries.swift'
+NODE = 'submodules/ChatListUI/Sources/Node/ChatListNode.swift'
 TABLE = 'submodules/Postbox/Sources/PeerChatInterfaceStateTable.swift'
 ENGINE = 'submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift'
 LOCATION = 'submodules/ChatListUI/Sources/Node/ChatListNodeLocation.swift'
@@ -59,10 +64,24 @@ def range_plan():
     return plan
 
 
+@lru_cache(maxsize=1)
+def media_time_plan():
+    plan = json.loads(MEDIA_TIME_PATCH.with_suffix('.json').read_text())
+    assert plan['upstream_pin'] == range_plan()['upstream_pin']
+    assert plan['base_tree'] == range_plan()['native_tree']
+    assert plan['inputs'].keys() == plan['outputs'].keys() == {CHAT_LIST, ROW, ENTRIES, NODE}
+    assert hashlib.sha256(MEDIA_TIME_PATCH.read_bytes()).hexdigest() == plan['patch_sha256']
+    return plan
+
+
+def draft_fixes():
+    return [(media_time_plan(), MEDIA_TIME_PATCH), (range_plan(), RANGE_PATCH), (engine_plan(), ENGINE_PATCH)]
+
+
 def peel(source, env, paths):
     plan = checked_plan()
     paths = set(paths)
-    previous = peel_stages(source, env, paths, [(range_plan(), RANGE_PATCH), (engine_plan(), ENGINE_PATCH)])
+    previous = peel_stages(source, env, paths, draft_fixes())
     previous.update(peel_storage_management(source, env, paths))
     previous.update(peel_stages(source, env, paths & {path for path, digest in plan['inputs'].items() if digest},
                                [(plan, PATCH)]))
@@ -73,7 +92,7 @@ def previous_bytes(source, path, data):
     data = before_storage_management(source, path, data)
     plan = checked_plan()
     digest = hashlib.sha256(data).hexdigest()
-    matches_fix = digest in (range_plan()['outputs'].get(path), engine_plan()['outputs'].get(path))
+    matches_fix = any(digest == fix['outputs'].get(path) for fix, _ in draft_fixes())
     matches_existing_draft = plan['inputs'].get(path) and digest == plan['outputs'][path]
     if not (matches_fix or matches_existing_draft):
         return data
@@ -86,7 +105,7 @@ def previous_bytes(source, path, data):
 
 def validate(source, swiftc, work):
     plan = checked_plan()
-    outputs = plan['outputs'] | engine_plan()['outputs'] | range_plan()['outputs']
+    outputs = plan['outputs'] | engine_plan()['outputs'] | range_plan()['outputs'] | media_time_plan()['outputs']
     for path, digest in outputs.items():
         assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
     run([swiftc, '-frontend', '-parse', *[source / path for path in outputs if path.endswith('.swift')]])
@@ -131,4 +150,36 @@ def validate(source, swiftc, work):
     getter = block(settings, 'public static var messageDraftsEnabled: Bool')
     fixture = fixture.replace('/* ENABLED */', getter.replace('UserDefaults.standard', 'draftDefaults'))
     for result in execute(swiftc, work, 'MessageDrafts', fixture):
+        print(result['mode'], result['output'], flush=True)
+
+    validate_media_time(source, swiftc, work)
+
+
+def validate_media_time(source, swiftc, work):
+    chat_list = (source / CHAT_LIST).read_text()
+    row = (source / ROW).read_text()
+    entries = (source / ENTRIES).read_text()
+    node = (source / NODE).read_text()
+    assert 'mediaDraftState = opaqueState.mediaDraftState' in chat_list
+    assert 'mediaDraftTimestamp: mediaDraftState?.timestamp' in chat_list
+    assert 'mediaDraftTimestamp: self.mediaDraftTimestamp' in chat_list
+    assert 'mediaDraftTimestamp: entry.mediaDraftTimestamp' in entries
+    for text in (chat_list, entries, row):
+        assert 'self.mediaDraftTimestamp = mediaDraftTimestamp' in text
+    for text in (chat_list, entries):
+        assert 'lhs.mediaDraftTimestamp != rhs.mediaDraftTimestamp' in text
+    for mapping in ('mappedInsertEntries', 'mappedUpdateEntries'):
+        assert 'mediaDraftTimestamp: peerEntry.mediaDraftTimestamp' in block(node, 'private func ' + mapping + '(')
+
+    core = source / 'submodules/TelegramCore/Sources'
+    fixture = (Path(__file__).with_name('tests') / 'NagramiXMediaDraftTime.swift').read_text()
+    fixture = fixture.replace('/* KEY */', (core / 'TelegramEngine/Utils/StringCodingKey.swift').read_text())
+    fixture = fixture.replace('/* MEDIA TYPE */', block(chat_list, 'public enum MediaDraftContentType:'))
+    media = (core / 'SyncCore/SyncCore_SynchronizeableChatInputState.swift').read_text()
+    fixture = fixture.replace('/* STORED MEDIA */', block(media, 'public struct MediaDraftState:'))
+    fixture = fixture.replace('/* DRAFT TIME */', block(row, 'var draftTimestamp: Int32?'))
+    select_date = block(row, 'var rowTimestamp: Int32?')
+    peer_case = select_date.split('case let .peer(peerData):')[1].rsplit('}', 1)[0]
+    fixture = fixture.replace('/* PEER ROW TIME */', peer_case)
+    for result in execute(swiftc, work, 'MediaDraftTime', fixture):
         print(result['mode'], result['output'], flush=True)

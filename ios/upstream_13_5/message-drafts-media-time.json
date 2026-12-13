@@ -1,0 +1,18 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "de3a107caa8e3cc8b2794facab38935f24a2ab16",
+  "inputs": {
+    "submodules/TelegramCore/Sources/TelegramEngine/Messages/ChatList.swift": "9e5a9fe91f8cc47fe396c7faefe6f2366dcc2956f592fe964e544588ec626d18",
+    "submodules/ChatListUI/Sources/Node/ChatListItem.swift": "23a9ad12eb7ef1945f1303999f1d4721eb192c664967c8cc6c6ed2a18bcbef53",
+    "submodules/ChatListUI/Sources/Node/ChatListNodeEntries.swift": "903c544b487664334ea3696c1caa409f03873923931b20bcda93963c148b273e",
+    "submodules/ChatListUI/Sources/Node/ChatListNode.swift": "8f867b30571ca4bc640fa491c869ac95167f7a94d59db5e6c7bccc7bef1595a9"
+  },
+  "outputs": {
+    "submodules/TelegramCore/Sources/TelegramEngine/Messages/ChatList.swift": "21ece210ce326b44771f3742ac2c1e02f64c6e3f5df65837dc6d529c2fb96881",
+    "submodules/ChatListUI/Sources/Node/ChatListItem.swift": "1cb091ddd13589163d7188054d0405d6f5402844eabcfa5bb27b64350d267ee3",
+    "submodules/ChatListUI/Sources/Node/ChatListNodeEntries.swift": "e0abb9d4f181c68521626571291ffd7c723644b3875cd30ca78a23bb7e0075bb",
+    "submodules/ChatListUI/Sources/Node/ChatListNode.swift": "3d4c20299faaa1b088e30b9359990b8b99f644d2364ec71732cd8bf896a4fdb3"
+  },
+  "patch_sha256": "0ee8aacf7b18695f2e4746773bdb5d6ec9ca9a995d8ba3261dd0af05c1bc4015",
+  "native_tree": "1a1051bbc4e107665d0e4eaf806e965bb4cf2bdc"
+}

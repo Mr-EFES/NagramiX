@@ -680,6 +680,14 @@ def apply(source):
             or set(drafts_range_plan['outputs']) != {draft_table}):
         raise ValueError('Invalid message drafts range checkpoint')
 
+    media_time_patch = PORT / 'message-drafts-media-time.patch'
+    media_time_plan = json.loads(media_time_patch.with_suffix('.json').read_text())
+    if (hashlib.sha256(media_time_patch.read_bytes()).hexdigest() != media_time_plan['patch_sha256']
+            or media_time_plan['upstream_pin'] != plan['target_pin']
+            or media_time_plan['base_tree'] != drafts_range_plan['native_tree']
+            or media_time_plan['inputs'].keys() != media_time_plan['outputs'].keys()):
+        raise ValueError('Invalid media draft timestamp checkpoint')
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -1051,6 +1059,7 @@ def apply(source):
         for stage, checkpoint in (
             (drafts_engine_patch, drafts_engine_plan),
             (drafts_range_patch, drafts_range_plan),
+            (media_time_patch, media_time_plan),
         ):
             for name, digest in checkpoint['inputs'].items():
                 if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
