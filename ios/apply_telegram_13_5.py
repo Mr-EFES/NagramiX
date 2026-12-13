@@ -697,6 +697,16 @@ def apply(source):
             or set(wallpaper_sdk_plan['outputs']) != {video_view}):
         raise ValueError('Invalid video wallpaper SDK checkpoint')
 
+    crash_name_patch = PORT / 'crash-report-archive-name.patch'
+    crash_name_plan = json.loads(crash_name_patch.with_suffix('.json').read_text())
+    crash_report_controller = 'submodules/DebugSettingsUI/Sources/CrashReportsController.swift'
+    if (hashlib.sha256(crash_name_patch.read_bytes()).hexdigest() != crash_name_plan['patch_sha256']
+            or crash_name_plan['upstream_pin'] != plan['target_pin']
+            or crash_name_plan['base_tree'] != wallpaper_sdk_plan['native_tree']
+            or set(crash_name_plan['inputs']) != {crash_report_controller}
+            or crash_name_plan['inputs'].keys() != crash_name_plan['outputs'].keys()):
+        raise ValueError('Invalid crash report archive name checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1068,6 +1078,7 @@ def apply(source):
             (media_time_patch, media_time_plan),
             (storage_size_patch, storage_size_plan),
             (wallpaper_sdk_patch, wallpaper_sdk_plan),
+            (crash_name_patch, crash_name_plan),
         ):
             for name, digest in checkpoint['inputs'].items():
                 if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:

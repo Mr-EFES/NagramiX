@@ -101,8 +101,13 @@ def validate(source, swiftc):
 
     report = (source / 'submodules/CrashReporting/Sources/CrashReport.swift').read_text()
     reports_ui = (source / 'submodules/DebugSettingsUI/Sources/CrashReportsController.swift').read_text()
+    report_send = block(reports_ui, 'private func checkBlockedAndEnqueue(')
+    assert '.FileName(fileName: crashReportArchiveFileName(report))' in report_send
     report_fixture = (Path(__file__).with_name('tests') / 'NagramiXCrashExport.swift').read_text()
-    report_test = report + '\n' + report_fixture.replace('// CRASH_ARCHIVE', block(reports_ui, 'private func crashReportArchive('))
+    archive_functions = '\n\n'.join(block(reports_ui, marker) for marker in (
+        'private func crashReportArchiveFileName(', 'private func crashReportArchive(',
+    ))
+    report_test = report + '\n' + report_fixture.replace('// CRASH_ARCHIVE', archive_functions)
     components = source / 'submodules/TelegramUI/Components'
     story = (components / 'Stories/StoryContainerScreen/Sources/StoryContent.swift').read_text()
     file_node = (components / 'Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift').read_text()

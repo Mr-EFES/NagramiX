@@ -1,0 +1,12 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "a328e3b2fcbd8b1e521ad67c10367aeee7348b23",
+  "inputs": {
+    "submodules/DebugSettingsUI/Sources/CrashReportsController.swift": "adad71f8c47ffd450a63c3e6e9f159a1353b3d6adcc0a5f5803a41a62a0a2167"
+  },
+  "outputs": {
+    "submodules/DebugSettingsUI/Sources/CrashReportsController.swift": "d0bca3e75c4339e43c17bdd22bf179b17de88247d487c8515178901662d10d0d"
+  },
+  "patch_sha256": "4da19485f3f045e2ba4b964f2d48aa12cc0a5e03d41497eb60969a8e2558c81d",
+  "native_tree": "2cbc23fd2bf5abe6e08cc06dc198475ec3c9dc13"
+}

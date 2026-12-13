@@ -24,12 +24,20 @@ private enum SSZipArchive {
 @main private enum NagramiXCrashExportTest {
     static func main() throws {
         let date = Date(timeIntervalSince1970: 100)
-        let report = CrashReport(
-            id: "fixture",
-            diagnosticJSON: Data("{}".utf8),
-            metadata: CrashReportMetadata(applicationVersion: "1.0.8", buildVersion: "251", osVersion: "15.0", deviceType: "iPhone", architecture: "arm64"),
-            intervalStart: date, intervalEnd: date, receivedAt: date, wasPresented: false
-        )
+        func makeReport(version: String, build: String, id: String) -> CrashReport {
+            return CrashReport(
+                id: id,
+                diagnosticJSON: Data("{}".utf8),
+                metadata: CrashReportMetadata(applicationVersion: version, buildVersion: build, osVersion: "15.0", deviceType: "iPhone", architecture: "arm64"),
+                intervalStart: date, intervalEnd: date, receivedAt: date, wasPresented: false
+            )
+        }
+        let report = makeReport(version: "1.0.8", build: "251", id: "abcdef0123456789-0")
+        precondition(crashReportArchiveFileName(report) == "1.0.8_251_abcdef012345.zip")
+        let current = makeReport(version: "1.2.2", build: "295", id: "012345abcdef6789-0")
+        precondition(crashReportArchiveFileName(current) == "1.2.2_295_012345abcdef.zip")
+        let unknown = makeReport(version: "", build: "bad/build", id: "012345abcdef6789-0")
+        precondition(crashReportArchiveFileName(unknown) == "Unknown_Unknown_012345abcdef.zip")
         let archive = try JSONDecoder().decode([String: Data].self, from: crashReportArchive(report))
         precondition(Set(archive.keys) == ["crash.json", "metadata.json", "report.txt"])
         precondition(archive["crash.json"] == report.diagnosticJSON)
@@ -41,6 +49,6 @@ private enum SSZipArchive {
         precondition(metadata["metadata"] as? [String: String] == [
             "applicationVersion": "1.0.8", "buildVersion": "251", "osVersion": "15.0", "deviceType": "iPhone",
         ])
-        print("Verified crash export uses the native report and the existing three-file format")
+        print("Verified crash ZIP names use saved versions, builds and report IDs, and contain the three expected files")
     }
 }
