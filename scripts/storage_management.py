@@ -10,6 +10,7 @@ import tempfile
 from retained_audio_on_device import PORT, peel_stages
 
 PATCH = PORT / 'storage-management.patch'
+SIZE_PATCH = PORT / 'storage-file-size-metadata.patch'
 LABELS = PORT / 'storage-management-localization.json'
 SETTINGS = 'submodules/SettingsUI/Sources/Data and Storage/'
 MANAGER = SETTINGS + 'NagramiXStorageManager.swift'
@@ -52,7 +53,12 @@ def validate(source, swiftc, work):
     from validate_quick_format import block
 
     plan = checked_plan()
-    for path, digest in plan['outputs'].items():
+    size_plan = json.loads(SIZE_PATCH.with_suffix('.json').read_text())
+    assert size_plan['upstream_pin'] == plan['upstream_pin']
+    assert size_plan['inputs'] == {FILES: plan['outputs'][FILES]}
+    assert set(size_plan['outputs']) == {FILES}
+    assert hashlib.sha256(SIZE_PATCH.read_bytes()).hexdigest() == size_plan['patch_sha256']
+    for path, digest in (plan['outputs'] | size_plan['outputs']).items():
         assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
     run([swiftc, '-frontend', '-parse', *[source / path for path in plan['outputs'] if path.endswith('.swift')]])
 

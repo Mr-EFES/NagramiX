@@ -1,0 +1,35 @@
+diff --git a/submodules/NagramiXMediaSettings/Sources/NagramiXStorageFileSize.swift b/submodules/NagramiXMediaSettings/Sources/NagramiXStorageFileSize.swift
+index e4ab90aebf8a051f9af86f3d3290e9697cbf7f97..84c633cba17fe52489fb2f3aa80157ec75f16dcb 100644
+--- a/submodules/NagramiXMediaSettings/Sources/NagramiXStorageFileSize.swift
++++ b/submodules/NagramiXMediaSettings/Sources/NagramiXStorageFileSize.swift
+@@ -3,19 +3,18 @@ import Foundation
+ /// Counts only regular files in a managed location. Reading metadata avoids loading model or video data.
+ public enum NagramiXStorageFileSize {
+     public static func bytes(at url: URL, fileManager: FileManager = .default) -> Int64 {
+-        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]
+-        guard let root = try? url.resourceValues(forKeys: keys), root.isSymbolicLink != true else { return 0 }
+-        if root.isRegularFile == true { return Int64(max(0, root.fileSize ?? 0)) }
+-        guard root.isDirectory == true,
+-              let enumerator = fileManager.enumerator(at: url, includingPropertiesForKeys: Array(keys)) else { return 0 }
++        guard let root = try? fileManager.attributesOfItem(atPath: url.path) else { return 0 }
++        let rootType = root[.type] as? FileAttributeType
++        if rootType == .typeRegular { return (root[.size] as? NSNumber)?.int64Value ?? 0 }
++        guard rootType == .typeDirectory,
++              let enumerator = fileManager.enumerator(atPath: url.path) else { return 0 }
++
+         var result: Int64 = 0
+-        for case let file as URL in enumerator {
+-            guard let values = try? file.resourceValues(forKeys: keys) else { continue }
+-            if values.isSymbolicLink == true {
+-                enumerator.skipDescendants()
+-            } else if values.isRegularFile == true {
+-                result += Int64(max(0, values.fileSize ?? 0))
+-            }
++        for case let path as String in enumerator {
++            let item = url.appendingPathComponent(path)
++            guard let attributes = try? fileManager.attributesOfItem(atPath: item.path),
++                  attributes[.type] as? FileAttributeType == .typeRegular else { continue }
++            result += (attributes[.size] as? NSNumber)?.int64Value ?? 0
+         }
+         return result
+     }

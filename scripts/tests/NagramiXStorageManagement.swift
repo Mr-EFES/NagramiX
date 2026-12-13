@@ -73,13 +73,22 @@ struct AccountContext {
         let files = testRoot.appendingPathComponent("size")
         let nested = files.appendingPathComponent("nested")
         let other = testRoot.appendingPathComponent("unrelated")
+        let externalFolder = testRoot.appendingPathComponent("external")
         try manager.createDirectory(at: nested, withIntermediateDirectories: true)
+        try manager.createDirectory(at: externalFolder, withIntermediateDirectories: true)
         try Data(repeating: 1, count: 77).write(to: other)
+        try Data(repeating: 1, count: 99).write(to: externalFolder.appendingPathComponent("file"))
         try Data(repeating: 1, count: 2).write(to: files.appendingPathComponent("one"))
         try Data(repeating: 1, count: 3).write(to: nested.appendingPathComponent("two"))
         try manager.createSymbolicLink(at: files.appendingPathComponent("link"), withDestinationURL: other)
-        precondition(NagramiXStorageFileSize.bytes(at: files) == 5)
+        let directoryLink = files.appendingPathComponent("folder-link")
+        try manager.createSymbolicLink(at: directoryLink, withDestinationURL: externalFolder)
+        let directoryBytes = NagramiXStorageFileSize.bytes(at: files)
+        precondition(directoryBytes == 5, "Expected 5 bytes from regular files, got \(directoryBytes)")
         precondition(NagramiXStorageFileSize.bytes(at: files.appendingPathComponent("link")) == 0)
+        precondition(NagramiXStorageFileSize.bytes(at: directoryLink) == 0)
+        precondition(NagramiXStorageFileSize.bytes(at: other) == 77)
+        precondition(NagramiXStorageFileSize.bytes(at: nested) == 3)
         precondition(NagramiXStorageFileSize.bytes(at: files.appendingPathComponent("absent")) == 0)
 
         func applyVideo(size: Int) throws -> NagramiXChatVideoWallpaper {
@@ -131,6 +140,6 @@ struct AccountContext {
         precondition(snapshot?.total == 55 && snapshot?.wallpaperId == nil)
         precondition(!manager.fileExists(atPath: NagramiXChatWallpaperSettings.directory(for: newer).path))
         precondition(actions.with { $0 } == ["vosk", "cache", "whisper", "archive"])
-        print("15 storage management checks")
+        print("18 storage management checks")
     }
 }

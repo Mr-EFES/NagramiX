@@ -678,6 +678,16 @@ def apply(source):
             or media_time_plan['inputs'].keys() != media_time_plan['outputs'].keys()):
         raise ValueError('Invalid media draft timestamp checkpoint')
 
+    storage_size_patch = PORT / 'storage-file-size-metadata.patch'
+    storage_size_plan = json.loads(storage_size_patch.with_suffix('.json').read_text())
+    storage_size_path = 'submodules/NagramiXMediaSettings/Sources/NagramiXStorageFileSize.swift'
+    if (hashlib.sha256(storage_size_patch.read_bytes()).hexdigest() != storage_size_plan['patch_sha256']
+            or storage_size_plan['upstream_pin'] != plan['target_pin']
+            or storage_size_plan['base_tree'] != media_time_plan['native_tree']
+            or storage_size_plan['inputs'] != {storage_size_path: storage_plan['outputs'][storage_size_path]}
+            or set(storage_size_plan['outputs']) != {storage_size_path}):
+        raise ValueError('Invalid storage file size checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1047,6 +1057,7 @@ def apply(source):
             (drafts_engine_patch, drafts_engine_plan),
             (drafts_range_patch, drafts_range_plan),
             (media_time_patch, media_time_plan),
+            (storage_size_patch, storage_size_plan),
         ):
             for name, digest in checkpoint['inputs'].items():
                 if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:

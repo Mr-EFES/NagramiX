@@ -34,6 +34,7 @@ def check_workers(text):
     for name in expected_checks:
         assert name in sdk and apply < sdk.index(name) < mark_verified, name
         assert name not in build, name
+    assert sdk.index('python3 scripts/validate_telegram_13_5_interface.py') < sdk.index('nagramix_sdk_check()')
     assert '--final-upstream-13-5' in sdk[apply:mark_verified]
     assert apply < sdk.index('test "$nagramix_sdk_checks_failed" -eq 0') < mark_verified
     assert 'echo "ref=$TELEGRAM_IOS_REF"' in sdk

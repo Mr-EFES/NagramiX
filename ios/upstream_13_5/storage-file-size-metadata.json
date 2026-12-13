@@ -1,0 +1,12 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "1a1051bbc4e107665d0e4eaf806e965bb4cf2bdc",
+  "inputs": {
+    "submodules/NagramiXMediaSettings/Sources/NagramiXStorageFileSize.swift": "df74ae2bd336baf65340899c6be58c0584f6d913b30c37aac4a2186411904b2f"
+  },
+  "outputs": {
+    "submodules/NagramiXMediaSettings/Sources/NagramiXStorageFileSize.swift": "2a0611f2d15b764c9742278b91803b81961fbb3506506db1b93d086a788adb7c"
+  },
+  "patch_sha256": "64a9d65211a34f1dc1d11a109bcf603d7cfbdbb5cc035f0ab1857e5509ee5f75",
+  "native_tree": "39b817f87b19dee8c28bf67572a624b9ba1f88e0"
+}
