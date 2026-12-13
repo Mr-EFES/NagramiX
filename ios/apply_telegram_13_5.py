@@ -678,6 +678,8 @@ def apply(source):
             or media_time_plan['inputs'].keys() != media_time_plan['outputs'].keys()):
         raise ValueError('Invalid media draft timestamp checkpoint')
 
+    source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
+
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
@@ -696,6 +698,12 @@ def apply(source):
             blob = git('hash-object', '-w', '--stdin', data=data + new_labels, env=env).decode().strip()
             entries.extend(f'100644 {blob}\t{name}\0'.encode())
         git('update-index', '-z', '--index-info', data=entries, env=env)
+
+    def verify_source_tree(stage, checkpoint, env):
+        expected = source_trees[checkpoint['native_tree']]
+        actual = git('write-tree', env=env).decode().strip()
+        if actual != expected:
+            raise ValueError(f'{stage.stem} source tree mismatch: expected {expected}, got {actual}')
 
     pin = plan['target_pin']
     if git('rev-parse', 'HEAD').decode().strip() != pin or Path(git('rev-parse', '--show-toplevel').decode().strip()) != source:
@@ -723,15 +731,6 @@ def apply(source):
                 data = settings_catalog(template.read_bytes(), dest.parent.stem, catalog_labels)
                 blob = git('hash-object', '-w', '--stdin', data=data).decode().strip()
             entries.extend(f'100644 {blob}\t{name}\0'.encode())
-        icon_root = Path(tmp) / 'icons'
-        generate_app_icons(icon_root)
-        for icon in sorted(icon_root.rglob('*')):
-            if icon.is_file():
-                name = icon.relative_to(icon_root).as_posix()
-                if name in occupied or name in templates:
-                    raise ValueError(f'App icon collides with existing file {name}')
-                blob = git('hash-object', '-w', '--no-filters', str(icon)).decode().strip()
-                entries.extend(f'100644 {blob}\t{name}\0'.encode())
         git('update-index', '-z', '--index-info', data=entries, env=env)
         git('apply', '--cached', '--whitespace=nowarn', str(PORT / 'ordinary-read-mode.patch'),
             str(PORT / 'original-video-send.patch'), str(PORT / 'story-download.patch'),
@@ -1031,8 +1030,7 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
                 raise ValueError(f'Message drafts output changed: {name}')
         append_catalog_labels(drafts_patch, drafts_labels, env)
-        if git('write-tree', env=env).decode().strip() != drafts_plan['native_tree']:
-            raise ValueError('Message drafts tree does not match the checkpoint')
+        verify_source_tree(drafts_patch, drafts_plan, env)
         for name, digest in storage_plan['inputs'].items():
             if digest is None:
                 if git('ls-files', '--', name, env=env):
@@ -1044,8 +1042,7 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
                 raise ValueError(f'Storage management output changed: {name}')
         append_catalog_labels(storage_patch, storage_labels, env)
-        if git('write-tree', env=env).decode().strip() != storage_plan['native_tree']:
-            raise ValueError('Storage management tree does not match the checkpoint')
+        verify_source_tree(storage_patch, storage_plan, env)
         for stage, checkpoint in (
             (drafts_engine_patch, drafts_engine_plan),
             (drafts_range_patch, drafts_range_plan),
@@ -1058,8 +1055,22 @@ def apply(source):
             for name, digest in checkpoint['outputs'].items():
                 if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
                     raise ValueError(f'{stage.stem} output changed: {name}')
-            if git('write-tree', env=env).decode().strip() != checkpoint['native_tree']:
-                raise ValueError(f'{stage.stem} tree does not match the checkpoint')
+            verify_source_tree(stage, checkpoint, env)
+        # macOS and Linux can encode the generated PNGs differently. Add the
+        # icons after checking the source trees. CI still compares the complete
+        # native tree, including these assets, before compiling.
+        icon_root = Path(tmp) / 'icons'
+        generate_app_icons(icon_root)
+        occupied = set(git('ls-files', '-z', env=env).decode().split('\0'))
+        entries = bytearray()
+        for icon in sorted(icon_root.rglob('*')):
+            if icon.is_file():
+                name = icon.relative_to(icon_root).as_posix()
+                if name in occupied:
+                    raise ValueError(f'App icon collides with existing file {name}')
+                blob = git('hash-object', '-w', '--no-filters', str(icon)).decode().strip()
+                entries.extend(f'100644 {blob}\t{name}\0'.encode())
+        git('update-index', '-z', '--index-info', data=entries, env=env)
         patch = git('diff', '--cached', '--binary', '--full-index', '--no-ext-diff', pin, env=env)
 
     # A fully applied port can be reused. Partial changes or unrelated edits to
