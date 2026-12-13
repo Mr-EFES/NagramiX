@@ -27,6 +27,7 @@ class BuildInputsTests(unittest.TestCase):
         for original, replacement in (
             ('needs: [preflight, source_checks, apple_sdk_checks]', 'needs: [preflight, source_checks]'),
             ('inputs.sdk_checks_only || inputs.artifact_run_id', 'inputs.sdk_checks_only && inputs.artifact_run_id'),
+            ('name: Проверить интерфейс и хранилище на Apple Swift', 'run: echo skipped'),
             ('name: Проверить итоговые исходники SDK', 'run: echo skipped'),
             ('\n  build:\n', '      - run: make ipa\n\n  build:\n'),
             ('if [[ "$native_tree" != "$VERIFIED_NATIVE_TREE" ]]; then', 'if false; then'),

@@ -28,6 +28,7 @@ def check_apple_sdk_mode(text):
     step_headers = re.findall(r'^      - (.+)$', sdk, re.M)
     expected = ['*owner', '*checkout', '&release_upstream', '*credentials', '*telegram', '*dependencies',
                 '*upstream_version', '*xcode', '*node', '*native_inputs', '&release_overlay',
+                'name: Проверить интерфейс и хранилище на Apple Swift',
                 'name: Проверить итоговые исходники SDK', 'name: Зафиксировать проверенные исходники SDK']
     require(step_headers == expected and 'native_tree: ${{ steps.verified_sources.outputs.native_tree }}' in sdk,
             'Задание Apple должно завершиться проверкой SDK и фиксацией дерева исходников')
