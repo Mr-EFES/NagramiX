@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 from message_drafts import LABELS as DRAFT_LABELS, previous_bytes as before_message_drafts, peel as peel_message_drafts
@@ -18,6 +19,7 @@ PATCH = PORT / 'chat-wallpaper.patch'
 PRESENTATION_PATCH = PORT / 'chat-wallpaper-presentation.patch'
 GRADIENT_PATCH = PORT / 'chat-wallpaper-gradient.patch'
 VIDEO_PATCH = PORT / 'chat-video-wallpaper.patch'
+VIDEO_SDK_PATCH = PORT / 'chat-video-wallpaper-sdk-api.patch'
 LABELS = PORT / 'chat-wallpaper-localization.json'
 GRADIENT_LABELS = PORT / 'chat-wallpaper-gradient-localization.json'
 VIDEO_LABELS = PORT / 'chat-video-wallpaper-localization.json'
@@ -146,8 +148,95 @@ def previous_bytes(source, path, data):
         return peel(source, env, [path]).get(path, data)
 
 
+def validate_video_controller_api(source, swiftc, work, controller):
+    imports = set(controller.splitlines())
+    assert 'import PresentationDataUtils' in imports
+    grid_build = (source / Path(GRID).parent / 'BUILD').read_text()
+    assert '"//submodules/PresentationDataUtils"' in grid_build
+    view_controller = (source / 'submodules/Display/Source/ViewController.swift').read_text()
+    toolbar = next(line for line in view_controller.splitlines() if 'public private(set) var toolbar:' in line)
+    alerts = (source / 'submodules/PresentationDataUtils/Sources/AlertTheme.swift').read_text()
+    alert_api = block(alerts, 'public func textAlertController(\n    context: AccountContext,').split('{', 1)[0]
+    api = work / 'VideoWallpaperSDK.swift'
+    api.write_text('''import Foundation
+public struct Toolbar {}
+public enum Window { case root }
+public enum PresentationLocation { case window(Window) }
+open class ViewController: NSObject {
+TOOLBAR
+    public func present(_ controller: ViewController, in location: PresentationLocation) {}
+}
+public struct AccountContext { public init() {} }
+public struct PresentationTheme {}
+public struct WallpaperStrings {
+    public let Story_Editor_MediaUnavailable = ""
+    public let Common_OK = ""
+}
+public struct PresentationData {
+    public let strings = WallpaperStrings()
+    public init() {}
+}
+public struct Signal<Value, Failure> {}
+public enum NoError {}
+public enum TextAlertContentActionLayout { case horizontal }
+public struct TextAlertAction {
+    public enum Style { case defaultAction }
+    public init(type: Style, title: String, action: () -> Void) {}
+}
+'''.replace('TOOLBAR', toolbar) + alert_api + '{ ViewController() }\n')
+    playback = next(line.strip() for line in controller.splitlines() if 'self.playback.addTarget(' in line)
+    toolbar_declaration = next(line.strip() for line in controller.splitlines() if ': WallpaperGalleryToolbarNode' in line)
+    args = [swiftc, '-swift-version', '5', '-warnings-as-errors', '-module-cache-path', work / 'cache']
+    if sys.platform == 'darwin':
+        sdk = run(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path']).stdout.strip()
+        args += ['-sdk', sdk, '-target', 'arm64-apple-ios15.0']
+        controls = '''import UIKit
+typealias LoadingControl = UIActivityIndicatorView
+'''
+        toggle = '@objc private func togglePlayback() {}'
+    else:
+        controls = '''struct UIButton {
+    enum ButtonType { case system }
+    enum Event { case touchUpInside }
+    init(type: ButtonType) {}
+    func addTarget(_ target: AnyObject?, action: String, for event: Event) {}
+}
+struct LoadingControl {
+    enum Style { case large }
+    init(style: Style) {}
+    func stopAnimating() {}
+}
+'''
+        playback = playback.replace('#selector(self.togglePlayback)', '"togglePlayback"')
+        toggle = ''
+    probe = work / 'VideoWallpaperCalls.swift'
+    probe.write_text('import VideoWallpaperSDK\n' + controls + '''
+struct WallpaperGalleryToolbarNode {}
+@MainActor
+final class VideoWallpaperCalls: ViewController {
+    private let context = AccountContext()
+    private let presentation = PresentationData()
+    private let playback = UIButton(type: .system)
+    private let loading = LoadingControl(style: .large)
+    TOOLBAR = WallpaperGalleryToolbarNode()
+    func wirePlayback() { PLAYBACK }
+    TOGGLE
+ERROR
+}
+'''.replace('TOOLBAR', toolbar_declaration).replace('PLAYBACK', playback).replace('TOGGLE', toggle)
+                    .replace('ERROR', block(controller, 'private func showError()')))
+    run([*args, '-parse-as-library', '-emit-module', '-module-name', 'VideoWallpaperSDK',
+         api, '-emit-module-path', work / 'VideoWallpaperSDK.swiftmodule'])
+    run([*args, '-typecheck', '-I', work, probe])
+
+
 def validate(source, swiftc, work):
-    outputs = checked_plan()['outputs'] | checked_presentation_plan()['outputs'] | checked_gradient_plan()['outputs'] | checked_video_plan()['outputs']
+    video_plan = checked_video_plan()
+    sdk_plan = json.loads(VIDEO_SDK_PATCH.with_suffix('.json').read_text())
+    assert sdk_plan['inputs'] == {VIDEO_PAGE: video_plan['outputs'][VIDEO_PAGE]}
+    assert set(sdk_plan['outputs']) == {VIDEO_PAGE}
+    assert hashlib.sha256(VIDEO_SDK_PATCH.read_bytes()).hexdigest() == sdk_plan['patch_sha256']
+    outputs = checked_plan()['outputs'] | checked_presentation_plan()['outputs'] | checked_gradient_plan()['outputs'] | video_plan['outputs'] | sdk_plan['outputs']
     for path, digest in outputs.items():
         if digest is None:
             assert not (source / path).exists(), path
@@ -197,7 +286,8 @@ def validate(source, swiftc, work):
     assert 'addMutableTrack(withMediaType: .audio' not in controller
     assert 'NagramiXChatWallpaperSettings.apply(video: self.video, staging: staging)' in block(controller, 'private func applyPressed(')
     assert 'self.preview.setVideoPaused(self.paused)' in block(controller, 'private func togglePlayback(')
-    assert 'doneButtonType: .set' in controller and 'self.toolbar.updateLayout(' in controller
+    assert 'doneButtonType: .set' in controller and 'self.wallpaperToolbar.updateLayout(' in controller
+    validate_video_controller_api(source, swiftc, work, controller)
     assert 'self.movieLayer.player = nil' in block(view, 'private func stopVideo(')
     assert 'self.player === player' in block(view, 'private func startVideo(')
 

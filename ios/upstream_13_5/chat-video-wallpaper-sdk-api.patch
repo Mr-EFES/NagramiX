@@ -1,0 +1,80 @@
+diff --git a/submodules/TelegramUI/Components/Settings/WallpaperGridScreen/Sources/NagramiXVideoWallpaperController.swift b/submodules/TelegramUI/Components/Settings/WallpaperGridScreen/Sources/NagramiXVideoWallpaperController.swift
+index a5938f2a2eedd8e8fdc2b2474fec1ec446976122..60d1e3e9fc1abc4d3d9e0662eed7601b7c726cad 100644
+--- a/submodules/TelegramUI/Components/Settings/WallpaperGridScreen/Sources/NagramiXVideoWallpaperController.swift
++++ b/submodules/TelegramUI/Components/Settings/WallpaperGridScreen/Sources/NagramiXVideoWallpaperController.swift
+@@ -5,6 +5,7 @@ import AVFoundation
+ import AsyncDisplayKit
+ import AccountContext
+ import Display
++import PresentationDataUtils
+ import NagramiXCore
+ import TelegramPresentationData
+ import WallpaperBackgroundNode
+@@ -79,7 +80,7 @@ final class NagramiXVideoWallpaperController: ViewController {
+     private let presentation: PresentationData
+     private let applied: () -> Void
+     private let preview = NagramiXChatWallpaperView(frame: .zero)
+-    private let toolbar: WallpaperGalleryToolbarNode
++    private let wallpaperToolbar: WallpaperGalleryToolbarNode
+     private let close = WallpaperNavigationButtonNode(content: .icon(image: UIImage(systemName: "xmark"), size: CGSize(width: 18.0, height: 18.0)), dark: true)
+     private let playbackBackground = WallpaperOptionBackgroundNode()
+     private let playback = UIButton(type: .system)
+@@ -102,7 +103,7 @@ final class NagramiXVideoWallpaperController: ViewController {
+         self.applied = applied
+         let presentation = context.sharedContext.currentPresentationData.with { $0 }
+         self.presentation = presentation
+-        self.toolbar = WallpaperGalleryToolbarNode(theme: presentation.theme, strings: presentation.strings, doneButtonType: .set)
++        self.wallpaperToolbar = WallpaperGalleryToolbarNode(theme: presentation.theme, strings: presentation.strings, doneButtonType: .set)
+         self.blur = WallpaperOptionButtonNode(title: presentation.strings.WallpaperPreview_Blurred, value: .check(false))
+         super.init(navigationBarPresentationData: nil)
+         self.navigationPresentation = .modal
+@@ -126,7 +127,7 @@ final class NagramiXVideoWallpaperController: ViewController {
+         for view in [self.titleLabel, self.incoming, self.outgoing, self.dimmingLabel, self.dimming, self.loading] as [UIView] {
+             self.displayNode.view.addSubview(view)
+         }
+-        for node in [self.close, self.playbackBackground, self.blur, self.toolbar] as [ASDisplayNode] {
++        for node in [self.close, self.playbackBackground, self.blur, self.wallpaperToolbar] as [ASDisplayNode] {
+             self.displayNode.addSubnode(node)
+         }
+         self.playbackBackground.view.isUserInteractionEnabled = false
+@@ -145,12 +146,12 @@ final class NagramiXVideoWallpaperController: ViewController {
+         self.playback.titleLabel?.font = Font.regular(15.0)
+         self.playback.titleLabel?.adjustsFontSizeToFitWidth = true
+         self.updatePlaybackButton()
+-        self.playback.addTarget(self, action: #selector(self.togglePlayback), forControlEvents: .touchUpInside)
++        self.playback.addTarget(self, action: #selector(self.togglePlayback), for: .touchUpInside)
+         self.blur.dark = true
+         self.blur.accessibilityLabel = strings.WallpaperPreview_Blurred
+         self.blur.addTarget(self, action: #selector(self.toggleBlur), forControlEvents: .touchUpInside)
+-        self.toolbar.dark = true
+-        self.toolbar.done = { [weak self] _ in self?.applyPressed() }
++        self.wallpaperToolbar.dark = true
++        self.wallpaperToolbar.done = { [weak self] _ in self?.applyPressed() }
+         self.dimmingLabel.text = strings.nagramiXLocalized("NagramiX.ChatWallpaper.Dimming")
+         self.dimmingLabel.textAlignment = .center
+         self.dimmingLabel.textColor = .white
+@@ -190,12 +191,12 @@ final class NagramiXVideoWallpaperController: ViewController {
+         self.titleLabel.frame = CGRect(x: self.close.frame.maxX + 8.0, y: top, width: max(0.0, layout.size.width - self.close.frame.maxX * 2.0 - 16.0), height: 44.0)
+         let bottom = layout.size.height - layout.intrinsicInsets.bottom
+         let toolbarSize = CGSize(width: layout.size.width, height: 56.0)
+-        self.toolbar.frame = CGRect(x: 0.0, y: bottom - toolbarSize.height, width: toolbarSize.width, height: toolbarSize.height)
+-        self.toolbar.updateLayout(size: toolbarSize, layout: layout, transition: transition)
++        self.wallpaperToolbar.frame = CGRect(x: 0.0, y: bottom - toolbarSize.height, width: toolbarSize.width, height: toolbarSize.height)
++        self.wallpaperToolbar.updateLayout(size: toolbarSize, layout: layout, transition: transition)
+         let usableWidth = max(0.0, layout.size.width - layout.safeInsets.left - layout.safeInsets.right)
+         let width = min(336.0, max(0.0, usableWidth - 44.0))
+         let middle = layout.safeInsets.left + usableWidth * 0.5
+-        let sliderY = self.toolbar.frame.minY - 43.0
++        let sliderY = self.wallpaperToolbar.frame.minY - 43.0
+         self.dimming.frame = CGRect(x: middle - width * 0.5, y: sliderY, width: width, height: 32.0)
+         self.dimmingLabel.frame = CGRect(x: middle - width * 0.5, y: sliderY - 23.0, width: width, height: 22.0)
+         let buttonY = sliderY - 72.0
+@@ -225,7 +226,7 @@ final class NagramiXVideoWallpaperController: ViewController {
+         for view in [self.incoming, self.outgoing, self.dimmingLabel, self.dimming, self.playback] as [UIView] {
+             view.isHidden = !visible
+         }
+-        for node in [self.blur, self.playbackBackground, self.toolbar] as [ASDisplayNode] {
++        for node in [self.blur, self.playbackBackground, self.wallpaperToolbar] as [ASDisplayNode] {
+             node.isHidden = !visible
+         }
+     }
