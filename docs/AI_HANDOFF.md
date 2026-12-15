@@ -1,5 +1,9 @@
 # Контекст разработки NagramiX 1.2.3
 
+## Проверенный IPA 1.2.3 №296
+
+Чистая сборка ARM64 из `f1782643d4cb1287fced1ce9f891837bc63dfa45` на Telegram iOS 13.5 завершилась успешно после четырёх групп проверок исходников, preflight и Apple SDK. Проверены SHA-256 ZIP и IPA, происхождение и системные объявления 12 иконок. В пакете 71 язык по 816 ключей настроек и debug. Проверка на iPhone ожидается. [GitHub Actions](https://github.com/Mr-EFES/NagramiX/actions/runs/49612075422) · [ZIP с IPA](https://github.com/Mr-EFES/NagramiX/actions/runs/49612075422/artifacts/16935227980)
+
 ## Проверенный IPA 1.2.2 №295
 
 Все 12 проверок Apple SDK, четыре группы `source_checks`, `preflight`, сверка исходников и чистая компиляция ARM64 прошли из `913d80202d7ff17929f87ccf3c102e088f456ad4`. Проверены исходный ZIP, SHA-256, происхождение и фактический IPA. Проверка на iPhone ожидается. [GitHub Actions](https://github.com/Mr-EFES/NagramiX/actions/runs/49113672058) · [ZIP с IPA](https://github.com/Mr-EFES/NagramiX/actions/runs/49113672058/artifacts/16687371855)
