@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PUBLISHED_100_SOURCE = '4b839e78591eecd5349bfbc347aa8c61f351267a'
 PUBLISHED_102_SOURCE = 'b36792851f531b834380384d66d2ef27e7415ee9'
 PROXY_TIMEOUT_TITLE = 'NagramiX.Network.Proxy.Timeout.Title'
+APP_ICON_MATERIALS_LOCALIZATION = 'app-icon-materials-localization.json'
 RETIRED_135_SETTINGS = set(json.loads((ROOT / 'ios/upstream_13_5/retired-settings.json').read_text()))
 
 
@@ -415,7 +416,7 @@ def expected_nagramix_catalogs(version: str | None = None, *, source_commit: str
                                  ('tab-order-localization.json', ''), ('profile-background-localization.json', ''),
                                  ('chat-wallpaper-localization.json', ''), ('chat-wallpaper-gradient-localization.json', ''),
                                  ('chat-video-wallpaper-localization.json', ''), ('message-drafts-localization.json', ''),
-                                 ('storage-management-localization.json', '')]:
+                                 ('storage-management-localization.json', ''), (APP_ICON_MATERIALS_LOCALIZATION, '')]:
             path = 'ios/upstream_13_5/' + filename
             if source_commit is None:
                 labels = json.loads((ROOT / path).read_bytes())
@@ -511,9 +512,9 @@ def validate_notification_sound_resources(archive: zipfile.ZipFile, prefix: str)
     return len(manifest)
 
 
-def validate_app_icons(archive: zipfile.ZipFile, prefix: str, info: dict) -> int:
+def validate_app_icons(archive: zipfile.ZipFile, prefix: str, info: dict, *, expected_count: int = 8) -> int:
     """Check the actual system declarations and home-screen PNGs, not previews."""
-    expected = {f"NagramiX{index}" for index in range(2, 9)}
+    expected = {f"NagramiX{index}" for index in range(2, expected_count + 1)}
     names = set(archive.namelist())
     fingerprints = set()
     for key in ("CFBundleIcons", "CFBundleIcons~ipad"):
@@ -621,6 +622,9 @@ def main() -> None:
         require(overrides == provenance_lines(load_plan(pin)), 'Не совпадает набор замен зависимостей Telegram-iOS')
 
     expected_bundle_id = json.loads(source_file(args.source_commit, 'ios/configuration.template.json'))['bundle_id']
+    has_material_icons = subprocess.check_output(
+        ['git', 'ls-tree', args.source_commit, '--', f'ios/upstream_13_5/{APP_ICON_MATERIALS_LOCALIZATION}'], cwd=ROOT
+    )
 
     prefix = "Payload/NagramiX.app/"
     with zipfile.ZipFile(args.ipa) as archive:
@@ -644,7 +648,7 @@ def main() -> None:
             magic, cpu = struct.unpack("<II", executable.read(8))
         require(magic == 0xfeedfacf and cpu == 0x100000c, "Основной executable не является ARM64 Mach-O")
         sound_count = validate_notification_sound_resources(archive, prefix)
-        icon_count = validate_app_icons(archive, prefix, info)
+        icon_count = validate_app_icons(archive, prefix, info, expected_count=12 if has_material_icons else 8)
         if version_parts >= (0, 9, 5):
             from validate_ipa_fonts import validate_font_resources
             validate_font_resources(archive, prefix)

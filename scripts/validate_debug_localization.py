@@ -131,6 +131,7 @@ def validate_native(source):
             "Dictation-Audio-iOS.zip", "sync-recording.json"},
         "SimPlanStatusCheck.swift": {"CTRadioAccessTechnology", "SimPlanCheck", "title", "text", "input"},
         "SpeechModelsDebugController.swift": {"%1$@ v%2$@"},
+        "CrashReportsController.swift": {"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz.-", "%1$@_%2$@_%3$@.zip"},
         "WidgetDebugPosts.swift": {"/%1$@.bundle", "WidgetConformance", "channel.json", "auto", ".html",
             '"surface":"profile"', "WidgetStress", "WidgetGames"},
     }

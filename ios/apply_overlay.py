@@ -129,12 +129,11 @@ def create_primary_icon_preview_set(source_icon: Path, destination: Path) -> Non
     )
 
 
-def generate_app_icons(source: Path) -> None:
+def generate_app_icons(source: Path, *, icon_count: int = 8) -> None:
     icon_sources = Path(__file__).with_name("branding") / "AppIcons"
     icon_source = icon_sources / "1.png"
     # The primary icon must be an .appiconset for rules_apple. It is generated
-    # from the same prepared source as the seven conventional alternate icons,
-    # so all eight retain the same visual scale without using Icon Composer.
+    # from a prepared source with the same visual scale as the alternatives.
     create_primary_icon_set(
         icon_source,
         source / "Telegram" / "Telegram-iOS" / "AppIcons.xcassets" / "NagramiX1.appiconset",
@@ -143,7 +142,7 @@ def generate_app_icons(source: Path) -> None:
         icon_source,
         source / "Telegram" / "Telegram-iOS" / "Icons.xcassets" / "NagramiX1Preview.imageset",
     )
-    for index in range(2, 9):
+    for index in range(2, icon_count + 1):
         source_icon = icon_sources / f"{index}.png"
         if not source_icon.exists():
             raise SystemExit(f"Missing NagramiX icon source: {source_icon}")

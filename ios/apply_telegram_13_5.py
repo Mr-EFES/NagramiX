@@ -716,6 +716,20 @@ def apply(source):
             or set(tab_preview_layout_plan['outputs']) != {tab_news_screen}):
         raise ValueError('Invalid tab order preview layout checkpoint')
 
+    app_icon_patch = PORT / 'app-icon-materials.patch'
+    app_icon_plan = json.loads(app_icon_patch.with_suffix('.json').read_text())
+    app_icon_localization = (PORT / 'app-icon-materials-localization.json').read_bytes()
+    app_icon_labels = json.loads(app_icon_localization)
+    if (hashlib.sha256(app_icon_patch.read_bytes()).hexdigest() != app_icon_plan['patch_sha256']
+            or hashlib.sha256(app_icon_localization).hexdigest() != app_icon_plan['localization_sha256']
+            or app_icon_plan['upstream_pin'] != plan['target_pin']
+            or app_icon_plan['base_tree'] != tab_preview_layout_plan['native_tree']
+            or app_icon_plan['inputs'].keys() != app_icon_plan['outputs'].keys()
+            or app_icon_labels.keys() != {f'NagramiX.Icon.{material}' for material in ('Wood', 'Paper', 'Metal', 'Ceramic')}
+            or any(set(values) != language_codes or not all(value.strip() for value in values.values())
+                   for values in app_icon_labels.values())):
+        raise ValueError('Invalid app icon materials checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1089,6 +1103,7 @@ def apply(source):
             (wallpaper_sdk_patch, wallpaper_sdk_plan),
             (crash_name_patch, crash_name_plan),
             (tab_preview_layout_patch, tab_preview_layout_plan),
+            (app_icon_patch, app_icon_plan),
         ):
             for name, digest in checkpoint['inputs'].items():
                 if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
@@ -1097,12 +1112,14 @@ def apply(source):
             for name, digest in checkpoint['outputs'].items():
                 if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
                     raise ValueError(f'{stage.stem} output changed: {name}')
+            if stage == app_icon_patch:
+                append_catalog_labels(stage, app_icon_labels, env)
             verify_source_tree(stage, checkpoint, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
         icon_root = Path(tmp) / 'icons'
-        generate_app_icons(icon_root)
+        generate_app_icons(icon_root, icon_count=12)
         occupied = set(git('ls-files', '-z', env=env).decode().split('\0'))
         entries = bytearray()
         for icon in sorted(icon_root.rglob('*')):

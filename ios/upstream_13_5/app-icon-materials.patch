@@ -1,0 +1,64 @@
+diff --git a/Telegram/BUILD b/Telegram/BUILD
+index b7b6373a2d53b842d8c62ad7cb2146f2d4364949..d8c0c560010274c05646618d94e073fd66ea8476 100644
+--- a/Telegram/BUILD
++++ b/Telegram/BUILD
+@@ -343,6 +343,10 @@ alternate_icon_folders = [
+     "NagramiX6",
+     "NagramiX7",
+     "NagramiX8",
++    "NagramiX9",
++    "NagramiX10",
++    "NagramiX11",
++    "NagramiX12",
+ ]
+ 
+ composer_icon_folders = []
+diff --git a/submodules/SettingsUI/Sources/Themes/ThemeSettingsAppIconItem.swift b/submodules/SettingsUI/Sources/Themes/ThemeSettingsAppIconItem.swift
+index f7ce1ad98d55ca7153419446b090e189b52e0aa4..db5ed622cd5b8e7a09cfc0e09ea61dc1a8a75329 100644
+--- a/submodules/SettingsUI/Sources/Themes/ThemeSettingsAppIconItem.swift
++++ b/submodules/SettingsUI/Sources/Themes/ThemeSettingsAppIconItem.swift
+@@ -430,6 +430,14 @@ class ThemeSettingsAppIconItemNode: ListViewItemNode, ItemListItemNode {
+                                     name = item.strings.nagramiXIconLime
+                                 case "NagramiX8":
+                                     name = item.strings.nagramiXIconRuby
++                                case "NagramiX9":
++                                    name = item.strings.nagramiXLocalized("NagramiX.Icon.Wood")
++                                case "NagramiX10":
++                                    name = item.strings.nagramiXLocalized("NagramiX.Icon.Paper")
++                                case "NagramiX11":
++                                    name = item.strings.nagramiXLocalized("NagramiX.Icon.Metal")
++                                case "NagramiX12":
++                                    name = item.strings.nagramiXLocalized("NagramiX.Icon.Ceramic")
+                                 default:
+                                     name = icon.name
+                             }
+diff --git a/submodules/TelegramUI/Sources/AppDelegate.swift b/submodules/TelegramUI/Sources/AppDelegate.swift
+index 35c17545f67008f7f97645fb474a36b8f11a7e91..5b45d83b9a0ec6df351397909296cd21a33ba535 100644
+--- a/submodules/TelegramUI/Sources/AppDelegate.swift
++++ b/submodules/TelegramUI/Sources/AppDelegate.swift
+@@ -1109,7 +1109,11 @@ private struct NagramiXLaunchStorage {
+                     PresentationAppIcon(name: "NagramiX5", imageName: "NagramiX5"),
+                     PresentationAppIcon(name: "NagramiX6", imageName: "NagramiX6"),
+                     PresentationAppIcon(name: "NagramiX7", imageName: "NagramiX7"),
+-                    PresentationAppIcon(name: "NagramiX8", imageName: "NagramiX8")
++                    PresentationAppIcon(name: "NagramiX8", imageName: "NagramiX8"),
++                    PresentationAppIcon(name: "NagramiX9", imageName: "NagramiX9"),
++                    PresentationAppIcon(name: "NagramiX10", imageName: "NagramiX10"),
++                    PresentationAppIcon(name: "NagramiX11", imageName: "NagramiX11"),
++                    PresentationAppIcon(name: "NagramiX12", imageName: "NagramiX12")
+                 ]
+             } else {
+                 return []
+diff --git a/submodules/TelegramUI/Sources/NagramiXAppIconController.swift b/submodules/TelegramUI/Sources/NagramiXAppIconController.swift
+index 0a45da410a1985bcb685abaa2d654cb6e51c8921..4b6a540f71a3b66a982cf452a78f07f6c00cca03 100644
+--- a/submodules/TelegramUI/Sources/NagramiXAppIconController.swift
++++ b/submodules/TelegramUI/Sources/NagramiXAppIconController.swift
+@@ -6,7 +6,7 @@ import Foundation
+ final class NagramiXAppIconController {
+     static let preferenceKey = "nagramix.appearance.appIcon"
+     static let primaryName = "NagramiX1"
+-    static let alternateNames = Set((2...8).map { "NagramiX\($0)" })
++    static let alternateNames = Set((2...12).map { "NagramiX\($0)" })
+ 
+     private let defaults: UserDefaults
+     private let canChange: () -> Bool

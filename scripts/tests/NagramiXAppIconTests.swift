@@ -89,7 +89,7 @@ private final class SystemIconBoundary {
             os.name = target == nil ? "NagramiX2" : nil
             var results: [Bool] = []
             controller.request(target) { results.append($0) }
-            expect(os.calls.count == 1 && os.calls[0] == target, "all eight variants map to native names")
+            expect(os.calls.count == 1 && os.calls[0] == target, "each variant maps to its native name")
             expect(results.isEmpty && defaults.string(forKey: key) == "NagramiX4", "no optimistic persistence")
             os.finish(0, success: true, applied: target)
             expect(results == [true] && defaults.string(forKey: key) == name, "commit only native confirmation")
@@ -122,7 +122,7 @@ private final class SystemIconBoundary {
             os.finish(0, success: true, applied: "NagramiX5")
             expect(first == true && defaults.string(forKey: key) == "NagramiX5", "in-flight result preserved")
         }
-        for target in ["BlueIcon", "../../unknown", "NagramiX9", "NagramiX1"] {
+        for target in ["BlueIcon", "../../unknown", "NagramiX13", "NagramiX1"] {
             reset("NagramiX3")
             let os = SystemIconBoundary(), controller = os.controller(defaults)
             controller.request(target) { expect(!$0, "invalid native name rejected") }

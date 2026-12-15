@@ -441,7 +441,8 @@ class CatalogTests(unittest.TestCase):
                          'voice-file-export-localization.json', 'tab-order-localization.json',
                          'profile-background-localization.json', 'chat-wallpaper-localization.json',
                          'chat-wallpaper-gradient-localization.json', 'chat-video-wallpaper-localization.json',
-                         'message-drafts-localization.json', 'storage-management-localization.json'):
+                         'message-drafts-localization.json', 'storage-management-localization.json',
+                         'app-icon-materials-localization.json'):
             for key, translations in json.loads((port / filename).read_text()).items():
                 for code, value in translations.items():
                     expected[code][key] = value
@@ -461,13 +462,17 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(expected['ru']['NagramiX.MessageDrafts.Settings'], 'Черновики сообщений')
         self.assertEqual(expected['ru']['NagramiX.Storage.Title'], 'Память NagramiX')
         self.assertEqual(expected['ru']['NagramiX.Storage.Free'], 'Освободить %@')
-        self.assertTrue(all(len(values) == 812 for values in expected.values()))
+        self.assertEqual(expected['ru']['NagramiX.Icon.Wood'], 'Дерево')
+        self.assertEqual(expected['ru']['NagramiX.Icon.Paper'], 'Бумага')
+        self.assertEqual(expected['ru']['NagramiX.Icon.Metal'], 'Металл')
+        self.assertEqual(expected['ru']['NagramiX.Icon.Ceramic'], 'Керамика')
+        self.assertTrue(all(len(values) == 816 for values in expected.values()))
         with self.archive(expected) as archive:
             self.assertEqual(validate_settings_localizations(archive, PREFIX, version, upstream_pin=PIN_135), 71)
         for missing_key in ('NagramiX.Tabs.HideNewsAction', 'NagramiX.Archive.SaveFile', 'NagramiX.TabOrder.Reset',
                             'NagramiX.Settings.Profiles.BackgroundEffect', 'NagramiX.ChatWallpaper.Title',
                             'NagramiX.MessageDrafts.Tab', 'NagramiX.MessageDrafts.Settings',
-                            'NagramiX.Storage.Title', 'NagramiX.Storage.Free'):
+                            'NagramiX.Storage.Title', 'NagramiX.Storage.Free', 'NagramiX.Icon.Ceramic'):
             with self.subTest(missing_key=missing_key):
                 def omit_key(code, values):
                     if code == 'ru':
