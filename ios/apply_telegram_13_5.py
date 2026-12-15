@@ -730,6 +730,20 @@ def apply(source):
                    for values in app_icon_labels.values())):
         raise ValueError('Invalid app icon materials checkpoint')
 
+    blocked_previews_patch = PORT / 'blocked-chat-list-previews.patch'
+    blocked_previews_plan = json.loads(blocked_previews_patch.with_suffix('.json').read_text())
+    chat_list_messages = 'submodules/TelegramCore/Sources/TelegramEngine/Messages/ChatList.swift'
+    chat_list_location = 'submodules/ChatListUI/Sources/Node/ChatListNodeLocation.swift'
+    if (hashlib.sha256(blocked_previews_patch.read_bytes()).hexdigest() != blocked_previews_plan['patch_sha256']
+            or blocked_previews_plan['upstream_pin'] != plan['target_pin']
+            or blocked_previews_plan['base_tree'] != app_icon_plan['native_tree']
+            or blocked_previews_plan['inputs'] != {
+                chat_list_messages: media_time_plan['outputs'][chat_list_messages],
+                chat_list_location: drafts_engine_plan['outputs'][chat_list_location],
+            }
+            or blocked_previews_plan['inputs'].keys() != blocked_previews_plan['outputs'].keys()):
+        raise ValueError('Invalid blocked chat list previews checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1104,6 +1118,7 @@ def apply(source):
             (crash_name_patch, crash_name_plan),
             (tab_preview_layout_patch, tab_preview_layout_plan),
             (app_icon_patch, app_icon_plan),
+            (blocked_previews_patch, blocked_previews_plan),
         ):
             for name, digest in checkpoint['inputs'].items():
                 if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:

@@ -1,0 +1,14 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "4690173be678d2de0ba80f764e5df0499514b59a",
+  "inputs": {
+    "submodules/ChatListUI/Sources/Node/ChatListNodeLocation.swift": "c93378cda12cce6c7b40f43eefb942fd31930b4f0f2c3ddef25bd60f171d8324",
+    "submodules/TelegramCore/Sources/TelegramEngine/Messages/ChatList.swift": "21ece210ce326b44771f3742ac2c1e02f64c6e3f5df65837dc6d529c2fb96881"
+  },
+  "outputs": {
+    "submodules/ChatListUI/Sources/Node/ChatListNodeLocation.swift": "c1510149f6271122da9e0ace9af73c089c7c19c0a8cbff81071e11cf1051f1d1",
+    "submodules/TelegramCore/Sources/TelegramEngine/Messages/ChatList.swift": "c76e5db2a0272f843908ab9ed7405cc34928c6b9689d5781c543d7693b01dc83"
+  },
+  "patch_sha256": "0d8f15563afe6f89669389f672f4b552b0b5699ce96416dec2332c8e3a6d77c0",
+  "native_tree": "405259cd6b0eab252d08b1c5ed75cfdfc9cb1909"
+}

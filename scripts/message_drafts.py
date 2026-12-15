@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from chat_list_blocked_previews import PATCH as BLOCKED_PREVIEWS_PATCH, checked_plan as blocked_previews_plan
 from retained_audio_on_device import PORT, peel_stages
 from storage_management import peel as peel_storage_management, previous_bytes as before_storage_management
 from validate_local_copy_delivery import execute, run
@@ -75,7 +76,8 @@ def media_time_plan():
 
 
 def draft_fixes():
-    return [(media_time_plan(), MEDIA_TIME_PATCH), (range_plan(), RANGE_PATCH), (engine_plan(), ENGINE_PATCH)]
+    return [(blocked_previews_plan(), BLOCKED_PREVIEWS_PATCH), (media_time_plan(), MEDIA_TIME_PATCH),
+            (range_plan(), RANGE_PATCH), (engine_plan(), ENGINE_PATCH)]
 
 
 def peel(source, env, paths):
@@ -105,7 +107,8 @@ def previous_bytes(source, path, data):
 
 def validate(source, swiftc, work):
     plan = checked_plan()
-    outputs = plan['outputs'] | engine_plan()['outputs'] | range_plan()['outputs'] | media_time_plan()['outputs']
+    outputs = (plan['outputs'] | engine_plan()['outputs'] | range_plan()['outputs']
+               | media_time_plan()['outputs'] | blocked_previews_plan()['outputs'])
     for path, digest in outputs.items():
         assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
     run([swiftc, '-frontend', '-parse', *[source / path for path in outputs if path.endswith('.swift')]])

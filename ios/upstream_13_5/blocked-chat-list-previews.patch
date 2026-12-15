@@ -1,0 +1,115 @@
+diff --git a/submodules/ChatListUI/Sources/Node/ChatListNodeLocation.swift b/submodules/ChatListUI/Sources/Node/ChatListNodeLocation.swift
+index be29d9bf5930b092cdedf3e6f09ab4eb692d6080..3af05be3d4ab250b365a8c6fd2dae62a8ef7b0ca 100644
+--- a/submodules/ChatListUI/Sources/Node/ChatListNodeLocation.swift
++++ b/submodules/ChatListUI/Sources/Node/ChatListNodeLocation.swift
+@@ -225,8 +225,9 @@ func chatListUnreadOnlyFilterPredicate(base: ChatListFilterPredicate?) -> ChatLi
+ }
+ 
+ public func chatListViewForLocation(chatListLocation: ChatListControllerLocation, location: ChatListNodeLocation, account: Account, shouldLoadCanMessagePeer: Bool, unreadOnly: Bool = false, navigationCount: Int = 80) -> Signal<ChatListNodeViewUpdate, NoError> {
++    let updates: Signal<ChatListNodeViewUpdate, NoError>
+     if location.filter?.id == NagramiXDraftFolder.id {
+-        return TelegramEngine(account: account).messages.chatListDraftTimestamps()
++        updates = TelegramEngine(account: account).messages.chatListDraftTimestamps()
+         |> mapToSignal { timestamps -> Signal<ChatListNodeViewUpdate, NoError> in
+             if timestamps.isEmpty {
+                 let list = EngineChatList(items: [], groupItems: [], additionalItems: [], hasEarlier: false, hasLater: false, isLoading: false)
+@@ -234,8 +235,33 @@ public func chatListViewForLocation(chatListLocation: ChatListControllerLocation
+             }
+             return chatListViewForLocation(chatListLocation: chatListLocation, location: location, account: account, shouldLoadCanMessagePeer: shouldLoadCanMessagePeer, unreadOnly: false, navigationCount: navigationCount, draftPeerIds: Set(timestamps.keys))
+         }
++    } else {
++        updates = chatListViewForLocation(chatListLocation: chatListLocation, location: location, account: account, shouldLoadCanMessagePeer: shouldLoadCanMessagePeer, unreadOnly: unreadOnly, navigationCount: navigationCount, draftPeerIds: nil)
++    }
++
++    guard case .chatList = chatListLocation else {
++        return updates
++    }
++    let filter = account.nagramiXBlockedMessageFilter
++    let previewQueue = Queue(name: "NagramiXBlockedChatListPreviews")
++    return updates
++    |> deliverOn(previewQueue)
++    |> mapToSignal { update -> Signal<ChatListNodeViewUpdate, NoError> in
++        var isInitial = true
++        return filter.updates
++        |> deliverOn(previewQueue)
++        |> map { _ in
++            return update.list.hidingBlockedMessagePreviews(using: filter, enabled: NagramiXBlockedMessageFilter.enabled)
++        }
++        |> distinctUntilChanged
++        |> map { list -> ChatListNodeViewUpdate in
++            if isInitial {
++                isInitial = false
++                return ChatListNodeViewUpdate(list: list, type: update.type, scrollPosition: update.scrollPosition)
++            }
++            return ChatListNodeViewUpdate(list: list, type: .Generic, scrollPosition: nil)
++        }
+     }
+-    return chatListViewForLocation(chatListLocation: chatListLocation, location: location, account: account, shouldLoadCanMessagePeer: shouldLoadCanMessagePeer, unreadOnly: unreadOnly, navigationCount: navigationCount, draftPeerIds: nil)
+ }
+ 
+ private func chatListViewForLocation(chatListLocation: ChatListControllerLocation, location: ChatListNodeLocation, account: Account, shouldLoadCanMessagePeer: Bool, unreadOnly: Bool, navigationCount: Int, draftPeerIds: Set<EnginePeer.Id>?) -> Signal<ChatListNodeViewUpdate, NoError> {
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/ChatList.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/ChatList.swift
+index 5ea3b4fc27e9ca4bf2d341c573c08fa9624f08f6..b9f59a8a33a222483a647de5296b0a0d595f824d 100644
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/ChatList.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/ChatList.swift
+@@ -444,11 +444,15 @@ public extension EngineChatList.Item {
+             return EnginePeerReadCounters(state: readCounters._asReadCounters(), isMuted: self.isMuted)
+         }
+ 
++        return self.withUpdatedPreviewMessages(messages, readCounters: updatedReadCounters)
++    }
++
++    fileprivate func withUpdatedPreviewMessages(_ messages: [EngineMessage], readCounters: EnginePeerReadCounters?) -> EngineChatList.Item {
+         return EngineChatList.Item(
+             id: self.id,
+             index: self.index,
+             messages: messages,
+-            readCounters: updatedReadCounters,
++            readCounters: readCounters,
+             isMuted: self.isMuted,
+             draft: self.draft,
+             threadData: self.threadData,
+@@ -472,6 +476,43 @@ public extension EngineChatList.Item {
+     }
+ }
+ 
++public extension EngineChatList {
++    func hidingBlockedMessagePreviews(using filter: NagramiXBlockedMessageFilter, enabled: Bool) -> EngineChatList {
++        guard enabled else {
++            return self
++        }
++
++        func shouldHide(_ message: EngineMessage) -> Bool {
++            return filter.shouldHide(message._asMessage(), enabled: enabled)
++        }
++
++        func filteredItem(_ item: Item) -> Item {
++            let messages = item.messages.filter { !shouldHide($0) }
++            guard messages.count != item.messages.count else {
++                return item
++            }
++            return item.withUpdatedPreviewMessages(messages, readCounters: item.readCounters)
++        }
++
++        return EngineChatList(
++            items: self.items.map(filteredItem),
++            groupItems: self.groupItems.map { group in
++                guard let message = group.topMessage, shouldHide(message) else {
++                    return group
++                }
++                return GroupItem(id: group.id, topMessage: nil, items: group.items, unreadCount: group.unreadCount)
++            },
++            additionalItems: self.additionalItems.map { additional in
++                let item = filteredItem(additional.item)
++                return item === additional.item ? additional : AdditionalItem(item: item, promoInfo: additional.promoInfo)
++            },
++            hasEarlier: self.hasEarlier,
++            hasLater: self.hasLater,
++            isLoading: self.isLoading
++        )
++    }
++}
++
+ public extension EngineChatList.Group {
+     init(_ group: PeerGroupId) {
+         switch group {
