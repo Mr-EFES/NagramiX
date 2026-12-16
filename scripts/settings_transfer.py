@@ -11,6 +11,7 @@ from retained_audio_on_device import PORT, peel_stages
 
 PATCH = PORT / 'settings-transfer.patch'
 LABELS = PORT / 'settings-transfer-localization.json'
+RECOVERY_PATCH = PORT / 'settings-transfer-recovery.patch'
 
 
 @lru_cache(maxsize=1)
@@ -24,15 +25,31 @@ def checked_plan():
     return plan
 
 
+@lru_cache(maxsize=1)
+def checked_recovery_plan():
+    plan = json.loads(RECOVERY_PATCH.with_suffix('.json').read_text())
+    previous = checked_plan()
+    assert plan['upstream_pin'] == previous['upstream_pin'] and plan['base_tree'] == previous['native_tree']
+    assert plan['inputs'].keys() == plan['outputs'].keys()
+    assert hashlib.sha256(RECOVERY_PATCH.read_bytes()).hexdigest() == plan['patch_sha256']
+    return plan
+
+
 def peel(source, env, paths):
+    recovery = checked_recovery_plan()
     plan = checked_plan()
-    existing = {path for path, digest in plan['inputs'].items() if digest}
-    return peel_stages(source, env, set(paths) & existing, [(plan, PATCH)])
+    paths = set(paths)
+    restore = peel_stages(source, env, paths & {path for path, digest in recovery['inputs'].items() if digest},
+                          [(recovery, RECOVERY_PATCH)])
+    restore.update(peel_stages(source, env, paths & {path for path, digest in plan['inputs'].items() if digest},
+                              [(plan, PATCH)]))
+    return restore
 
 
 def previous_bytes(source, path, data):
-    plan = checked_plan()
-    if not plan['inputs'].get(path) or hashlib.sha256(data).hexdigest() != plan['outputs'][path]:
+    digest = hashlib.sha256(data).hexdigest()
+    if not any(plan['inputs'].get(path) and digest == plan['outputs'][path]
+               for plan in (checked_recovery_plan(), checked_plan())):
         return data
     with tempfile.TemporaryDirectory(prefix='before-settings-transfer-') as name:
         env = dict(os.environ, GIT_INDEX_FILE=str(Path(name) / 'index'))

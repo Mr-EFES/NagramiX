@@ -1,0 +1,24 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "5d2fb1f934302c9cd70207518765ddd874396dcf",
+  "patch_sha256": "20917fa8438269823f0fb5c56209c559b1da2ef17f1ae67443f5b146c5616f0b",
+  "inputs": {
+    "submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift": "ff97330b4ecf67523fee02dbf05746dcc83f700fe00d0642006fc92af3cd858a",
+    "submodules/TelegramCore/Sources/State/AccountTaskManager.swift": "6bdd33acc60ea90f51884ba62dbd11398cc823064ad013b0fa9edf72aae92278",
+    "submodules/TelegramCore/Sources/State/ManagedGlobalNotificationSettings.swift": "98457269ea1d390ed6db2922342a96adb7936b8e4196cfb5bc560bdc4296aa08",
+    "submodules/TelegramCore/Sources/TelegramEngine/Peers/NagramiXBackupRingtoneJournal.swift": null,
+    "submodules/TelegramCore/Sources/TelegramEngine/Peers/NotificationSoundList.swift": "f41a5dd45b882ed17da56764abc51c8e6a8fe42196edc8284cbee4743f229741",
+    "submodules/TelegramCore/Sources/TelegramEngine/Peers/TelegramEnginePeers.swift": "6e7981aed21115202c9ae5b73623ed477386a1889d4b8f6ef77907892e35a37e",
+    "submodules/TelegramPresentationData/Sources/PresentationData.swift": "7404921a74fa5e129dd203909b897049e371902ecfeed22b9a38071d0677a193"
+  },
+  "outputs": {
+    "submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift": "1cf2f728840a731031d8771aa5d73e9a88a2d0c92eafd6d4941bf89a7334290c",
+    "submodules/TelegramCore/Sources/State/AccountTaskManager.swift": "519a9cc725d5cdb48d2eb47e9c24c8148f5850e211aeb35ab569a3428576cb8d",
+    "submodules/TelegramCore/Sources/State/ManagedGlobalNotificationSettings.swift": "83ebc890bcfb6c02353c727f23019e3ddb0c27f3f8229374ae40ab45d5a28c54",
+    "submodules/TelegramCore/Sources/TelegramEngine/Peers/NagramiXBackupRingtoneJournal.swift": "c10010f2a16fa34e1c51b1c6f5feb382021870f82d3f461c76b3364f5f517f22",
+    "submodules/TelegramCore/Sources/TelegramEngine/Peers/NotificationSoundList.swift": "92d7c7af00dc7d9b1865f242535754152471b26f1a34e27754386246c36cb2b5",
+    "submodules/TelegramCore/Sources/TelegramEngine/Peers/TelegramEnginePeers.swift": "4ad0ef04e6747ad48934f6bd90d207b443c329ba761f271ad2a243cea8735f72",
+    "submodules/TelegramPresentationData/Sources/PresentationData.swift": "457ca38cc676a9b15df2cbfbf1b85dfb5cf2f90601988c5eef59605b8bb85426"
+  },
+  "native_tree": "3e79c8078d658ad9647674053abafb16435d01bf"
+}

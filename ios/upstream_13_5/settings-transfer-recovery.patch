@@ -1,0 +1,558 @@
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift b/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift
+index 785b0d462409177247bcefc32afc2426e7466e32..91d81f3abdf4d67822b46c3f8ec458ca70ae1b82 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift
+@@ -2,6 +2,7 @@ import Foundation
+ import AVFoundation
+ import ImageIO
+ import AccountContext
++import Display
+ import NagramiXCore
+ import NagramiXMediaSettings
+ import NagramiXTranscription
+@@ -255,53 +256,77 @@ final class NagramiXSettingsTransferStore {
+             }
+         }
+ 
+-        // Finish validating and restoring ringtone references before changing settings.
+-        let restoredSounds: NagramiXTransferSounds?
+-        if let sounds {
+-            restoredSounds = try await restoreSounds(sounds, media: media)
++        let ringtoneBatch: UUID?
++        if let sounds, !sounds.library.isEmpty {
++            guard let batch = try await Self.first(context.engine.peers.nagramiXBeginBackupRingtoneImport(), timeoutSeconds: nil) else {
++                throw NagramiXTransferError.restoreFailed
++            }
++            ringtoneBatch = batch
+         } else {
+-            restoredSounds = nil
++            ringtoneBatch = nil
+         }
+-        if let appearance {
+-            let bindings = context.sharedContext.applicationBindings
+-            if appearance.icon != bindings.getAlternateIconName() {
+-                let success = await withCheckedContinuation { continuation in
+-                    bindings.requestSetAlternateIconName(appearance.icon, { continuation.resume(returning: $0) })
+-                }
+-                guard success else { throw NagramiXTransferError.restoreFailed }
++
++        do {
++            let restoredSounds: NagramiXTransferSounds?
++            if let sounds, let ringtoneBatch {
++                restoredSounds = try await restoreSounds(sounds, media: media, backupBatch: ringtoneBatch)
++            } else {
++                if let sounds { try Self.validateSounds(sounds.global, ids: []) }
++                restoredSounds = sounds
+             }
+-        }
+-        if let wallpapers {
+-            try NagramiXChatWallpaperSettings.restoreBackup(enabled: wallpapers.enabled, video: stagedVideo?.0, staging: stagedVideo?.1)
+-        }
+-        if restored != nil || restoredWallpapers != nil {
+-            let newWallpapers = restoredWallpapers
+-            try await Self.first(updatePresentationThemeSettingsInteractively(accountManager: manager, { current in
+-                var theme = restored?.settings ?? current
+-                theme.themeSpecificChatWallpapers = newWallpapers ?? current.themeSpecificChatWallpapers
+-                if newWallpapers == nil {
+-                    for (old, new) in restored?.indices ?? [:] where old != new {
+-                        if let wallpaper = current.themeSpecificChatWallpapers[old] {
+-                            theme.themeSpecificChatWallpapers[new] = wallpaper
+-                        }
+-                    }
+-                    // Accent wallpapers belong to the separate wallpaper selection.
+-                    for (index, accent) in theme.themeSpecificAccentColors {
+-                        theme.themeSpecificAccentColors[index] = accent.withUpdatedWallpaper(current.themeSpecificAccentColors[index]?.wallpaper)
++
++            if let appearance {
++                let bindings = context.sharedContext.applicationBindings
++                if appearance.icon != bindings.getAlternateIconName() {
++                    let success = await withCheckedContinuation { continuation in
++                        bindings.requestSetAlternateIconName(appearance.icon, { continuation.resume(returning: $0) })
+                     }
++                    guard success else { throw NagramiXTransferError.restoreFailed }
+                 }
+-                return theme
+-            }))
+-        }
+-        if let calls {
+-            try await Self.first(updateCallListSettingsInteractively(accountManager: manager, { $0.withUpdatedShowTab(calls) }))
+-        }
+-        if let recording {
+-            try await Self.first(updateMediaInputSettingsInteractively(accountManager: manager, { _ in recording }))
+-        }
+-        if let restoredSounds {
+-            try await Self.first(updateInAppNotificationSettingsInteractively(accountManager: manager, { _ in restoredSounds.inApp }))
+-            try await Self.first(context.engine.peers.nagramiXRestoreGlobalNotificationSettings(restoredSounds.global))
++            }
++            if let wallpapers {
++                try NagramiXChatWallpaperSettings.restoreBackup(enabled: wallpapers.enabled, video: stagedVideo?.0, staging: stagedVideo?.1)
++            }
++            if restored != nil || restoredWallpapers != nil {
++                let newWallpapers = restoredWallpapers
++                let useNight: Bool
++                if newWallpapers == nil, let restored {
++                    let style = try await Self.first(context.sharedContext.mainWindow?.systemUserInterfaceStyle ?? .single(.light))
++                    useNight = nagramiXSettingsTransferUsesNightTheme(restored.settings.automaticThemeSwitchSetting, systemUserInterfaceStyle: style)
++                } else {
++                    useNight = false
++                }
++                let visibleWallpaper = context.sharedContext.currentPresentationData.with { $0 }.chatWallpaper
++                try await Self.first(updatePresentationThemeSettingsInteractively(accountManager: manager, { current in
++                    var theme = restored?.settings ?? current
++                    if let newWallpapers {
++                        theme.themeSpecificChatWallpapers = newWallpapers
++                    } else {
++                        theme = nagramiXPreserveWallpaperOnAppearanceImport(current: current, imported: theme,
++                            indices: restored?.indices ?? [:], visible: visibleWallpaper, useNight: useNight)
++                    }
++                    return theme
++                }))
++            }
++            if let calls {
++                try await Self.first(updateCallListSettingsInteractively(accountManager: manager, { $0.withUpdatedShowTab(calls) }))
++            }
++            if let recording {
++                try await Self.first(updateMediaInputSettingsInteractively(accountManager: manager, { _ in recording }))
++            }
++            if let restoredSounds {
++                try await Self.first(updateInAppNotificationSettingsInteractively(accountManager: manager, { _ in restoredSounds.inApp }))
++                // The new assignments and acceptance of the uploads share one database transaction.
++                try await Self.first(context.engine.peers.nagramiXRestoreGlobalNotificationSettings(
++                    restoredSounds.global, backupBatch: ringtoneBatch), timeoutSeconds: nil)
++            }
++        } catch {
++            if let ringtoneBatch {
++                // Leave the durable undo task running if the connection is unavailable.
++                _ = try? await Self.first(context.engine.peers.nagramiXAbortBackupRingtoneImport(ringtoneBatch), timeoutSeconds: nil)
++                _ = try? await Self.first(context.engine.peers.nagramiXBackupRingtoneUndoCompleted(ringtoneBatch), timeoutSeconds: 8)
++            }
++            throw error
+         }
+         NagramiXTransferPreferences.apply(local)
+         publish(selected)
+@@ -498,11 +523,10 @@ final class NagramiXSettingsTransferStore {
+         return NagramiXTransferSounds(global: settings, inApp: inApp, library: library)
+     }
+ 
+-    private func restoreSounds(_ sounds: NagramiXTransferSounds, media: NagramiXTransferImportFiles) async throws -> NagramiXTransferSounds {
++    private func restoreSounds(_ sounds: NagramiXTransferSounds, media: NagramiXTransferImportFiles, backupBatch: UUID) async throws -> NagramiXTransferSounds {
+         let ids = Set(sounds.library.map(\.id))
+         guard ids.count == sounds.library.count else { throw NagramiXTransferError.invalidArchive }
+         try Self.validateSounds(sounds.global, ids: ids)
+-        guard !sounds.library.isEmpty else { return sounds }
+         guard let current = try await Self.first(context.engine.peers.nagramiXSettingsTransferRingtoneList()) else {
+             throw NagramiXTransferError.missingMedia
+         }
+@@ -517,6 +541,7 @@ final class NagramiXSettingsTransferStore {
+         }
+ 
+         var remap: [Int64: Int64] = [:]
++        var uploads: [(NagramiXTransferSounds.Sound, Data)] = []
+         let limits = NotificationSoundSettings.extract(from: context.currentAppConfiguration.with { $0 })
+         for (sound, data) in prepared {
+             if current.sounds.contains(where: { $0.file.fileId.id == sound.id }) {
+@@ -534,10 +559,18 @@ final class NagramiXSettingsTransferStore {
+                 remap[sound.id] = identical
+             } else {
+                 guard data.count <= limits.maxSize else { throw NagramiXTransferError.sizeLimit }
+-                let uploaded = try await Self.first(context.engine.peers.nagramiXUploadBackupRingtone(title: sound.title, data: data, mimeType: sound.mime))
+-                remap[sound.id] = uploaded.file.fileId.id
++                uploads.append((sound, data))
+             }
+         }
++        let savedCount = current.sounds.filter { builtinNotificationSoundFileName(id: $0.file.fileId.id) == nil }.count
++        guard uploads.isEmpty || savedCount + uploads.count <= limits.maxSavedCount else {
++            throw NagramiXTransferError.sizeLimit
++        }
++        for (sound, data) in uploads {
++            let uploaded = try await Self.first(context.engine.peers.nagramiXUploadBackupRingtone(
++                title: sound.title, data: data, mimeType: sound.mime, backupBatch: backupBatch))
++            remap[sound.id] = uploaded.file.fileId.id
++        }
+         var result = sounds
+         Self.mapSounds(&result.global) { sound in
+             if case let .cloud(id) = sound, let new = remap[id] { return .cloud(fileId: new) }
+@@ -638,10 +671,12 @@ final class NagramiXSettingsTransferStore {
+         center.post(name: NagramiXTabSettings.changedNotification, object: nil)
+     }
+ 
+-    private static func first<T, E>(_ source: Signal<T, E>) async throws -> T {
++    private static func first<T, E>(_ source: Signal<T, E>, timeoutSeconds: Double? = 45) async throws -> T {
+         try await withCheckedThrowingContinuation { continuation in
+             var resolved = false
+-            let signal = source |> take(1) |> timeout(45.0, queue: .mainQueue(), alternate: .complete()) |> deliverOnMainQueue
++            let first = source |> take(1)
++            let bounded = timeoutSeconds.map { first |> timeout($0, queue: .mainQueue(), alternate: .complete()) } ?? first
++            let signal = bounded |> deliverOnMainQueue
+             let _ = signal.startStandalone(next: { value in
+                 guard !resolved else { return }
+                 resolved = true
+@@ -659,6 +694,38 @@ final class NagramiXSettingsTransferStore {
+     }
+ }
+ 
++private func nagramiXPreserveWallpaperOnAppearanceImport(
++    current: PresentationThemeSettings, imported: PresentationThemeSettings,
++    indices: [Int64: Int64], visible: TelegramWallpaper, useNight: Bool
++) -> PresentationThemeSettings {
++    var result = imported
++    result.themeSpecificChatWallpapers = current.themeSpecificChatWallpapers
++    for (old, new) in indices where old != new && result.themeSpecificChatWallpapers[new] == nil {
++        result.themeSpecificChatWallpapers[new] = current.themeSpecificChatWallpapers[old]
++    }
++    for (index, var accent) in result.themeSpecificAccentColors {
++        accent.wallpaper = current.themeSpecificAccentColors[index]?.wallpaper
++        result.themeSpecificAccentColors[index] = accent
++    }
++
++    // Bubble-free chats use a plain themed page, so leave the wallpaper mode alone.
++    result.chatBubbleSettings.bubbleMode = current.chatBubbleSettings.bubbleMode
++    if result.chatBubbleSettings.bubbleMode {
++        let reference = useNight ? result.automaticThemeSwitchSetting.theme : result.theme
++        let storedAccent = result.themeSpecificAccentColors[reference.index]
++        var liveAccent = storedAccent
++        // Cold launch uses the stored accent. The live renderer normalizes these two cases.
++        if useNight && reference == .builtin(.night) && storedAccent == nil {
++            liveAccent = PresentationThemeAccentColor(baseColor: .blue)
++        } else if !useNight && storedAccent?.baseColor == .theme {
++            liveAccent = nil
++        }
++        result.themeSpecificChatWallpapers[coloredThemeIndex(reference: reference, accentColor: storedAccent)] = visible
++        result.themeSpecificChatWallpapers[coloredThemeIndex(reference: reference, accentColor: liveAccent)] = visible
++    }
++    return result
++}
++
+ private final class NagramiXTransferFiles {
+     let directory: URL
+     private(set) var files: [String: URL] = [:]
+diff --git a/submodules/TelegramCore/Sources/State/AccountTaskManager.swift b/submodules/TelegramCore/Sources/State/AccountTaskManager.swift
+index 7e010354e46773a53a911643334035733c970909..d55783f81e9748c07b70c23a41e8aabeb1c70964 100644
+--- a/submodules/TelegramCore/Sources/State/AccountTaskManager.swift
++++ b/submodules/TelegramCore/Sources/State/AccountTaskManager.swift
+@@ -163,6 +163,7 @@ final class AccountTaskManager {
+                     if !refreshOnCore {
+                         tasks.add(managedSynchronizeAttachMenuBots(accountPeerId: self.accountPeerId, postbox: self.stateManager.postbox, network: self.stateManager.network, force: true).start())
+                     }
++                    tasks.add(managedNagramiXBackupRingtoneUndo(postbox: self.stateManager.postbox, network: self.stateManager.network).start())
+                     if !refreshOnCore {
+                         tasks.add(managedSynchronizeNotificationSoundList(postbox: self.stateManager.postbox, network: self.stateManager.network).start())
+                     }
+diff --git a/submodules/TelegramCore/Sources/State/ManagedGlobalNotificationSettings.swift b/submodules/TelegramCore/Sources/State/ManagedGlobalNotificationSettings.swift
+index 20b4ebd926341afe042c4d32f209a7d0d458dc7b..907779689607c7ba8163cfdcd6b815d532876dc2 100644
+--- a/submodules/TelegramCore/Sources/State/ManagedGlobalNotificationSettings.swift
++++ b/submodules/TelegramCore/Sources/State/ManagedGlobalNotificationSettings.swift
+@@ -7,18 +7,22 @@ import MtProtoKit
+ 
+ public func updateGlobalNotificationSettingsInteractively(postbox: Postbox, _ f: @escaping (GlobalNotificationSettingsSet) -> GlobalNotificationSettingsSet) -> Signal<Void, NoError> {
+     return postbox.transaction { transaction -> Void in
+-        transaction.updatePreferencesEntry(key: PreferencesKeys.globalNotifications, { current in
+-            if let current = current?.get(GlobalNotificationSettings.self) {
+-                return PreferencesEntry(GlobalNotificationSettings(toBeSynchronized: f(current.effective), remote: current.remote))
+-            } else {
+-                let settings = f(GlobalNotificationSettingsSet.defaultSettings)
+-                return PreferencesEntry(GlobalNotificationSettings(toBeSynchronized: settings, remote: settings))
+-            }
+-        })
+-        transaction.globalNotificationSettingsUpdated()
++        updateGlobalNotificationSettings(transaction: transaction, f)
+     }
+ }
+ 
++func updateGlobalNotificationSettings(transaction: Transaction, _ f: (GlobalNotificationSettingsSet) -> GlobalNotificationSettingsSet) {
++    transaction.updatePreferencesEntry(key: PreferencesKeys.globalNotifications, { current in
++        if let current = current?.get(GlobalNotificationSettings.self) {
++            return PreferencesEntry(GlobalNotificationSettings(toBeSynchronized: f(current.effective), remote: current.remote))
++        } else {
++            let settings = f(GlobalNotificationSettingsSet.defaultSettings)
++            return PreferencesEntry(GlobalNotificationSettings(toBeSynchronized: settings, remote: settings))
++        }
++    })
++    transaction.globalNotificationSettingsUpdated()
++}
++
+ public func resetPeerNotificationSettings(network: Network) -> Signal<Void, NoError> {
+     return network.request(Api.functions.account.resetNotifySettings())
+         |> retryRequestIfNotFrozen
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Peers/NagramiXBackupRingtoneJournal.swift b/submodules/TelegramCore/Sources/TelegramEngine/Peers/NagramiXBackupRingtoneJournal.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..958086579429bec6677e4b2c52eadc53b81b1311
+--- /dev/null
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Peers/NagramiXBackupRingtoneJournal.swift
+@@ -0,0 +1,61 @@
++import Foundation
++
++struct NagramiXBackupRingtoneJournal: Codable {
++    struct Batch: Codable {
++        var owner: UUID?
++        var files: Set<Int64> = []
++    }
++
++    private(set) var batches: [UUID: Batch] = [:]
++
++    var uncommittedFiles: Set<Int64> {
++        Set(batches.values.flatMap(\.files))
++    }
++
++    func canBegin(process: UUID) -> Bool {
++        !batches.values.contains { $0.owner == process || !$0.files.isEmpty }
++    }
++
++    mutating func begin(_ id: UUID, process: UUID) {
++        batches = batches.filter { $0.value.owner == process || !$0.value.files.isEmpty }
++        batches[id] = Batch(owner: process)
++    }
++
++    mutating func record(_ file: Int64, batch id: UUID, existed: Bool) {
++        guard !existed, !batches.values.contains(where: { $0.files.contains(file) }) else { return }
++        // A result received after the UI has abandoned the batch still needs undo.
++        batches[id, default: Batch(owner: nil)].files.insert(file)
++    }
++
++    mutating func abort(_ id: UUID) {
++        guard let batch = batches[id], !batch.files.isEmpty else {
++            batches.removeValue(forKey: id)
++            return
++        }
++        batches[id]?.owner = nil
++    }
++
++    mutating func commit(_ id: UUID) {
++        batches.removeValue(forKey: id)
++    }
++
++    func pending(process: UUID) -> Set<Int64> {
++        Set(batches.values.filter { $0.owner != process }.flatMap(\.files))
++    }
++
++    mutating func acknowledge(_ files: Set<Int64>, process: UUID) {
++        for (id, batch) in batches where batch.owner != process {
++            let remaining = batch.files.subtracting(files)
++            if remaining.isEmpty {
++                batches.removeValue(forKey: id)
++            } else {
++                batches[id]?.files = remaining
++            }
++        }
++    }
++
++    func needsCleanup(_ id: UUID, process: UUID) -> Bool {
++        guard let batch = batches[id] else { return false }
++        return batch.owner != process && !batch.files.isEmpty
++    }
++}
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Peers/NotificationSoundList.swift b/submodules/TelegramCore/Sources/TelegramEngine/Peers/NotificationSoundList.swift
+index f22830e65808f98c60e742986cee59679d52770b..94db52d74b01845b46d54f006eefbb6e768c3af2 100644
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Peers/NotificationSoundList.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Peers/NotificationSoundList.swift
+@@ -307,7 +307,7 @@ public enum UploadNotificationSoundError {
+     case generic
+ }
+ 
+-func _internal_uploadNotificationSound(account: Account, title: String, data: Data, mimeType: String = "audio/mpeg") -> Signal<NotificationSoundList.NotificationSound, UploadNotificationSoundError> {
++func _internal_uploadNotificationSound(account: Account, title: String, data: Data, mimeType: String = "audio/mpeg", backup: (batch: UUID, existing: Set<Int64>)? = nil) -> Signal<NotificationSoundList.NotificationSound, UploadNotificationSoundError> {
+     return multipartUpload(network: account.network, postbox: account.postbox, source: .data(data), encrypt: false, tag: nil, hintFileSize: Int64(data.count), hintFileIsLarge: false, forceNoBigParts: true, useLargerParts: false, increaseParallelParts: false, useMultiplexedRequests: false, useCompression: false)
+     |> mapError { _ -> UploadNotificationSoundError in
+         return .generic
+@@ -329,6 +329,12 @@ func _internal_uploadNotificationSound(account: Account, title: String, data: Da
+                     account.postbox.mediaBox.storeResourceData(file.resource.id, data: data, synchronous: true)
+                     
+                     let notificationSoundList = _internal_cachedNotificationSoundList(transaction: transaction) ?? NotificationSoundList(hash: 0, sounds: [])
++                    let fileId = file.fileId.id
++                    if let backup {
++                        updateNagramiXBackupRingtoneJournal(transaction) {
++                            $0.record(fileId, batch: backup.batch, existed: backup.existing.contains(fileId))
++                        }
++                    }
+                     let updatedNotificationSoundList = NotificationSoundList(hash: notificationSoundList.hash, sounds: [item] + notificationSoundList.sounds)
+                     _internal_setCachedNotificationSoundList(transaction: transaction, notificationSoundList: updatedNotificationSoundList)
+                     
+@@ -400,3 +406,93 @@ public func resolvedNotificationSound(sound: PeerMessageSound, notificationSound
+         return sound
+     }
+ }
++
++// Account-local durable preferences. An uncommitted batch from a previous
++// process is eligible for undo when its account next becomes active.
++let nagramiXBackupRingtoneJournalKey = applicationSpecificPreferencesKey(0x4e475249)
++let nagramiXBackupRingtoneProcess = UUID()
++
++func updateNagramiXBackupRingtoneJournal(_ transaction: Transaction, _ update: (inout NagramiXBackupRingtoneJournal) -> Void) {
++    transaction.updatePreferencesEntry(key: nagramiXBackupRingtoneJournalKey) { entry in
++        var journal = entry?.get(NagramiXBackupRingtoneJournal.self) ?? NagramiXBackupRingtoneJournal()
++        update(&journal)
++        return journal.batches.isEmpty ? nil : PreferencesEntry(journal)
++    }
++}
++
++private func nagramiXBackupRingtoneJournalView(_ postbox: Postbox) -> Signal<NagramiXBackupRingtoneJournal, NoError> {
++    return postbox.preferencesView(keys: [nagramiXBackupRingtoneJournalKey])
++    |> map { view in
++        view.values[nagramiXBackupRingtoneJournalKey]?.get(NagramiXBackupRingtoneJournal.self) ?? NagramiXBackupRingtoneJournal()
++    }
++}
++
++func nagramiXMarkBackupRingtonesForUndo(postbox: Postbox, id: UUID) -> Signal<Void, NoError> {
++    return postbox.transaction { transaction -> Void in
++        updateNagramiXBackupRingtoneJournal(transaction) { $0.abort(id) }
++    }
++}
++
++func nagramiXObserveBackupRingtoneUndo(postbox: Postbox, id: UUID) -> Signal<Void, NoError> {
++    return nagramiXBackupRingtoneJournalView(postbox)
++    |> filter { !$0.needsCleanup(id, process: nagramiXBackupRingtoneProcess) }
++    |> take(1)
++    |> map { _ in () }
++}
++
++func managedNagramiXBackupRingtoneUndo(postbox: Postbox, network: Network) -> Signal<Never, NoError> {
++    let queue = Queue.concurrentDefaultQueue()
++    let journal = nagramiXBackupRingtoneJournalView(postbox)
++    return journal
++    |> map { !$0.pending(process: nagramiXBackupRingtoneProcess).isEmpty }
++    |> distinctUntilChanged
++    |> mapToSignal { hasPending -> Signal<Never, NoError> in
++        guard hasPending else { return .complete() }
++        let attempt = journal |> take(1) |> mapToSignal { state -> Signal<Never, NoError> in
++            let pending = state.pending(process: nagramiXBackupRingtoneProcess)
++            guard !pending.isEmpty else { return .complete() }
++            return nagramiXUndoBackupRingtones(postbox: postbox, network: network, pending: pending)
++            |> timeout(12.0, queue: queue, alternate: .complete())
++        }
++        let pause = Signal<Never, NoError>.complete() |> suspendAwareDelay(10.0, queue: queue)
++        return (attempt |> then(pause)) |> restart
++    }
++}
++
++private func nagramiXUndoBackupRingtones(postbox: Postbox, network: Network, pending: Set<Int64>) -> Signal<Never, NoError> {
++    // Refresh from Telegram before removing entries. This also supplies current
++    // file references and lets retries acknowledge sounds already absent there.
++    return requestNotificationSoundList(network: network, hash: 0)
++    |> mapToSignal { list -> Signal<Never, NoError> in
++        guard let list else { return .complete() }
++        let present = list.sounds.filter { pending.contains($0.file.fileId.id) }
++        let absent = pending.subtracting(present.map { $0.file.fileId.id })
++        var undo = nagramiXAcknowledgeRingtoneUndo(postbox: postbox, files: absent)
++        for sound in present {
++            guard let resource = sound.file.resource as? CloudDocumentMediaResource else { continue }
++            let document = Api.InputDocument.inputDocument(.init(id: resource.fileId, accessHash: resource.accessHash,
++                                                                  fileReference: Buffer(data: resource.fileReference)))
++            let remove = network.request(Api.functions.account.saveRingtone(id: document, unsave: .boolTrue))
++            |> mapToSignal { _ in
++                nagramiXAcknowledgeRingtoneUndo(postbox: postbox, files: [sound.file.fileId.id])
++                |> castError(MTRpcError.self)
++            }
++            |> `catch` { _ -> Signal<Never, NoError> in .complete() }
++            undo = undo |> then(remove)
++        }
++        return undo
++    }
++}
++
++private func nagramiXAcknowledgeRingtoneUndo(postbox: Postbox, files: Set<Int64>) -> Signal<Never, NoError> {
++    guard !files.isEmpty else { return .complete() }
++    return postbox.transaction { transaction -> Void in
++        updateNagramiXBackupRingtoneJournal(transaction) { $0.acknowledge(files, process: nagramiXBackupRingtoneProcess) }
++        if let cached = _internal_cachedNotificationSoundList(transaction: transaction) {
++            _internal_setCachedNotificationSoundList(transaction: transaction, notificationSoundList: NotificationSoundList(
++                hash: 0, sounds: cached.sounds.filter { !files.contains($0.file.fileId.id) }
++            ))
++        }
++    }
++    |> ignoreValues
++}
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Peers/TelegramEnginePeers.swift b/submodules/TelegramCore/Sources/TelegramEngine/Peers/TelegramEnginePeers.swift
+index a2bd51d4e1712c00409d54e4e0c34ffd93515f9d..cbe14eb3ea44a0b89ebf7e9192794e0fd078cf49 100644
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Peers/TelegramEnginePeers.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Peers/TelegramEnginePeers.swift
+@@ -1327,12 +1327,15 @@ public extension TelegramEngine {
+         
+         public func notificationSoundList() -> Signal<NotificationSoundList?, NoError> {
+             let key = PostboxViewKey.cachedItem(_internal_cachedNotificationSoundListCacheKey())
+-            return self.account.postbox.combinedView(keys: [key])
++            let journalKey = PostboxViewKey.preferences(keys: [nagramiXBackupRingtoneJournalKey])
++            return self.account.postbox.combinedView(keys: [key, journalKey])
+             |> map { views -> NotificationSoundList? in
+-                guard let view = views.views[key] as? CachedItemView else {
++                guard let list = (views.views[key] as? CachedItemView)?.value?.get(NotificationSoundList.self) else {
+                     return nil
+                 }
+-                return view.value?.get(NotificationSoundList.self)
++                let journal = (views.views[journalKey] as? PreferencesView)?.values[nagramiXBackupRingtoneJournalKey]?.get(NagramiXBackupRingtoneJournal.self)
++                guard let hidden = journal?.uncommittedFiles, !hidden.isEmpty else { return list }
++                return NotificationSoundList(hash: list.hash, sounds: list.sounds.filter { !hidden.contains($0.file.fileId.id) })
+             }
+         }
+         
+@@ -1347,12 +1350,52 @@ public extension TelegramEngine {
+             return _internal_uploadNotificationSound(account: self.account, title: title, data: data)
+         }
+         
+-        public func nagramiXRestoreGlobalNotificationSettings(_ value: GlobalNotificationSettingsSet) -> Signal<Void, NoError> {
+-            return updateGlobalNotificationSettingsInteractively(postbox: self.account.postbox, { _ in value })
++        public func nagramiXBeginBackupRingtoneImport() -> Signal<UUID?, NoError> {
++            return self.account.postbox.transaction { transaction -> UUID? in
++                let id = UUID()
++                var started = false
++                updateNagramiXBackupRingtoneJournal(transaction) { journal in
++                    guard journal.canBegin(process: nagramiXBackupRingtoneProcess) else { return }
++                    journal.begin(id, process: nagramiXBackupRingtoneProcess)
++                    started = true
++                }
++                return started ? id : nil
++            }
++        }
++
++        public func nagramiXRestoreGlobalNotificationSettings(_ value: GlobalNotificationSettingsSet, backupBatch: UUID?) -> Signal<Void, NoError> {
++            return self.account.postbox.transaction { transaction -> Void in
++                updateGlobalNotificationSettings(transaction: transaction, { _ in value })
++                if let backupBatch {
++                    updateNagramiXBackupRingtoneJournal(transaction) { $0.commit(backupBatch) }
++                }
++            }
+         }
+ 
+-        public func nagramiXUploadBackupRingtone(title: String, data: Data, mimeType: String) -> Signal<NotificationSoundList.NotificationSound, UploadNotificationSoundError> {
+-            return _internal_uploadNotificationSound(account: self.account, title: title, data: data, mimeType: mimeType)
++        public func nagramiXAbortBackupRingtoneImport(_ id: UUID) -> Signal<Void, NoError> {
++            return nagramiXMarkBackupRingtonesForUndo(postbox: self.account.postbox, id: id)
++        }
++
++        public func nagramiXBackupRingtoneUndoCompleted(_ id: UUID) -> Signal<Void, NoError> {
++            return nagramiXObserveBackupRingtoneUndo(postbox: self.account.postbox, id: id)
++        }
++
++        public func nagramiXUploadBackupRingtone(title: String, data: Data, mimeType: String, backupBatch: UUID) -> Signal<NotificationSoundList.NotificationSound, UploadNotificationSoundError> {
++            let account = self.account
++            return Signal { subscriber in
++                // The server can accept the upload after the settings screen times out.
++                // Keep receiving the reply so its file ID is recorded for undo.
++                let existingIds = _internal_cachedNotificationSoundList(postbox: account.postbox)
++                |> map { Set(($0?.sounds ?? []).map { $0.file.fileId.id }) }
++                |> castError(UploadNotificationSoundError.self)
++                let upload = existingIds |> mapToSignal { existing in
++                    _internal_uploadNotificationSound(account: account, title: title, data: data,
++                                                      mimeType: mimeType, backup: (backupBatch, existing))
++                }
++                let _ = upload.startStandalone(next: { subscriber.putNext($0) }, error: { subscriber.putError($0) },
++                                               completed: { subscriber.putCompletion() })
++                return EmptyDisposable
++            }
+         }
+ 
+         public func nagramiXSettingsTransferRingtoneList() -> Signal<NotificationSoundList?, NoError> {
+diff --git a/submodules/TelegramPresentationData/Sources/PresentationData.swift b/submodules/TelegramPresentationData/Sources/PresentationData.swift
+index 1797bddb563038d96f156a2dfa404d2fa6c5c45a..4329dd2e876da2fa154d6663529319b6d6f0c9de 100644
+--- a/submodules/TelegramPresentationData/Sources/PresentationData.swift
++++ b/submodules/TelegramPresentationData/Sources/PresentationData.swift
+@@ -529,6 +529,10 @@ private func automaticThemeShouldSwitchNow(_ parameters: AutomaticThemeSwitchPar
+     }
+ }
+ 
++public func nagramiXSettingsTransferUsesNightTheme(_ settings: AutomaticThemeSwitchSetting, systemUserInterfaceStyle: WindowUserInterfaceStyle) -> Bool {
++    return automaticThemeShouldSwitchNow(AutomaticThemeSwitchParameters(settings: settings), systemUserInterfaceStyle: systemUserInterfaceStyle)
++}
++
+ private func automaticThemeShouldSwitch(_ settings: AutomaticThemeSwitchSetting, systemUserInterfaceStyle: WindowUserInterfaceStyle) -> Signal<Bool, NoError> {
+     if settings.force {
+         return .single(true)

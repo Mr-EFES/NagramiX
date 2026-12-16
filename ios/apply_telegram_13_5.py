@@ -767,6 +767,26 @@ def apply(source):
                    or not all(value.strip() for value in values.values()) for key, values in transfer_labels.items())):
         raise ValueError('Invalid settings transfer checkpoint')
 
+    transfer_recovery_patch = PORT / 'settings-transfer-recovery.patch'
+    transfer_recovery_plan = json.loads(transfer_recovery_patch.with_suffix('.json').read_text())
+    transfer_recovery_paths = {
+        'submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift',
+        'submodules/TelegramCore/Sources/State/AccountTaskManager.swift',
+        'submodules/TelegramCore/Sources/State/ManagedGlobalNotificationSettings.swift',
+        'submodules/TelegramCore/Sources/TelegramEngine/Peers/NagramiXBackupRingtoneJournal.swift',
+        'submodules/TelegramCore/Sources/TelegramEngine/Peers/NotificationSoundList.swift',
+        'submodules/TelegramCore/Sources/TelegramEngine/Peers/TelegramEnginePeers.swift',
+        'submodules/TelegramPresentationData/Sources/PresentationData.swift',
+    }
+    if (hashlib.sha256(transfer_recovery_patch.read_bytes()).hexdigest() != transfer_recovery_plan['patch_sha256']
+            or transfer_recovery_plan['upstream_pin'] != plan['target_pin']
+            or transfer_recovery_plan['base_tree'] != transfer_checkpoint['native_tree']
+            or set(transfer_recovery_plan['inputs']) != transfer_recovery_paths
+            or set(transfer_recovery_plan['outputs']) != transfer_recovery_paths
+            or any(transfer_recovery_plan['inputs'][path] != transfer_checkpoint['outputs'][path]
+                   for path in transfer_recovery_paths & transfer_checkpoint['outputs'].keys())):
+        raise ValueError('Invalid settings transfer recovery checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1165,6 +1185,17 @@ def apply(source):
                 raise ValueError(f'Settings transfer output changed: {name}')
         append_catalog_labels(transfer_patch, transfer_labels, env)
         verify_source_tree(transfer_patch, transfer_checkpoint, env)
+        for name, digest in transfer_recovery_plan['inputs'].items():
+            if digest is None:
+                if git('ls-files', '--', name, env=env):
+                    raise ValueError(f'Settings transfer recovery path already exists: {name}')
+            elif hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Settings transfer recovery input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(transfer_recovery_patch), env=env)
+        for name, digest in transfer_recovery_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Settings transfer recovery output changed: {name}')
+        verify_source_tree(transfer_recovery_patch, transfer_recovery_plan, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

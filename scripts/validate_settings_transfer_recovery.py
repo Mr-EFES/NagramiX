@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Check wallpaper retention and durable ringtone undo on the composed 13.5 sources."""
+import argparse
+from pathlib import Path
+import tempfile
+
+from original_video_mode_runtime import SIGNALS, signal_library
+from validate_local_copy_delivery import run
+from validate_quick_format import block
+
+SETTINGS = 'submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift'
+THEME = 'submodules/TelegramUIPreferences/Sources/PresentationThemeSettings.swift'
+PEERS = 'submodules/TelegramCore/Sources/TelegramEngine/Peers/'
+JOURNAL = PEERS + 'NagramiXBackupRingtoneJournal.swift'
+
+
+def validate(source, swiftc):
+    settings = (source / SETTINGS).read_text()
+    theme = (source / THEME).read_text()
+    presentation = (source / 'submodules/TelegramPresentationData/Sources/PresentationData.swift').read_text()
+    engine = (source / (PEERS + 'TelegramEnginePeers.swift')).read_text()
+    sounds = (source / (PEERS + 'NotificationSoundList.swift')).read_text()
+    tasks = (source / 'submodules/TelegramCore/Sources/State/AccountTaskManager.swift').read_text()
+    restore = block(settings, '    func restore(_ archive:')
+    assert 'if newWallpapers == nil, let restored' in restore
+    assert 'nagramiXSettingsTransferUsesNightTheme(restored.settings.automaticThemeSwitchSetting' in restore
+    assert 'return automaticThemeShouldSwitchNow(AutomaticThemeSwitchParameters(settings: settings)' in presentation
+    assert 'theme = nagramiXPreserveWallpaperOnAppearanceImport' in restore
+    assert 'nagramiXAbortBackupRingtoneImport(ringtoneBatch), timeoutSeconds: nil' in restore
+    assert 'nagramiXBackupRingtoneUndoCompleted(ringtoneBatch)' in restore
+    assert 'managedNagramiXBackupRingtoneUndo(postbox:' in tasks
+    assert 'journal?.uncommittedFiles' in block(engine, 'public func notificationSoundList()')
+    upload = block(engine, 'public func nagramiXUploadBackupRingtone(')
+    assert 'upload.startStandalone' in upload and 'return EmptyDisposable' in upload
+    commit = block(engine, 'public func nagramiXRestoreGlobalNotificationSettings(')
+    assert commit.index('self.account.postbox.transaction') < commit.index('updateGlobalNotificationSettings(transaction:') < commit.index('$0.commit(backupBatch)')
+    saved = block(sounds, 'func _internal_uploadNotificationSound(')
+    assert saved.index('account.postbox.transaction') < saved.index('$0.record(fileId, batch:') < saved.index('_internal_setCachedNotificationSoundList')
+    undo = block(sounds, 'private func nagramiXUndoBackupRingtones(')
+    assert 'requestNotificationSoundList(network: network, hash: 0)' in undo
+    assert 'unsave: .boolTrue' in undo and '|> mapToSignal { _ in' in undo
+
+    test = (Path(__file__).with_name('tests') / 'NagramiXSettingsTransferRecovery.swift').read_text()
+    theme_index = block(theme, 'public func coloredThemeIndex(').replace('public func ', 'private func ', 1)
+    wallpaper_import = block(settings, 'private func nagramiXPreserveWallpaperOnAppearanceImport(')
+    test = test.replace('// WALLPAPER_NATIVE_INDEX', theme_index).replace('// WALLPAPER_IMPORT', wallpaper_import)
+    server_test = (Path(__file__).with_name('tests') / 'NagramiXBackupRingtoneServer.swift').read_text()
+    server_test = server_test.replace('// RINGTONE_SERVER_UNDO', undo)
+    signal_operators = '\n'.join(block((source / (SIGNALS + filename)).read_text(), marker) for filename, marker in [
+        ('Signal_Meta.swift', 'public func ignoreValues<T, E>'),
+        ('Signal_Mapping.swift', 'public func castError<T, E>'),
+        ('Signal_Mapping.swift', 'public func mapError<T, E, R>'),
+    ])
+    signal_source = signal_library(source).split('public func chatMediaSendBoundedCombine<T>', 1)[0]
+    with tempfile.TemporaryDirectory(prefix='nagramix-transfer-recovery-') as name:
+        work = Path(name)
+        for kind, code in [('recovery', test), ('server', signal_source + '\n' + signal_operators + '\n' + server_test)]:
+            fixture = work / (kind + '.swift')
+            fixture.write_text(code)
+            for mode, flags in [('debug', []), ('optimized', ['-O'])]:
+                output = work / (kind + '-' + mode)
+                run([swiftc, '-swift-version', '5', '-parse-as-library', '-warnings-as-errors',
+                     '-module-cache-path', work / 'module-cache', *flags, source / JOURNAL, fixture, '-o', output])
+                result = run([output])
+                print(f"{mode}: {result.stdout.strip()}", flush=True)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--source', required=True, type=Path)
+    parser.add_argument('--swiftc', required=True, type=Path)
+    args = parser.parse_args()
+    validate(args.source, args.swiftc)
