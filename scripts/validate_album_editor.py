@@ -36,7 +36,13 @@ def validate(source, swiftc):
     assert edit.count('.requestEditMessage(') == 1 and 'messageId: selectedId, text: message.text, media: .update(replacement)' in edit
     assert all(value in edit for value in ('TextEntitiesMessageAttribute', 'message.webpagePreviewAttribute', 'InvertMediaMessageAttribute', 'hasMediaSpoiler:'))
     assert 'deleteMessages' not in edit and 'enqueueMessages' not in edit
-    assert 'attributes.append(MediaSpoilerMessageAttribute())' in (core / 'PendingMessages/RequestEditMessage.swift').read_text()
+    request = (core / 'PendingMessages/RequestEditMessage.swift').read_text()
+    assert 'attributes.append(MediaSpoilerMessageAttribute())' in request
+    edit_wrapper = block(request, '\nfunc requestEditMessage(accountPeerId:')
+    internal_calls = [line for line in edit_wrapper.splitlines() if 'return requestEditMessageInternal(' in line]
+    assert len(internal_calls) == 2
+    for line, force_reupload in zip(internal_calls, ('false', 'true')):
+        assert f'hasMediaSpoiler: hasMediaSpoiler, forceReupload: {force_reupload})' in line
     selection = (source / 'submodules/LegacyComponents/Sources/TGMediaSelectionContext.m').read_text()
     replace = block(selection, '- (bool)replaceSelectedItems:')
     assert replace.index('return false;') < replace.index('_selectedIdentifiers = identifiers;') < replace.index('_pipe.sink')

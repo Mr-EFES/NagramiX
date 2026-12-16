@@ -49,6 +49,8 @@ def validate(source, swiftc):
     test = test.replace('// WALLPAPER_NATIVE_INDEX', theme_index).replace('// WALLPAPER_IMPORT', wallpaper_import)
     server_test = (Path(__file__).with_name('tests') / 'NagramiXBackupRingtoneServer.swift').read_text()
     server_test = server_test.replace('// RINGTONE_SERVER_UNDO', undo)
+    ringtone_list = block(engine, 'public func nagramiXSettingsTransferRingtoneList()')
+    server_test = server_test.replace('// RINGTONE_TRANSFER_LIST', ringtone_list)
     signal_operators = '\n'.join(block((source / (SIGNALS + filename)).read_text(), marker) for filename, marker in [
         ('Signal_Meta.swift', 'public func ignoreValues<T, E>'),
         ('Signal_Mapping.swift', 'public func castError<T, E>'),

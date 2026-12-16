@@ -57,6 +57,8 @@ private final class Network {
     var attempts: [Int64] = []
     var listed = false
     var failures: Set<Int64> = []
+    var refreshes = 0
+    var cachedList: NotificationSoundList?
 
     init(_ ids: Set<Int64>) { self.ids = ids }
 
@@ -102,6 +104,35 @@ private func nagramiXAcknowledgeRingtoneUndo(postbox: Postbox, files: Set<Int64>
 
 // RINGTONE_SERVER_UNDO
 
+private enum RefreshOutcome {
+    case answered
+}
+
+private func synchronizeNotificationSoundListOnce(postbox: Postbox, network: Network, sendsHash: Bool) -> Signal<RefreshOutcome, NoError> {
+    precondition(!sendsHash)
+    return Signal { subscriber in
+        network.refreshes += 1
+        subscriber.putNext(.answered)
+        _ = requestNotificationSoundList(network: network, hash: 0).start(next: { network.cachedList = $0 })
+        subscriber.putCompletion()
+        return EmptyDisposable
+    }
+}
+
+private struct RingtonePeerEngine {
+    let account: (postbox: Postbox, network: Network)
+
+    func notificationSoundList() -> Signal<NotificationSoundList?, NoError> {
+        return Signal { subscriber in
+            subscriber.putNext(account.network.cachedList)
+            subscriber.putCompletion()
+            return EmptyDisposable
+        }
+    }
+
+    // RINGTONE_TRANSFER_LIST
+}
+
 @main
 struct NagramiXBackupRingtoneServerTests {
     static func main() {
@@ -141,5 +172,21 @@ struct NagramiXBackupRingtoneServerTests {
         precondition(network.ids == [100, 200])
         precondition(postbox.journal.uncommittedFiles.isEmpty)
         print("PASS: confirmed remote deletions, unavailable server, a failed delete, and retry without touching existing sounds")
+
+        let peers = RingtonePeerEngine(account: (postbox, network))
+        func transferLists() -> [[Int64]?] {
+            var lists: [[Int64]?] = []
+            let _ = peers.nagramiXSettingsTransferRingtoneList().start(next: {
+                lists.append($0?.sounds.map(\.file.fileId.id))
+            })
+            return lists
+        }
+
+        network.listed = false
+        precondition(transferLists() == [nil] && network.refreshes == 1)
+        network.listed = true
+        precondition(transferLists() == [[100, 200]] && network.refreshes == 2)
+        precondition(transferLists() == [[100, 200]] && network.refreshes == 2)
+        print("PASS: ringtone transfer waits for refresh completion and serves a cached list without refreshing")
     }
 }

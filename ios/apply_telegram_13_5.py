@@ -832,6 +832,21 @@ def apply(source):
                    for name, digest in transfer_album_fixes['inputs'].items())):
         raise ValueError('Invalid settings transfer and album fixes checkpoint')
 
+    transfer_album_sdk_patch = PORT / 'settings-transfer-album-sdk-compile.patch'
+    transfer_album_sdk = json.loads(transfer_album_sdk_patch.with_suffix('.json').read_text())
+    transfer_album_sdk_paths = {
+        'submodules/TelegramCore/Sources/PendingMessages/RequestEditMessage.swift',
+        'submodules/TelegramCore/Sources/TelegramEngine/Peers/TelegramEnginePeers.swift',
+    }
+    if (hashlib.sha256(transfer_album_sdk_patch.read_bytes()).hexdigest() != transfer_album_sdk['patch_sha256']
+            or transfer_album_sdk['upstream_pin'] != plan['target_pin']
+            or transfer_album_sdk['base_tree'] != transfer_album_fixes['native_tree']
+            or set(transfer_album_sdk['inputs']) != transfer_album_sdk_paths
+            or set(transfer_album_sdk['outputs']) != transfer_album_sdk_paths
+            or any(digest != (transfer_recovery_plan['outputs'] | album_plan['outputs']).get(name)
+                   for name, digest in transfer_album_sdk['inputs'].items())):
+        raise ValueError('Invalid settings transfer and album SDK checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1261,6 +1276,14 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
                 raise ValueError(f'Settings transfer and album fixes output changed: {name}')
         verify_source_tree(transfer_album_fixes_patch, transfer_album_fixes, env)
+        for name, digest in transfer_album_sdk['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Settings transfer and album SDK input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(transfer_album_sdk_patch), env=env)
+        for name, digest in transfer_album_sdk['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Settings transfer and album SDK output changed: {name}')
+        verify_source_tree(transfer_album_sdk_patch, transfer_album_sdk, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
