@@ -10,6 +10,7 @@ import tempfile
 
 from message_drafts import LABELS as DRAFT_LABELS, previous_bytes as before_message_drafts, peel as peel_message_drafts
 from retained_audio_on_device import PORT, peel_stages
+from settings_transfer import LABELS as TRANSFER_LABELS
 from storage_management import LABELS as STORAGE_LABELS
 from validate_local_copy_delivery import execute, run
 from validate_localization_standard import strings
@@ -127,7 +128,7 @@ def peel(source, env, paths):
 
 
 def previous_catalog(path, data):
-    for labels in (PORT / 'app-icon-materials-localization.json', STORAGE_LABELS, DRAFT_LABELS, VIDEO_LABELS, GRADIENT_LABELS, LABELS):
+    for labels in (TRANSFER_LABELS, PORT / 'app-icon-materials-localization.json', STORAGE_LABELS, DRAFT_LABELS, VIDEO_LABELS, GRADIENT_LABELS, LABELS):
         data = data.removesuffix(catalog_lines(labels)[path])
     return data
 

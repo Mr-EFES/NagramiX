@@ -1,0 +1,25 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "405259cd6b0eab252d08b1c5ed75cfdfc9cb1909",
+  "patch_sha256": "69b77d3dd437eea87fcb1c0f6d385c990dad837f9af38c662490843b525aa9d0",
+  "localization_sha256": "7a4be264ff6d3e3a6731fe91218dcb7c39c31310d62c9887b6732128ec48b5e4",
+  "inputs": {
+    "submodules/NagramiXCore/Sources/NagramiXChatWallpaperSettings.swift": "9537a576cece473a0c55d6f55377b2271d1319e8af3073d4b778c581c308e491",
+    "submodules/SettingsUI/Sources/NagramiXSettingsArchive.swift": null,
+    "submodules/SettingsUI/Sources/NagramiXSettingsController.swift": "bce9f4a69a4ccbcef8868d746913a5e650ce702e662205d0ca6a4619746779a2",
+    "submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift": null,
+    "submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift": null,
+    "submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift": null,
+    "submodules/TelegramCore/Sources/TelegramEngine/Peers/TelegramEnginePeers.swift": "7e08a39a9c0335939ab9cd0a6b3acd2a15b1bb10acaaaf7f3f0c6d4dc72691d8"
+  },
+  "outputs": {
+    "submodules/NagramiXCore/Sources/NagramiXChatWallpaperSettings.swift": "188c5f21e2f52ffbacde189099da9e0aa9a4bf88fcff10fe17b63465f5176380",
+    "submodules/SettingsUI/Sources/NagramiXSettingsArchive.swift": "82ab2e465fd4e9c94105f12f1759fa439d9b96a85e3ff5a8d3a6cdc9c8400458",
+    "submodules/SettingsUI/Sources/NagramiXSettingsController.swift": "4410b8e68d511846339e0abd44b3d3388523221063162c074e97f0cc1637ad9f",
+    "submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift": "d6171592bd98414158bd8656a3fcaabd5d48b2a1003d40804308d485d086e49c",
+    "submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift": "ff97330b4ecf67523fee02dbf05746dcc83f700fe00d0642006fc92af3cd858a",
+    "submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift": "bf82a1e14574e1d5e92418b0f4bd2a391387c4610baffc97dc6c976769c9e8ed",
+    "submodules/TelegramCore/Sources/TelegramEngine/Peers/TelegramEnginePeers.swift": "6e7981aed21115202c9ae5b73623ed477386a1889d4b8f6ef77907892e35a37e"
+  },
+  "native_tree": "5d2fb1f934302c9cd70207518765ddd874396dcf"
+}

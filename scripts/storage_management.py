@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 
 from retained_audio_on_device import PORT, peel_stages
+from settings_transfer import peel as peel_settings_transfer, previous_bytes as before_settings_transfer
 
 PATCH = PORT / 'storage-management.patch'
 SIZE_PATCH = PORT / 'storage-file-size-metadata.patch'
@@ -31,11 +32,14 @@ def checked_plan():
 
 def peel(source, env, paths):
     plan = checked_plan()
-    return peel_stages(source, env, set(paths) & {path for path, digest in plan['inputs'].items() if digest},
-                       [(plan, PATCH)])
+    previous = peel_settings_transfer(source, env, paths)
+    previous.update(peel_stages(source, env, set(paths) & {path for path, digest in plan['inputs'].items() if digest},
+                                [(plan, PATCH)]))
+    return previous
 
 
 def previous_bytes(source, path, data):
+    data = before_settings_transfer(source, path, data)
     plan = checked_plan()
     if not plan['inputs'].get(path) or hashlib.sha256(data).hexdigest() != plan['outputs'][path]:
         return data
@@ -59,7 +63,7 @@ def validate(source, swiftc, work):
     assert set(size_plan['outputs']) == {FILES}
     assert hashlib.sha256(SIZE_PATCH.read_bytes()).hexdigest() == size_plan['patch_sha256']
     for path, digest in (plan['outputs'] | size_plan['outputs']).items():
-        assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
+        assert hashlib.sha256(before_settings_transfer(source, path, (source / path).read_bytes())).hexdigest() == digest, path
     run([swiftc, '-frontend', '-parse', *[source / path for path in plan['outputs'] if path.endswith('.swift')]])
 
     labels = json.loads(LABELS.read_text())

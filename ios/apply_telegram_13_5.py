@@ -744,6 +744,29 @@ def apply(source):
             or blocked_previews_plan['inputs'].keys() != blocked_previews_plan['outputs'].keys()):
         raise ValueError('Invalid blocked chat list previews checkpoint')
 
+    transfer_patch = PORT / 'settings-transfer.patch'
+    transfer_checkpoint = json.loads(transfer_patch.with_suffix('.json').read_text())
+    transfer_catalog = PORT / 'settings-transfer-localization.json'
+    transfer_labels = json.loads(transfer_catalog.read_text())
+    transfer_components = {
+        f'submodules/SettingsUI/Sources/{name}.swift'
+        for name in ('NagramiXSettingsArchive', 'NagramiXSettingsController',
+                     'NagramiXSettingsTransferController', 'NagramiXSettingsTransferStore',
+                     'NagramiXTransferPreferences')
+    } | {
+        'submodules/NagramiXCore/Sources/NagramiXChatWallpaperSettings.swift',
+        'submodules/TelegramCore/Sources/TelegramEngine/Peers/TelegramEnginePeers.swift',
+    }
+    if (hashlib.sha256(transfer_patch.read_bytes()).hexdigest() != transfer_checkpoint['patch_sha256']
+            or hashlib.sha256(transfer_catalog.read_bytes()).hexdigest() != transfer_checkpoint['localization_sha256']
+            or transfer_checkpoint['upstream_pin'] != plan['target_pin']
+            or transfer_checkpoint['base_tree'] != blocked_previews_plan['native_tree']
+            or set(transfer_checkpoint['inputs']) != transfer_components
+            or set(transfer_checkpoint['outputs']) != transfer_components
+            or any(not key.startswith('NagramiX.SettingsTransfer.') or set(values) != language_codes
+                   or not all(value.strip() for value in values.values()) for key, values in transfer_labels.items())):
+        raise ValueError('Invalid settings transfer checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1130,6 +1153,18 @@ def apply(source):
             if stage == app_icon_patch:
                 append_catalog_labels(stage, app_icon_labels, env)
             verify_source_tree(stage, checkpoint, env)
+        for name, digest in transfer_checkpoint['inputs'].items():
+            if digest is None:
+                if git('ls-files', '--', name, env=env):
+                    raise ValueError(f'Settings transfer path already exists: {name}')
+            elif hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Settings transfer input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(transfer_patch), env=env)
+        for name, digest in transfer_checkpoint['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Settings transfer output changed: {name}')
+        append_catalog_labels(transfer_patch, transfer_labels, env)
+        verify_source_tree(transfer_patch, transfer_checkpoint, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

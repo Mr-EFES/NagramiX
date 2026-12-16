@@ -1,0 +1,127 @@
+import Foundation
+
+private enum TestError: Error { case expectedFailure, failed(String) }
+
+private func check(_ condition: @autoclosure () throws -> Bool, _ message: String) throws {
+    guard try condition() else { throw TestError.failed(message) }
+}
+
+private func mustFail(_ operation: () throws -> Void) throws {
+    do {
+        try operation()
+    } catch {
+        return
+    }
+    throw TestError.expectedFailure
+}
+
+@main
+struct NagramiXSettingsTransferTest {
+    static func main() throws {
+        let arguments = CommandLine.arguments
+        guard arguments.count == 6 else {
+            throw TestError.failed("Expected fixture paths for photo, movie, poster, ringtone and output directory")
+        }
+        let directory = URL(fileURLWithPath: arguments[5], isDirectory: true)
+        let fm = FileManager.default
+        let photo = URL(fileURLWithPath: arguments[1])
+        let movie = URL(fileURLWithPath: arguments[2])
+        let poster = URL(fileURLWithPath: arguments[3])
+        let ringtone = URL(fileURLWithPath: arguments[4])
+        let files = ["asset-0": photo, "asset-1": movie, "asset-2": poster, "asset-3": ringtone]
+        let origin = UserDefaults(suiteName: UUID().uuidString)!
+        let destination = UserDefaults(suiteName: UUID().uuidString)!
+        let hide = "nagramix.messages.hideBlocked"
+        let tabs = "nagramix.tabs.order"
+        let font = "nagramix.fonts.selection.v1"
+        let secret = "nagramix.transcription.credential.userEntry.v1.test"
+        origin.set(false, forKey: hide)
+        origin.set(["chats", "calls", "contacts", "news", "settings"], forKey: tabs)
+        origin.set("serif", forKey: font)
+        origin.set(["online": true, "typing": false, "readMode": "local"], forKey: "nagramix.privacy.individual.v2")
+        origin.set(2, forKey: "nagramix.downloads.accelerationMode")
+        origin.set(Data(#"{"enabled":true,"provider":"apple"}"#.utf8), forKey: "nagramix.translation.configuration.v1")
+        origin.set("private credential", forKey: secret)
+        destination.set(true, forKey: hide)
+        destination.set("system", forKey: font)
+        destination.set("existing credential", forKey: secret)
+        destination.set(true, forKey: "nagramix.messages.antiCaps")
+
+        let date = Date(timeIntervalSince1970: 1797424200)
+        var manifest = NagramiXTransferManifest(created: date, account: 123456789, sections: [:])
+        for section in NagramiXTransferSection.allCases {
+            manifest.sections[section.rawValue] = try .init(
+                preferences: NagramiXTransferPreferences.snapshot(section, defaults: origin), payload: nil, files: []
+            )
+        }
+        manifest.sections["wallpapers"]?.files = ["asset-0", "asset-1", "asset-2"]
+        manifest.sections["notifications"]?.files = ["asset-3"]
+        manifest.sections["wallpapers"]?.payload = Data("photo + movie + poster settings".utf8)
+        manifest.sections["notifications"]?.payload = Data("ringtone settings".utf8)
+        let archiveURL = directory.appendingPathComponent(manifest.filename)
+        try NagramiXSettingsArchive.write(manifest, files: files, to: archiveURL)
+        let archive = try NagramiXSettingsArchive.read(archiveURL)
+        try check(archive.manifest.available == Set(NagramiXTransferSection.allCases), "All seven sections must survive")
+        try check(archive.manifest.created == date && archive.manifest.account == 123456789, "Archive metadata")
+        try check(archiveURL.lastPathComponent == "NagramiX_123456789_161226.zip", "Archive name")
+        try check(archive.manifest.settingsCount == 8, "Last copy count")
+        for (name, url) in files {
+            try check(archive.file(name) == Data(contentsOf: url), "Asset byte-for-byte match: \(name)")
+        }
+
+        // Reinstall the movie and poster through the production wallpaper storage path.
+        let staging = directory.appendingPathComponent("wallpaper-staging", isDirectory: true)
+        try fm.createDirectory(at: staging, withIntermediateDirectories: false)
+        let video = NagramiXChatVideoWallpaper(blurred: true, dimming: 0.35)
+        try archive.writeFile("asset-1", to: video.file(in: staging))
+        try archive.file("asset-2").write(to: video.poster(in: staging))
+        try NagramiXChatWallpaperSettings.restoreBackup(enabled: false, video: video, staging: staging, in: destination)
+        let restored = NagramiXChatWallpaperSettings.configuration(in: destination)
+        let restoredDirectory = NagramiXChatWallpaperSettings.directory(for: video)
+        try check(!restored.enabled && restored.video == video, "Disabled wallpaper must retain its file and settings")
+        try check(Data(contentsOf: video.file(in: restoredDirectory)) == Data(contentsOf: movie), "Restored movie")
+        try check(Data(contentsOf: video.poster(in: restoredDirectory)) == Data(contentsOf: poster), "Restored poster")
+        let missing = NagramiXChatVideoWallpaper()
+        try mustFail { try NagramiXChatWallpaperSettings.restoreBackup(enabled: true, video: missing, staging: staging, in: destination) }
+        try check(NagramiXChatWallpaperSettings.configuration(in: destination) == restored, "Missing movie cannot change settings")
+        try NagramiXChatWallpaperSettings.restoreBackup(enabled: true, video: nil, staging: nil, in: destination)
+        try check(!fm.fileExists(atPath: restoredDirectory.path), "Replaced video must be removed")
+
+        let messages = try NagramiXTransferPreferences.prepare(.messages, values: archive.manifest.sections["messages"]!.preferences)
+        NagramiXTransferPreferences.apply(messages, defaults: destination)
+        try check(destination.object(forKey: hide) as? Bool == false, "Restore explicit off")
+        try check(destination.object(forKey: "nagramix.messages.antiCaps") == nil, "Restore the source default")
+        try check(destination.string(forKey: font) == "system", "Unselected appearance stays intact")
+        for section in NagramiXTransferSection.allCases {
+            let values = try NagramiXTransferPreferences.prepare(section, values: archive.manifest.sections[section.rawValue]!.preferences)
+            NagramiXTransferPreferences.apply(values, defaults: destination)
+        }
+        try check(destination.string(forKey: font) == "serif", "Restore selected appearance")
+        try check(destination.stringArray(forKey: tabs) == origin.stringArray(forKey: tabs), "Restore tab order")
+        try check(destination.string(forKey: secret) == "existing credential", "Credentials must stay intact")
+        try check(destination.dictionary(forKey: "nagramix.privacy.individual.v2")?["online"] as? Bool == true, "Restore privacy preferences")
+        try check(destination.integer(forKey: "nagramix.downloads.accelerationMode") == 2, "Restore other preferences")
+        try check(destination.data(forKey: "nagramix.translation.configuration.v1") == origin.data(forKey: "nagramix.translation.configuration.v1"), "Restore structured settings")
+        try check(archive.manifest.sections["wallpapers"]?.payload == manifest.sections["wallpapers"]?.payload, "Wallpaper settings stay associated with assets")
+        try check(archive.manifest.sections["notifications"]?.payload == manifest.sections["notifications"]?.payload, "Ringtone settings stay associated with assets")
+        try mustFail { _ = try NagramiXTransferPreferences.prepare(.other, values: [secret: Data()]) }
+
+        let damaged = directory.appendingPathComponent("damaged.zip")
+        var data = try Data(contentsOf: archiveURL)
+        data[60] ^= 0x80
+        try data.write(to: damaged)
+        try mustFail { _ = try NagramiXSettingsArchive.read(damaged) }
+        try Data(data.prefix(80)).write(to: damaged)
+        try mustFail { _ = try NagramiXSettingsArchive.read(damaged) }
+        try mustFail { _ = try archive.file("asset-0", limit: 1) }
+
+        let invalid = directory.appendingPathComponent("invalid.zip")
+        manifest.sections["notifications"]?.files = ["../outside"]
+        try mustFail { try NagramiXSettingsArchive.write(manifest, files: files, to: invalid) }
+        manifest.sections["notifications"]?.files = ["asset-3"]
+        manifest.version = 2
+        try mustFail { try NagramiXSettingsArchive.write(manifest, files: files, to: invalid) }
+
+        print("PASS: seven sections, independent selection, photo/movie/poster/ringtone bytes, native video storage, metadata and invalid archives")
+    }
+}

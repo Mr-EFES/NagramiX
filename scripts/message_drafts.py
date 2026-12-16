@@ -9,6 +9,7 @@ import tempfile
 
 from chat_list_blocked_previews import PATCH as BLOCKED_PREVIEWS_PATCH, checked_plan as blocked_previews_plan
 from retained_audio_on_device import PORT, peel_stages
+from settings_transfer import previous_bytes as before_settings_transfer
 from storage_management import peel as peel_storage_management, previous_bytes as before_storage_management
 from validate_local_copy_delivery import execute, run
 from validate_localization_standard import strings
@@ -110,7 +111,7 @@ def validate(source, swiftc, work):
     outputs = (plan['outputs'] | engine_plan()['outputs'] | range_plan()['outputs']
                | media_time_plan()['outputs'] | blocked_previews_plan()['outputs'])
     for path, digest in outputs.items():
-        assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
+        assert hashlib.sha256(before_settings_transfer(source, path, (source / path).read_bytes())).hexdigest() == digest, path
     run([swiftc, '-frontend', '-parse', *[source / path for path in outputs if path.endswith('.swift')]])
 
     labels = json.loads(LABELS.read_text())
