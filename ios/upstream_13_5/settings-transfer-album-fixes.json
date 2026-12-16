@@ -1,0 +1,18 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "30115e40574c2c88a00239c960bac02e305935c1",
+  "patch_sha256": "9f0f8cd72748e3951efb513f6230a9601df266bd27d15c98d4abd8ac8aa182bb",
+  "inputs": {
+    "submodules/MediaPickerUI/Sources/MediaPickerScreen.swift": "b08273778a3b4f3b2dad76aa170402ba310eb9f647a0ba406e22c4d3fa6a5fce",
+    "submodules/MediaPickerUI/Sources/NagramiXAlbumDraft.swift": "8c3aa08b442609ac1f332a5936ea3693caf42c4e7a8d54377a1131779e2b8d5d",
+    "submodules/MediaPickerUI/Sources/NagramiXAlbumEditorController.swift": "0bf088b960bb961ef985f39e0d4f19617a400a173bc19abf288a5bcc53297548",
+    "submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift": "1cf2f728840a731031d8771aa5d73e9a88a2d0c92eafd6d4941bf89a7334290c"
+  },
+  "outputs": {
+    "submodules/MediaPickerUI/Sources/MediaPickerScreen.swift": "180967c6ff71efd96aa08707d9611ddf1115ce6e3680a4e5d018b2daa1c11076",
+    "submodules/MediaPickerUI/Sources/NagramiXAlbumDraft.swift": "a77605dad952de4aef98b987d362f0c7fa4886a90757dd8d9acb2b671ba9dddb",
+    "submodules/MediaPickerUI/Sources/NagramiXAlbumEditorController.swift": "efd4637a74b0d230a605db9d597abf74b8db7f712b51a470871841a8ee0a1527",
+    "submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift": "55657d03e3e7fb68c401edff58d3cdbe297418671a34816f0ee7384986616e17"
+  },
+  "native_tree": "7716465746e7b99a1c9fbb705585a769f978abe2"
+}

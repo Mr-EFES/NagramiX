@@ -1,0 +1,48 @@
+"""Recover exact pre-album sources for validators of earlier source stages."""
+from functools import lru_cache
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+PORT = Path(__file__).resolve().parents[1] / 'ios/upstream_13_5'
+
+
+@lru_cache(maxsize=1)
+def stages():
+    previous = json.loads((PORT / 'settings-transfer-recovery.json').read_text())
+    result = []
+    for name in ('album-editor', 'settings-transfer-album-fixes'):
+        patch = PORT / (name + '.patch')
+        plan = json.loads(patch.with_suffix('.json').read_text())
+        assert plan['upstream_pin'] == previous['upstream_pin']
+        assert plan['base_tree'] == previous['native_tree']
+        assert plan['inputs'].keys() == plan['outputs'].keys()
+        assert hashlib.sha256(patch.read_bytes()).hexdigest() == plan['patch_sha256']
+        result.insert(0, (plan, patch))
+        previous = plan
+    return tuple(result)
+
+
+def peel(source, env, paths):
+    from retained_audio_on_device import peel_stages
+    result = {}
+    paths = set(paths)
+    for plan, patch in stages():
+        existing = {path for path, digest in plan['inputs'].items() if digest is not None}
+        result.update(peel_stages(source, env, paths & existing, [(plan, patch)]))
+    return result
+
+
+def previous_bytes(source, path, data):
+    digest = hashlib.sha256(data).hexdigest()
+    if not any(plan['inputs'].get(path) and digest == plan['outputs'][path] for plan, _ in stages()):
+        return data
+    with tempfile.TemporaryDirectory(prefix='before-album-editor-') as name:
+        env = dict(os.environ, GIT_INDEX_FILE=str(Path(name) / 'index'))
+        git = ['git', '-C', str(source)]
+        blob = subprocess.check_output([*git, 'hash-object', '-w', '--stdin'], input=data, env=env).decode().strip()
+        subprocess.run([*git, 'update-index', '--add', '--cacheinfo', '100644', blob, path], env=env, check=True)
+        return peel(source, env, [path])[path]

@@ -815,6 +815,23 @@ def apply(source):
                    for values in album_labels.values())):
         raise ValueError('Invalid album editor checkpoint')
 
+    transfer_album_fixes_patch = PORT / 'settings-transfer-album-fixes.patch'
+    transfer_album_fixes = json.loads(transfer_album_fixes_patch.with_suffix('.json').read_text())
+    transfer_album_inputs = {
+        'submodules/MediaPickerUI/Sources/MediaPickerScreen.swift',
+        'submodules/MediaPickerUI/Sources/NagramiXAlbumDraft.swift',
+        'submodules/MediaPickerUI/Sources/NagramiXAlbumEditorController.swift',
+        'submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift',
+    }
+    if (hashlib.sha256(transfer_album_fixes_patch.read_bytes()).hexdigest() != transfer_album_fixes['patch_sha256']
+            or transfer_album_fixes['upstream_pin'] != plan['target_pin']
+            or transfer_album_fixes['base_tree'] != album_plan['native_tree']
+            or set(transfer_album_fixes['inputs']) != transfer_album_inputs
+            or set(transfer_album_fixes['outputs']) != transfer_album_inputs
+            or any(digest != (transfer_recovery_plan['outputs'] | album_plan['outputs']).get(name)
+                   for name, digest in transfer_album_fixes['inputs'].items())):
+        raise ValueError('Invalid settings transfer and album fixes checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1236,6 +1253,14 @@ def apply(source):
                 raise ValueError(f'Album editor output changed: {name}')
         append_catalog_labels(album_patch, album_labels, env)
         verify_source_tree(album_patch, album_plan, env)
+        for name, digest in transfer_album_fixes['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Settings transfer and album fixes input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(transfer_album_fixes_patch), env=env)
+        for name, digest in transfer_album_fixes['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Settings transfer and album fixes output changed: {name}')
+        verify_source_tree(transfer_album_fixes_patch, transfer_album_fixes, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

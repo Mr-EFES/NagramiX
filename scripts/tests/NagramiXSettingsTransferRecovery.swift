@@ -51,8 +51,9 @@ private struct PresentationThemeSettings {
 struct NagramiXSettingsTransferRecoveryTests {
     static func main() throws {
         wallpaperImport()
+        wallpaperDestination()
         try ringtoneRecovery()
-        print("PASS: appearance-only wallpaper continuity and ringtone undo, including late replies and restart")
+        print("PASS: wallpaper continuity across appearance and night mode, and ringtone undo, including late replies and restart")
     }
 
     private static func wallpaperImport() {
@@ -96,6 +97,32 @@ struct NagramiXSettingsTransferRecoveryTests {
         let bubbleless = nagramiXPreserveWallpaperOnAppearanceImport(current: current, imported: imported, indices: [:], visible: .gradient(17), useNight: false)
         precondition(!bubbleless.chatBubbleSettings.bubbleMode)
         precondition(bubbleless.themeSpecificChatWallpapers == current.themeSpecificChatWallpapers)
+    }
+
+    private static func wallpaperDestination() {
+        let photo = TelegramWallpaper.photo(12)
+        let gradient = TelegramWallpaper.gradient(34)
+        let imported = PresentationThemeSettings(theme: .builtin(.day), automaticThemeSwitchSetting: .init(theme: .builtin(.night)),
+            themeSpecificChatWallpapers: [:], themeSpecificAccentColors: [1: .init(baseColor: .theme)])
+        let day = nagramiXTransferWallpaperKeys(in: imported, useNight: false)
+        let night = nagramiXTransferWallpaperKeys(in: imported, useNight: true)
+        precondition(day.live != day.stored && night.live != night.stored)
+
+        // The import switches an originally light recipient to night mode.
+        let both = nagramiXPlaceTransferredWallpaper([day.live: gradient], on: imported, useNight: true, wallpaperOnly: false) { photo }
+        precondition(both[night.stored] == photo && both[night.live] == photo)
+        precondition(both[day.live] == gradient && both[day.stored] == nil)
+
+        let savedNight = nagramiXPlaceTransferredWallpaper([day.live: gradient, night.stored: photo], on: imported, useNight: true, wallpaperOnly: false) {
+            preconditionFailure("An explicit wallpaper must take precedence over the fallback")
+        }
+        precondition(savedNight[night.stored] == photo && savedNight[night.live] == photo)
+        precondition(savedNight[day.live] == gradient)
+
+        // Wallpaper-only restoration targets both the startup and live keys of the recipient.
+        let onlyWallpaper = nagramiXPlaceTransferredWallpaper([day.live: gradient, night.stored: gradient], on: imported, useNight: false, wallpaperOnly: true) { photo }
+        precondition(onlyWallpaper[day.stored] == photo && onlyWallpaper[day.live] == photo)
+        precondition(onlyWallpaper[night.stored] == gradient)
     }
 
     private static func ringtoneRecovery() throws {

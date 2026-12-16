@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from album_editor import peel as peel_album, previous_bytes as before_album
 from retained_audio_on_device import PORT, peel_stages
 
 PATCH = PORT / 'settings-transfer.patch'
@@ -39,14 +40,16 @@ def peel(source, env, paths):
     recovery = checked_recovery_plan()
     plan = checked_plan()
     paths = set(paths)
-    restore = peel_stages(source, env, paths & {path for path, digest in recovery['inputs'].items() if digest},
-                          [(recovery, RECOVERY_PATCH)])
+    restore = peel_album(source, env, paths)
+    restore.update(peel_stages(source, env, paths & {path for path, digest in recovery['inputs'].items() if digest},
+                               [(recovery, RECOVERY_PATCH)]))
     restore.update(peel_stages(source, env, paths & {path for path, digest in plan['inputs'].items() if digest},
                               [(plan, PATCH)]))
     return restore
 
 
 def previous_bytes(source, path, data):
+    data = before_album(source, path, data)
     digest = hashlib.sha256(data).hexdigest()
     if not any(plan['inputs'].get(path) and digest == plan['outputs'][path]
                for plan in (checked_recovery_plan(), checked_plan())):

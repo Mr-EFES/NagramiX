@@ -22,7 +22,8 @@ def validate(source, swiftc):
     sounds = (source / (PEERS + 'NotificationSoundList.swift')).read_text()
     tasks = (source / 'submodules/TelegramCore/Sources/State/AccountTaskManager.swift').read_text()
     restore = block(settings, '    func restore(_ archive:')
-    assert 'if newWallpapers == nil, let restored' in restore
+    assert restore.index('nagramiXSettingsTransferUsesNightTheme(') < restore.index('nagramiXPlaceTransferredWallpaper(')
+    assert 'on: native, useNight: useNight, wallpaperOnly: restored == nil' in restore
     assert 'nagramiXSettingsTransferUsesNightTheme(restored.settings.automaticThemeSwitchSetting' in restore
     assert 'return automaticThemeShouldSwitchNow(AutomaticThemeSwitchParameters(settings: settings)' in presentation
     assert 'theme = nagramiXPreserveWallpaperOnAppearanceImport' in restore
@@ -42,7 +43,9 @@ def validate(source, swiftc):
 
     test = (Path(__file__).with_name('tests') / 'NagramiXSettingsTransferRecovery.swift').read_text()
     theme_index = block(theme, 'public func coloredThemeIndex(').replace('public func ', 'private func ', 1)
-    wallpaper_import = block(settings, 'private func nagramiXPreserveWallpaperOnAppearanceImport(')
+    wallpaper_import = '\n'.join(block(settings, 'private func ' + name + '(') for name in (
+        'nagramiXTransferWallpaperKeys', 'nagramiXPlaceTransferredWallpaper', 'nagramiXPreserveWallpaperOnAppearanceImport',
+    ))
     test = test.replace('// WALLPAPER_NATIVE_INDEX', theme_index).replace('// WALLPAPER_IMPORT', wallpaper_import)
     server_test = (Path(__file__).with_name('tests') / 'NagramiXBackupRingtoneServer.swift').read_text()
     server_test = server_test.replace('// RINGTONE_SERVER_UNDO', undo)
@@ -63,6 +66,36 @@ def validate(source, swiftc):
                      '-module-cache-path', work / 'module-cache', *flags, source / JOURNAL, fixture, '-o', output])
                 result = run([output])
                 print(f"{mode}: {result.stdout.strip()}", flush=True)
+        validate_archive(source, swiftc, work)
+
+
+def validate_archive(source, swiftc, work, media=None):
+    if media is None:
+        # The archive test asserts exact bytes. Its media codec inputs are opaque to the ZIP layer.
+        media = [work / name for name in ('photo.jpg', 'wallpaper.mov', 'poster.jpg', 'sound.m4a')]
+        for index, asset in enumerate(media):
+            asset.write_bytes(bytes(range(256)) * (index + 2))
+    settings = source / 'submodules/SettingsUI/Sources'
+    wallpaper = work / 'NagramiXChatWallpaperSettings.swift'
+    storage = (source / 'submodules/NagramiXCore/Sources/NagramiXChatWallpaperSettings.swift').read_text()
+    native_root = block(storage, '    private static func root(')
+    assert 'fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)' in native_root
+    # Keep the application-support files inside the fixture directory on every host.
+    test_root = '''    private static func root(fileManager: FileManager = .default) -> URL {
+        return URL(fileURLWithPath: CommandLine.arguments[5], isDirectory: true)
+            .appendingPathComponent("WallpaperStorage", isDirectory: true)
+    }'''
+    wallpaper.write_text(storage.replace(native_root, test_root, 1))
+    test = Path(__file__).with_name('tests') / 'NagramiXSettingsTransfer.swift'
+    for mode, flags in [('debug', []), ('optimized', ['-O'])]:
+        destination = work / ('archive-' + mode)
+        destination.mkdir()
+        output = work / ('transfer-' + mode)
+        run([swiftc, '-swift-version', '5', '-parse-as-library', '-warnings-as-errors', *flags,
+             '-module-cache-path', work / 'module-cache', settings / 'NagramiXSettingsArchive.swift',
+             settings / 'NagramiXTransferPreferences.swift', wallpaper, test, '-o', output])
+        result = run([output, *media, destination])
+        print(f"{mode}: {result.stdout.strip()}", flush=True)
 
 
 if __name__ == '__main__':

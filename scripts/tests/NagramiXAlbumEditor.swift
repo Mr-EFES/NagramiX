@@ -27,6 +27,18 @@ struct NagramiXAlbumEditorTests {
         precondition(plan.first?.caption == caption && plan.dropFirst().allSatisfy { $0.caption == nil })
         precondition(plan[1].spoiler)
 
+        // A scheduled send holds the order the user previewed while the gallery can still change.
+        let sendOrder = NagramiXAlbumSendOrder(ids: draft.items)
+        precondition(sendOrder.matches(plan.map { draft.items[$0.index] }))
+        var gallery = draft.items
+        gallery.swapAt(0, 1)
+        precondition(!sendOrder.matches(gallery.map(Optional.some)))
+        gallery = draft.items
+        gallery[1] = "different-photo"
+        precondition(!sendOrder.matches(gallery.map(Optional.some)))
+        precondition(!sendOrder.matches([nil] + draft.items.dropFirst().map(Optional.some)))
+        precondition(!sendOrder.matches(draft.items.dropFirst().map(Optional.some)))
+
         var full = NagramiXAlbumDraft(items: Array(1 ... 10), selectedId: 10, id: { $0 })!
         precondition(!full.append([11]))
         full.move(from: 9, to: 0)

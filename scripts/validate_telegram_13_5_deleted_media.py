@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 
+from album_editor import previous_bytes as before_album
 from deleted_media_interactions import ROOT, CHAT, RUNTIME, SETTINGS, MENU, source_contract, previous_sources
 from validate_quick_format import block
 from validate_temporary_interaction_send import function_block
@@ -24,7 +25,8 @@ from retained_audio_on_device import checked_round_result_plan, checked_round_vi
 def structural(source):
     plan = source_contract(source)
     for path, digest in (checked_round_video_plan()['outputs'] | checked_round_result_plan()['outputs']).items():
-        assert hashlib.sha256((source/path).read_bytes()).hexdigest() == digest, path
+        data = before_album(source, path, (source / path).read_bytes())
+        assert hashlib.sha256(data).hexdigest() == digest, path
     before = previous_sources(source)
     from voice_file_export import previous_sources as before_voice_sources
     before_voice = before_voice_sources(source)

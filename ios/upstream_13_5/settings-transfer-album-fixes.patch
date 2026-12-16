@@ -1,0 +1,253 @@
+diff --git a/submodules/MediaPickerUI/Sources/MediaPickerScreen.swift b/submodules/MediaPickerUI/Sources/MediaPickerScreen.swift
+index f9ad242167e12bb76911c5c8a0d3ae34401fca53..661cdba23eb99775838dbeae876dc8824acd378c 100644
+--- a/submodules/MediaPickerUI/Sources/MediaPickerScreen.swift
++++ b/submodules/MediaPickerUI/Sources/MediaPickerScreen.swift
+@@ -2083,13 +2083,19 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+             }))
+         }
+ 
+-        fileprivate func sendAlbum(count: Int, silently: Bool, scheduleTime: Int32?) {
+-            guard let controller = self.controller, !controller.completed, let interaction = controller.interaction,
+-                  let selection = interaction.selectionState, selection.grouping, selection.selectedItems().count == count,
+-                  let preparedCompletion = controller.preparedCompletion else { return }
++        fileprivate func sendAlbum(order: NagramiXAlbumSendOrder, silently: Bool, scheduleTime: Int32?) {
++            guard let controller = self.controller, !controller.completed, !controller.isDismissing else { return }
++            guard let interaction = controller.interaction, let selection = interaction.selectionState, selection.grouping,
++                  let assets = selection.selectedItems() as? [TGMediaAsset],
++                  order.matches(assets.map { $0.uniqueIdentifier }),
++                  let preparedCompletion = controller.preparedCompletion else {
++                controller.presentMediaUnavailableAlert()
++                return
++            }
++            let count = order.ids.count
+             controller.dismissAllTooltips()
+             let parameters = ChatSendMessageActionSheetController.SendParameters(effect: nil, textIsAboveMedia: interaction.editingState.isCaptionAbove())
+-            if self.sendThroughChatMediaSend(fromGallery: false, silently: silently, scheduleTime: scheduleTime, animated: true, parameters: parameters, albumCount: count, completion: {}) {
++            if self.sendThroughChatMediaSend(fromGallery: false, silently: silently, scheduleTime: scheduleTime, animated: true, parameters: parameters, albumOrder: order, completion: {}) {
+                 return
+             }
+ 
+@@ -2099,7 +2105,6 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+             }
+             controller.completed = true
+             controller.isDismissing = true
+-            let expectedIds = selection.selectedItems().compactMap { ($0 as? TGMediaAsset)?.uniqueIdentifier }
+             let prepared = legacyAssetPickerEnqueueMessages(context: controller.context, account: controller.context.account, signals: signals)
+             let fail = { [weak controller] in
+                 controller?.completed = false
+@@ -2108,7 +2113,7 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+             }
+             self.chatMediaSendDisposable.set((prepared |> take(1) |> deliverOnMainQueue).startStandalone(next: { [weak self, weak controller] messages in
+                 guard let self, let controller else { return }
+-                guard messages.compactMap(\.uniqueId) == expectedIds, nagramiXCompleteMediaAlbum(messages, count: count) else {
++                guard order.matches(messages.map(\.uniqueId)), nagramiXCompleteMediaAlbum(messages, count: count) else {
+                     fail()
+                     return
+                 }
+@@ -2122,7 +2127,7 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+             }))
+         }
+ 
+-        private func sendThroughChatMediaSend(fromGallery: Bool, silently: Bool, scheduleTime: Int32?, animated: Bool, parameters: ChatSendMessageActionSheetController.SendParameters?, albumCount: Int? = nil, completion: @escaping () -> Void) -> Bool {
++        private func sendThroughChatMediaSend(fromGallery: Bool, silently: Bool, scheduleTime: Int32?, animated: Bool, parameters: ChatSendMessageActionSheetController.SendParameters?, albumOrder: NagramiXAlbumSendOrder? = nil, completion: @escaping () -> Void) -> Bool {
+             guard let controller = self.controller, let preparedCompletion = controller.preparedCompletion, let store = controller.chatMediaEditorItemStore, let interaction = controller.interaction else {
+                 return false
+             }
+@@ -2140,7 +2145,7 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+             }
+             
+             controller.completed = true
+-            if albumCount != nil { controller.isDismissing = true }
++            if albumOrder != nil { controller.isDismissing = true }
+             if !isPasteboard {
+                 chatMediaSendPersistHighQualityPhoto(legacyContext.isHighQualityPhoto)
+             }
+@@ -2206,7 +2211,7 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+                         reset()
+                     }
+                 }
+-                if let albumCount, !outcome.droppedUniqueIds.isEmpty || !nagramiXCompleteMediaAlbum(outcome.messages, count: albumCount) || outcome.messages.compactMap(\.uniqueId) != legacyContext.selectedUniqueIds {
++                if let albumOrder, !outcome.droppedUniqueIds.isEmpty || !albumOrder.matches(outcome.messages.map(\.uniqueId)) || !nagramiXCompleteMediaAlbum(outcome.messages, count: albumOrder.ids.count) {
+                     chatMediaSendDiscardCameraRollImages(outcome.cameraRollImagePaths)
+                     reset()
+                     controller.presentMediaUnavailableAlert()
+@@ -2228,7 +2233,7 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+             }, completed: { [weak self] in
+                 if !isFinished {
+                     reset()
+-                    if albumCount != nil { self?.controller?.presentMediaUnavailableAlert() }
++                    if albumOrder != nil { self?.controller?.presentMediaUnavailableAlert() }
+                 }
+             }))
+             return true
+@@ -3799,14 +3804,16 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+                    !items.contains(where: { (initialItems.caption(for: $0.id)?.length ?? 0) > 0 }) {
+                     editing.setForcedCaption(originalCaption, skipUpdate: true)
+                 }
++                let sendOrder = NagramiXAlbumSendOrder(ids: items.map(\.id))
++                editor.setSubmitting(true)
+                 editor.dismiss(animated: true) { [weak self] in
+                     guard let self else { return }
+                     if self.isScheduledMessages {
+                         self.presentSchedulePicker(false, { [weak self] time, silent in
+-                            self?.controllerNode.sendAlbum(count: items.count, silently: silent, scheduleTime: time)
++                            self?.controllerNode.sendAlbum(order: sendOrder, silently: silent, scheduleTime: time)
+                         })
+                     } else {
+-                        self.controllerNode.sendAlbum(count: items.count, silently: false, scheduleTime: nil)
++                        self.controllerNode.sendAlbum(order: sendOrder, silently: false, scheduleTime: nil)
+                     }
+                 }
+             }
+diff --git a/submodules/MediaPickerUI/Sources/NagramiXAlbumDraft.swift b/submodules/MediaPickerUI/Sources/NagramiXAlbumDraft.swift
+index a829b8a03a6e0842e43b00d636009b443b4ea371..6040552019d963653d63eda87f16e9c57ce7ec4b 100644
+--- a/submodules/MediaPickerUI/Sources/NagramiXAlbumDraft.swift
++++ b/submodules/MediaPickerUI/Sources/NagramiXAlbumDraft.swift
+@@ -50,6 +50,14 @@ public struct NagramiXAlbumDraft<Item, ID: Hashable> {
+     }
+ }
+ 
++struct NagramiXAlbumSendOrder {
++    let ids: [String]
++
++    func matches(_ current: [String?]) -> Bool {
++        return self.ids.elementsEqual(current) { $0 == $1 }
++    }
++}
++
+ public func nagramiXAlbumReplacementTarget<Slot: Equatable, Media: Equatable>(
+     originalSlots: [Slot], currentSlots: [Slot], selected: Slot, originalMedia: Media?, currentMedia: Media?
+ ) -> Slot? {
+diff --git a/submodules/MediaPickerUI/Sources/NagramiXAlbumEditorController.swift b/submodules/MediaPickerUI/Sources/NagramiXAlbumEditorController.swift
+index ff718a1a48b668272bf25a93618bee5ea8b11649..ad5a5e52ae9d1eade9985a6bf691e8c308dde59a 100644
+--- a/submodules/MediaPickerUI/Sources/NagramiXAlbumEditorController.swift
++++ b/submodules/MediaPickerUI/Sources/NagramiXAlbumEditorController.swift
+@@ -230,7 +230,7 @@ public final class NagramiXAlbumEditorController: UIViewController, UICollection
+         self.previewButton.isEnabled = !self.isBusy && (!self.isPreview || self.replacement != nil)
+         self.confirm.isHidden = !self.isPreview || self.isPublished
+         self.updateMediaHeight()
+-        self.grid.allowsSelection = !self.isPreview && !self.isBusy
++        self.grid.allowsSelection = !self.isPreview && !self.isBusy && self.replacement == nil
+         self.actions.isHidden = self.isPreview
+         self.add.isHidden = self.isPublished
+         self.remove.isHidden = self.isPublished
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift b/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift
+index 91d81f3abdf4d67822b46c3f8ec458ca70ae1b82..bb37d563941a6274b138d0b3dd6fc66faf5394e8 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift
+@@ -219,6 +219,14 @@ final class NagramiXSettingsTransferStore {
+             restored = nil
+         }
+ 
++        let useNight: Bool
++        if let restored {
++            let style = try await Self.first(context.sharedContext.mainWindow?.systemUserInterfaceStyle ?? .single(.light))
++            useNight = nagramiXSettingsTransferUsesNightTheme(restored.settings.automaticThemeSwitchSetting, systemUserInterfaceStyle: style)
++        } else {
++            useNight = context.sharedContext.currentPresentationData.with { $0 }.autoNightModeTriggered
++        }
++
+         var restoredWallpapers: [Int64: TelegramWallpaper]?
+         var stagedVideo: (NagramiXChatVideoWallpaper, URL)?
+         if let wallpapers {
+@@ -226,18 +234,11 @@ final class NagramiXSettingsTransferStore {
+             for (index, wallpaper) in wallpapers.originals {
+                 values[restored?.indices[index] ?? index] = try restoreWallpaper(wallpaper, media: media, section: .wallpapers)
+             }
+-            // Wallpaper-only imports apply the exported active wallpaper to the current theme.
+             let shared = try await Self.first(manager.sharedData(keys: [ApplicationSpecificSharedDataKeys.presentationThemeSettings]))
+             let native = restored?.settings ?? shared.entries[ApplicationSpecificSharedDataKeys.presentationThemeSettings]?.get(PresentationThemeSettings.self) ?? .defaultSettings
+-            let useNight = context.sharedContext.currentPresentationData.with { $0 }.autoNightModeTriggered
+-            let activeTheme = useNight ? native.automaticThemeSwitchSetting.theme : native.theme
+-            let index = coloredThemeIndex(reference: activeTheme, accentColor: native.themeSpecificAccentColors[activeTheme.index])
+-            if restored == nil || values[index] == nil {
+-                let active = try restoreWallpaper(wallpapers.active, media: media, section: .wallpapers)
+-                values[index] = active
+-                values[activeTheme.index] = active
++            restoredWallpapers = try nagramiXPlaceTransferredWallpaper(values, on: native, useNight: useNight, wallpaperOnly: restored == nil) {
++                try restoreWallpaper(wallpapers.active, media: media, section: .wallpapers)
+             }
+-            restoredWallpapers = values
+             if let video = wallpapers.video {
+                 guard video.dimming.isFinite, (0...1).contains(video.dimming) else {
+                     throw NagramiXTransferError.invalidArchive
+@@ -289,13 +290,6 @@ final class NagramiXSettingsTransferStore {
+             }
+             if restored != nil || restoredWallpapers != nil {
+                 let newWallpapers = restoredWallpapers
+-                let useNight: Bool
+-                if newWallpapers == nil, let restored {
+-                    let style = try await Self.first(context.sharedContext.mainWindow?.systemUserInterfaceStyle ?? .single(.light))
+-                    useNight = nagramiXSettingsTransferUsesNightTheme(restored.settings.automaticThemeSwitchSetting, systemUserInterfaceStyle: style)
+-                } else {
+-                    useNight = false
+-                }
+                 let visibleWallpaper = context.sharedContext.currentPresentationData.with { $0 }.chatWallpaper
+                 try await Self.first(updatePresentationThemeSettingsInteractively(accountManager: manager, { current in
+                     var theme = restored?.settings ?? current
+@@ -694,6 +688,44 @@ final class NagramiXSettingsTransferStore {
+     }
+ }
+ 
++private func nagramiXTransferWallpaperKeys(in settings: PresentationThemeSettings, useNight: Bool) -> (theme: Int64, stored: Int64, live: Int64) {
++    let reference = useNight ? settings.automaticThemeSwitchSetting.theme : settings.theme
++    let storedAccent = settings.themeSpecificAccentColors[reference.index]
++    var liveAccent = storedAccent
++    // Cold launch uses the stored accent. The live renderer normalizes these two cases.
++    if useNight && reference == .builtin(.night) && storedAccent == nil {
++        liveAccent = PresentationThemeAccentColor(baseColor: .blue)
++    } else if !useNight && storedAccent?.baseColor == .theme {
++        liveAccent = nil
++    }
++    return (
++        reference.index,
++        coloredThemeIndex(reference: reference, accentColor: storedAccent),
++        coloredThemeIndex(reference: reference, accentColor: liveAccent)
++    )
++}
++
++private func nagramiXPlaceTransferredWallpaper(
++    _ originals: [Int64: TelegramWallpaper], on settings: PresentationThemeSettings, useNight: Bool,
++    wallpaperOnly: Bool, active: () throws -> TelegramWallpaper
++) rethrows -> [Int64: TelegramWallpaper] {
++    var result = originals
++    let keys = nagramiXTransferWallpaperKeys(in: settings, useNight: useNight)
++    if wallpaperOnly {
++        // A wallpaper-only copy applies its visible background to the recipient's active theme.
++        let wallpaper = try active()
++        result[keys.theme] = wallpaper
++        result[keys.stored] = wallpaper
++        result[keys.live] = wallpaper
++    } else {
++        let wallpaper = try originals[keys.live] ?? originals[keys.stored] ?? originals[keys.theme] ?? active()
++        // Preserve the explicitly exported backgrounds when both sections are imported.
++        if result[keys.stored] == nil { result[keys.stored] = wallpaper }
++        if result[keys.live] == nil { result[keys.live] = wallpaper }
++    }
++    return result
++}
++
+ private func nagramiXPreserveWallpaperOnAppearanceImport(
+     current: PresentationThemeSettings, imported: PresentationThemeSettings,
+     indices: [Int64: Int64], visible: TelegramWallpaper, useNight: Bool
+@@ -711,17 +743,9 @@ private func nagramiXPreserveWallpaperOnAppearanceImport(
+     // Bubble-free chats use a plain themed page, so leave the wallpaper mode alone.
+     result.chatBubbleSettings.bubbleMode = current.chatBubbleSettings.bubbleMode
+     if result.chatBubbleSettings.bubbleMode {
+-        let reference = useNight ? result.automaticThemeSwitchSetting.theme : result.theme
+-        let storedAccent = result.themeSpecificAccentColors[reference.index]
+-        var liveAccent = storedAccent
+-        // Cold launch uses the stored accent. The live renderer normalizes these two cases.
+-        if useNight && reference == .builtin(.night) && storedAccent == nil {
+-            liveAccent = PresentationThemeAccentColor(baseColor: .blue)
+-        } else if !useNight && storedAccent?.baseColor == .theme {
+-            liveAccent = nil
+-        }
+-        result.themeSpecificChatWallpapers[coloredThemeIndex(reference: reference, accentColor: storedAccent)] = visible
+-        result.themeSpecificChatWallpapers[coloredThemeIndex(reference: reference, accentColor: liveAccent)] = visible
++        let keys = nagramiXTransferWallpaperKeys(in: result, useNight: useNight)
++        result.themeSpecificChatWallpapers[keys.stored] = visible
++        result.themeSpecificChatWallpapers[keys.live] = visible
+     }
+     return result
+ }

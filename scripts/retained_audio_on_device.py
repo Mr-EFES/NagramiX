@@ -80,11 +80,16 @@ def affected_paths():
 
 
 def peel(source, env, paths):
-    return peel_stages(source, env, paths, stages())
+    from album_editor import peel as peel_album
+    paths = set(paths)
+    previous = peel_album(source, env, paths)
+    previous.update(peel_stages(source, env, paths, stages()))
+    return previous
 
 
 def previous_bytes(source, path, *, round_result_only=False):
-    data = (source / path).read_bytes()
+    from album_editor import previous_bytes as before_album
+    data = before_album(source, path, (source / path).read_bytes())
     plans = stages()[:1] if round_result_only else stages()
     if hashlib.sha256(data).hexdigest() not in {plan['outputs'].get(path) for plan, _ in plans}:
         return data

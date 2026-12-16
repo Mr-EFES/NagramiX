@@ -53,6 +53,8 @@ def previous_message_sources(source):
                                            env=env if private else None, input=data)
         tree = git('write-tree', private=False).decode().strip()
         git('read-tree', tree)
+        from album_editor import peel as peel_album
+        peel_album(source, env, plan['inputs'])
         peel_profile_background(source, env, plan['inputs'])
         peel_retained_audio(source, env, retained_audio_paths())
         from unified_attachment_replacement import peel as peel_replacement

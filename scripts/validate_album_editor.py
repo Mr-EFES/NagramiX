@@ -24,10 +24,13 @@ def validate(source, swiftc):
     assert 'private var isPreview = false' in editor and 'self.submit(self.draft.items, self.replacement, self)' in editor
     assert 'item.id == self.replacement?.0' in editor and '.layer.borderWidth = selected ? 2.0' in editor
     assert 'addTarget(self, action: #selector(self.openAlbumEditor)' in gallery
-    assert 'selection.replaceSelectedItems(ordered)' in launch and 'self.controllerNode.sendAlbum(count:' in launch
-    assert 'nagramiXCompleteMediaAlbum(messages, count: count)' in send and r'messages.compactMap(\.uniqueId) == expectedIds' in send
-    assert r'outcome.messages.compactMap(\.uniqueId) != legacyContext.selectedUniqueIds' in native_send
-    assert 'nagramiXCompleteMediaAlbum(outcome.messages, count: albumCount)' in native_send
+    assert 'selection.replaceSelectedItems(ordered)' in launch
+    assert launch.count('sendAlbum(order: sendOrder') == 2 and r'NagramiXAlbumSendOrder(ids: items.map(\.id))' in launch
+    assert 'editor.setSubmitting(true)' in launch and 'self.replacement == nil' in editor
+    assert 'nagramiXCompleteMediaAlbum(messages, count: count)' in send and r'order.matches(messages.map(\.uniqueId))' in send
+    assert 'order.matches(assets.map { $0.uniqueIdentifier })' in send
+    assert r'albumOrder.matches(outcome.messages.map(\.uniqueId))' in native_send
+    assert 'nagramiXCompleteMediaAlbum(outcome.messages, count: albumOrder.ids.count)' in native_send
     assert 'nagramiXOpenPublishedAlbum(messageId: message.id)' in menu
     assert 'nagramiXPublishedAlbum(containing: target.id)' in edit and 'canEditMessage(context:' in edit
     assert edit.count('.requestEditMessage(') == 1 and 'messageId: selectedId, text: message.text, media: .update(replacement)' in edit
