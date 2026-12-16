@@ -787,6 +787,34 @@ def apply(source):
                    for path in transfer_recovery_paths & transfer_checkpoint['outputs'].keys())):
         raise ValueError('Invalid settings transfer recovery checkpoint')
 
+    album_patch = PORT / 'album-editor.patch'
+    album_catalog = PORT / 'album-editor-localization.json'
+    album_plan = json.loads(album_patch.with_suffix('.json').read_text())
+    album_labels = json.loads(album_catalog.read_text())
+    album_paths = {
+        'submodules/LegacyComponents/PublicHeaders/LegacyComponents/TGMediaSelectionContext.h',
+        'submodules/LegacyComponents/Sources/TGMediaSelectionContext.m',
+        'submodules/MediaPickerUI/BUILD',
+        'submodules/MediaPickerUI/Sources/MediaPickerChatMediaSend.swift',
+        'submodules/MediaPickerUI/Sources/MediaPickerScreen.swift',
+        'submodules/MediaPickerUI/Sources/NagramiXAlbumDraft.swift',
+        'submodules/MediaPickerUI/Sources/NagramiXAlbumEditorController.swift',
+        'submodules/PhotoResources/Sources/PhotoResources.swift',
+        'submodules/TelegramCore/Sources/PendingMessages/RequestEditMessage.swift',
+        'submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift',
+        'submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift',
+        'submodules/TelegramUI/Sources/NagramiXPublishedAlbum.swift',
+    }
+    if (hashlib.sha256(album_patch.read_bytes()).hexdigest() != album_plan['patch_sha256']
+            or hashlib.sha256(album_catalog.read_bytes()).hexdigest() != album_plan['localization_sha256']
+            or album_plan['upstream_pin'] != plan['target_pin']
+            or album_plan['base_tree'] != transfer_recovery_plan['native_tree']
+            or set(album_plan['inputs']) != album_paths or set(album_plan['outputs']) != album_paths
+            or album_labels.keys() != {f'NagramiX.AlbumEditor.{key}' for key in ('Edit', 'ReorderHint', 'ReplacementHint')}
+            or any(set(values) != language_codes or not all(value.strip() for value in values.values())
+                   for values in album_labels.values())):
+        raise ValueError('Invalid album editor checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1196,6 +1224,18 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
                 raise ValueError(f'Settings transfer recovery output changed: {name}')
         verify_source_tree(transfer_recovery_patch, transfer_recovery_plan, env)
+        for name, digest in album_plan['inputs'].items():
+            if digest is None:
+                if git('ls-files', '--', name, env=env):
+                    raise ValueError(f'Album editor path already exists: {name}')
+            elif hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Album editor input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(album_patch), env=env)
+        for name, digest in album_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Album editor output changed: {name}')
+        append_catalog_labels(album_patch, album_labels, env)
+        verify_source_tree(album_patch, album_plan, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

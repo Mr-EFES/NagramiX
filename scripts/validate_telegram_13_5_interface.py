@@ -220,6 +220,8 @@ def settings_v2_entry_test(source):
 
 
 def validate(source, swiftc):
+    from validate_album_editor import validate as validate_album
+    validate_album(source, swiftc)
     from validate_settings_transfer_recovery import validate as validate_transfer_recovery
     validate_transfer_recovery(source, swiftc)
     from validate_telegram_13_5_tab_order import validate as validate_tab_order

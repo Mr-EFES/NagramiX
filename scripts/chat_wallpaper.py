@@ -128,7 +128,7 @@ def peel(source, env, paths):
 
 
 def previous_catalog(path, data):
-    for labels in (TRANSFER_LABELS, PORT / 'app-icon-materials-localization.json', STORAGE_LABELS, DRAFT_LABELS, VIDEO_LABELS, GRADIENT_LABELS, LABELS):
+    for labels in (PORT / 'album-editor-localization.json', TRANSFER_LABELS, PORT / 'app-icon-materials-localization.json', STORAGE_LABELS, DRAFT_LABELS, VIDEO_LABELS, GRADIENT_LABELS, LABELS):
         data = data.removesuffix(catalog_lines(labels)[path])
     return data
 
