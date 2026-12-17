@@ -66,7 +66,15 @@ def validate(source, swiftc):
     assert '|> then(refreshQuiet(combineLatest(signals) |> ignoreValues))' in refresh
     export = block(settings, '    func export(_ selected:')
     assert 'throw NagramiXSettingsExportError(section: section, cause: error)' in export
+    assert 'if wallpapers.usesStockPattern { manifest.version = NagramiXTransferManifest.stockWallpaperVersion }' in export
     assert 'exportError.map { sectionTitle($0.section) }' in block(controller, 'private func showError(')
+    assert 'message: nagramiXSettingsTransferErrorParagraphs(message)' in block(controller, 'private func showError(')
+    choices = block(controller, 'private func choices(')
+    assert 'localized("Caption." + section.rawValue)' in choices and 'compactSubtitle: descriptions' in choices
+    row = block(controller, 'private func row(')
+    assert all(line in row for line in ('if compactSubtitle {', 'caption.numberOfLines = 1',
+                                       'caption.adjustsFontSizeToFitWidth = true', 'caption.minimumScaleFactor = 0.15'))
+    assert 'nagramiXSettingsTransferStockWallpaper(id: id, slug: slug, settings: settings)' in block(settings, 'private func restoreWallpaper(')
 
     test = (Path(__file__).with_name('tests') / 'NagramiXSettingsTransferRecovery.swift').read_text()
     theme_index = block(theme, 'public func coloredThemeIndex(').replace('public func ', 'private func ', 1)
@@ -79,6 +87,17 @@ def validate(source, swiftc):
     ringtone_list = block(engine, 'public func nagramiXSettingsTransferRingtoneList()')
     server_test = server_test.replace('// RINGTONE_TRANSFER_LIST', ringtone_list)
     server_test = server_test.replace('// TRANSFER_RESOURCE', block(settings, 'private func resource('))
+    server_test = server_test.replace('// TRANSFER_CACHED_RESOURCE', block(settings, 'private func cachedResource('))
+    server_test = server_test.replace('// TRANSFER_SNAPSHOT_WALLPAPERS', block(settings, 'private func snapshotWallpapers('))
+    stock_data = (source / 'submodules/TelegramPresentationData/Sources/DefaultDayPresentationTheme.swift').read_text()
+    definitions = '\n'.join(block(settings, name) for name in ('private enum NagramiXTransferWallpaper:',
+        'private struct NagramiXTransferWallpapers:', 'private final class NagramiXTransferFiles '))
+    definitions += '\n' + block(stock_data, 'public struct BuiltinWallpaperData ')
+    definitions += '\n' + block(stock_data, 'public extension BuiltinWallpaperData ').replace(
+        block(stock_data, 'static func generate(network:'), '', 1)
+    definitions += '\n' + block(settings, 'private func nagramiXSettingsTransferStockWallpaper(')
+    definitions += '\n' + block(controller, 'private func nagramiXSettingsTransferErrorParagraphs(')
+    server_test = server_test.replace('// TRANSFER_WALLPAPER_DEFINITIONS', definitions)
     server_test = server_test.replace('// TRANSFER_DOWNLOAD_REFERENCE', block(settings, 'private func nagramiXSettingsTransferDownloadReference('))
     signal_operators = '\n'.join(block((source / (SIGNALS + filename)).read_text(), marker) for filename, marker in [
         ('Signal_Meta.swift', 'public func ignoreValues<T, E>'),

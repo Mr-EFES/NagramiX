@@ -1,0 +1,241 @@
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsArchive.swift b/submodules/SettingsUI/Sources/NagramiXSettingsArchive.swift
+index 2427d6313239fbb23eb815a40563f85ded887e8f..9f8f7624de5cd98fb8576c925d6f44df8a65848f 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsArchive.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsArchive.swift
+@@ -9,7 +9,8 @@ enum NagramiXTransferError: Error {
+ }
+ 
+ struct NagramiXTransferManifest: Codable {
+-    static let version = 1
++    static let firstVersion = 1
++    static let stockWallpaperVersion = 2
+ 
+     struct Section: Codable {
+         var preferences: [String: Data]
+@@ -17,7 +18,7 @@ struct NagramiXTransferManifest: Codable {
+         var files: [String]
+     }
+ 
+-    var version = Self.version
++    var version = Self.firstVersion
+     let created: Date
+     let account: Int64
+     var sections: [String: Section]
+@@ -210,7 +211,7 @@ struct NagramiXSettingsArchive {
+     }
+ 
+     private static func referencedFiles(_ manifest: NagramiXTransferManifest) throws -> Set<String> {
+-        guard manifest.version == NagramiXTransferManifest.version else {
++        guard (NagramiXTransferManifest.firstVersion...NagramiXTransferManifest.stockWallpaperVersion).contains(manifest.version) else {
+             throw NagramiXTransferError.unsupportedVersion
+         }
+         let files = manifest.sections.values.flatMap(\.files)
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift b/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
+index 788ce0d8c6170a2b8062170cfe3bede66030c068..07f890f85e626619c007e748a12e52ccb554f5c1 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
+@@ -163,7 +163,8 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+             if !rows.arrangedSubviews.isEmpty { separator(in: rows) }
+             let checked = selected.contains(section)
+             rows.addArrangedSubview(row(sectionTitle(section),
+-                subtitle: descriptions ? sectionDescription(section) : nil, detail: check(checked), selected: checked) { [weak self] in
++                subtitle: descriptions ? localized("Caption." + section.rawValue) : nil, detail: check(checked),
++                selected: checked, compactSubtitle: descriptions) { [weak self] in
+                 guard let self else { return }
+                 if self.selected.remove(section) == nil { self.selected.insert(section) }
+                 self.rebuild()
+@@ -175,7 +176,7 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+         switch section {
+         case .appearance: return strings.Settings_Appearance
+         case .tabs: return strings.nagramiXLocalized("NagramiX.TabOrder.Title")
+-        case .messages: return strings.nagramiXMessagesHeader
++        case .messages: return strings.DialogList_SearchSectionMessages
+         case .wallpapers: return strings.Wallpaper_Title
+         case .notifications: return strings.Settings_NotificationsAndSounds
+         case .privacy: return strings.nagramiXPrivacyText("Title")
+@@ -183,20 +184,6 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+         }
+     }
+ 
+-    private func sectionDescription(_ section: NagramiXTransferSection) -> String {
+-        let terms: [String]
+-        switch section {
+-        case .appearance: terms = [strings.nagramiXLocalized("NagramiX.Fonts.Title"), strings.Appearance_AppIcon]
+-        case .tabs: terms = [strings.Contacts_Title, strings.Calls_TabTitle, strings.DialogList_Title, strings.News_Title]
+-        case .messages: terms = [strings.nagramiXAutoRevealSpoilers, strings.nagramiXVoiceAutoplay, strings.nagramiXHideBlockedMessages]
+-        case .wallpapers: terms = [strings.nagramiXPhotosHeader, strings.MediaPicker_Videos, strings.nagramiXLocalized("NagramiX.ChatWallpaper.Gradient")]
+-        case .notifications: terms = [strings.Notifications_MessageNotificationsSound, strings.Notifications_InAppNotificationsVibrate]
+-        case .privacy: terms = [strings.nagramiXReadModeText("Local"), strings.nagramiXPrivacyText("online")]
+-        case .other: terms = [strings.nagramiXUILocalized("Переводчик"), strings.nagramiXUILocalized("Расшифровка голосовых"), strings.nagramiXDownloadsHeader]
+-        }
+-        return terms.joined(separator: " · ")
+-    }
+-
+     private func card(in parent: UIStackView? = nil) -> UIStackView {
+         let card = UIStackView()
+         card.axis = .vertical
+@@ -225,7 +212,7 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+     }
+ 
+     private func row(_ value: String, subtitle: String? = nil, icon: UIView? = nil, detail: UIView? = nil,
+-                     selected: Bool = false, tap: (() -> Void)? = nil) -> UIView {
++                     selected: Bool = false, compactSubtitle: Bool = false, tap: (() -> Void)? = nil) -> UIView {
+         let row: UIView
+         if let tap {
+             let control = UIControl()
+@@ -248,7 +235,17 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+         text.axis = .vertical
+         text.spacing = 3
+         text.addArrangedSubview(label(value))
+-        if let subtitle { text.addArrangedSubview(label(subtitle, secondary: true, small: true)) }
++        if let subtitle {
++            let caption = label(subtitle, secondary: true, small: true)
++            if compactSubtitle {
++                caption.numberOfLines = 1
++                caption.adjustsFontSizeToFitWidth = true
++                caption.minimumScaleFactor = 0.15
++                caption.baselineAdjustment = .alignCenters
++                caption.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
++            }
++            text.addArrangedSubview(caption)
++        }
+         line.addArrangedSubview(text)
+         if let detail {
+             if let label = detail as? UILabel { label.textAlignment = .natural }
+@@ -463,9 +460,14 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+         default:
+             message = strings.ChatImportActivity_ErrorGeneric
+         }
+-        let alert = UIAlertController(title: exportError.map { sectionTitle($0.section) } ?? message,
+-                                      message: exportError == nil ? nil : message, preferredStyle: .alert)
++        let alert = UIAlertController(title: exportError.map { sectionTitle($0.section) },
++                                      message: nagramiXSettingsTransferErrorParagraphs(message), preferredStyle: .alert)
+         alert.addAction(UIAlertAction(title: strings.Common_OK, style: .default))
+         present(alert, animated: true)
+     }
+ }
++
++private func nagramiXSettingsTransferErrorParagraphs(_ message: String) -> String {
++    return message.replacingOccurrences(of: #"([.!?؟][\"»”’)]*)[^\S\r\n]+(?=\S)|([。！？][」』）]*)[^\S\r\n]*(?=\S)"#,
++                                        with: "$1$2\n", options: .regularExpression)
++}
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift b/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift
+index b54356de8df11ac191e16aef37fa90ede37b5522..8a2eaca26aa40eebb2db947a6692c7678a9ba452 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift
+@@ -57,6 +57,7 @@ private enum NagramiXTransferWallpaper: Codable {
+     case emoticon(String)
+     case photo(String, WallpaperSettings)
+     case pattern(Pattern)
++    case stockPattern(Int64, String, WallpaperSettings)
+ 
+     struct Pattern: Codable {
+         let file: String
+@@ -74,6 +75,13 @@ private struct NagramiXTransferWallpapers: Codable {
+     let enabled: Bool
+     let video: Video?
+ 
++    var usesStockPattern: Bool {
++        return ([self.active] + Array(self.originals.values)).contains { wallpaper in
++            if case .stockPattern = wallpaper { return true }
++            return false
++        }
++    }
++
+     struct Video: Codable {
+         let movie: String
+         let poster: String
+@@ -161,7 +169,9 @@ final class NagramiXSettingsTransferStore {
+                         legacyHidden: UserDefaults.standard.object(forKey: "nagramix.tabs.hideCalls") as? Bool
+                     ).showTab)
+                 case .wallpapers:
+-                    payload = try await JSONEncoder().encode(snapshotWallpapers(theme, presentation: presentation, files: builder))
++                    let wallpapers = try await snapshotWallpapers(theme, presentation: presentation, files: builder)
++                    if wallpapers.usesStockPattern { manifest.version = NagramiXTransferManifest.stockWallpaperVersion }
++                    payload = try JSONEncoder().encode(wallpapers)
+                 case .notifications:
+                     let inApp = shared.entries[ApplicationSpecificSharedDataKeys.inAppNotificationSettings]?.get(InAppNotificationSettings.self) ?? .defaultSettings
+                     payload = try await JSONEncoder().encode(snapshotSounds(inApp: inApp, files: builder))
+@@ -456,7 +466,18 @@ final class NagramiXSettingsTransferStore {
+             if let existing = photoFiles[id] {
+                 name = existing
+             } else {
+-                name = try files.add(await resource(reference))
++                let data: Data
++                if case let .file(file) = wallpaper, file.isPattern,
++                   case let .file(stock)? = nagramiXSettingsTransferStockWallpaper(id: file.id, slug: file.slug, settings: settings),
++                   stock.file.fileId == file.file.fileId, stock.isDark == file.isDark {
++                    guard let cached = try await cachedResource(reference) else {
++                        return .stockPattern(file.id, file.slug, settings)
++                    }
++                    data = cached
++                } else {
++                    data = try await resource(reference)
++                }
++                name = try files.add(data)
+                 photoFiles[id] = name
+             }
+             if case let .file(file) = wallpaper, file.isPattern {
+@@ -489,6 +510,11 @@ final class NagramiXSettingsTransferStore {
+         case let .emoticon(value):
+             guard value.utf8.count <= 64 else { throw NagramiXTransferError.invalidArchive }
+             return .emoticon(value)
++        case let .stockPattern(id, slug, settings):
++            guard let wallpaper = nagramiXSettingsTransferStockWallpaper(id: id, slug: slug, settings: settings) else {
++                throw NagramiXTransferError.invalidArchive
++            }
++            return wallpaper
+         case let .photo(file, settings):
+             let data = try media.data(file, section: section, limit: 40 * 1024 * 1024)
+             let dimensions = try Self.imageDimensions(data)
+@@ -601,14 +627,25 @@ final class NagramiXSettingsTransferStore {
+         settings.reactionSettings.sound = map(settings.reactionSettings.sound)
+     }
+ 
++    private func cachedResource(_ reference: MediaResourceReference) async throws -> Data? {
++        let manager = context.sharedContext.accountManager.resources
++        let resources = context.engine.resources
++        let candidates = [reference, nagramiXSettingsTransferDownloadReference(reference)]
++        var checked = Set<EngineMediaResource.Id>()
++        for candidate in candidates {
++            let resource = EngineMediaResource(candidate.resource)
++            guard checked.insert(resource.id).inserted else { continue }
++            let own = try await Self.first(manager.data(resource: resource, attemptSynchronously: true))
++            if own.isComplete, let data = own.read(), !data.isEmpty { return data }
++            let current = try await Self.first(resources.data(resource: resource, attemptSynchronously: true))
++            if current.isComplete, let data = current.read(), !data.isEmpty { return data }
++        }
++        return nil
++    }
++
+     private func resource(_ reference: MediaResourceReference) async throws -> Data {
+-        let resource = EngineMediaResource(reference.resource)
+-        let manager = context.sharedContext.accountManager
+-        let own = try await Self.first(manager.resources.data(resource: resource, attemptSynchronously: true))
+-        if own.isComplete, let data = own.read(), !data.isEmpty { return data }
++        if let data = try await cachedResource(reference) { return data }
+         let resources = context.engine.resources
+-        let current = try await Self.first(resources.data(resource: resource, attemptSynchronously: true))
+-        if current.isComplete, let data = current.read(), !data.isEmpty { return data }
+         let download = nagramiXSettingsTransferDownloadReference(reference)
+         let fetched = resources.fetch(reference: download, userLocation: .other, userContentType: .file, reportResultStatus: true)
+         |> map { _ in true }
+@@ -698,6 +735,18 @@ final class NagramiXSettingsTransferStore {
+     }
+ }
+ 
++private func nagramiXSettingsTransferStockWallpaper(id: Int64, slug: String, settings: WallpaperSettings) -> TelegramWallpaper? {
++    let builtins: [BuiltinWallpaperData] = [.default, .legacy, .variant1, .variant2, .variant3, .variant4,
++        .variant5, .variant6, .variant7, .variant8, .variant9, .variant10, .variant11, .variant12, .variant13, .variant14]
++    for data in builtins {
++        let wallpaper = defaultBuiltinWallpaper(data: data, colors: settings.colors)
++        if case let .file(file) = wallpaper, file.id == id, file.slug == slug {
++            return wallpaper.withUpdatedSettings(settings)
++        }
++    }
++    return nil
++}
++
+ private func nagramiXSettingsTransferDownloadReference(_ reference: MediaResourceReference) -> MediaResourceReference {
+     // Built-in patterns can carry a document ID without a usable file reference.
+     // Resolving their slug obtains a fresh reference while retaining the pattern bytes.

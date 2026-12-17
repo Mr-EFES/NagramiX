@@ -119,7 +119,7 @@ struct NagramiXSettingsTransferTest {
         manifest.sections["notifications"]?.files = ["../outside"]
         try mustFail { try NagramiXSettingsArchive.write(manifest, files: files, to: invalid) }
         manifest.sections["notifications"]?.files = ["asset-3"]
-        manifest.version = 2
+        manifest.version = NagramiXTransferManifest.stockWallpaperVersion + 1
         try mustFail { try NagramiXSettingsArchive.write(manifest, files: files, to: invalid) }
 
         print("PASS: seven sections, independent selection, photo/movie/poster/ringtone bytes, native video storage, metadata and invalid archives")

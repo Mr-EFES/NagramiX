@@ -128,7 +128,8 @@ def peel(source, env, paths):
 
 
 def previous_catalog(path, data):
-    for labels in (PORT / 'published-album-batch-localization.json',
+    for labels in (PORT / 'settings-transfer-layout-localization.json',
+                   PORT / 'published-album-batch-localization.json',
                    PORT / 'published-album-preview-localization.json',
                    PORT / 'album-inline-preview-localization.json',
                    PORT / 'settings-transfer-presentation-localization.json',

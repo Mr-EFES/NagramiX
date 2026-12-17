@@ -990,6 +990,32 @@ def apply(source):
             or transfer_export['outputs'].keys() != transfer_export_inputs.keys()):
         raise ValueError('Invalid settings transfer export checkpoint')
 
+    transfer_layout_patch = PORT / 'settings-transfer-layout.patch'
+    transfer_layout = json.loads(transfer_layout_patch.with_suffix('.json').read_text())
+    transfer_layout_catalog = PORT / 'settings-transfer-layout-localization.json'
+    transfer_layout_labels = json.loads(transfer_layout_catalog.read_text())
+    transfer_layout_inputs = {
+        path: (transfer_checkpoint['outputs'] | transfer_export['outputs'])[path]
+        for path in (
+            'submodules/SettingsUI/Sources/NagramiXSettingsArchive.swift',
+            'submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift',
+            'submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift',
+        )
+    }
+    caption_keys = {'NagramiX.SettingsTransfer.Caption.' + section for section in (
+        'appearance', 'tabs', 'messages', 'wallpapers', 'notifications', 'privacy', 'other',
+    )}
+    if (hashlib.sha256(transfer_layout_patch.read_bytes()).hexdigest() != transfer_layout['patch_sha256']
+            or hashlib.sha256(transfer_layout_catalog.read_bytes()).hexdigest() != transfer_layout['localization_sha256']
+            or transfer_layout['upstream_pin'] != plan['target_pin']
+            or transfer_layout['base_tree'] != transfer_export['native_tree']
+            or transfer_layout['inputs'] != transfer_layout_inputs
+            or transfer_layout['outputs'].keys() != transfer_layout_inputs.keys()
+            or transfer_layout_labels.keys() != caption_keys
+            or any(set(values) != language_codes or not all(value.strip() and len(value.splitlines()) == 1 and '%' not in value
+                   for value in values.values()) for values in transfer_layout_labels.values())):
+        raise ValueError('Invalid settings transfer layout checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1488,6 +1514,15 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
                 raise ValueError(f'Settings transfer export output changed: {name}')
         verify_source_tree(transfer_export_patch, transfer_export, env)
+        for name, digest in transfer_layout['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Settings transfer layout input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(transfer_layout_patch), env=env)
+        for name, digest in transfer_layout['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Settings transfer layout output changed: {name}')
+        append_catalog_labels(transfer_layout_patch, transfer_layout_labels, env)
+        verify_source_tree(transfer_layout_patch, transfer_layout, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
