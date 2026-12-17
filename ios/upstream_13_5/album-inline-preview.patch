@@ -1,0 +1,988 @@
+diff --git a/submodules/MediaPickerUI/Sources/MediaPickerScreen.swift b/submodules/MediaPickerUI/Sources/MediaPickerScreen.swift
+index 661cdba23eb99775838dbeae876dc8824acd378c..58ef4ba50da903adb58f5225b08a1997bde12683 100644
+--- a/submodules/MediaPickerUI/Sources/MediaPickerScreen.swift
++++ b/submodules/MediaPickerUI/Sources/MediaPickerScreen.swift
+@@ -475,10 +475,127 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+             return button
+         }()
+ 
++        private lazy var albumPreviewActions = NagramiXAlbumPreviewActions { [weak self] action in
++            self?.performAlbumPreviewAction(action)
++        }
++        private let albumPreviewPicker = NagramiXAlbumAssetPicker()
++        private var albumPreviewFrameId: String?
++        private var albumPreviewShuffle: NagramiXAlbumShuffle<String>?
++
+         @objc private func openAlbumEditor() {
+-            self.dismissInput()
+             self.controller?.presentAlbumEditor()
+         }
++
++        private func selectAlbumPreviewFrame(_ id: String) -> Bool {
++            guard self.currentDisplayMode == .selected,
++                  let assets = self.controller?.albumAssets(), assets.contains(where: { $0.identifier == id }) else {
++                return false
++            }
++            self.albumPreviewFrameId = self.albumPreviewFrameId == id ? nil : id
++            self.dismissInput()
++            self.updateSelectionState()
++            return true
++        }
++
++        private func albumPreviewCapacity(_ selection: TGMediaSelectionContext, count: Int) -> Int {
++            return max(0, min(Int(selection.selectionLimit), NagramiXAlbumDraft<TGMediaAsset, String>.limit) - count)
++        }
++
++        private func performAlbumPreviewAction(_ action: NagramiXAlbumPreviewActions.Action) {
++            guard self.currentDisplayMode == .selected, !self.openingMedia, !self.hasGallery,
++                  let controller = self.controller, !controller.completed, !controller.isDismissing,
++                  let selection = controller.interaction?.selectionState, let assets = controller.albumAssets() else { return }
++            let selected = assets.first { $0.identifier == self.albumPreviewFrameId }
++            switch action {
++            case .add, .replace:
++                guard action == .add || selected != nil else { return }
++                let types: Set<PHAssetMediaType> = Set([controller.bannedSendPhotos == nil ? .image : nil,
++                                                      controller.bannedSendVideos == nil ? .video : nil].compactMap { $0 })
++                let limit = action == .replace ? 1 : self.albumPreviewCapacity(selection, count: assets.count)
++                self.pickAlbumPreviewAssets(allowedTypes: types, limit: limit, expected: assets, replacing: action == .replace ? selected : nil)
++            case .shuffle:
++                self.shuffleAlbumPreviewAssets(assets)
++            case .edit:
++                guard let selected else { return }
++                self.openSelectedMedia(item: selected, immediateThumbnail: self.selectionNode?.albumPreviewThumbnail(for: selected.identifier), albumEditOnly: true)
++            case .remove:
++                guard let selected, assets.count > 2 else { return }
++                self.applyAlbumPreviewAssets(assets.filter { $0.identifier != selected.identifier })
++            }
++        }
++
++        private func pickAlbumPreviewAssets(allowedTypes: Set<PHAssetMediaType>, limit: Int, expected: [TGMediaAsset], replacing source: TGMediaAsset?) {
++            guard let controller = self.controller else { return }
++            self.albumPreviewPicker.present(from: controller, allowedTypes: allowedTypes, limit: limit) { [weak self] result in
++                guard let self, let controller = self.controller, self.currentDisplayMode == .selected,
++                      !controller.completed, !controller.isDismissing else { return }
++                guard case let .success(picked) = result else {
++                    controller.presentMediaUnavailableAlert()
++                    return
++                }
++                guard !picked.isEmpty else { return }
++                guard let current = controller.albumAssets(), current.map(\.identifier) == expected.map(\.identifier),
++                      var draft = NagramiXAlbumDraft(items: current, selectedId: source?.identifier,
++                                                    id: { $0.backingAsset?.localIdentifier ?? "" }) else {
++                    controller.presentMediaUnavailableAlert()
++                    return
++                }
++                let additions = picked.compactMap { TGMediaAsset(phAsset: $0) }
++                guard additions.count == picked.count else {
++                    controller.presentMediaUnavailableAlert()
++                    return
++                }
++                if let source, let replacement = additions.first {
++                    guard draft.replaceSelected(with: replacement) else {
++                        controller.presentMediaUnavailableAlert()
++                        return
++                    }
++                    self.applyAlbumPreviewAssets(draft.items, replacement: (source, replacement))
++                } else {
++                    guard draft.append(additions) else {
++                        controller.presentMediaUnavailableAlert()
++                        return
++                    }
++                    self.applyAlbumPreviewAssets(draft.items)
++                }
++            }
++        }
++
++        private func shuffleAlbumPreviewAssets(_ assets: [TGMediaAsset]) {
++            let ids = assets.compactMap(\.identifier)
++            guard ids.count == assets.count, Set(ids).count == ids.count else { return }
++            let byId = Dictionary(uniqueKeysWithValues: zip(ids, assets))
++            if let order = self.albumPreviewShuffle?.undoOrder(for: ids) {
++                self.applyAlbumPreviewAssets(order.compactMap { byId[$0] })
++            } else if let shuffle = NagramiXAlbumShuffle(previous: ids, shuffled: ids.shuffled()) {
++                self.applyAlbumPreviewAssets(shuffle.applied.compactMap { byId[$0] }, shuffle: shuffle)
++            }
++        }
++
++        private func applyAlbumPreviewAssets(_ assets: [TGMediaAsset], replacement: (previous: TGMediaAsset, selected: TGMediaAsset)? = nil, shuffle: NagramiXAlbumShuffle<String>? = nil) {
++            guard let controller = self.controller, let interaction = controller.interaction,
++                  let selection = interaction.selectionState, (2 ... NagramiXAlbumDraft<TGMediaAsset, String>.limit).contains(assets.count) else { return }
++            let editing = interaction.editingState
++            let snapshot = MediaPickerChatMediaSendLegacyContext(selectionContext: selection, editingContext: editing, isPasteboard: false)
++            let firstCaption = snapshot.selectedUniqueIds.compactMap { snapshot.caption(for: $0) }.first { $0.length > 0 }
++            controller.dismissAllTooltips()
++            guard selection.replaceSelectedItems(assets) else {
++                controller.presentMediaUnavailableAlert()
++                return
++            }
++            if let replacement {
++                let caption = editing.caption(for: replacement.previous)
++                editing.setCaption(caption, for: replacement.selected)
++                editing.setSpoiler(editing.spoiler(for: replacement.previous), for: replacement.selected)
++            }
++            if snapshot.forcedCaption == nil, let firstCaption,
++               !assets.contains(where: { (editing.caption(for: $0)?.length ?? 0) > 0 }) {
++                editing.setForcedCaption(firstCaption, skipUpdate: true)
++            }
++            self.albumPreviewFrameId = replacement?.selected.identifier
++            self.albumPreviewShuffle = shuffle
++            self.updateSelectionState(animated: true)
++        }
+         
+         fileprivate let cameraWrapperView: MediaPickerCameraWrapperView
+         fileprivate var cameraView: TGAttachmentCameraView?
+@@ -1555,6 +1672,9 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+         
+         func updateDisplayMode(_ displayMode: DisplayMode, animated: Bool = true) {
+             let updated = self.currentDisplayMode != displayMode
++            if displayMode == .all {
++                self.albumPreviewFrameId = nil
++            }
+             self.currentDisplayMode = displayMode
+             
+             self.dismissInput()
+@@ -1571,6 +1691,15 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+                 selectionNode.layer.allowsGroupOpacity = true
+                 selectionNode.isUserInteractionEnabled = false
+                 selectionNode.interaction = self.controller?.interaction
++                selectionNode.selectAlbumPreviewFrame = { [weak self] id in
++                    return self?.selectAlbumPreviewFrame(id) ?? false
++                }
++                selectionNode.albumPreviewMediaSize = { [weak controller] id in
++                    guard let entry = controller?.chatMediaEditorItemStore?.entry(for: id),
++                          let values = entry.values, chatMediaEditorValuesHaveVisualEdits(values) else { return nil }
++                    if let size = entry.thumbnail?.size { return size }
++                    return values.cropRect?.size
++                }
+                 selectionNode.getTransitionView = { [weak self] identifier in
+                     if let strongSelf = self {
+                         if let item = strongSelf.gridHost.visibleItem(identifier: identifier) {
+@@ -1768,17 +1897,28 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+             })
+         }
+         
+-        fileprivate func openSelectedMedia(item: TGMediaSelectableItem, immediateThumbnail: UIImage?) {
++        fileprivate func openSelectedMedia(item: TGMediaSelectableItem, immediateThumbnail: UIImage?, albumEditOnly: Bool = false) {
+             guard let controller = self.controller, let interaction = controller.interaction, let (layout, _) = self.validLayout, !self.openingMedia else {
+                 return
+             }
++            let albumEditSelection: TGMediaSelectionContext?
++            if albumEditOnly {
++                guard let selection = TGMediaSelectionContext(groupingAllowed: false, selectionLimit: 1),
++                      selection.setItem(item, selected: true) else {
++                    controller.presentMediaUnavailableAlert()
++                    return
++                }
++                albumEditSelection = selection
++            } else {
++                albumEditSelection = nil
++            }
+             Queue.mainQueue().justDispatch {
+                 self.dismissInput()
+             }
+             
+             if let uniqueId = item.uniqueIdentifier, self.openChatMediaGallery(source: .selection(focusUniqueId: uniqueId), immediateThumbnail: immediateThumbnail, transitionHostView: { [weak self] in
+                 return self?.selectionNode?.view
+-            }) {
++            }, albumEditSelection: albumEditSelection) {
+                 return
+             }
+             
+@@ -1788,17 +1928,26 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+             }
+             
+             self.openingMedia = true
+-            self.currentGalleryController = presentLegacyMediaPickerGallery(context: controller.context, peer: controller.peer, threadTitle: controller.threadTitle, chatLocation: controller.chatLocation, isScheduledMessages: controller.isScheduledMessages, presentationData: self.presentationData, source: .selection(item: item), immediateThumbnail: immediateThumbnail, selectionContext: interaction.selectionState, editingContext: interaction.editingState, asFile: controller.subjectIsFile, hasSilentPosting: true, hasSchedule: true, hasTimer: hasTimer, updateHiddenMedia: { [weak self] id in
++            self.currentGalleryController = presentLegacyMediaPickerGallery(
++                context: controller.context, peer: albumEditOnly ? nil : controller.peer, threadTitle: controller.threadTitle,
++                chatLocation: controller.chatLocation, isScheduledMessages: !albumEditOnly && controller.isScheduledMessages,
++                isActionButtonDone: albumEditOnly, presentationData: self.presentationData, source: .selection(item: item),
++                immediateThumbnail: immediateThumbnail, selectionContext: albumEditSelection ?? interaction.selectionState,
++                editingContext: interaction.editingState, asFile: controller.subjectIsFile,
++                hasSilentPosting: !albumEditOnly, hasSchedule: !albumEditOnly, hasTimer: !albumEditOnly && hasTimer,
++                updateHiddenMedia: { [weak self] id in
+                 self?.hiddenMediaId.set(.single(id))
+             }, initialLayout: layout, transitionHostView: { [weak self] in
+                 return self?.selectionNode?.view
+             }, transitionView: { [weak self] identifier in
+                 return self?.transitionView(for: identifier)
+             }, completed: { [weak self] result, silently, scheduleTime, completion in
+-                if let strongSelf = self {
++                if albumEditOnly {
++                    completion()
++                } else if let strongSelf = self {
+                     strongSelf.controller?.interaction?.sendSelected(result, silently, scheduleTime, false, nil, completion)
+                 }
+-            }, presentSchedulePicker: controller.presentSchedulePicker, presentTimerPicker: controller.presentTimerPicker, getCaptionPanelView: controller.getCaptionPanelView, present: { [weak self] c, a in
++            }, presentSchedulePicker: controller.presentSchedulePicker, presentTimerPicker: controller.presentTimerPicker, getCaptionPanelView: albumEditOnly ? { nil } : controller.getCaptionPanelView, present: { [weak self] c, a in
+                 self?.currentGalleryParentController = c
+                 self?.controller?.present(c, in: .window(.root), with: a, blockInteraction: true)
+             }, finishedTransitionIn: { [weak self] in
+@@ -1808,14 +1957,15 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+             }, willTransitionOut: { [weak self] in
+                 self?.hasGallery = false
+                 self?.updateIsCameraActive()
++                if albumEditOnly { self?.updateSelectionState(animated: true) }
+             }, dismissAll: { [weak self] in
+-                self?.controller?.dismissAll()
++                if !albumEditOnly { self?.controller?.dismissAll() }
+             }, editCover: { _, _ in
+                 
+             })
+         }
+         
+-        private func openChatMediaGallery(source: ChatMediaGallerySource, immediateThumbnail: UIImage?, transitionHostView: @escaping () -> UIView?) -> Bool {
++        private func openChatMediaGallery(source: ChatMediaGallerySource, immediateThumbnail: UIImage?, transitionHostView: @escaping () -> UIView?, albumEditSelection: TGMediaSelectionContext? = nil) -> Bool {
+             guard let controller = self.controller, let interaction = controller.interaction, let store = controller.chatMediaEditorItemStore else {
+                 return false
+             }
+@@ -1831,6 +1981,7 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+                 return false
+             }
+             let isFilePreview = route == .filePreview
++            let albumEditOnly = albumEditSelection != nil
+             let context = controller.context
+             let peer = controller.peer
+             let isSavedMessages = peer?.id == context.account.peerId
+@@ -1882,23 +2033,23 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+             let parameters = ChatMediaGalleryParameters(
+                 source: source,
+                 itemStore: store,
+-                selectionContext: interaction.selectionState,
++                selectionContext: albumEditSelection ?? interaction.selectionState,
+                 editingContext: interaction.editingState,
+-                recipientName: recipientName,
+-                isActionButtonDone: controller.isActionButtonDone,
+-                isScheduledMessages: controller.isScheduledMessages,
+-                hasSendMenu: hasSendMenu,
+-                hasSilentPosting: hasSilentPosting,
+-                hasSchedule: hasSchedule,
+-                hasTimer: !isPassport && chatMediaGalleryHasTimer(peerId: controller.chatLocation?.peerId, accountPeerId: context.account.peerId),
+-                hasCoverButton: !isPassport && chatMediaGalleryHasCoverButton(peer: peer, accountPeerId: context.account.peerId),
+-                hasLivePhotoButton: !isPassport && chatMediaGalleryHasLivePhotoButton(peerId: peer?.id),
++                recipientName: albumEditOnly ? nil : recipientName,
++                isActionButtonDone: albumEditOnly || controller.isActionButtonDone,
++                isScheduledMessages: !albumEditOnly && controller.isScheduledMessages,
++                hasSendMenu: !albumEditOnly && hasSendMenu,
++                hasSilentPosting: !albumEditOnly && hasSilentPosting,
++                hasSchedule: !albumEditOnly && hasSchedule,
++                hasTimer: !albumEditOnly && !isPassport && chatMediaGalleryHasTimer(peerId: controller.chatLocation?.peerId, accountPeerId: context.account.peerId),
++                hasCoverButton: !albumEditOnly && !isPassport && chatMediaGalleryHasCoverButton(peer: peer, accountPeerId: context.account.peerId),
++                hasLivePhotoButton: !albumEditOnly && !isPassport && chatMediaGalleryHasLivePhotoButton(peerId: peer?.id),
+                 reminder: isSavedMessages,
+                 sendWhenOnlineAvailable: sendWhenOnlineAvailable,
+                 sendInProgress: controller.completedValue.get(),
+                 immediateThumbnail: immediateThumbnail,
+                 getCaptionPanelView: {
+-                    if isPassport {
++                    if isPassport || albumEditOnly {
+                         return nil
+                     }
+                     return getCaptionPanelView()
+@@ -1925,8 +2076,14 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+                 willTransitionOut: { [weak self] in
+                     self?.hasGallery = false
+                     self?.updateIsCameraActive()
++                    if albumEditOnly { self?.updateSelectionState(animated: true) }
+                 },
+                 sendSelected: { [weak self] item, silently, scheduleTime, completion in
++                    if albumEditOnly {
++                        guard let gallery = self?.currentChatMediaGallery as? ChatMediaGalleryController else { return false }
++                        gallery.dismissGallery()
++                        return true
++                    }
+                     guard let self, let item = item as? TGMediaSelectableItem, let interaction = self.controller?.interaction else {
+                         return false
+                     }
+@@ -1937,7 +2094,7 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+                     self?.controller?.dismissAll()
+                 },
+                 isFilePreview: isFilePreview,
+-                isCropOnly: isPassport
++                isCropOnly: isPassport || albumEditOnly
+             )
+             guard let galleryController = context.sharedContext.makeChatMediaGalleryController(context: context, parameters: parameters) else {
+                 return false
+@@ -1992,6 +2149,10 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+             }
+             
+             let sendAsFile = asFile || controller.subjectIsFile || controller.subject.isFilesMode
++            if !sendAsFile, !fromGallery, let order = self.albumPreviewSendOrder {
++                self.sendAlbum(order: order, silently: silently, scheduleTime: scheduleTime, animated: animated, parameters: parameters, completion: completion)
++                return
++            }
+             if !sendAsFile && self.sendThroughChatMediaSend(fromGallery: fromGallery, silently: silently, scheduleTime: scheduleTime, animated: animated, parameters: parameters, completion: completion) {
+                 return
+             }
+@@ -2083,23 +2244,28 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+             }))
+         }
+ 
+-        fileprivate func sendAlbum(order: NagramiXAlbumSendOrder, silently: Bool, scheduleTime: Int32?) {
+-            guard let controller = self.controller, !controller.completed, !controller.isDismissing else { return }
++        fileprivate var albumPreviewSendOrder: NagramiXAlbumSendOrder? {
++            guard self.currentDisplayMode == .selected, let assets = self.controller?.albumAssets() else { return nil }
++            return NagramiXAlbumSendOrder(ids: assets.compactMap(\.identifier))
++        }
++
++        private func sendAlbum(order: NagramiXAlbumSendOrder, silently: Bool, scheduleTime: Int32?, animated: Bool, parameters: ChatSendMessageActionSheetController.SendParameters?, completion: @escaping () -> Void) {
++            guard let controller = self.controller, !controller.completed else { return }
+             guard let interaction = controller.interaction, let selection = interaction.selectionState, selection.grouping,
+                   let assets = selection.selectedItems() as? [TGMediaAsset],
+                   order.matches(assets.map { $0.uniqueIdentifier }),
+                   let preparedCompletion = controller.preparedCompletion else {
++                controller.isDismissing = false
+                 controller.presentMediaUnavailableAlert()
+                 return
+             }
+             let count = order.ids.count
+-            controller.dismissAllTooltips()
+-            let parameters = ChatSendMessageActionSheetController.SendParameters(effect: nil, textIsAboveMedia: interaction.editingState.isCaptionAbove())
+-            if self.sendThroughChatMediaSend(fromGallery: false, silently: silently, scheduleTime: scheduleTime, animated: true, parameters: parameters, albumOrder: order, completion: {}) {
++            if self.sendThroughChatMediaSend(fromGallery: false, silently: silently, scheduleTime: scheduleTime, animated: animated, parameters: parameters, albumOrder: order, completion: completion) {
+                 return
+             }
+ 
+             guard let signals = TGMediaAssetsController.resultSignals(for: selection, editingContext: interaction.editingState, intent: TGMediaAssetsControllerSendMediaIntent, currentItem: nil, storeAssets: true, convertToJpeg: false, descriptionGenerator: legacyAssetPickerItemGenerator(forceVideoDocument: false), saveEditedPhotos: controller.saveEditedPhotos), signals.count == count else {
++                controller.isDismissing = false
+                 controller.presentMediaUnavailableAlert()
+                 return
+             }
+@@ -2111,7 +2277,9 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+                 controller?.isDismissing = false
+                 controller?.presentMediaUnavailableAlert()
+             }
++            var received = false
+             self.chatMediaSendDisposable.set((prepared |> take(1) |> deliverOnMainQueue).startStandalone(next: { [weak self, weak controller] messages in
++                received = true
+                 guard let self, let controller else { return }
+                 guard order.matches(messages.map(\.uniqueId)), nagramiXCompleteMediaAlbum(messages, count: count) else {
+                     fail()
+@@ -2120,10 +2288,13 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+                 preparedCompletion(false, .single(messages), Int32(count), silently, scheduleTime, parameters, { [weak self] identifier in
+                     return self?.getItemSnapshot(identifier)
+                 }, { [weak controller] in
+-                    controller?.dismiss(animated: true)
++                    completion()
++                    controller?.dismiss(animated: animated)
+                 })
+             }, error: { _ in
+                 fail()
++            }, completed: {
++                if !received { fail() }
+             }))
+         }
+ 
+@@ -2517,11 +2688,36 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+                 cameraRect = nil
+             }
+                         
+-            let albumButtonHeight: CGFloat = controller.albumAssets() == nil || (layout.inputHeight ?? 0.0) > 0.0 ? 0.0 : 44.0
+-            let albumButtonSpacing: CGFloat = albumButtonHeight > 0.0 ? 14.0 : 0.0
++            let albumAssets = controller.albumAssets()
++            let previewAssets = self.currentDisplayMode == .selected ? albumAssets : nil
++            let ids = previewAssets?.compactMap(\.identifier) ?? []
++            if let id = self.albumPreviewFrameId, !ids.contains(id) {
++                self.albumPreviewFrameId = nil
++            }
++            let canUndo = self.albumPreviewShuffle?.undoOrder(for: albumAssets?.compactMap(\.identifier) ?? []) != nil
++            if !canUndo { self.albumPreviewShuffle = nil }
++            let keyboardHidden = (layout.inputHeight ?? 0.0) <= 0.0
+             let albumBottom = max(layout.intrinsicInsets.bottom, layout.safeInsets.bottom)
+-            let contentBottom = albumButtonHeight > 0.0 ? albumBottom + albumButtonHeight + albumButtonSpacing : layout.intrinsicInsets.bottom
+-            if albumButtonHeight > 0.0 {
++            let left = layout.safeInsets.left + 16.0
++            let right = layout.safeInsets.right + 16.0
++            let actionWidth = max(0.0, layout.size.width - left - right)
++            var albumControlsHeight: CGFloat = 0.0
++            if keyboardHidden, let previewAssets, let selection = controller.interaction?.selectionState {
++                albumControlsHeight = self.albumPreviewActions.update(
++                    theme: self.presentationData.theme, strings: self.presentationData.strings,
++                    frameSelected: self.albumPreviewFrameId != nil,
++                    canAdd: self.albumPreviewCapacity(selection, count: previewAssets.count) > 0,
++                    canRemove: previewAssets.count > 2, canUndo: canUndo
++                )
++                if self.albumPreviewActions.superview == nil {
++                    self.containerNode.view.addSubview(self.albumPreviewActions)
++                }
++                transition.updateFrame(view: self.albumPreviewActions, frame: CGRect(x: left, y: layout.size.height - albumBottom - albumControlsHeight - 7.0, width: actionWidth, height: albumControlsHeight))
++            } else {
++                self.albumPreviewActions.removeFromSuperview()
++            }
++            if keyboardHidden && self.currentDisplayMode == .all && albumAssets != nil {
++                albumControlsHeight = 44.0
+                 var configuration = UIButton.Configuration.filled()
+                 configuration.title = self.presentationData.strings.nagramiXLocalized("NagramiX.AlbumEditor.Edit")
+                 configuration.image = UIImage(systemName: "photo.on.rectangle.angled")
+@@ -2533,13 +2729,11 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+                 if self.albumButton.superview == nil {
+                     self.containerNode.view.addSubview(self.albumButton)
+                 }
+-                self.containerNode.view.bringSubviewToFront(self.albumButton)
+-                let left = layout.safeInsets.left + 16.0
+-                let right = layout.safeInsets.right + 16.0
+-                transition.updateFrame(view: self.albumButton, frame: CGRect(x: left, y: layout.size.height - albumBottom - albumButtonHeight - 7.0, width: max(0.0, layout.size.width - left - right), height: albumButtonHeight))
++                transition.updateFrame(view: self.albumButton, frame: CGRect(x: left, y: layout.size.height - albumBottom - albumControlsHeight - 7.0, width: actionWidth, height: albumControlsHeight))
+             } else {
+                 self.albumButton.removeFromSuperview()
+             }
++            let contentBottom = albumControlsHeight > 0.0 ? albumBottom + albumControlsHeight + 14.0 : layout.intrinsicInsets.bottom
+             let cleanGridInsets = UIEdgeInsets(top: insets.top, left: layout.safeInsets.left, bottom: contentBottom, right: layout.safeInsets.right)
+             let gridInsets = UIEdgeInsets(top: insets.top + manageHeight, left: layout.safeInsets.left, bottom: contentBottom, right: layout.safeInsets.right)
+             transition.updateFrame(node: self.gridContainerNode, frame: innerBounds)
+@@ -2605,6 +2799,8 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+                 }
+                 
+                 let selectedItems = controller.interaction?.selectionState?.selectedItems() as? [TGMediaSelectableItem] ?? []
++                selectionNode.albumPreviewEditingEnabled = previewAssets != nil
++                selectionNode.albumPreviewFrameId = self.albumPreviewFrameId
+                 let updateSelectionNode = {
+                     selectionNode.updateLayout(size: bounds.size, insets: cleanGridInsets, items: selectedItems, grouped: self.controller?.groupedValue ?? true, theme: self.presentationData.theme, wallpaper: self.presentationData.chatWallpaper, bubbleCorners: self.presentationData.chatBubbleCorners, transition: selectionTransition)
+                 }
+@@ -2654,6 +2850,9 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+             if self.albumButton.superview === self.containerNode.view {
+                 self.containerNode.view.bringSubviewToFront(self.albumButton)
+             }
++            if self.albumPreviewActions.superview === self.containerNode.view {
++                self.containerNode.view.bringSubviewToFront(self.albumPreviewActions)
++            }
+ 
+             if firstTime {
+                 while !self.enqueuedTransactions.isEmpty {
+@@ -3102,11 +3301,16 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+                 strongSelf.controllerNode.send(fromGallery: currentItem != nil, asFile: strongSelf.subjectIsFile, silently: silently, scheduleTime: scheduleTime, animated: animated, parameters: parameters, completion: completion)
+             }
+         }, schedule: { [weak self] parameters in
+-            if let strongSelf = self {
+-                strongSelf.presentSchedulePicker(false, { [weak self] time, silentPosting in
+-                    self?.interaction?.sendSelected(nil, silentPosting, time, true, parameters, {})
+-                })
+-            }
++            guard let self else { return }
++            let order = self.controllerNode.albumPreviewSendOrder
++            self.presentSchedulePicker(false, { [weak self] time, silentPosting in
++                guard let self else { return }
++                if let order, self.albumAssets().map({ order.matches($0.map(\.uniqueIdentifier)) }) != true {
++                    self.presentMediaUnavailableAlert()
++                    return
++                }
++                self.interaction?.sendSelected(nil, silentPosting, time, true, parameters, {})
++            })
+         }, dismissInput: { [weak self] in
+             if let strongSelf = self {
+                 strongSelf.controllerNode.dismissInput()
+@@ -3754,74 +3958,10 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+     }
+ 
+     fileprivate func presentAlbumEditor() {
+-        guard !self.completed, !self.isDismissing, let assets = self.albumAssets(),
+-              let interaction = self.interaction, let selection = interaction.selectionState else { return }
+-        let editing = interaction.editingState
+-        let initialItems = MediaPickerChatMediaSendLegacyContext(selectionContext: selection, editingContext: editing, isPasteboard: false)
+-        let allowed: Set<PHAssetMediaType> = Set([self.bannedSendPhotos == nil ? .image : nil, self.bannedSendVideos == nil ? .video : nil].compactMap { $0 })
+-        let makeItem: (PHAsset, String?) -> NagramiXAlbumEditorItem = { asset, identifier in
+-            let id = identifier ?? asset.localIdentifier
+-            let editable = TGMediaAsset(phAsset: asset)
+-            return NagramiXAlbumEditorItem(id: id, photoAsset: asset, isVideo: asset.mediaType == .video, isSpoiler: editable.map { editing.spoiler(for: $0) } ?? false, thumbnail: { size in
+-                let original = assetImage(asset: asset, targetSize: size, exact: false)
+-                guard let signal = editing.thumbnailImageSignal(forIdentifier: id) else { return original }
+-                return Signal<UIImage?, NoError> { subscriber in
+-                    let disposable = signal.start(next: { image in
+-                        subscriber.putNext(image as? UIImage)
+-                    }, error: { _ in
+-                        subscriber.putNext(nil)
+-                        subscriber.putCompletion()
+-                    }, completed: {
+-                        subscriber.putCompletion()
+-                    })
+-                    return ActionDisposable { disposable?.dispose() }
+-                }
+-                |> mapToSignal { image in image.map { .single($0) } ?? original }
+-            })
+-        }
+-        let items = assets.compactMap { asset -> NagramiXAlbumEditorItem? in
+-            guard let backing = asset.backingAsset else { return nil }
+-            return makeItem(backing, asset.uniqueIdentifier)
+-        }
+-        let originalCaption = initialItems.forcedCaption ?? initialItems.selectedUniqueIds.compactMap { initialItems.caption(for: $0) }.first { $0.length > 0 }
+-        let editor = NagramiXAlbumEditorController(
+-            presentationData: self.presentationData, items: items, isPublished: false, allowedTypes: allowed,
+-            captionAbove: editing.isCaptionAbove(), previewCaption: { _ in originalCaption },
+-            makeItem: makeItem, submit: { [weak self] items, _, editor in
+-                guard let self, !self.completed, !self.isDismissing,
+-                      let current = self.albumAssets(), current.map(\.uniqueIdentifier) == assets.map(\.uniqueIdentifier) else {
+-                    editor.showAlbumError()
+-                    return
+-                }
+-                let ordered = items.compactMap { item in
+-                    (initialItems.item(for: item.id) as? TGMediaAsset) ?? item.photoAsset.flatMap { TGMediaAsset(phAsset: $0) }
+-                }
+-                guard ordered.count == items.count, selection.replaceSelectedItems(ordered) else {
+-                    editor.showAlbumError()
+-                    return
+-                }
+-                if let originalCaption, initialItems.forcedCaption == nil,
+-                   !items.contains(where: { (initialItems.caption(for: $0.id)?.length ?? 0) > 0 }) {
+-                    editing.setForcedCaption(originalCaption, skipUpdate: true)
+-                }
+-                let sendOrder = NagramiXAlbumSendOrder(ids: items.map(\.id))
+-                editor.setSubmitting(true)
+-                editor.dismiss(animated: true) { [weak self] in
+-                    guard let self else { return }
+-                    if self.isScheduledMessages {
+-                        self.presentSchedulePicker(false, { [weak self] time, silent in
+-                            self?.controllerNode.sendAlbum(order: sendOrder, silently: silent, scheduleTime: time)
+-                        })
+-                    } else {
+-                        self.controllerNode.sendAlbum(order: sendOrder, silently: false, scheduleTime: nil)
+-                    }
+-                }
+-            }
+-        )
+-        if let editor { self.present(editor, animated: true, completion: nil) }
++        guard !self.completed, !self.isDismissing, self.albumAssets() != nil else { return }
++        self.controllerNode.updateDisplayMode(.selected)
+     }
+ 
+-    
+     func dismissAllTooltips() {
+         self.undoOverlayController?.dismissWithCommitAction()
+     }
+diff --git a/submodules/MediaPickerUI/Sources/MediaPickerSelectedListNode.swift b/submodules/MediaPickerUI/Sources/MediaPickerSelectedListNode.swift
+index 57f76e9b4f359dca4fb79765bbaf5621964ee1de..ee8943ffe9670e1a89003a9baf18cfe7d27a0829 100644
+--- a/submodules/MediaPickerUI/Sources/MediaPickerSelectedListNode.swift
++++ b/submodules/MediaPickerUI/Sources/MediaPickerSelectedListNode.swift
+@@ -7,6 +7,7 @@ import TelegramCore
+ import TelegramPresentationData
+ import TelegramStringFormatting
+ import LegacyComponents
++import NagramiXCore
+ import CheckNode
+ import MosaicLayout
+ import WallpaperBackgroundNode
+@@ -24,6 +25,8 @@ private class MediaPickerSelectedItemNode: ASDisplayNode {
+     private let isExternalPreview: Bool
+     
+     private let imageNode: ImageNode
++    var selectAlbumPreviewFrame: ((String) -> Bool)?
++    var previewImage: UIImage? { self.imageNode.image }
+     private var checkNode: InteractiveCheckNode?
+     private var durationBackgroundNode: ASDisplayNode?
+     private var durationTextNode: ImmediateTextNode?
+@@ -174,8 +177,17 @@ private class MediaPickerSelectedItemNode: ASDisplayNode {
+         guard let asset = self.asset as? TGMediaSelectableItem else {
+             return
+         }
++        if let identifier = asset.uniqueIdentifier, self.selectAlbumPreviewFrame?(identifier) == true {
++            return
++        }
+         self.interaction?.openSelectedMedia(asset, self.imageNode.image)
+     }
++
++    func updateAlbumPreviewSelection(enabled: Bool, selected: Bool, theme: PresentationTheme) {
++        self.checkNode?.isUserInteractionEnabled = !enabled
++        self.layer.borderWidth = selected ? 2.0 : 0.0
++        self.layer.borderColor = selected ? theme.actionSheet.controlAccentColor.cgColor : nil
++    }
+     
+     private var didSetupSpoiler = false
+     private func updateHasSpoiler(_ hasSpoiler: Bool, price: Int64?) {
+@@ -619,7 +631,15 @@ final class MediaPickerSelectedListNode: ASDisplayNode, ASScrollViewDelegate, AS
+     private var graphics: PrincipalThemeEssentialGraphics?
+     
+     var interaction: MediaPickerInteraction?
+-    
++    var albumPreviewEditingEnabled = false
++    var albumPreviewFrameId: String?
++    var selectAlbumPreviewFrame: ((String) -> Bool)?
++    var albumPreviewMediaSize: ((String) -> CGSize?)?
++
++    func albumPreviewThumbnail(for identifier: String) -> UIImage? {
++        return self.itemNodes[identifier]?.previewImage
++    }
++
+     private var validLayout: (size: CGSize, insets: UIEdgeInsets, items: [TGMediaSelectableItem], grouped: Bool, theme: PresentationTheme, wallpaper: TelegramWallpaper, bubbleCorners: PresentationChatBubbleCorners)?
+     
+     private var didSetReady = false
+@@ -900,6 +920,7 @@ final class MediaPickerSelectedListNode: ASDisplayNode, ASScrollViewDelegate, AS
+     }
+     
+     private func endReordering(point: CGPoint?) {
++        self.isReordering = false
+         if let reorderNode = self.reorderNode {
+             self.reorderNode = nil
+             
+@@ -920,11 +941,16 @@ final class MediaPickerSelectedListNode: ASDisplayNode, ASScrollViewDelegate, AS
+                     }
+                 }
+                 
+-                if let targetNode = targetNode, let sourceItem = itemNode.asset as? TGMediaSelectableItem, let targetItem = targetNode.asset as? TGMediaSelectableItem, let targetIndex = self.interaction?.selectionState?.index(of: targetItem) {
+-                    self.interaction?.selectionState?.move(sourceItem, to: targetIndex)
++                if let targetNode, let sourceItem = itemNode.asset as? TGMediaSelectableItem,
++                   let targetItem = targetNode.asset as? TGMediaSelectableItem,
++                   let selection = self.interaction?.selectionState,
++                   selection.isItemSelected(sourceItem), selection.isItemSelected(targetItem),
++                   sourceItem.uniqueIdentifier != targetItem.uniqueIdentifier {
++                    selection.move(sourceItem, to: selection.index(of: targetItem))
+                 }
+-                reorderNode.animateCompletion(completion: { [weak reorderNode] in
++                reorderNode.animateCompletion(completion: { [weak reorderNode, weak itemNode] in
+                     reorderNode?.removeFromSupernode()
++                    itemNode?.updateHiddenMedia()
+                     completion()
+                 })
+                 self.reorderFeedback?.tap()
+@@ -934,10 +960,8 @@ final class MediaPickerSelectedListNode: ASDisplayNode, ASScrollViewDelegate, AS
+                 completion()
+             }
+         }
+-        
+-        self.isReordering = false
+     }
+-    
++
+     private func updateReordering(offset: CGPoint) {
+         if let reorderNode = self.reorderNode {
+             reorderNode.updateOffset(offset: offset)
+@@ -970,6 +994,9 @@ final class MediaPickerSelectedListNode: ASDisplayNode, ASScrollViewDelegate, AS
+                 itemNode = current
+             } else {
+                 itemNode = MediaPickerSelectedItemNode(asset: asset, interaction: self.interaction, enableAnimations: self.context.sharedContext.energyUsageSettings.fullTranslucency, isExternalPreview: self.isExternalPreview)
++                itemNode.selectAlbumPreviewFrame = { [weak self] identifier in
++                    self?.selectAlbumPreviewFrame?(identifier) ?? false
++                }
+                 self.itemNodes[identifier] = itemNode
+                 self.scrollNode.addSubnode(itemNode)
+                 
+@@ -977,11 +1004,18 @@ final class MediaPickerSelectedListNode: ASDisplayNode, ASScrollViewDelegate, AS
+             }
+             itemNode.update(theme: theme)
+             itemNode.updateSelectionState()
++            itemNode.updateAlbumPreviewSelection(
++                enabled: self.albumPreviewEditingEnabled,
++                selected: self.albumPreviewEditingEnabled && self.albumPreviewFrameId == identifier,
++                theme: theme
++            )
+             if !self.isReordering {
+                 itemNode.updateHiddenMedia()
+             }
+             
+-            if let adjustments = self.interaction?.editingState.adjustments(for: asset), adjustments.cropApplied(forAvatar: false) {
++            if self.albumPreviewEditingEnabled, let editedSize = self.albumPreviewMediaSize?(identifier) {
++                itemSizes.append(editedSize)
++            } else if let adjustments = self.interaction?.editingState.adjustments(for: asset), adjustments.cropApplied(forAvatar: false) {
+                 itemSizes.append(adjustments.cropRect.size)
+             } else {
+                 itemSizes.append(asset.originalSize ?? CGSize())
+@@ -1052,7 +1086,8 @@ final class MediaPickerSelectedListNode: ASDisplayNode, ASScrollViewDelegate, AS
+             let previewMessage = EngineMessage(stableId: 0, stableVersion: 0, id: EngineMessage.Id(peerId: peerId, namespace: 0, id: 0), globallyUniqueId: nil, groupingKey: nil, groupInfo: nil, threadId: nil, timestamp: 0, flags: [], tags: [], globalTags: [], localTags: [], customTags: [], forwardInfo: nil, author: .user(peer), text: "", attributes: [], media: [.action(TelegramMediaAction(action: .customText(text: previewText, entities: [], additionalAttributes: nil)))], peers: [peerId: .user(peer)], associatedMessages: [:], associatedMessageIds: [], associatedMedia: [:], associatedThreadInfo: nil, associatedStories: [:])
+             let previewItem = self.context.sharedContext.makeChatMessagePreviewItem(context: context, messages: [previewMessage], theme: theme, strings: presentationData.strings, wallpaper: wallpaper, fontSize: presentationData.chatFontSize, chatBubbleCorners: bubbleCorners, dateTimeFormat: presentationData.dateTimeFormat, nameOrder: presentationData.nameDisplayOrder, forcedResourceStatus: nil, tapMessage: nil, clickThroughMessage: nil, backgroundNode: self.wallpaperBackgroundNode, availableReactions: nil, accountPeer: nil, isCentered: true, isPreview: true, isStandalone: false, rank: nil, rankRole: nil, isGiftMessageComposerPreview: false, activateGiftMessageInput: nil)
+             
+-            let dragMessage = EngineMessage(stableId: 0, stableVersion: 0, id: EngineMessage.Id(peerId: peerId, namespace: 0, id: 0), globallyUniqueId: nil, groupingKey: nil, groupInfo: nil, threadId: nil, timestamp: 0, flags: [], tags: [], globalTags: [], localTags: [], customTags: [], forwardInfo: nil, author: .user(peer), text: "", attributes: [], media: [.action(TelegramMediaAction(action: .customText(text: presentationData.strings.Attachment_DragToReorder, entities: [], additionalAttributes: nil)))], peers: [peerId: .user(peer)], associatedMessages: [:], associatedMessageIds: [], associatedMedia: [:], associatedThreadInfo: nil, associatedStories: [:])
++            let dragText = self.albumPreviewEditingEnabled ? presentationData.strings.nagramiXLocalized("NagramiX.AlbumEditor.ReorderHint") : presentationData.strings.Attachment_DragToReorder
++            let dragMessage = EngineMessage(stableId: 0, stableVersion: 0, id: EngineMessage.Id(peerId: peerId, namespace: 0, id: 0), globallyUniqueId: nil, groupingKey: nil, groupInfo: nil, threadId: nil, timestamp: 0, flags: [], tags: [], globalTags: [], localTags: [], customTags: [], forwardInfo: nil, author: .user(peer), text: "", attributes: [], media: [.action(TelegramMediaAction(action: .customText(text: dragText, entities: [], additionalAttributes: nil)))], peers: [peerId: .user(peer)], associatedMessages: [:], associatedMessageIds: [], associatedMedia: [:], associatedThreadInfo: nil, associatedStories: [:])
+             let dragItem = self.context.sharedContext.makeChatMessagePreviewItem(context: context, messages: [dragMessage], theme: theme, strings: presentationData.strings, wallpaper: wallpaper, fontSize: presentationData.chatFontSize, chatBubbleCorners: bubbleCorners, dateTimeFormat: presentationData.dateTimeFormat, nameOrder: presentationData.nameDisplayOrder, forcedResourceStatus: nil, tapMessage: nil, clickThroughMessage: nil, backgroundNode: self.wallpaperBackgroundNode, availableReactions: nil, accountPeer: nil, isCentered: true, isPreview: true, isStandalone: false, rank: nil, rankRole: nil, isGiftMessageComposerPreview: false, activateGiftMessageInput: nil)
+             
+             let headerItems: [ListViewItem] = [previewItem, dragItem]
+diff --git a/submodules/MediaPickerUI/Sources/NagramiXAlbumDraft.swift b/submodules/MediaPickerUI/Sources/NagramiXAlbumDraft.swift
+index 6040552019d963653d63eda87f16e9c57ce7ec4b..05b631e96708ffc95ff1c9c9e7fb48772defb614 100644
+--- a/submodules/MediaPickerUI/Sources/NagramiXAlbumDraft.swift
++++ b/submodules/MediaPickerUI/Sources/NagramiXAlbumDraft.swift
+@@ -65,3 +65,19 @@ public func nagramiXAlbumReplacementTarget<Slot: Equatable, Media: Equatable>(
+           let originalMedia, let currentMedia, originalMedia == currentMedia else { return nil }
+     return selected
+ }
++
++struct NagramiXAlbumShuffle<ID: Hashable> {
++    let previous: [ID]
++    let applied: [ID]
++
++    init?(previous: [ID], shuffled: [ID]) {
++        guard previous.count >= 2, previous.count == shuffled.count,
++              Set(previous).count == previous.count, Set(previous) == Set(shuffled) else { return nil }
++        self.previous = previous
++        self.applied = shuffled == previous ? Array(previous.dropFirst()) + previous.prefix(1) : shuffled
++    }
++
++    func undoOrder(for current: [ID]) -> [ID]? {
++        return current == self.applied ? self.previous : nil
++    }
++}
+diff --git a/submodules/MediaPickerUI/Sources/NagramiXAlbumEditorController.swift b/submodules/MediaPickerUI/Sources/NagramiXAlbumEditorController.swift
+index ad5a5e52ae9d1eade9985a6bf691e8c308dde59a..c2caa11b81376a65e5d1d0298cae3ae0a7279016 100644
+--- a/submodules/MediaPickerUI/Sources/NagramiXAlbumEditorController.swift
++++ b/submodules/MediaPickerUI/Sources/NagramiXAlbumEditorController.swift
+@@ -1,6 +1,5 @@
+ import UIKit
+ import Photos
+-import PhotosUI
+ import MediaAssetsContext
+ import SwiftSignalKit
+ import TelegramPresentationData
+@@ -28,7 +27,7 @@ public struct NagramiXAlbumEditorItem {
+     }
+ }
+ 
+-public final class NagramiXAlbumEditorController: UIViewController, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout, PHPickerViewControllerDelegate {
++public final class NagramiXAlbumEditorController: UIViewController, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
+     public typealias Item = NagramiXAlbumEditorItem
+     private typealias Draft = NagramiXAlbumDraft<Item, String>
+ 
+@@ -43,8 +42,7 @@ public final class NagramiXAlbumEditorController: UIViewController, UICollection
+     private var replacement: (String, PHAsset)?
+     private var isPreview = false
+     private var isBusy = false
+-    private var isAdding = false
+-    private var awaitingPicker = false
++    private let assetPicker = NagramiXAlbumAssetPicker()
+ 
+     private let header = UILabel()
+     private let hint = UILabel()
+@@ -296,58 +294,20 @@ public final class NagramiXAlbumEditorController: UIViewController, UICollection
+     }
+ 
+     private func openPicker(adding: Bool) {
+-        guard !self.awaitingPicker else { return }
+-        self.awaitingPicker = true
+-        if PHPhotoLibrary.authorizationStatus(for: .readWrite) == .notDetermined {
+-            PHPhotoLibrary.requestAuthorization(for: .readWrite) { [weak self] _ in
+-                DispatchQueue.main.async { self?.presentPicker(adding: adding) }
+-            }
+-        } else {
+-            self.presentPicker(adding: adding)
+-        }
+-    }
+-
+-    private func presentPicker(adding: Bool) {
+-        guard self.viewIfLoaded?.window != nil else {
+-            self.awaitingPicker = false
+-            return
+-        }
+-        let authorization = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+-        guard authorization == .authorized || authorization == .limited else {
+-            self.awaitingPicker = false
+-            self.showAlbumError(self.presentationData.strings.Story_Editor_MediaUnavailable)
+-            return
+-        }
+-        self.isAdding = adding
+-        var configuration = PHPickerConfiguration(photoLibrary: .shared())
+-        configuration.filter = .any(of: self.allowedTypes.contains(.image) && self.allowedTypes.contains(.video) ? [.images, .videos] : (self.allowedTypes.contains(.image) ? [.images] : [.videos]))
+-        configuration.selection = .ordered
+-        configuration.selectionLimit = adding ? Draft.limit - self.draft.items.count : 1
+-        let picker = PHPickerViewController(configuration: configuration)
+-        picker.delegate = self
+-        self.present(picker, animated: true)
+-    }
+-
+-    public func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+-        picker.dismiss(animated: true) { [weak self] in
++        let limit = adding ? Draft.limit - self.draft.items.count : 1
++        self.assetPicker.present(from: self, allowedTypes: self.allowedTypes, limit: limit) { [weak self] result in
+             guard let self else { return }
+-            self.awaitingPicker = false
+-            guard !results.isEmpty else { return }
+-            let identifiers = results.compactMap(\.assetIdentifier)
+-            let fetched = PHAsset.fetchAssets(withLocalIdentifiers: identifiers, options: nil)
+-            var byId: [String: PHAsset] = [:]
+-            fetched.enumerateObjects { asset, _, _ in byId[asset.localIdentifier] = asset }
+-            let assets = identifiers.compactMap { byId[$0] }.filter { self.allowedTypes.contains($0.mediaType) }
+-            guard assets.count == results.count else {
++            guard case let .success(assets) = result else {
+                 self.showAlbumError(self.presentationData.strings.Story_Editor_MediaUnavailable)
+                 return
+             }
+-            if self.isAdding {
++            guard let asset = assets.first else { return }
++            if adding {
+                 guard self.draft.append(assets.map { self.makeItem($0, nil) }) else {
+                     self.showAlbumError()
+                     return
+                 }
+-            } else if let asset = assets.first {
++            } else {
+                 let slot = self.draft.selectedId
+                 guard self.draft.replaceSelected(with: self.makeItem(asset, self.isPublished ? slot : nil), allowSameID: self.isPublished) else {
+                     self.showAlbumError()
+diff --git a/submodules/MediaPickerUI/Sources/NagramiXAlbumPreviewActions.swift b/submodules/MediaPickerUI/Sources/NagramiXAlbumPreviewActions.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..41dd8a1e0862f9de7f3781802254f51d84509c30
+--- /dev/null
++++ b/submodules/MediaPickerUI/Sources/NagramiXAlbumPreviewActions.swift
+@@ -0,0 +1,139 @@
++import UIKit
++import Photos
++import PhotosUI
++import TelegramPresentationData
++import NagramiXCore
++
++final class NagramiXAlbumPreviewActions: UIStackView {
++    enum Action: CaseIterable, Hashable {
++        case add, shuffle, edit, replace, remove
++    }
++
++    private var buttons: [Action: UIButton] = [:]
++
++    init(perform: @escaping (Action) -> Void) {
++        super.init(frame: .zero)
++        self.distribution = .fillEqually
++        for action in Action.allCases {
++            let button = UIButton(type: .system)
++            button.addAction(UIAction { _ in perform(action) }, for: .touchUpInside)
++            self.buttons[action] = button
++            self.addArrangedSubview(button)
++        }
++    }
++
++    required init(coder: NSCoder) { preconditionFailure() }
++
++    func update(theme: PresentationTheme, strings: PresentationStrings, frameSelected: Bool, canAdd: Bool, canRemove: Bool, canUndo: Bool) -> CGFloat {
++        self.axis = frameSelected ? .vertical : .horizontal
++        self.spacing = frameSelected ? 1.0 : 8.0
++        self.layer.cornerRadius = frameSelected ? 16.0 : 0.0
++        self.clipsToBounds = frameSelected
++        self.backgroundColor = frameSelected ? theme.list.itemBlocksSeparatorColor : .clear
++
++        let accent = theme.actionSheet.controlAccentColor
++        for (action, button) in self.buttons {
++            let title: String
++            let icon: String
++            switch action {
++            case .add:
++                title = strings.StickerPack_Add
++                icon = "plus"
++            case .shuffle:
++                title = canUndo ? strings.Undo_Undo : strings.nagramiXLocalized("NagramiX.AlbumEditor.Shuffle")
++                icon = canUndo ? "arrow.uturn.backward" : "shuffle"
++            case .edit:
++                title = strings.Common_Edit
++                icon = "crop"
++            case .replace:
++                title = strings.CreatePoll_Media_Replace
++                icon = "arrow.triangle.2.circlepath"
++            case .remove:
++                title = strings.Chat_MessageContextMenu_Remove
++                icon = "trash"
++            }
++
++            var configuration = UIButton.Configuration.filled()
++            configuration.title = title
++            configuration.image = UIImage(systemName: icon)
++            configuration.imagePadding = 7.0
++            configuration.cornerStyle = frameSelected ? .fixed : .capsule
++            configuration.background.cornerRadius = 0.0
++            configuration.baseBackgroundColor = theme.list.itemBlocksBackgroundColor
++            configuration.baseForegroundColor = action == .remove ? theme.list.itemDestructiveColor : accent
++            configuration.contentInsets = NSDirectionalEdgeInsets(top: 0.0, leading: 12.0, bottom: 0.0, trailing: 12.0)
++            button.configuration = configuration
++            button.contentHorizontalAlignment = frameSelected ? .leading : .center
++            button.titleLabel?.adjustsFontSizeToFitWidth = true
++            button.titleLabel?.minimumScaleFactor = 0.72
++            button.isHidden = frameSelected ? action == .add || action == .shuffle : action != .add && action != .shuffle
++            button.isEnabled = action == .add ? canAdd : action != .remove || canRemove
++        }
++        return frameSelected ? 134.0 : 44.0
++    }
++}
++
++final class NagramiXAlbumAssetPicker: NSObject, PHPickerViewControllerDelegate, UIAdaptivePresentationControllerDelegate {
++    enum Failure: Error {
++        case unavailable
++    }
++
++    private var completion: ((Result<[PHAsset], Failure>) -> Void)?
++    private var allowedTypes: Set<PHAssetMediaType> = []
++    private var limit = 0
++
++    func present(from owner: UIViewController, allowedTypes: Set<PHAssetMediaType>, limit: Int, completion: @escaping (Result<[PHAsset], Failure>) -> Void) {
++        guard self.completion == nil, !allowedTypes.isEmpty, limit > 0 else { return }
++        self.completion = completion
++        self.allowedTypes = allowedTypes
++        self.limit = limit
++        if PHPhotoLibrary.authorizationStatus(for: .readWrite) == .notDetermined {
++            PHPhotoLibrary.requestAuthorization(for: .readWrite) { [weak self, weak owner] _ in
++                DispatchQueue.main.async { self?.open(from: owner) }
++            }
++        } else {
++            self.open(from: owner)
++        }
++    }
++
++    private func open(from owner: UIViewController?) {
++        let authorization = PHPhotoLibrary.authorizationStatus(for: .readWrite)
++        guard let owner, owner.viewIfLoaded?.window != nil, owner.presentedViewController == nil,
++              authorization == .authorized || authorization == .limited else {
++            self.finish(.failure(.unavailable))
++            return
++        }
++        let filters = [
++            self.allowedTypes.contains(.image) ? PHPickerFilter.images : nil,
++            self.allowedTypes.contains(.video) ? PHPickerFilter.videos : nil,
++        ].compactMap { $0 }
++        var configuration = PHPickerConfiguration(photoLibrary: .shared())
++        configuration.filter = .any(of: filters)
++        configuration.selection = .ordered
++        configuration.selectionLimit = self.limit
++        let picker = PHPickerViewController(configuration: configuration)
++        picker.delegate = self
++        picker.presentationController?.delegate = self
++        owner.present(picker, animated: true)
++    }
++
++    func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
++        let identifiers = results.compactMap(\.assetIdentifier)
++        let fetched = PHAsset.fetchAssets(withLocalIdentifiers: identifiers, options: nil)
++        var byId: [String: PHAsset] = [:]
++        fetched.enumerateObjects { asset, _, _ in byId[asset.localIdentifier] = asset }
++        let assets = identifiers.compactMap { byId[$0] }.filter { self.allowedTypes.contains($0.mediaType) }
++        let result: Result<[PHAsset], Failure> = assets.count == results.count && assets.count <= self.limit ? .success(assets) : .failure(.unavailable)
++        picker.dismiss(animated: true) { [weak self] in self?.finish(result) }
++    }
++
++    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
++        self.finish(.success([]))
++    }
++
++    private func finish(_ result: Result<[PHAsset], Failure>) {
++        let completion = self.completion
++        self.completion = nil
++        completion?(result)
++    }
++}
+diff --git a/submodules/TelegramUI/Components/ChatMediaEditorScreen/Sources/ChatMediaEditorScreenGallery.swift b/submodules/TelegramUI/Components/ChatMediaEditorScreen/Sources/ChatMediaEditorScreenGallery.swift
+index 171adf21d92c13ac59f6fd62cfa60c93ce57cb66..33878a2c4c8673d0fc69ab08591916b21731aee9 100644
+--- a/submodules/TelegramUI/Components/ChatMediaEditorScreen/Sources/ChatMediaEditorScreenGallery.swift
++++ b/submodules/TelegramUI/Components/ChatMediaEditorScreen/Sources/ChatMediaEditorScreenGallery.swift
+@@ -312,25 +312,24 @@ extension ChatMediaEditorScreen.Node {
+         guard chatMediaEditorValuesHaveVisualEdits(values), self.pageModel.store.entry(for: uniqueId)?.thumbnail == nil, let input else {
+             return
+         }
+-        let hasReporter = self.thumbnailReporter != nil
++        let pageModel = self.pageModel
++        let reporter = self.thumbnailReporter
+         makeChatEditorImageComposition(accountContext: self.context, input: input, values: values, time: .zero, maxOutputSide: chatMediaEditorThumbnailMaxSide, completion: { [weak self] image in
+             guard let image else {
+                 return
+             }
+             Queue.concurrentDefaultQueue().async {
+                 let storedImage = chatMediaEditorCompactThumbnail(image)
+-                let gridThumbnail = hasReporter ? chatMediaEditorGridThumbnail(image) : nil
++                let gridThumbnail = reporter != nil ? chatMediaEditorGridThumbnail(image) : nil
+                 Queue.mainQueue().async {
+-                    guard let self, !self.isInvalidated else {
++                    guard pageModel.storeThumbnail(storedImage, uniqueId: uniqueId, values: values) else {
+                         return
+                     }
+-                    guard self.pageModel.storeThumbnail(storedImage, uniqueId: uniqueId, values: values) else {
+-                        return
+-                    }
+-                    if let reporter = self.thumbnailReporter, let gridThumbnail {
+-                        reporter.thumbnailStored(storedImage, gridThumbnail: gridThumbnail, for: uniqueId, store: self.pageModel.store)
++                    if let reporter, let gridThumbnail {
++                        reporter.thumbnailStored(storedImage, gridThumbnail: gridThumbnail, for: uniqueId, store: pageModel.store)
+                     }
+-                    if let index = self.pageModel.itemsSource.index(of: uniqueId), index != self.pageModel.currentIndex {
++                    if let self, !self.isInvalidated,
++                       let index = pageModel.itemsSource.index(of: uniqueId), index != pageModel.currentIndex {
+                         self.pagerView.reloadPage(at: index)
+                     }
+                 }

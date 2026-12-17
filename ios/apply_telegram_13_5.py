@@ -894,6 +894,33 @@ def apply(source):
                    for values in transfer_presentation_labels.values())):
         raise ValueError('Invalid settings transfer presentation checkpoint')
 
+    inline_album_patch = PORT / 'album-inline-preview.patch'
+    inline_album = json.loads(inline_album_patch.with_suffix('.json').read_text())
+    inline_album_catalog = PORT / 'album-inline-preview-localization.json'
+    inline_album_labels = json.loads(inline_album_catalog.read_text())
+    inline_album_added = 'submodules/MediaPickerUI/Sources/NagramiXAlbumPreviewActions.swift'
+    inline_album_paths = {
+        inline_album_added,
+        'submodules/MediaPickerUI/Sources/MediaPickerScreen.swift',
+        'submodules/MediaPickerUI/Sources/MediaPickerSelectedListNode.swift',
+        'submodules/MediaPickerUI/Sources/NagramiXAlbumDraft.swift',
+        'submodules/MediaPickerUI/Sources/NagramiXAlbumEditorController.swift',
+        'submodules/TelegramUI/Components/ChatMediaEditorScreen/Sources/ChatMediaEditorScreenGallery.swift',
+    }
+    if (hashlib.sha256(inline_album_patch.read_bytes()).hexdigest() != inline_album['patch_sha256']
+            or hashlib.sha256(inline_album_catalog.read_bytes()).hexdigest() != inline_album['localization_sha256']
+            or inline_album['upstream_pin'] != plan['target_pin']
+            or inline_album['base_tree'] != transfer_presentation['native_tree']
+            or set(inline_album['inputs']) != inline_album_paths
+            or set(inline_album['outputs']) != inline_album_paths
+            or {name for name, digest in inline_album['inputs'].items() if digest is None} != {inline_album_added}
+            or any(inline_album['inputs'][name] != transfer_album_fixes['outputs'][name]
+                   for name in inline_album_paths & transfer_album_fixes['outputs'].keys())
+            or inline_album_labels.keys() != {'NagramiX.AlbumEditor.Shuffle'}
+            or any(set(values) != language_codes or not all(value.strip() for value in values.values())
+                   for values in inline_album_labels.values())):
+        raise ValueError('Invalid inline album preview checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1354,6 +1381,18 @@ def apply(source):
                 raise ValueError(f'Settings transfer presentation output changed: {name}')
         append_catalog_labels(transfer_presentation_patch, transfer_presentation_labels, env)
         verify_source_tree(transfer_presentation_patch, transfer_presentation, env)
+        for name, digest in inline_album['inputs'].items():
+            if digest is None:
+                if git('ls-files', '--', name, env=env):
+                    raise ValueError(f'Inline album preview path already exists: {name}')
+            elif hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Inline album preview input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(inline_album_patch), env=env)
+        for name, digest in inline_album['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Inline album preview output changed: {name}')
+        append_catalog_labels(inline_album_patch, inline_album_labels, env)
+        verify_source_tree(inline_album_patch, inline_album, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

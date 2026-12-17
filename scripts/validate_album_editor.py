@@ -14,19 +14,45 @@ def validate(source, swiftc):
     chat = source / 'submodules/TelegramUI/Sources'
     core = source / 'submodules/TelegramCore/Sources'
     gallery = (picker / 'MediaPickerScreen.swift').read_text()
+    preview = (picker / 'MediaPickerSelectedListNode.swift').read_text()
+    actions = (picker / 'NagramiXAlbumPreviewActions.swift').read_text()
     editor = (picker / 'NagramiXAlbumEditorController.swift').read_text()
     edit = (chat / 'NagramiXPublishedAlbum.swift').read_text()
-    send = block(gallery, 'fileprivate func sendAlbum(')
+    send = block(gallery, 'private func sendAlbum(')
     native_send = block(gallery, 'private func sendThroughChatMediaSend(')
     launch = block(gallery, 'fileprivate func presentAlbumEditor()')
     menu = (chat / 'ChatInterfaceStateContextMenus.swift').read_text()
-    assert 'beginInteractiveMovementForItem' in editor and 'self.draft.move(' in editor
+    assert 'updateDisplayMode(.selected)' in launch and 'NagramiXAlbumEditorController(' not in launch
+    assert 'self.selectAlbumPreviewFrame?(identifier) == true' in preview
+    assert 'self.layer.borderWidth = selected ? 2.0 : 0.0' in preview
+    assert 'selection.move(sourceItem, to: selection.index(of: targetItem))' in preview
+    assert 'configuration.selection = .ordered' in actions and 'configuration.selectionLimit = self.limit' in actions
+    assert 'assets.count == results.count' in actions
+    pick = block(gallery, 'private func pickAlbumPreviewAssets(')
+    assert pick.index(r'current.map(\.identifier) == expected.map(\.identifier)') < pick.index('draft.append(additions)')
+    assert 'draft.replaceSelected(with: replacement)' in pick and 'self.applyAlbumPreviewAssets(draft.items' in pick
+    apply = block(gallery, 'private func applyAlbumPreviewAssets(')
+    assert 'selection.replaceSelectedItems(assets)' in apply
+    assert 'editing.setCaption(caption, for: replacement.selected)' in apply
+    assert 'editing.setSpoiler(editing.spoiler(for: replacement.previous), for: replacement.selected)' in apply
+    assert 'editing.setForcedCaption(firstCaption, skipUpdate: true)' in apply
+    assert 'self.albumPreviewShuffle?.undoOrder(for: ids)' in gallery
+    legacy_editor = block(gallery, 'fileprivate func openSelectedMedia(')
+    modern_editor = block(gallery, 'private func openChatMediaGallery(')
+    assert 'selectionLimit: 1' in legacy_editor and 'albumEditSelection ?? interaction.selectionState' in legacy_editor
+    assert 'if albumEditOnly {\n                    completion()' in legacy_editor
+    assert 'isActionButtonDone: albumEditOnly || controller.isActionButtonDone' in modern_editor
+    assert 'isCropOnly: isPassport || albumEditOnly' in modern_editor and 'gallery.dismissGallery()' in modern_editor
+    modern_thumbnail = (chat.parent / 'Components/ChatMediaEditorScreen/Sources/ChatMediaEditorScreenGallery.swift').read_text()
+    thumbnail = block(modern_thumbnail, 'private func composeThumbnailIfNeeded(')
+    assert thumbnail.index('pageModel.storeThumbnail(') < thumbnail.index('!self.isInvalidated')
+    primary_send = block(gallery, 'fileprivate func send(fromGallery:')
+    assert 'let order = self.albumPreviewSendOrder' in primary_send
+    assert 'guard self.currentDisplayMode == .selected, let assets = self.controller?.albumAssets()' in gallery
+    assert r'self.albumAssets().map({ order.matches($0.map(\.uniqueIdentifier)) }) != true' in gallery
+    assert 'self.sendAlbum(order: order, silently: silently, scheduleTime: scheduleTime, animated: animated, parameters: parameters, completion: completion)' in primary_send
     assert 'private var isPreview = false' in editor and 'self.submit(self.draft.items, self.replacement, self)' in editor
     assert 'item.id == self.replacement?.0' in editor and '.layer.borderWidth = selected ? 2.0' in editor
-    assert 'addTarget(self, action: #selector(self.openAlbumEditor)' in gallery
-    assert 'selection.replaceSelectedItems(ordered)' in launch
-    assert launch.count('sendAlbum(order: sendOrder') == 2 and r'NagramiXAlbumSendOrder(ids: items.map(\.id))' in launch
-    assert 'editor.setSubmitting(true)' in launch and 'self.replacement == nil' in editor
     assert 'nagramiXCompleteMediaAlbum(messages, count: count)' in send and r'order.matches(messages.map(\.uniqueId))' in send
     assert 'order.matches(assets.map { $0.uniqueIdentifier })' in send
     assert r'albumOrder.matches(outcome.messages.map(\.uniqueId))' in native_send
@@ -39,6 +65,12 @@ def validate(source, swiftc):
     assert edit.count('.requestEditMessage(') == 1 and 'messageId: selectedId, text: message.text, media: .update(replacement)' in edit
     assert all(value in edit for value in ('TextEntitiesMessageAttribute', 'message.webpagePreviewAttribute', 'InvertMediaMessageAttribute', 'hasMediaSpoiler:'))
     assert 'deleteMessages' not in edit and 'enqueueMessages' not in edit
+    schema = (core.parents[1] / 'TelegramApi/swift_scheme.tl').read_text().splitlines()
+    edit_rpc = next(line for line in schema if line.startswith('messages.editMessage#'))
+    send_rpc = next(line for line in schema if line.startswith('messages.sendMultiMedia#'))
+    assert ' id:int ' in edit_rpc and 'media:flags.14?InputMedia' in edit_rpc
+    assert 'multi_media:Vector<InputSingleMedia>' in send_rpc
+    assert all('grouped_id:' not in line for line in (edit_rpc, send_rpc))
     request = (core / 'PendingMessages/RequestEditMessage.swift').read_text()
     assert 'attributes.append(MediaSpoilerMessageAttribute())' in request
     edit_wrapper = block(request, '\nfunc requestEditMessage(accountPeerId:')
@@ -49,9 +81,11 @@ def validate(source, swiftc):
     selection = (source / 'submodules/LegacyComponents/Sources/TGMediaSelectionContext.m').read_text()
     replace = block(selection, '- (bool)replaceSelectedItems:')
     assert replace.index('return false;') < replace.index('_selectedIdentifiers = identifiers;') < replace.index('_pipe.sink')
-    labels = json.loads((Path(__file__).resolve().parents[1] / 'ios/upstream_13_5/album-editor-localization.json').read_text())
+    port = Path(__file__).resolve().parents[1] / 'ios/upstream_13_5'
+    labels = json.loads((port / 'album-editor-localization.json').read_text())
+    labels.update(json.loads((port / 'album-inline-preview-localization.json').read_text()))
     for key, values in labels.items():
-        assert key in gallery + editor + menu
+        assert any(key in text for text in (gallery, editor, menu, preview, actions))
         for language, value in values.items():
             strings = source / f'submodules/NagramiXCore/Resources/{language}.lproj/Localizable.strings'
             assert f'{json.dumps(key)} = {json.dumps(value, ensure_ascii=False)};' in strings.read_text()

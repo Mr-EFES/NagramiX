@@ -48,6 +48,18 @@ struct NagramiXAlbumEditorTests {
         precondition(minimum.items == [2, 1])
         precondition(NagramiXAlbumDraft(items: [1, 1], selectedId: nil, id: { $0 }) == nil)
 
+        let shuffled = NagramiXAlbumShuffle(previous: initial, shuffled: Array(initial.reversed()))!
+        precondition(shuffled.applied == Array(initial.reversed()))
+        precondition(shuffled.undoOrder(for: shuffled.applied) == initial)
+        precondition(shuffled.undoOrder(for: initial) == nil)
+        precondition(shuffled.undoOrder(for: shuffled.applied + ["new-photo"]) == nil)
+        precondition(NagramiXAlbumShuffle(previous: initial, shuffled: initial)!.applied ==
+                     ["video-b", "photo-c", "photo-d", "photo-a"])
+        precondition(NagramiXAlbumShuffle(previous: initial, shuffled: Array(repeating: initial[0], count: initial.count)) == nil)
+        precondition(NagramiXAlbumShuffle(previous: [1], shuffled: [1]) == nil)
+        let beforeInvalidAdd = draft.items
+        precondition(!draft.append(["new-photo", beforeInvalidAdd[0]]) && draft.items == beforeInvalidAdd)
+
         struct Frame: Equatable {
             let slot: Int
             let media: String
