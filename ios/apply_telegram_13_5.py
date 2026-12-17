@@ -862,6 +862,17 @@ def apply(source):
                    for name, digest in transfer_ui_sdk['inputs'].items())):
         raise ValueError('Invalid settings transfer UI SDK checkpoint')
 
+    album_ui_sdk_patch = PORT / 'published-album-ui-sdk-compile.patch'
+    album_ui_sdk = json.loads(album_ui_sdk_patch.with_suffix('.json').read_text())
+    album_editor_path = 'submodules/TelegramUI/Sources/NagramiXPublishedAlbum.swift'
+    if (hashlib.sha256(album_ui_sdk_patch.read_bytes()).hexdigest() != album_ui_sdk['patch_sha256']
+            or album_ui_sdk['upstream_pin'] != plan['target_pin']
+            or album_ui_sdk['base_tree'] != transfer_ui_sdk['native_tree']
+            or set(album_ui_sdk['inputs']) != {album_editor_path}
+            or set(album_ui_sdk['outputs']) != {album_editor_path}
+            or album_ui_sdk['inputs'][album_editor_path] != album_plan['outputs'][album_editor_path]):
+        raise ValueError('Invalid published album UI SDK checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1307,6 +1318,12 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
                 raise ValueError(f'Settings transfer UI SDK output changed: {name}')
         verify_source_tree(transfer_ui_sdk_patch, transfer_ui_sdk, env)
+        if hashlib.sha256(git('show', ':' + album_editor_path, env=env)).hexdigest() != album_ui_sdk['inputs'][album_editor_path]:
+            raise ValueError(f'Published album UI SDK input changed: {album_editor_path}')
+        git('apply', '--cached', '--whitespace=nowarn', str(album_ui_sdk_patch), env=env)
+        if hashlib.sha256(git('show', ':' + album_editor_path, env=env)).hexdigest() != album_ui_sdk['outputs'][album_editor_path]:
+            raise ValueError(f'Published album UI SDK output changed: {album_editor_path}')
+        verify_source_tree(album_ui_sdk_patch, album_ui_sdk, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

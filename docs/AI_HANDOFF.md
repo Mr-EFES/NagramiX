@@ -1,5 +1,9 @@
 # Контекст разработки NagramiX 1.3
 
+## Компиляция TelegramUI после №300
+
+В [№300](https://github.com/Mr-EFES/NagramiX/actions/runs/49951255864) прошли шесть подготовительных заданий и ARM64-компиляция SettingsUI. Apple Swift остановил модуль TelegramUI на условной привязке `TGMediaEditingContext()`. Стадия `published-album-ui-sdk-compile` создаёт этот объект напрямую и сохраняет условную проверку `TGMediaAsset`. Изменён один файл редактора опубликованного альбома.
+
 ## Компиляция SettingsUI после №299
 
 В [№299](https://github.com/Mr-EFES/NagramiX/actions/runs/49913573530) прошли все шесть проверок и компиляция TelegramCore и MediaPickerUI. Компиляция SettingsUI выявила отсутствующий импорт модуля `TelegramPresentationData` и неявный захват контроллера при импорте ZIP. Стадия `settings-transfer-ui-sdk-compile` добавляет импорт и делает захват контроллера задачей явным. Кнопка завершения по-прежнему использует слабую ссылку.

@@ -32,6 +32,9 @@ def validate(source, swiftc):
     assert r'albumOrder.matches(outcome.messages.map(\.uniqueId))' in native_send
     assert 'nagramiXCompleteMediaAlbum(outcome.messages, count: albumOrder.ids.count)' in native_send
     assert 'nagramiXOpenPublishedAlbum(messageId: message.id)' in menu
+    replacement = block(edit, 'private func nagramiXSaveAlbumReplacement(')
+    assert 'guard let item = TGMediaAsset(phAsset: asset) else {' in replacement
+    assert replacement.index('let editing = TGMediaEditingContext()') < replacement.index('editingContext: editing')
     assert 'nagramiXPublishedAlbum(containing: target.id)' in edit and 'canEditMessage(context:' in edit
     assert edit.count('.requestEditMessage(') == 1 and 'messageId: selectedId, text: message.text, media: .update(replacement)' in edit
     assert all(value in edit for value in ('TextEntitiesMessageAttribute', 'message.webpagePreviewAttribute', 'InvertMediaMessageAttribute', 'hasMediaSpoiler:'))

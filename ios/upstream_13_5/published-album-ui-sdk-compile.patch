@@ -1,0 +1,17 @@
+diff --git a/submodules/TelegramUI/Sources/NagramiXPublishedAlbum.swift b/submodules/TelegramUI/Sources/NagramiXPublishedAlbum.swift
+index b1f001409a5b5a306ca44e1209999f8d9b71e7f6..471a4f1041ab740f38635452dd4ea2eb489bc67b 100644
+--- a/submodules/TelegramUI/Sources/NagramiXPublishedAlbum.swift
++++ b/submodules/TelegramUI/Sources/NagramiXPublishedAlbum.swift
+@@ -87,10 +87,11 @@ extension ChatControllerImpl {
+     }
+ 
+     private func nagramiXSaveAlbumReplacement(asset: PHAsset, target: EngineMessage, originalGroup: [EngineMessage], editor: NagramiXAlbumEditorController) {
+-        guard let item = TGMediaAsset(phAsset: asset), let editing = TGMediaEditingContext() else {
++        guard let item = TGMediaAsset(phAsset: asset) else {
+             editor.showAlbumError()
+             return
+         }
++        let editing = TGMediaEditingContext()
+         let context = self.context
+         let selection = TGMediaSelectionContext(groupingAllowed: false, selectionLimit: 1)
+         guard selection?.setItem(item, selected: true) == true,
