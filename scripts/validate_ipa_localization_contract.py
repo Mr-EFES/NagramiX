@@ -443,7 +443,7 @@ class CatalogTests(unittest.TestCase):
                          'chat-wallpaper-gradient-localization.json', 'chat-video-wallpaper-localization.json',
                          'message-drafts-localization.json', 'storage-management-localization.json',
                          'app-icon-materials-localization.json', 'settings-transfer-localization.json',
-                         'album-editor-localization.json'):
+                         'album-editor-localization.json', 'settings-transfer-presentation-localization.json'):
             for key, translations in json.loads((port / filename).read_text()).items():
                 for code, value in translations.items():
                     expected[code][key] = value
@@ -468,19 +468,21 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(expected['ru']['NagramiX.Icon.Metal'], 'Металл')
         self.assertEqual(expected['ru']['NagramiX.Icon.Ceramic'], 'Керамика')
         self.assertEqual(expected['ru']['NagramiX.SettingsTransfer.Title'], 'Перенос настроек')
+        self.assertEqual(expected['ru']['NagramiX.SettingsTransfer.BackupsHeader'], 'Резервные копии')
         self.assertEqual(expected['ru']['NagramiX.SettingsTransfer.Export'], 'Экспортировать настройки')
         self.assertEqual(expected['ru']['NagramiX.SettingsTransfer.Import'], 'Импортировать настройки')
         self.assertEqual(expected['ru']['NagramiX.AlbumEditor.Edit'], 'Редактировать альбом')
         self.assertEqual(expected['ru']['NagramiX.AlbumEditor.ReorderHint'], 'Удержите и перетащите')
         self.assertEqual(expected['ru']['NagramiX.AlbumEditor.ReplacementHint'], 'Изменится только выбранный кадр')
-        self.assertTrue(all(len(values) == 830 for values in expected.values()))
+        self.assertTrue(all(len(values) == 831 for values in expected.values()))
         with self.archive(expected) as archive:
             self.assertEqual(validate_settings_localizations(archive, PREFIX, version, upstream_pin=PIN_135), 71)
         for missing_key in ('NagramiX.Tabs.HideNewsAction', 'NagramiX.Archive.SaveFile', 'NagramiX.TabOrder.Reset',
                             'NagramiX.Settings.Profiles.BackgroundEffect', 'NagramiX.ChatWallpaper.Title',
                             'NagramiX.MessageDrafts.Tab', 'NagramiX.MessageDrafts.Settings',
                             'NagramiX.Storage.Title', 'NagramiX.Storage.Free', 'NagramiX.Icon.Ceramic',
-                            'NagramiX.SettingsTransfer.Import', 'NagramiX.AlbumEditor.ReorderHint'):
+                            'NagramiX.SettingsTransfer.Import', 'NagramiX.SettingsTransfer.BackupsHeader',
+                            'NagramiX.AlbumEditor.ReorderHint'):
             with self.subTest(missing_key=missing_key):
                 def omit_key(code, values):
                     if code == 'ru':

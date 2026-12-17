@@ -1,0 +1,118 @@
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsController.swift b/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
+index 337582e408dba637b7b2cd539c0c5d16bda7aab0..11be483444c168f6f85538fd126183a7d29eb32e 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
+@@ -204,6 +204,7 @@ private enum NagramiXSettingsSection: Int32 {
+ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+     case search(String, sectionId: ItemListSectionId)
+     case noSearchResults
++    case settingsTransferHeader
+     case settingsTransfer
+     case privacyHeader
+     case privacyToggle(NagramiXPrivacySettings.Option, Bool)
+@@ -346,7 +347,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+ 
+     var category: NagramiXSettingsCategory {
+         switch self {
+-        case .settingsTransfer: return .other
++        case .settingsTransferHeader, .settingsTransfer: return .other
+         case .privacyHeader, .privacyToggle, .readLocally: return .features
+         case .search, .noSearchResults, .searchHeader:
+             return .interface
+@@ -371,7 +372,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+ 
+     var section: ItemListSectionId {
+         switch self {
+-        case .settingsTransfer: return NagramiXSettingsSection.settingsTransfer.rawValue
++        case .settingsTransferHeader, .settingsTransfer: return NagramiXSettingsSection.settingsTransfer.rawValue
+         case .snowHeader, .snowEnabled, .snowInChats, .snowDensity: return NagramiXSettingsSection.atmosphere.rawValue
+         case .inputEffectsHeader, .inputEffectsEnabled, .inputEffectsPreset: return NagramiXSettingsSection.inputEffects.rawValue
+         case let .inputEffectsParameterHeader(parameter), let .inputEffectsParameter(parameter, _): return NagramiXSettingsSection.inputEffects.rawValue + 1 + Int32(parameter.rawValue)
+@@ -420,6 +421,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+ 
+     var stableId: Int32 {
+         switch self {
++        case .settingsTransferHeader: return 6299
+         case .settingsTransfer: return 6300
+         case .snowHeader: return 6200
+         case .snowEnabled: return 6201
+@@ -642,7 +644,8 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+             case .inputEffectsPreset: return 485
+             case let .inputEffectsParameterHeader(parameter): return 486 + Int32(parameter.rawValue) * 2
+             case let .inputEffectsParameter(parameter, _): return 487 + Int32(parameter.rawValue) * 2
+-            case .settingsTransfer: return 470
++            case .settingsTransferHeader: return 50230
++            case .settingsTransfer: return 50240
+             case .fontsHeader: return 480
+             case .fontsEnabled: return 481
+             case .fontsOptions: return 482
+@@ -780,6 +783,8 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         let arguments = arguments as! NagramiXSettingsControllerArguments
+         let icon = self.glyph?.image(theme: presentationData.theme)
+         switch self {
++        case .settingsTransferHeader:
++            return ItemListSectionHeaderItem(presentationData: presentationData, text: self.sectionTitle(strings: presentationData.strings).uppercased(), sectionId: self.section)
+         case .settingsTransfer:
+             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: self.title(strings: presentationData.strings), label: "", sectionId: self.section, style: .blocks, action: arguments.openSettingsTransfer)
+         case .privacyHeader:
+@@ -1093,7 +1098,7 @@ private extension NagramiXSettingsEntry {
+ 
+     var isSearchableSetting: Bool {
+         switch self {
+-        case .privacyHeader, .search, .noSearchResults, .searchHeader, .tabsHeader, .chatsHeader, .videoMessagesHeader, .featureStoriesHeader, .profilesHeader, .callsHeader, .otherCallsHeader, .messagesHeader,
++        case .settingsTransferHeader, .privacyHeader, .search, .noSearchResults, .searchHeader, .tabsHeader, .chatsHeader, .videoMessagesHeader, .featureStoriesHeader, .profilesHeader, .callsHeader, .otherCallsHeader, .messagesHeader,
+                 .forceTcpCallsInfo, .voiceAutoplayInfo, .autoMuteNewChannelsInfo, .showExactLastSeenInfo, .temporaryMessagesInfo, .showDeletedMessagesInfo, .messageEditHistoryInfo, .messageArchiveInfo,
+                 .doubleTapEditInfo, .hideReactionsInfo, .hideGreetingStickerInfo, .channelBottomPanelInfo, .contextMenuHeader, .forwardWithoutAuthorInfo, .broadcastMessagesInfo, .selectByAuthorInfo, .chatActionsOnHoldInfo, .compactChatListInfo,
+                 .photosHeader, .photoQualityHeader, .photoQualityInfo,
+@@ -1107,6 +1112,7 @@ private extension NagramiXSettingsEntry {
+ 
+     func title(strings: PresentationStrings) -> String {
+         switch self {
++        case .settingsTransferHeader: return self.sectionTitle(strings: strings)
+         case .settingsTransfer: return strings.nagramiXLocalized("NagramiX.SettingsTransfer.Title")
+         case .fontsHeader: return strings.Settings_Appearance
+         case .snowHeader: return strings.nagramiXLocalized("NagramiX.Atmosphere.Header")
+@@ -1346,7 +1352,7 @@ private extension NagramiXSettingsEntry {
+ 
+     func sectionTitle(strings: PresentationStrings) -> String {
+         switch self.section {
+-        case NagramiXSettingsSection.settingsTransfer.rawValue: return strings.nagramiXSettingsOther
++        case NagramiXSettingsSection.settingsTransfer.rawValue: return strings.nagramiXLocalized("NagramiX.SettingsTransfer.BackupsHeader")
+         case NagramiXSettingsSection.atmosphere.rawValue: return strings.nagramiXLocalized("NagramiX.Atmosphere.Header")
+         case NagramiXSettingsSection.inputEffects.rawValue: return strings.nagramiXLocalized("NagramiX.InputEffects.Header")
+         case NagramiXSettingsSection.transcriptionSettings.rawValue: return strings.nagramiXUILocalized("Расшифровка")
+@@ -1486,12 +1492,14 @@ private func nagramiXAllSettingsEntries(settings: NagramiXTabSettings, privacy:
+     ] + photoEntries + [
+         .stickersHeader, .anonymousStickers(settings.anonymousStickers), .stickerSizeHeader, .stickerSize(settings.media.stickerSize),
+         .showStickerTime(settings.media.showStickerTime),
+-        .settingsTransfer, .fontsHeader, .fontsEnabled(NagramiXFontSettings.current.enabled),
++        .fontsHeader, .fontsEnabled(NagramiXFontSettings.current.enabled),
+     ] + (NagramiXFontSettings.current.enabled ? [.fontsOptions(NagramiXFontSettings.current.fontId)] : []) + nagramiXInputEffectEntries(NagramiXTypingSettings.current) + nagramiXSnowEntries(NagramiXSnowSettings.current) + [
+         .otherCallsHeader, .forceTcpCalls(settings.forceTcpCalls),
+         .otherVideoHeader, .videoPiPSwipe(settings.videoPiPSwipe),
+         .proxySettings, .proxyDns, .proxyAutoSwitch, .proxyCheckAll, .proxyAvoidVPN,
+-    ] + downloadEntries + [.roundQualityHeader, .roundQuality(NagramiXRoundVideoSettings.current.enabled)] + (NagramiXRoundVideoSettings.current.enabled ? [.roundQualityOptions(NagramiXRoundVideoSettings.current.quality)] : []) + [.translationHeader, .translationEnabled(translation.enabled)] + (translation.enabled ? [.translationOptions(translation.provider)] : []) + [.transcriptionHeader, .transcriptionEnabled(transcription.enabled)] + (transcription.enabled ? [.transcriptionOptions(transcription.provider)] : [])
++    ] + downloadEntries + [.roundQualityHeader, .roundQuality(NagramiXRoundVideoSettings.current.enabled)] + (NagramiXRoundVideoSettings.current.enabled ? [.roundQualityOptions(NagramiXRoundVideoSettings.current.quality)] : []) + [.translationHeader, .translationEnabled(translation.enabled)] + (translation.enabled ? [.translationOptions(translation.provider)] : []) + [.transcriptionHeader, .transcriptionEnabled(transcription.enabled)] + (transcription.enabled ? [.transcriptionOptions(transcription.provider)] : []) + [
++        .settingsTransferHeader, .settingsTransfer,
++    ]
+ }
+ 
+ private func nagramiXSnowSettingsSignal() -> Signal<NagramiXSnowConfiguration, NoError> {
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift b/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
+index 15a5dfe1ed59b17bdba9d53204be7ba83ce8bd69..25213b627ebda931512ccbc2042dd3cc29f819b8 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
+@@ -37,11 +37,13 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+             self.selected = Set(NagramiXTransferSection.allCases)
+         }
+         super.init(navigationBarPresentationData: NavigationBarPresentationData(presentationData: presentation))
++        self.statusBar.statusBarStyle = presentation.theme.rootController.statusBarStyle.style
+         lastCopy = NagramiXLastSettingsCopy.read(for: store.account)
+         attemptNavigation = { [weak self] _ in self?.busy != true }
+         self.presentationDisposable.set((context.sharedContext.presentationData |> deliverOnMainQueue).start(next: { [weak self] value in
+             guard let self else { return }
+             self.presentation = value
++            self.statusBar.statusBarStyle = value.theme.rootController.statusBarStyle.style
+             self.navigationBar?.updatePresentationData(NavigationBarPresentationData(presentationData: value), transition: .immediate)
+             if self.isNodeLoaded { self.rebuild() }
+         }))

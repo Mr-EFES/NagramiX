@@ -5,6 +5,7 @@ from pathlib import Path
 import tempfile
 
 from original_video_mode_runtime import SIGNALS, signal_library
+from settings_header_contract import SETTINGS as SETTINGS_LIST, check as check_headers
 from validate_local_copy_delivery import run
 from validate_quick_format import block
 
@@ -18,11 +19,24 @@ JOURNAL = PEERS + 'NagramiXBackupRingtoneJournal.swift'
 def validate(source, swiftc):
     settings = (source / SETTINGS).read_text()
     controller = (source / CONTROLLER).read_text()
+    settings_list = (source / SETTINGS_LIST).read_text()
     theme = (source / THEME).read_text()
     presentation = (source / 'submodules/TelegramPresentationData/Sources/PresentationData.swift').read_text()
     engine = (source / (PEERS + 'TelegramEnginePeers.swift')).read_text()
     sounds = (source / (PEERS + 'NotificationSoundList.swift')).read_text()
     tasks = (source / 'submodules/TelegramCore/Sources/State/AccountTaskManager.swift').read_text()
+    check_headers(settings_list)
+    entries = block(settings_list, 'private func nagramiXAllSettingsEntries(')
+    assert entries.count('.settingsTransfer') == 2
+    assert '(transcription.enabled ? [.transcriptionOptions(transcription.provider)] : []) + [' in entries
+    assert entries.rstrip().endswith('.settingsTransferHeader, .settingsTransfer,\n    ]\n}')
+    assert 'case .settingsTransferHeader, .settingsTransfer: return NagramiXSettingsSection.settingsTransfer.rawValue' in settings_list
+    assert 'case .settingsTransferHeader, .settingsTransfer: return .other' in settings_list
+    assert 'case .settingsTransferHeader, .privacyHeader' in block(settings_list, 'var isSearchableSetting:')
+    assert 'strings.nagramiXLocalized("NagramiX.SettingsTransfer.BackupsHeader")' in block(settings_list, 'func sectionTitle(')
+    init_controller = block(controller, '    private init(context: AccountContext, page: Page)')
+    assert '\n        self.statusBar.statusBarStyle = presentation.theme.rootController.statusBarStyle.style' in init_controller
+    assert '\n            self.statusBar.statusBarStyle = value.theme.rootController.statusBarStyle.style' in init_controller
     assert 'import TelegramPresentationData' in settings.splitlines()
     apply_archive = block(controller, 'private func applyArchive(')
     assert 'Task { [self] in' in apply_archive

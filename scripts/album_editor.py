@@ -15,7 +15,8 @@ def stages():
     previous = json.loads((PORT / 'settings-transfer-recovery.json').read_text())
     result = []
     for name in ('album-editor', 'settings-transfer-album-fixes', 'settings-transfer-album-sdk-compile',
-                 'settings-transfer-ui-sdk-compile', 'published-album-ui-sdk-compile'):
+                 'settings-transfer-ui-sdk-compile', 'published-album-ui-sdk-compile',
+                 'settings-transfer-presentation'):
         patch = PORT / (name + '.patch')
         plan = json.loads(patch.with_suffix('.json').read_text())
         assert plan['upstream_pin'] == previous['upstream_pin']

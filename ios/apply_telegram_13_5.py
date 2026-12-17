@@ -873,6 +873,27 @@ def apply(source):
             or album_ui_sdk['inputs'][album_editor_path] != album_plan['outputs'][album_editor_path]):
         raise ValueError('Invalid published album UI SDK checkpoint')
 
+    transfer_presentation_patch = PORT / 'settings-transfer-presentation.patch'
+    transfer_presentation = json.loads(transfer_presentation_patch.with_suffix('.json').read_text())
+    transfer_presentation_catalog = PORT / 'settings-transfer-presentation-localization.json'
+    transfer_presentation_labels = json.loads(transfer_presentation_catalog.read_text())
+    transfer_presentation_paths = {
+        'submodules/SettingsUI/Sources/NagramiXSettingsController.swift',
+        'submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift',
+    }
+    if (hashlib.sha256(transfer_presentation_patch.read_bytes()).hexdigest() != transfer_presentation['patch_sha256']
+            or hashlib.sha256(transfer_presentation_catalog.read_bytes()).hexdigest() != transfer_presentation['localization_sha256']
+            or transfer_presentation['upstream_pin'] != plan['target_pin']
+            or transfer_presentation['base_tree'] != album_ui_sdk['native_tree']
+            or set(transfer_presentation['inputs']) != transfer_presentation_paths
+            or set(transfer_presentation['outputs']) != transfer_presentation_paths
+            or any(digest != (transfer_checkpoint['outputs'] | transfer_ui_sdk['outputs']).get(name)
+                   for name, digest in transfer_presentation['inputs'].items())
+            or transfer_presentation_labels.keys() != {'NagramiX.SettingsTransfer.BackupsHeader'}
+            or any(set(values) != language_codes or not all(value.strip() for value in values.values())
+                   for values in transfer_presentation_labels.values())):
+        raise ValueError('Invalid settings transfer presentation checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1324,6 +1345,15 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + album_editor_path, env=env)).hexdigest() != album_ui_sdk['outputs'][album_editor_path]:
             raise ValueError(f'Published album UI SDK output changed: {album_editor_path}')
         verify_source_tree(album_ui_sdk_patch, album_ui_sdk, env)
+        for name, digest in transfer_presentation['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Settings transfer presentation input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(transfer_presentation_patch), env=env)
+        for name, digest in transfer_presentation['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Settings transfer presentation output changed: {name}')
+        append_catalog_labels(transfer_presentation_patch, transfer_presentation_labels, env)
+        verify_source_tree(transfer_presentation_patch, transfer_presentation, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
