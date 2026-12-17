@@ -61,6 +61,12 @@ def validate(source, swiftc):
     undo = block(sounds, 'private func nagramiXUndoBackupRingtones(')
     assert 'requestNotificationSoundList(network: network, hash: 0)' in undo
     assert 'unsave: .boolTrue' in undo and '|> mapToSignal { _ in' in undo
+    refresh = block(sounds, 'func synchronizeNotificationSoundListOnce(')
+    assert refresh.index('_internal_setCachedNotificationSoundList') < refresh.index('return .single(.answered(')
+    assert '|> then(refreshQuiet(combineLatest(signals) |> ignoreValues))' in refresh
+    export = block(settings, '    func export(_ selected:')
+    assert 'throw NagramiXSettingsExportError(section: section, cause: error)' in export
+    assert 'exportError.map { sectionTitle($0.section) }' in block(controller, 'private func showError(')
 
     test = (Path(__file__).with_name('tests') / 'NagramiXSettingsTransferRecovery.swift').read_text()
     theme_index = block(theme, 'public func coloredThemeIndex(').replace('public func ', 'private func ', 1)
@@ -72,6 +78,8 @@ def validate(source, swiftc):
     server_test = server_test.replace('// RINGTONE_SERVER_UNDO', undo)
     ringtone_list = block(engine, 'public func nagramiXSettingsTransferRingtoneList()')
     server_test = server_test.replace('// RINGTONE_TRANSFER_LIST', ringtone_list)
+    server_test = server_test.replace('// TRANSFER_RESOURCE', block(settings, 'private func resource('))
+    server_test = server_test.replace('// TRANSFER_DOWNLOAD_REFERENCE', block(settings, 'private func nagramiXSettingsTransferDownloadReference('))
     signal_operators = '\n'.join(block((source / (SIGNALS + filename)).read_text(), marker) for filename, marker in [
         ('Signal_Meta.swift', 'public func ignoreValues<T, E>'),
         ('Signal_Mapping.swift', 'public func castError<T, E>'),
@@ -85,8 +93,9 @@ def validate(source, swiftc):
             fixture.write_text(code)
             for mode, flags in [('debug', []), ('optimized', ['-O'])]:
                 output = work / (kind + '-' + mode)
+                archive_sources = [source / 'submodules/SettingsUI/Sources/NagramiXSettingsArchive.swift'] if kind == 'server' else []
                 run([swiftc, '-swift-version', '5', '-parse-as-library', '-warnings-as-errors',
-                     '-module-cache-path', work / 'module-cache', *flags, source / JOURNAL, fixture, '-o', output])
+                     '-module-cache-path', work / 'module-cache', *flags, source / JOURNAL, *archive_sources, fixture, '-o', output])
                 result = run([output])
                 print(f"{mode}: {result.stdout.strip()}", flush=True)
         validate_archive(source, swiftc, work)

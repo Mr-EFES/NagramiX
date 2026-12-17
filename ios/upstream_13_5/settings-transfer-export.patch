@@ -1,0 +1,236 @@
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift b/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
+index 25213b627ebda931512ccbc2042dd3cc29f819b8..788ce0d8c6170a2b8062170cfe3bede66030c068 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
+@@ -452,8 +452,10 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+     }
+ 
+     private func showError(_ error: Error) {
++        let exportError = error as? NagramiXSettingsExportError
++        let cause = exportError?.cause ?? error
+         let message: String
+-        switch error as? NagramiXTransferError {
++        switch cause as? NagramiXTransferError {
+         case .unsupportedVersion, .invalidArchive:
+             message = localized("Invalid")
+         case .missingMedia, .sizeLimit:
+@@ -461,7 +463,8 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+         default:
+             message = strings.ChatImportActivity_ErrorGeneric
+         }
+-        let alert = UIAlertController(title: message, message: nil, preferredStyle: .alert)
++        let alert = UIAlertController(title: exportError.map { sectionTitle($0.section) } ?? message,
++                                      message: exportError == nil ? nil : message, preferredStyle: .alert)
+         alert.addAction(UIAlertAction(title: strings.Common_OK, style: .default))
+         present(alert, animated: true)
+     }
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift b/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift
+index ad981e5eb1d644d00d3e09fbc4d9f87d285037e8..b54356de8df11ac191e16aef37fa90ede37b5522 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift
+@@ -113,6 +113,11 @@ struct NagramiXLastSettingsCopy: Codable {
+     }
+ }
+ 
++struct NagramiXSettingsExportError: Error {
++    let section: NagramiXTransferSection
++    let cause: Error
++}
++
+ @MainActor
+ final class NagramiXSettingsTransferStore {
+     private let context: AccountContext
+@@ -145,31 +150,35 @@ final class NagramiXSettingsTransferStore {
+ 
+         for section in NagramiXTransferSection.allCases where selected.contains(section) {
+             let previousFiles = builder.files.count
+-            let payload: Data?
+-            switch section {
+-            case .appearance:
+-                payload = try await JSONEncoder().encode(snapshotAppearance(theme, files: builder))
+-            case .tabs:
+-                let calls = shared.entries[ApplicationSpecificSharedDataKeys.callListSettings]?.get(CallListSettings.self) ?? .defaultSettings
+-                payload = try JSONEncoder().encode(calls.migratingCallsTabVisibility(
+-                    legacyHidden: UserDefaults.standard.object(forKey: "nagramix.tabs.hideCalls") as? Bool
+-                ).showTab)
+-            case .wallpapers:
+-                payload = try await JSONEncoder().encode(snapshotWallpapers(theme, presentation: presentation, files: builder))
+-            case .notifications:
+-                let inApp = shared.entries[ApplicationSpecificSharedDataKeys.inAppNotificationSettings]?.get(InAppNotificationSettings.self) ?? .defaultSettings
+-                payload = try await JSONEncoder().encode(snapshotSounds(inApp: inApp, files: builder))
+-            case .other:
+-                let recording = shared.entries[ApplicationSpecificSharedDataKeys.mediaInputSettings]?.get(MediaInputSettings.self) ?? .defaultSettings
+-                payload = try JSONEncoder().encode(recording)
+-            case .messages, .privacy:
+-                payload = nil
++            do {
++                let payload: Data?
++                switch section {
++                case .appearance:
++                    payload = try await JSONEncoder().encode(snapshotAppearance(theme, files: builder))
++                case .tabs:
++                    let calls = shared.entries[ApplicationSpecificSharedDataKeys.callListSettings]?.get(CallListSettings.self) ?? .defaultSettings
++                    payload = try JSONEncoder().encode(calls.migratingCallsTabVisibility(
++                        legacyHidden: UserDefaults.standard.object(forKey: "nagramix.tabs.hideCalls") as? Bool
++                    ).showTab)
++                case .wallpapers:
++                    payload = try await JSONEncoder().encode(snapshotWallpapers(theme, presentation: presentation, files: builder))
++                case .notifications:
++                    let inApp = shared.entries[ApplicationSpecificSharedDataKeys.inAppNotificationSettings]?.get(InAppNotificationSettings.self) ?? .defaultSettings
++                    payload = try await JSONEncoder().encode(snapshotSounds(inApp: inApp, files: builder))
++                case .other:
++                    let recording = shared.entries[ApplicationSpecificSharedDataKeys.mediaInputSettings]?.get(MediaInputSettings.self) ?? .defaultSettings
++                    payload = try JSONEncoder().encode(recording)
++                case .messages, .privacy:
++                    payload = nil
++                }
++                manifest.sections[section.rawValue] = try .init(
++                    preferences: NagramiXTransferPreferences.snapshot(section),
++                    payload: payload,
++                    files: (previousFiles..<builder.files.count).map { "asset-\($0)" }
++                )
++            } catch {
++                throw NagramiXSettingsExportError(section: section, cause: error)
+             }
+-            manifest.sections[section.rawValue] = try .init(
+-                preferences: NagramiXTransferPreferences.snapshot(section),
+-                payload: payload,
+-                files: (previousFiles..<builder.files.count).map { "asset-\($0)" }
+-            )
+         }
+ 
+         let url = directory.appendingPathComponent(manifest.filename)
+@@ -355,7 +364,7 @@ final class NagramiXSettingsTransferStore {
+         case let .cloud(value):
+             return .init(builtin: nil, slug: value.theme.slug, localTitle: nil, file: nil, index: theme.index)
+         case let .local(value):
+-            let data = try await resource(EngineMediaResource(value.resource))
++            let data = try await resource(.standalone(resource: value.resource))
+             return .init(builtin: nil, slug: nil, localTitle: value.title, file: try files.add(data), index: theme.index)
+         }
+     }
+@@ -426,9 +435,8 @@ final class NagramiXSettingsTransferStore {
+         var originals: [Int64: NagramiXTransferWallpaper] = [:]
+         var photoFiles: [EngineMediaResource.Id: String] = [:]
+         func capture(_ wallpaper: TelegramWallpaper) async throws -> NagramiXTransferWallpaper {
+-            let photo: EngineMediaResource
+             let settings: WallpaperSettings
+-            let reference: MediaResourceReference?
++            let reference: MediaResourceReference
+             switch wallpaper {
+             case let .builtin(value): return .builtin(value)
+             case let .color(value): return .color(value)
+@@ -436,21 +444,20 @@ final class NagramiXSettingsTransferStore {
+             case let .emoticon(value): return .emoticon(value)
+             case let .image(representations, value):
+                 guard let image = largestImageRepresentation(representations) else { throw NagramiXTransferError.missingMedia }
+-                photo = EngineMediaResource(image.resource)
+-                reference = nil
++                reference = .standalone(resource: image.resource)
+                 settings = value
+             case let .file(value):
+                 if let emoticon = value.settings.emoticon { return .emoticon(emoticon) }
+-                photo = EngineMediaResource(value.file.resource)
+                 reference = .wallpaper(wallpaper: value.slug.isEmpty ? nil : .slug(value.slug), resource: value.file.resource)
+                 settings = value.settings
+             }
++            let id = EngineMediaResource(reference.resource).id
+             let name: String
+-            if let existing = photoFiles[photo.id] {
++            if let existing = photoFiles[id] {
+                 name = existing
+             } else {
+-                name = try files.add(await resource(photo, reference: reference))
+-                photoFiles[photo.id] = name
++                name = try files.add(await resource(reference))
++                photoFiles[id] = name
+             }
+             if case let .file(file) = wallpaper, file.isPattern {
+                 return .pattern(.init(file: name, mime: file.file.mimeType, id: file.id,
+@@ -510,7 +517,7 @@ final class NagramiXSettingsTransferStore {
+         }
+         var library: [NagramiXTransferSounds.Sound] = []
+         for sound in sounds.sounds where builtinNotificationSoundFileName(id: sound.file.fileId.id) == nil {
+-            let data = try await resource(EngineMediaResource(sound.file.resource), reference: .soundList(resource: sound.file.resource))
++            let data = try await resource(.soundList(resource: sound.file.resource))
+             library.append(.init(id: sound.file.fileId.id, title: sound.file.fileName ?? "NagramiX",
+                                  mime: sound.file.mimeType, file: try files.add(data)))
+         }
+@@ -545,7 +552,7 @@ final class NagramiXSettingsTransferStore {
+             }
+             var identical: Int64?
+             for candidate in current.sounds where candidate.file.fileName == sound.title && builtinNotificationSoundFileName(id: candidate.file.fileId.id) == nil {
+-                if let candidateData = try? await resource(EngineMediaResource(candidate.file.resource), reference: .soundList(resource: candidate.file.resource)), candidateData == data {
++                if let candidateData = try? await resource(.soundList(resource: candidate.file.resource)), candidateData == data {
+                     identical = candidate.file.fileId.id
+                     break
+                 }
+@@ -594,24 +601,26 @@ final class NagramiXSettingsTransferStore {
+         settings.reactionSettings.sound = map(settings.reactionSettings.sound)
+     }
+ 
+-    private func resource(_ resource: EngineMediaResource, reference: MediaResourceReference? = nil) async throws -> Data {
++    private func resource(_ reference: MediaResourceReference) async throws -> Data {
++        let resource = EngineMediaResource(reference.resource)
+         let manager = context.sharedContext.accountManager
+         let own = try await Self.first(manager.resources.data(resource: resource, attemptSynchronously: true))
+         if own.isComplete, let data = own.read(), !data.isEmpty { return data }
+         let resources = context.engine.resources
+-        let current = try await Self.first(resources.data(id: resource.id, attemptSynchronously: true))
++        let current = try await Self.first(resources.data(resource: resource, attemptSynchronously: true))
+         if current.isComplete, let data = current.read(), !data.isEmpty { return data }
+-        let fetch: Disposable
+-        if let reference {
+-            fetch = resources.fetch(reference: reference, userLocation: .other, userContentType: .file).start()
+-        } else {
+-            fetch = resources.fetchedResource(resource: resource).start()
++        let download = nagramiXSettingsTransferDownloadReference(reference)
++        let fetched = resources.fetch(reference: download, userLocation: .other, userContentType: .file, reportResultStatus: true)
++        |> map { _ in true }
++        |> `catch` { _ -> Signal<Bool, NoError> in .single(false) }
++        guard try await Self.first(fetched) else {
++            throw NagramiXTransferError.missingMedia
+         }
+-        defer { fetch.dispose() }
+-        let resolved = try await Self.first(resources.data(id: resource.id) |> filter { $0.isComplete })
+-        guard let data = resolved.read(), !data.isEmpty, data.count <= NagramiXSettingsArchive.maximum else {
++        let resolved = try await Self.first(resources.data(resource: EngineMediaResource(download.resource), attemptSynchronously: true))
++        guard resolved.isComplete, let data = resolved.read(), !data.isEmpty else {
+             throw NagramiXTransferError.missingMedia
+         }
++        guard data.count <= NagramiXSettingsArchive.maximum else { throw NagramiXTransferError.sizeLimit }
+         return data
+     }
+ 
+@@ -689,6 +698,16 @@ final class NagramiXSettingsTransferStore {
+     }
+ }
+ 
++private func nagramiXSettingsTransferDownloadReference(_ reference: MediaResourceReference) -> MediaResourceReference {
++    // Built-in patterns can carry a document ID without a usable file reference.
++    // Resolving their slug obtains a fresh reference while retaining the pattern bytes.
++    if case let .wallpaper(.slug(slug)?, resource) = reference,
++       let document = resource as? CloudDocumentMediaResource, document.fileReference?.isEmpty != false {
++        return .wallpaper(wallpaper: .slug(slug), resource: WallpaperDataResource(slug: slug))
++    }
++    return reference
++}
++
+ private func nagramiXTransferWallpaperKeys(in settings: PresentationThemeSettings, useNight: Bool) -> (theme: Int64, stored: Int64, live: Int64) {
+     let reference = useNight ? settings.automaticThemeSwitchSetting.theme : settings.theme
+     let storedAccent = settings.themeSpecificAccentColors[reference.index]
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Peers/TelegramEnginePeers.swift b/submodules/TelegramCore/Sources/TelegramEngine/Peers/TelegramEnginePeers.swift
+index 9b772a7bebf7368e332ccc1abb7d79a2264bb1cc..5f35d35f7ab58f3512c303e2c3b4e920f8a52da1 100644
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Peers/TelegramEnginePeers.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Peers/TelegramEnginePeers.swift
+@@ -1403,7 +1403,10 @@ public extension TelegramEngine {
+             |> take(1)
+             |> mapToSignal { cached -> Signal<NotificationSoundList?, NoError> in
+                 if let cached { return .single(cached) }
++                // The first outcome follows the cache update. The refresh can
++                // stay active afterward while it prefetches the sound files.
+                 return (synchronizeNotificationSoundListOnce(postbox: self.account.postbox, network: self.account.network, sendsHash: false)
++                |> take(1)
+                 |> mapToSignal { _ -> Signal<NotificationSoundList?, NoError> in .complete() }
+                 |> then(self.notificationSoundList())) |> take(1)
+             }

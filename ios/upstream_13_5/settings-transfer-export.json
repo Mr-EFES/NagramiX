@@ -1,0 +1,16 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "9491863541db31010899308c8a82a2ee33d5c548",
+  "patch_sha256": "ad27e3cfe37c4bd24c15ab66d570ddaf30428f7d145f03c7a3dd3c66f141cd64",
+  "inputs": {
+    "submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift": "d56de913d9e4d6290581e1d0e0365a7f949e7212974ffbd8e1102d8706d827a4",
+    "submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift": "58175ccf0fcc175180c9f2b35e51ab28c66bf2bc5ad6ed16a2d0d0f42b9e7bbc",
+    "submodules/TelegramCore/Sources/TelegramEngine/Peers/TelegramEnginePeers.swift": "4a874b1609a906040516e873757af34d888a5ad2ecbdfc38b80c89126fedb2f0"
+  },
+  "outputs": {
+    "submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift": "0f6e569d851f78bc2f76e0bb577c4a76e1f13065483714719a60e915acb055d2",
+    "submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift": "6158c652c3f2e5ca5f93b139e3eb6b5aa89b7d370b778e523458d2c17ea05e82",
+    "submodules/TelegramCore/Sources/TelegramEngine/Peers/TelegramEnginePeers.swift": "7599bdaa4d6784db31a8325805a2c39e39edd8fb559ed9a79b813197bfb636cf"
+  },
+  "native_tree": "a83e71347bcda152b185845650e532cbdbd92947"
+}

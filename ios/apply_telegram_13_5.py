@@ -973,6 +973,23 @@ def apply(source):
             ) for key, values in published_batch_labels.items())):
         raise ValueError('Invalid published album batch checkpoint')
 
+    transfer_export_patch = PORT / 'settings-transfer-export.patch'
+    transfer_export = json.loads(transfer_export_patch.with_suffix('.json').read_text())
+    transfer_export_inputs = {
+        path: (transfer_album_sdk['outputs'] | transfer_ui_sdk['outputs'] | transfer_presentation['outputs'])[path]
+        for path in (
+            'submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift',
+            'submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift',
+            'submodules/TelegramCore/Sources/TelegramEngine/Peers/TelegramEnginePeers.swift',
+        )
+    }
+    if (hashlib.sha256(transfer_export_patch.read_bytes()).hexdigest() != transfer_export['patch_sha256']
+            or transfer_export['upstream_pin'] != plan['target_pin']
+            or transfer_export['base_tree'] != published_batch['native_tree']
+            or transfer_export['inputs'] != transfer_export_inputs
+            or transfer_export['outputs'].keys() != transfer_export_inputs.keys()):
+        raise ValueError('Invalid settings transfer export checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1463,6 +1480,14 @@ def apply(source):
                 raise ValueError(f'Published album batch output changed: {name}')
         append_catalog_labels(published_batch_patch, published_batch_labels, env)
         verify_source_tree(published_batch_patch, published_batch, env)
+        for name, digest in transfer_export['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Settings transfer export input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(transfer_export_patch), env=env)
+        for name, digest in transfer_export['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Settings transfer export output changed: {name}')
+        verify_source_tree(transfer_export_patch, transfer_export, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
