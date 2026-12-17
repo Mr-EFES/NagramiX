@@ -847,6 +847,21 @@ def apply(source):
                    for name, digest in transfer_album_sdk['inputs'].items())):
         raise ValueError('Invalid settings transfer and album SDK checkpoint')
 
+    transfer_ui_sdk_patch = PORT / 'settings-transfer-ui-sdk-compile.patch'
+    transfer_ui_sdk = json.loads(transfer_ui_sdk_patch.with_suffix('.json').read_text())
+    transfer_ui_sdk_paths = {
+        'submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift',
+        'submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift',
+    }
+    if (hashlib.sha256(transfer_ui_sdk_patch.read_bytes()).hexdigest() != transfer_ui_sdk['patch_sha256']
+            or transfer_ui_sdk['upstream_pin'] != plan['target_pin']
+            or transfer_ui_sdk['base_tree'] != transfer_album_sdk['native_tree']
+            or set(transfer_ui_sdk['inputs']) != transfer_ui_sdk_paths
+            or set(transfer_ui_sdk['outputs']) != transfer_ui_sdk_paths
+            or any(digest != (transfer_checkpoint['outputs'] | transfer_album_fixes['outputs']).get(name)
+                   for name, digest in transfer_ui_sdk['inputs'].items())):
+        raise ValueError('Invalid settings transfer UI SDK checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1284,6 +1299,14 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
                 raise ValueError(f'Settings transfer and album SDK output changed: {name}')
         verify_source_tree(transfer_album_sdk_patch, transfer_album_sdk, env)
+        for name, digest in transfer_ui_sdk['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Settings transfer UI SDK input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(transfer_ui_sdk_patch), env=env)
+        for name, digest in transfer_ui_sdk['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Settings transfer UI SDK output changed: {name}')
+        verify_source_tree(transfer_ui_sdk_patch, transfer_ui_sdk, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

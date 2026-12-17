@@ -9,6 +9,7 @@ from validate_local_copy_delivery import run
 from validate_quick_format import block
 
 SETTINGS = 'submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift'
+CONTROLLER = 'submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift'
 THEME = 'submodules/TelegramUIPreferences/Sources/PresentationThemeSettings.swift'
 PEERS = 'submodules/TelegramCore/Sources/TelegramEngine/Peers/'
 JOURNAL = PEERS + 'NagramiXBackupRingtoneJournal.swift'
@@ -16,11 +17,17 @@ JOURNAL = PEERS + 'NagramiXBackupRingtoneJournal.swift'
 
 def validate(source, swiftc):
     settings = (source / SETTINGS).read_text()
+    controller = (source / CONTROLLER).read_text()
     theme = (source / THEME).read_text()
     presentation = (source / 'submodules/TelegramPresentationData/Sources/PresentationData.swift').read_text()
     engine = (source / (PEERS + 'TelegramEnginePeers.swift')).read_text()
     sounds = (source / (PEERS + 'NotificationSoundList.swift')).read_text()
     tasks = (source / 'submodules/TelegramCore/Sources/State/AccountTaskManager.swift').read_text()
+    assert 'import TelegramPresentationData' in settings.splitlines()
+    apply_archive = block(controller, 'private func applyArchive(')
+    assert 'Task { [self] in' in apply_archive
+    assert 'handler: { [weak self]' in apply_archive
+    assert apply_archive.index('try await store.restore(') < apply_archive.index('present(alert, animated: true)')
     restore = block(settings, '    func restore(_ archive:')
     assert restore.index('nagramiXSettingsTransferUsesNightTheme(') < restore.index('nagramiXPlaceTransferredWallpaper(')
     assert 'on: native, useNight: useNight, wallpaperOnly: restored == nil' in restore

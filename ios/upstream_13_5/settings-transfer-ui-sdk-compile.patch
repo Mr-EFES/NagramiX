@@ -1,0 +1,24 @@
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift b/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
+index f0f5d8fa4b9f588d792ca046df1f6b5863638761..15a5dfe1ed59b17bdba9d53204be7ba83ce8bd69 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
+@@ -434,7 +434,7 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+         guard !busy, !selected.isEmpty else { return }
+         busy = true
+         rebuild()
+-        Task {
++        Task { [self] in
+             defer { busy = false; rebuild() }
+             do {
+                 try await store.restore(archive, selected: selected)
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift b/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift
+index bb37d563941a6274b138d0b3dd6fc66faf5394e8..ad981e5eb1d644d00d3e09fbc4d9f87d285037e8 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift
+@@ -8,5 +8,6 @@ import NagramiXMediaSettings
+ import NagramiXTranscription
+ import SwiftSignalKit
+ import TelegramCore
++import TelegramPresentationData
+ import TelegramUIPreferences
+ import TranslateUI
