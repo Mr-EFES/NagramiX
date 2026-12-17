@@ -1,5 +1,9 @@
 # Контекст разработки NagramiX 1.3
 
+## Проверенный IPA 1.3 №301
+
+Шесть подготовительных заданий, сверка дерева Apple SDK и чистая компиляция ARM64 прошли из `c2aab51932599f1000da677091495d0a5dd4dd6e`. SHA-256 оригинального ZIP и IPA совпали с GitHub Actions и `SHA256SUMS`. Валидатор проверил версию 1.3, сборку 301, iOS 15 и новее, ARM64, 12 иконок, 31 мелодию и 71 язык по 830 ключей. Проверка на iPhone ожидается. [GitHub Actions](https://github.com/Mr-EFES/NagramiX/actions/runs/49981010318) · [ZIP с IPA](https://github.com/Mr-EFES/NagramiX/actions/runs/49981010318/artifacts/17100341295)
+
 ## Компиляция TelegramUI после №300
 
 В [№300](https://github.com/Mr-EFES/NagramiX/actions/runs/49951255864) прошли шесть подготовительных заданий и ARM64-компиляция SettingsUI. Apple Swift остановил модуль TelegramUI на условной привязке `TGMediaEditingContext()`. Стадия `published-album-ui-sdk-compile` создаёт этот объект напрямую и сохраняет условную проверку `TGMediaAsset`. Изменён один файл редактора опубликованного альбома.
