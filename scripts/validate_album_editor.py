@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Check the album editor and its native send and single-message edit entry points."""
+"""Check album previews, native send and the published album edit queue."""
 import argparse
 import json
 from pathlib import Path
 import tempfile
 
+from original_video_mode_runtime import SIGNALS, signal_library
 from validate_local_copy_delivery import run
 from validate_quick_format import block
 
@@ -57,19 +58,27 @@ def validate(source, swiftc):
     assert 'usesGlobalVideoWallpaper: self.nagramiXUsesGlobalVideoWallpaper' in edit
     assert 'picker.overrideUserInterfaceStyle = owner.overrideUserInterfaceStyle' in actions
     mosaic = block(editor, 'private func updateMosaic()')
-    assert 'var items = self.items' in mosaic
-    assert 'items[self.selectedIndex] = items[self.selectedIndex].replacingMedia(with: replacement)' in mosaic
+    assert 'let items = self.items.map' in mosaic
+    assert 'self.draft.replacements[item.id].map { item.replacingMedia(with: $0) } ?? item' in mosaic
     assert 'chatMessageBubbleMosaicLayout(' in mosaic and 'zip(items, layout)' in mosaic
-    assert 'frame.highlight(index == self.selectedIndex' in editor and '.layer.borderWidth = selected ? 2.0' in editor
-    assert 'self.replacement == nil && self.editableIds.contains(self.items[index].id)' in editor
-    album_action = block(editor, '@objc private func actionPressed()')
-    assert 'guard !self.isPicking, !self.isSubmitting' in album_action
-    assert 'if let asset = self.replacement' in album_action
-    assert 'self.submit(self.items[self.selectedIndex].id, asset, self)' in album_action
+    assert 'frame.highlight(selected: selected, staged: staged, saved: saved, failed: failed' in editor
+    assert '!self.draft.isReviewing && self.draft.canReplace(id)' in editor
+    album_action = block(editor, '@objc private func pickSelectedFrame()')
+    assert '!self.draft.isReviewing, self.draft.canReplace(slot)' in album_action
     assert 'allowedTypes: [.image, .video], limit: 1' in album_action
-    assert 'self.replacement = assets.first' in album_action
-    assert 'self.replacement = nil' in block(editor, '@objc private func goBack()')
-    assert 'button.title = isReviewing ? strings.Common_Save' in editor
+    assert 'self.draft.replace(slot, with: asset)' in album_action
+    assert 'self.draft.cancelGuide()' in album_action
+    assert 'self.draft.startGuide()' in block(editor, '@objc private func replaceAll()')
+    assert 'self.draft.resumeEditing()' in block(editor, '@objc private func goBack()')
+    assert 'self.draft.showPreview()' in block(editor, '@objc private func showPreview()')
+    assert 'self.saveButton.addTarget(self, action: #selector(self.saveChanges)' in editor
+    assert 'self.draft.failedIds.isEmpty ? strings.nagramiXLocalized("NagramiX.AlbumEditor.SaveAll") : strings.ChatImportActivity_Retry' in editor
+    save = block(editor, '@objc private func saveChanges()')
+    assert 'guard !self.isPicking, !self.isSubmitting, self.draft.isReviewing' in save
+    assert 'let edits = self.draft.pendingIds.compactMap' in save
+    assert 'nagramiXSaveAlbumFrames(edits, submit: self.submit)' in save
+    assert 'self.draft.recordResult(for: result.id, saved: result.saved)' in save
+    assert 'if self.draft.pendingIds.isEmpty {' in save
     assert 'nagramiXCompleteMediaAlbum(messages, count: count)' in send and r'order.matches(messages.map(\.uniqueId))' in send
     assert 'order.matches(assets.map { $0.uniqueIdentifier })' in send
     assert r'albumOrder.matches(outcome.messages.map(\.uniqueId))' in native_send
@@ -102,6 +111,7 @@ def validate(source, swiftc):
     labels = json.loads((port / 'album-editor-localization.json').read_text())
     labels.update(json.loads((port / 'album-inline-preview-localization.json').read_text()))
     labels.update(json.loads((port / 'published-album-preview-localization.json').read_text()))
+    labels.update(json.loads((port / 'published-album-batch-localization.json').read_text()))
     for key, values in labels.items():
         assert any(key in text for text in (gallery, editor, menu, preview, actions))
         for language, value in values.items():
@@ -109,13 +119,18 @@ def validate(source, swiftc):
             assert f'{json.dumps(key)} = {json.dumps(value, ensure_ascii=False)};' in strings.read_text()
     with tempfile.TemporaryDirectory(prefix='nagramix-album-editor-') as name:
         work = Path(name)
+        signals = signal_library(source).split('public func chatMediaSendBoundedCombine<T>', 1)[0]
+        deferred = block((source / (SIGNALS + 'Signal_Meta.swift')).read_text(), 'public func deferred<T, E>(')
+        batch = work / 'PublishedAlbumBatch.swift'
+        batch.write_text(signals + '\n' + deferred + '\n' + block(editor, 'func nagramiXSaveAlbumFrames<Asset>('))
         for mode, flags in [('debug', []), ('optimized', ['-O'])]:
             binary = work / mode
             run([str(swiftc), '-swift-version', '5', '-warnings-as-errors', *flags, '-module-cache-path', str(work / 'cache'),
                  str(picker / 'NagramiXAlbumDraft.swift'),
                  str(chat.parent / 'Components/ChatMediaSend/Sources/ChatMediaSendPlan.swift'),
+                 str(batch),
                  str(Path(__file__).with_name('tests') / 'NagramiXAlbumEditor.swift'), '-o', str(binary)])
-            run([str(binary)])
+            print(f'{mode}: {run([str(binary)]).stdout.strip()}', flush=True)
 
 
 if __name__ == '__main__':

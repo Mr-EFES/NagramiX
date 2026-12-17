@@ -1,0 +1,714 @@
+diff --git a/submodules/MediaPickerUI/Sources/NagramiXAlbumDraft.swift b/submodules/MediaPickerUI/Sources/NagramiXAlbumDraft.swift
+index 05b631e96708ffc95ff1c9c9e7fb48772defb614..956e1567db8d05c051d31f5c4d621052198d8803 100644
+--- a/submodules/MediaPickerUI/Sources/NagramiXAlbumDraft.swift
++++ b/submodules/MediaPickerUI/Sources/NagramiXAlbumDraft.swift
+@@ -81,3 +81,92 @@ struct NagramiXAlbumShuffle<ID: Hashable> {
+         return current == self.applied ? self.previous : nil
+     }
+ }
++
++struct NagramiXPublishedAlbumDraft<Asset> {
++    let slots: [String]
++    private let editableIds: Set<String>
++    private var guidedSlots: ArraySlice<String> = []
++    private(set) var selectedId: String
++    private(set) var replacements: [String: Asset] = [:]
++    private(set) var savedIds: Set<String> = []
++    private(set) var failedIds: Set<String> = []
++    private(set) var isReviewing = false
++    private(set) var revision = 0
++
++    init?(slots: [String], selectedId: String, editableIds: Set<String>) {
++        guard (2 ... NagramiXAlbumDraft<Asset, String>.limit).contains(slots.count),
++              Set(slots).count == slots.count, slots.contains(selectedId), editableIds.contains(selectedId) else { return nil }
++        self.slots = slots
++        self.selectedId = selectedId
++        self.editableIds = editableIds.intersection(slots)
++    }
++
++    var pendingIds: [String] {
++        return self.slots.filter { self.replacements[$0] != nil && !self.savedIds.contains($0) }
++    }
++
++    var replaceableIds: [String] {
++        return self.slots.filter(self.canReplace)
++    }
++
++    func canReplace(_ id: String) -> Bool {
++        return self.editableIds.contains(id) && !self.savedIds.contains(id)
++    }
++
++    mutating func select(_ id: String) {
++        guard !self.isReviewing, self.canReplace(id) else { return }
++        self.cancelGuide()
++        self.selectedId = id
++    }
++
++    @discardableResult
++    mutating func startGuide() -> Bool {
++        let slots = self.replaceableIds
++        guard !self.isReviewing, let first = slots.first else { return false }
++        self.guidedSlots = slots[...]
++        self.selectedId = first
++        return true
++    }
++
++    mutating func cancelGuide() {
++        self.guidedSlots = []
++    }
++
++    @discardableResult
++    mutating func replace(_ id: String, with asset: Asset) -> Bool {
++        guard !self.isReviewing, id == self.selectedId, self.canReplace(id) else { return false }
++        self.replacements[id] = asset
++        self.failedIds.remove(id)
++        self.revision += 1
++        if self.guidedSlots.first == id {
++            self.guidedSlots = self.guidedSlots.dropFirst()
++            if let next = self.guidedSlots.first {
++                self.selectedId = next
++            }
++        }
++        return true
++    }
++
++    mutating func showPreview() {
++        guard !self.pendingIds.isEmpty else { return }
++        self.cancelGuide()
++        self.isReviewing = true
++    }
++
++    mutating func resumeEditing() {
++        self.isReviewing = false
++        if !self.canReplace(self.selectedId), let next = self.pendingIds.first ?? self.replaceableIds.first {
++            self.selectedId = next
++        }
++    }
++
++    mutating func recordResult(for id: String, saved: Bool) {
++        guard self.isReviewing, self.replacements[id] != nil, !self.savedIds.contains(id) else { return }
++        if saved {
++            self.savedIds.insert(id)
++            self.failedIds.remove(id)
++        } else {
++            self.failedIds.insert(id)
++        }
++    }
++}
+diff --git a/submodules/MediaPickerUI/Sources/NagramiXAlbumEditorController.swift b/submodules/MediaPickerUI/Sources/NagramiXAlbumEditorController.swift
+index f2127089d90832f50e0677a0842c2bf8189d8c7c..de8367e160d7ee2eb4c6ef2bd380c48116ab7aac 100644
+--- a/submodules/MediaPickerUI/Sources/NagramiXAlbumEditorController.swift
++++ b/submodules/MediaPickerUI/Sources/NagramiXAlbumEditorController.swift
+@@ -32,7 +32,23 @@ public struct NagramiXAlbumEditorItem {
+     }
+ }
+ 
+-/// Edits a single frame of an album that has already been published.
++func nagramiXSaveAlbumFrames<Asset>(
++    _ edits: [(id: String, asset: Asset)], submit: @escaping (String, Asset) -> Signal<Bool, NoError>
++) -> Signal<(id: String, saved: Bool), NoError> {
++    let start: Signal<(id: String, saved: Bool), NoError> = .complete()
++    return edits.reduce(start) { queue, edit in
++        let request = deferred {
++            return submit(edit.id, edit.asset)
++            |> then(.single(false))
++            |> take(1)
++            |> deliverOnMainQueue
++            |> map { saved in (id: edit.id, saved: saved) }
++        }
++        return queue |> then(request)
++    }
++}
++
++/// Prepares and saves replacements for an album that has already been published.
+ public final class NagramiXAlbumEditorController: UIViewController {
+     public typealias Item = NagramiXAlbumEditorItem
+ 
+@@ -40,12 +56,10 @@ public final class NagramiXAlbumEditorController: UIViewController {
+     private let wallpaper: WallpaperBackgroundNode
+     private let videoPoster: NagramiXChatWallpaperView?
+     private let items: [Item]
+-    private let editableIds: Set<String>
+-    private let submit: (String, PHAsset, NagramiXAlbumEditorController) -> Void
++    private let submit: (String, PHAsset) -> Signal<Bool, NoError>
+     private let captionText: NSAttributedString?
+     private let captionAbove: Bool
+-    private var selectedIndex: Int
+-    private var replacement: PHAsset?
++    private var draft: NagramiXPublishedAlbumDraft<PHAsset>
+     private var isPicking = false
+     private var isSubmitting = false
+     private let assetPicker = NagramiXAlbumAssetPicker()
+@@ -55,29 +69,35 @@ public final class NagramiXAlbumEditorController: UIViewController {
+     private let titleLabel = UILabel()
+     private let caption = UILabel()
+     private let hint = UILabel()
+-    private let actionButton = UIButton(type: .system)
++    private let progress = UILabel()
++    private let replaceAllButton = UIButton(type: .system)
++    private let replaceButton = UIButton(type: .system)
++    private let previewButton = UIButton(type: .system)
++    private let saveButton = UIButton(type: .system)
+     private let spinner = UIActivityIndicatorView(style: .medium)
+     private let mosaic = UIView()
++    private let scroll = UIScrollView()
++    private lazy var selectionBar = UIStackView(arrangedSubviews: [self.progress, self.replaceAllButton])
+     private var mosaicHeight: NSLayoutConstraint?
+     private var frames: [NagramiXAlbumFrameView] = []
+     private var renderedWidth: CGFloat = 0.0
+-    private var renderedReplacementId: String?
++    private var renderedRevision = -1
+ 
+     public init?(
+         context: AccountContext, presentationData: PresentationData, usesGlobalVideoWallpaper: Bool,
+         items: [Item], selectedId: String, editableIds: Set<String>,
+         caption: NSAttributedString?, captionAbove: Bool,
+-        submit: @escaping (String, PHAsset, NagramiXAlbumEditorController) -> Void
++        submit: @escaping (String, PHAsset) -> Signal<Bool, NoError>
+     ) {
+-        guard (2 ... NagramiXAlbumDraft<Item, String>.limit).contains(items.count),
+-              let index = items.firstIndex(where: { $0.id == selectedId }), editableIds.contains(selectedId) else { return nil }
++        guard let draft = NagramiXPublishedAlbumDraft<PHAsset>(
++            slots: items.map(\.id), selectedId: selectedId, editableIds: editableIds
++        ) else { return nil }
+ 
+         self.presentationData = presentationData
+         self.wallpaper = createWallpaperBackgroundNode(context: context, forChatDisplay: true, useSharedAnimationPhase: false)
+         self.videoPoster = usesGlobalVideoWallpaper ? NagramiXChatWallpaperView(frame: .zero) : nil
+         self.items = items
+-        self.editableIds = editableIds
+-        self.selectedIndex = index
++        self.draft = draft
+         self.captionText = caption
+         self.captionAbove = captionAbove
+         self.submit = submit
+@@ -97,7 +117,6 @@ public final class NagramiXAlbumEditorController: UIViewController {
+     public override func viewDidLoad() {
+         super.viewDidLoad()
+         let theme = self.presentationData.theme
+-        let strings = self.presentationData.strings
+ 
+         self.view.backgroundColor = theme.list.modalBlocksBackgroundColor
+         self.wallpaper.view.isUserInteractionEnabled = false
+@@ -114,7 +133,6 @@ public final class NagramiXAlbumEditorController: UIViewController {
+         scrim.isUserInteractionEnabled = false
+         self.view.addSubview(scrim)
+ 
+-        self.titleLabel.text = strings.nagramiXLocalized("NagramiX.AlbumEditor.Edit")
+         self.titleLabel.font = Font.semibold(18.0)
+         self.titleLabel.textColor = theme.list.itemPrimaryTextColor
+         self.titleLabel.textAlignment = .center
+@@ -155,20 +173,38 @@ public final class NagramiXAlbumEditorController: UIViewController {
+         self.hint.textAlignment = .center
+         self.hint.numberOfLines = 0
+ 
++        self.progress.font = Font.regular(14.0)
++        self.progress.textColor = theme.list.itemPrimaryTextColor
++        self.progress.numberOfLines = 0
++        self.progress.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
++        self.replaceAllButton.setContentHuggingPriority(.required, for: .horizontal)
++        self.replaceAllButton.addTarget(self, action: #selector(self.replaceAll), for: .touchUpInside)
++        self.selectionBar.spacing = 8.0
++        self.selectionBar.alignment = .center
++        self.replaceAllButton.widthAnchor.constraint(lessThanOrEqualTo: self.selectionBar.widthAnchor, multiplier: 0.62).isActive = true
+         let content = UIStackView(arrangedSubviews: self.captionAbove ?
+-            [self.caption, self.mosaic, self.hint] : [self.mosaic, self.caption, self.hint])
++            [self.selectionBar, self.caption, self.mosaic, self.hint] : [self.selectionBar, self.mosaic, self.caption, self.hint])
+         content.axis = .vertical
+         content.spacing = 8.0
+         content.translatesAutoresizingMaskIntoConstraints = false
+ 
+-        let scroll = UIScrollView()
+-        scroll.translatesAutoresizingMaskIntoConstraints = false
+-        scroll.addSubview(content)
+-        self.view.addSubview(scroll)
+-
+-        self.actionButton.translatesAutoresizingMaskIntoConstraints = false
+-        self.actionButton.addTarget(self, action: #selector(self.actionPressed), for: .touchUpInside)
+-        self.view.addSubview(self.actionButton)
++        self.scroll.translatesAutoresizingMaskIntoConstraints = false
++        self.scroll.addSubview(content)
++        self.view.addSubview(self.scroll)
++
++        self.replaceButton.addTarget(self, action: #selector(self.pickSelectedFrame), for: .touchUpInside)
++        self.previewButton.addTarget(self, action: #selector(self.showPreview), for: .touchUpInside)
++        self.saveButton.addTarget(self, action: #selector(self.saveChanges), for: .touchUpInside)
++        let actions = UIStackView(arrangedSubviews: [self.replaceButton, self.previewButton, self.saveButton])
++        actions.axis = .vertical
++        actions.spacing = 8.0
++        actions.translatesAutoresizingMaskIntoConstraints = false
++        for button in [self.replaceButton, self.previewButton, self.saveButton] {
++            let height = button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44.0)
++            height.priority = .defaultHigh
++            height.isActive = true
++        }
++        self.view.addSubview(actions)
+         self.spinner.translatesAutoresizingMaskIntoConstraints = false
+         self.spinner.hidesWhenStopped = true
+         self.view.addSubview(self.spinner)
+@@ -176,26 +212,25 @@ public final class NagramiXAlbumEditorController: UIViewController {
+         let safeArea = self.view.safeAreaLayoutGuide
+         self.mosaicHeight = self.mosaic.heightAnchor.constraint(equalToConstant: 1.0)
+         self.mosaicHeight?.isActive = true
+-        let contentWidth = content.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -56.0)
+-        contentWidth.priority = .defaultHigh
++        let contentWidth = content.widthAnchor.constraint(equalTo: self.scroll.frameLayoutGuide.widthAnchor, constant: -56.0)
++        contentWidth.priority = UILayoutPriority(999.0)
+         NSLayoutConstraint.activate([
+             header.topAnchor.constraint(equalTo: safeArea.topAnchor, constant: 12.0),
+             header.leadingAnchor.constraint(equalTo: safeArea.leadingAnchor, constant: 16.0),
+             header.trailingAnchor.constraint(equalTo: safeArea.trailingAnchor, constant: -16.0),
+-            scroll.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 16.0),
+-            scroll.leadingAnchor.constraint(equalTo: safeArea.leadingAnchor),
+-            scroll.trailingAnchor.constraint(equalTo: safeArea.trailingAnchor),
+-            scroll.bottomAnchor.constraint(equalTo: self.actionButton.topAnchor, constant: -12.0),
+-            content.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 16.0),
+-            content.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -12.0),
+-            scroll.contentLayoutGuide.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
+-            content.centerXAnchor.constraint(equalTo: scroll.contentLayoutGuide.centerXAnchor),
++            self.scroll.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 16.0),
++            self.scroll.leadingAnchor.constraint(equalTo: safeArea.leadingAnchor),
++            self.scroll.trailingAnchor.constraint(equalTo: safeArea.trailingAnchor),
++            self.scroll.bottomAnchor.constraint(equalTo: actions.topAnchor, constant: -12.0),
++            content.topAnchor.constraint(equalTo: self.scroll.contentLayoutGuide.topAnchor, constant: 16.0),
++            content.bottomAnchor.constraint(equalTo: self.scroll.contentLayoutGuide.bottomAnchor, constant: -12.0),
++            self.scroll.contentLayoutGuide.widthAnchor.constraint(equalTo: self.scroll.frameLayoutGuide.widthAnchor),
++            content.centerXAnchor.constraint(equalTo: self.scroll.contentLayoutGuide.centerXAnchor),
+             content.widthAnchor.constraint(lessThanOrEqualToConstant: 460.0),
+             contentWidth,
+-            self.actionButton.leadingAnchor.constraint(equalTo: safeArea.leadingAnchor, constant: 16.0),
+-            self.actionButton.trailingAnchor.constraint(equalTo: safeArea.trailingAnchor, constant: -16.0),
+-            self.actionButton.bottomAnchor.constraint(equalTo: safeArea.bottomAnchor, constant: -12.0),
+-            self.actionButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44.0),
++            actions.leadingAnchor.constraint(equalTo: safeArea.leadingAnchor, constant: 16.0),
++            actions.trailingAnchor.constraint(equalTo: safeArea.trailingAnchor, constant: -16.0),
++            actions.bottomAnchor.constraint(equalTo: safeArea.bottomAnchor, constant: -12.0),
+             self.spinner.centerXAnchor.constraint(equalTo: headerSpacer.centerXAnchor),
+             self.spinner.centerYAnchor.constraint(equalTo: header.centerYAnchor)
+         ])
+@@ -212,14 +247,12 @@ public final class NagramiXAlbumEditorController: UIViewController {
+ 
+     private func updateMosaic() {
+         let width = self.mosaic.bounds.width
+-        let replacementId = self.replacement?.localIdentifier
+-        guard width > 0.0, self.renderedWidth != width || self.renderedReplacementId != replacementId else { return }
++        guard width > 0.0, self.renderedWidth != width || self.renderedRevision != self.draft.revision else { return }
+ 
+         self.renderedWidth = width
+-        self.renderedReplacementId = replacementId
+-        var items = self.items
+-        if let replacement = self.replacement {
+-            items[self.selectedIndex] = items[self.selectedIndex].replacingMedia(with: replacement)
++        self.renderedRevision = self.draft.revision
++        let items = self.items.map { item in
++            return self.draft.replacements[item.id].map { item.replacingMedia(with: $0) } ?? item
+         }
+         let (layout, size) = chatMessageBubbleMosaicLayout(maxSize: CGSize(width: width, height: width), itemSizes: items.map(\.dimensions), spacing: 1.0, fillWidth: true)
+         self.mosaicHeight?.constant = size.height
+@@ -235,78 +268,126 @@ public final class NagramiXAlbumEditorController: UIViewController {
+     }
+ 
+     private func updateSelection() {
++        let strings = self.presentationData.strings
+         for (index, frame) in self.frames.enumerated() {
+-            frame.highlight(index == self.selectedIndex, showCheck: self.replacement == nil)
+-            frame.isEnabled = !self.isPicking && !self.isSubmitting && self.replacement == nil && self.editableIds.contains(self.items[index].id)
++            let id = self.items[index].id
++            let selected = !self.draft.isReviewing && id == self.draft.selectedId
++            let staged = self.draft.replacements[id] != nil
++            let saved = self.draft.savedIds.contains(id)
++            let failed = self.draft.failedIds.contains(id)
++            frame.highlight(selected: selected, staged: staged, saved: saved, failed: failed, isReviewing: self.draft.isReviewing)
++            frame.isEnabled = !self.isPicking && !self.isSubmitting && !self.draft.isReviewing && self.draft.canReplace(id)
++            frame.accessibilityValue = failed ? strings.nagramiXLocalized("NagramiX.AlbumEditor.UnconfirmedFrame")
++                : saved ? strings.Common_Done : staged ? strings.Attachment_MessagePreview : nil
+         }
+     }
+ 
+     private func updateControls() {
+         let strings = self.presentationData.strings
+-        let theme = self.presentationData.theme
+-        let isReviewing = self.replacement != nil
++        let isReviewing = self.draft.isReviewing
+         let isBusy = self.isPicking || self.isSubmitting
++        let pending = self.draft.pendingIds.count
++        let canReplaceSelected = self.draft.canReplace(self.draft.selectedId)
++        let replaceableCount = self.draft.replaceableIds.count
++        self.titleLabel.text = isReviewing ? strings.Attachment_MessagePreview : strings.nagramiXLocalized("NagramiX.AlbumEditor.Edit")
+         self.back.accessibilityLabel = isReviewing ? strings.Common_Back : strings.Common_Cancel
+         self.back.isEnabled = !isBusy
+-        self.hint.text = strings.nagramiXLocalized(isReviewing ? "NagramiX.AlbumEditor.ReplacementHint" : "NagramiX.AlbumEditor.SelectFrame")
+-        self.actionButton.isEnabled = !isBusy
+-        var button = isReviewing ? UIButton.Configuration.filled() : UIButton.Configuration.tinted()
+-        button.cornerStyle = .capsule
+-        button.baseBackgroundColor = theme.actionSheet.controlAccentColor
+-        button.baseForegroundColor = isReviewing ? theme.list.itemCheckColors.foregroundColor : theme.actionSheet.controlAccentColor
+-        button.title = isReviewing ? strings.Common_Save : strings.nagramiXLocalized("NagramiX.AlbumEditor.ReplaceFrame")
+-        if !isReviewing {
+-            button.image = UIImage(systemName: "arrow.triangle.2.circlepath")
+-            button.imagePadding = 6.0
+-            button.background.backgroundColor = theme.list.itemBlocksBackgroundColor.withAlphaComponent(0.95)
+-        }
+-        self.actionButton.configuration = button
+-        self.isModalInPresentation = isBusy
++
++        let prepared = String(format: strings.nagramiXLocalized("NagramiX.AlbumEditor.PendingCount"), pending.formatted())
++        let result = String(format: strings.nagramiXLocalized("NagramiX.AlbumEditor.SaveResult"),
++                            self.draft.savedIds.count.formatted(), pending.formatted())
++        self.selectionBar.isHidden = isReviewing
++        self.progress.text = !self.draft.savedIds.isEmpty ? result
++            : pending > 0 ? prepared : strings.nagramiXLocalized("NagramiX.AlbumEditor.SelectFrame")
++        self.hint.isHidden = !isReviewing
++        self.hint.text = !self.draft.failedIds.isEmpty || !self.draft.savedIds.isEmpty ? result
++            : pending == 1 ? strings.nagramiXLocalized("NagramiX.AlbumEditor.ReplacementHint") : prepared
++
++        self.replaceAllButton.isHidden = replaceableCount < 2
++        self.replaceAllButton.isEnabled = !isBusy
++        self.replaceAllButton.configuration = self.buttonConfiguration(
++            title: strings.nagramiXLocalized(replaceableCount == self.items.count
++                ? "NagramiX.AlbumEditor.ReplaceAll" : "NagramiX.AlbumEditor.ReplaceAvailable"), filled: false
++        )
++        self.replaceButton.isHidden = isReviewing || !canReplaceSelected
++        self.replaceButton.isEnabled = !isBusy
++        let position = (self.items.firstIndex(where: { $0.id == self.draft.selectedId }) ?? 0) + 1
++        let replaceTitle = replaceableCount == 1 ? strings.nagramiXLocalized("NagramiX.AlbumEditor.ReplaceFrame")
++            : String(format: strings.nagramiXLocalized("NagramiX.AlbumEditor.ReplaceNumbered"), position.formatted())
++        self.replaceButton.configuration = self.buttonConfiguration(
++            title: replaceTitle, filled: false, icon: "arrow.triangle.2.circlepath"
++        )
++        self.previewButton.isHidden = isReviewing || pending == 0
++        self.previewButton.isEnabled = !isBusy
++        self.previewButton.configuration = self.buttonConfiguration(title: strings.Attachment_MessagePreview, filled: true)
++        self.saveButton.isHidden = !isReviewing
++        self.saveButton.isEnabled = !isBusy && pending > 0
++        self.saveButton.configuration = self.buttonConfiguration(
++            title: self.draft.failedIds.isEmpty ? strings.nagramiXLocalized("NagramiX.AlbumEditor.SaveAll") : strings.ChatImportActivity_Retry,
++            filled: true
++        )
++        self.isModalInPresentation = isBusy || pending > 0
+         self.updateSelection()
+         self.view.setNeedsLayout()
+     }
+ 
+-    public func retainSubmission(_ disposable: Disposable) { self.submission.set(disposable) }
+-
+-    public func setSubmitting(_ submitting: Bool) {
+-        self.isSubmitting = submitting
+-        if submitting {
+-            self.spinner.startAnimating()
+-        } else {
+-            self.spinner.stopAnimating()
++    private func buttonConfiguration(title: String, filled: Bool, icon: String? = nil) -> UIButton.Configuration {
++        let theme = self.presentationData.theme
++        var button = filled ? UIButton.Configuration.filled() : UIButton.Configuration.tinted()
++        button.cornerStyle = .capsule
++        button.baseBackgroundColor = theme.actionSheet.controlAccentColor
++        button.baseForegroundColor = filled ? theme.list.itemCheckColors.foregroundColor : theme.actionSheet.controlAccentColor
++        button.title = title
++        button.titleLineBreakMode = .byWordWrapping
++        if let icon {
++            button.image = UIImage(systemName: icon)
++            button.imagePadding = 6.0
+         }
+-        self.updateControls()
++        if !filled {
++            button.background.backgroundColor = theme.list.itemBlocksBackgroundColor.withAlphaComponent(0.95)
++        }
++        return button
+     }
+ 
+-    public func showAlbumError(_ text: String? = nil) {
++    private func showAlbumError(_ text: String) {
+         guard self.viewIfLoaded?.window != nil else { return }
+         let strings = self.presentationData.strings
+-        let alert = UIAlertController(title: nil, message: text ?? strings.Login_UnknownError, preferredStyle: .alert)
++        let alert = UIAlertController(title: nil, message: text, preferredStyle: .alert)
+         alert.addAction(UIAlertAction(title: strings.Common_OK, style: .default))
+         self.present(alert, animated: true)
+     }
+ 
+     @objc private func selectFrame(_ frame: NagramiXAlbumFrameView) {
+         guard frame.isEnabled else { return }
+-        self.selectedIndex = frame.tag
+-        self.updateSelection()
++        self.draft.select(self.items[frame.tag].id)
++        self.updateControls()
+     }
+ 
+     @objc private func goBack() {
+-        if self.replacement != nil {
+-            self.replacement = nil
++        if self.draft.isReviewing {
++            self.draft.resumeEditing()
+             self.updateControls()
+-        } else {
++        } else if self.draft.pendingIds.isEmpty {
+             self.dismiss(animated: true)
++        } else {
++            let strings = self.presentationData.strings
++            let alert = UIAlertController(title: strings.PhotoEditor_DiscardChanges, message: nil, preferredStyle: .alert)
++            alert.addAction(UIAlertAction(title: strings.Common_Cancel, style: .cancel))
++            alert.addAction(UIAlertAction(title: strings.Common_OK, style: .destructive, handler: { [weak self] _ in
++                self?.presentingViewController?.dismiss(animated: true)
++            }))
++            self.present(alert, animated: true)
+         }
+     }
+ 
+-    @objc private func actionPressed() {
+-        guard !self.isPicking, !self.isSubmitting else { return }
+-        if let asset = self.replacement {
+-            self.submit(self.items[self.selectedIndex].id, asset, self)
+-            return
+-        }
++    @objc private func replaceAll() {
++        guard !self.isPicking, !self.isSubmitting, self.draft.startGuide() else { return }
++        self.pickSelectedFrame()
++    }
++
++    @objc private func pickSelectedFrame() {
++        let slot = self.draft.selectedId
++        guard !self.isPicking, !self.isSubmitting, !self.draft.isReviewing, self.draft.canReplace(slot) else { return }
+         self.isPicking = true
+         self.updateControls()
+         self.assetPicker.present(from: self, allowedTypes: [.image, .video], limit: 1) { [weak self] result in
+@@ -314,14 +395,57 @@ public final class NagramiXAlbumEditorController: UIViewController {
+             self.isPicking = false
+             switch result {
+             case let .success(assets):
+-                self.replacement = assets.first
++                if let asset = assets.first {
++                    self.draft.replace(slot, with: asset)
++                } else {
++                    self.draft.cancelGuide()
++                }
+                 self.updateControls()
++                if slot != self.draft.selectedId {
++                    self.view.layoutIfNeeded()
++                    if let index = self.items.firstIndex(where: { $0.id == self.draft.selectedId }), self.frames.indices.contains(index) {
++                        let rect = self.mosaic.convert(self.frames[index].frame, to: self.scroll).insetBy(dx: 0.0, dy: -12.0)
++                        self.scroll.scrollRectToVisible(rect, animated: true)
++                    }
++                }
+             case .failure:
++                self.draft.cancelGuide()
+                 self.updateControls()
+                 self.showAlbumError(self.presentationData.strings.Story_Editor_MediaUnavailable)
+             }
+         }
+     }
++
++    @objc private func showPreview() {
++        guard !self.isPicking, !self.isSubmitting else { return }
++        self.draft.showPreview()
++        self.updateControls()
++    }
++
++    @objc private func saveChanges() {
++        guard !self.isPicking, !self.isSubmitting, self.draft.isReviewing else { return }
++        let edits = self.draft.pendingIds.compactMap { id in
++            self.draft.replacements[id].map { (id: id, asset: $0) }
++        }
++        guard !edits.isEmpty else { return }
++        self.isSubmitting = true
++        self.spinner.startAnimating()
++        self.updateControls()
++        let batch = nagramiXSaveAlbumFrames(edits, submit: self.submit)
++        self.submission.set(batch.startStrict(next: { [weak self] result in
++            guard let self else { return }
++            self.draft.recordResult(for: result.id, saved: result.saved)
++            self.updateControls()
++        }, completed: { [weak self] in
++            guard let self else { return }
++            self.isSubmitting = false
++            self.spinner.stopAnimating()
++            self.updateControls()
++            if self.draft.pendingIds.isEmpty {
++                self.dismiss(animated: true)
++            }
++        }))
++    }
+ }
+ 
+ private final class NagramiXAlbumFrameView: UIControl {
+@@ -332,8 +456,14 @@ private final class NagramiXAlbumFrameView: UIControl {
+     private let spoilerCover = UIVisualEffectView(effect: UIBlurEffect(style: .systemMaterialDark))
+     private let outline = UIView()
+     private let thumbnail = MetaDisposable()
++    private let accent: UIColor
++    private let success: UIColor
++    private let failure: UIColor
+ 
+     init(frame: CGRect, item: NagramiXAlbumEditorItem, index: Int, theme: PresentationTheme) {
++        self.accent = UIColor(red: 0.19, green: 0.53, blue: 1.0, alpha: 1.0)
++        self.success = theme.list.freeTextSuccessColor
++        self.failure = theme.list.itemDestructiveColor
+         super.init(frame: frame)
+         self.tag = index
+         self.clipsToBounds = true
+@@ -354,8 +484,6 @@ private final class NagramiXAlbumFrameView: UIControl {
+         self.video.layer.cornerRadius = 12.0
+         self.video.isHidden = !item.isVideo
+         self.spoilerCover.isHidden = !item.isSpoiler
+-        self.outline.layer.borderColor = UIColor(red: 0.19, green: 0.53, blue: 1.0, alpha: 1.0).cgColor
+-        self.check.tintColor = UIColor(red: 0.19, green: 0.53, blue: 1.0, alpha: 1.0)
+         self.check.backgroundColor = .white
+         self.check.clipsToBounds = true
+ 
+@@ -388,9 +516,13 @@ private final class NagramiXAlbumFrameView: UIControl {
+         self.video.frame = CGRect(x: 4.0, y: self.bounds.height - 28.0, width: 24.0, height: 24.0)
+     }
+ 
+-    func highlight(_ selected: Bool, showCheck: Bool) {
+-        self.outline.layer.borderWidth = selected ? 2.0 : 0.0
+-        self.check.isHidden = !selected || !showCheck
++    func highlight(selected: Bool, staged: Bool, saved: Bool, failed: Bool, isReviewing: Bool) {
++        let color = failed ? self.failure : saved ? self.success : self.accent
++        self.outline.layer.borderColor = color.cgColor
++        self.outline.layer.borderWidth = selected ? 3.0 : staged ? 2.0 : 0.0
++        self.check.isHidden = !failed && !saved && (isReviewing || !staged)
++        self.check.image = UIImage(systemName: failed ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
++        self.check.tintColor = color
+         if selected {
+             self.accessibilityTraits.insert(.selected)
+         } else {
+diff --git a/submodules/TelegramUI/Sources/NagramiXPublishedAlbum.swift b/submodules/TelegramUI/Sources/NagramiXPublishedAlbum.swift
+index 246647f1b8432ff5d9aca0175c575c1db1d99ebc..e418427fd393aaa04c8bf7f7abf93a288b106f04 100644
+--- a/submodules/TelegramUI/Sources/NagramiXPublishedAlbum.swift
++++ b/submodules/TelegramUI/Sources/NagramiXPublishedAlbum.swift
+@@ -80,85 +80,65 @@ extension ChatControllerImpl {
+                 usesGlobalVideoWallpaper: self.nagramiXUsesGlobalVideoWallpaper,
+                 items: items, selectedId: nagramiXAlbumFrameId(selected), editableIds: editableIds,
+                 caption: caption, captionAbove: captionMessage?.attributes.contains { $0 is InvertMediaMessageAttribute } ?? false,
+-                submit: { [weak self] slot, asset, editor in
+-                    guard let self,
+-                          let target = messages.first(where: { nagramiXAlbumFrameId($0) == slot }) else { return }
+-                    self.nagramiXSaveAlbumReplacement(asset: asset, target: target, originalGroup: messages, editor: editor)
++                submit: { slot, asset in
++                    guard let target = messages.first(where: { nagramiXAlbumFrameId($0) == slot }) else { return .single(false) }
++                    return nagramiXSaveAlbumReplacement(context: context, asset: asset, target: target, originalGroup: messages)
+                 }
+             )
+             if let editor { self.present(editor, animated: true, completion: nil) }
+         })
+     }
++}
+ 
+-    private func nagramiXSaveAlbumReplacement(asset: PHAsset, target: EngineMessage, originalGroup: [EngineMessage], editor: NagramiXAlbumEditorController) {
+-        guard let item = TGMediaAsset(phAsset: asset) else {
+-            editor.showAlbumError()
+-            return
+-        }
+-        let editing = TGMediaEditingContext()
+-        let context = self.context
+-        let selection = TGMediaSelectionContext(groupingAllowed: false, selectionLimit: 1)
+-        guard selection?.setItem(item, selected: true) == true,
+-              let signals = TGMediaAssetsController.resultSignals(for: selection, editingContext: editing, intent: TGMediaAssetsControllerSendMediaIntent, currentItem: nil, storeAssets: false, convertToJpeg: false, descriptionGenerator: legacyAssetPickerItemGenerator(forceVideoDocument: false), saveEditedPhotos: false), signals.count == 1 else {
+-            editor.showAlbumError()
+-            return
++private func nagramiXSaveAlbumReplacement(context: AccountContext, asset: PHAsset, target: EngineMessage, originalGroup: [EngineMessage]) -> Signal<Bool, NoError> {
++    guard let item = TGMediaAsset(phAsset: asset) else {
++        return .single(false)
++    }
++    let editing = TGMediaEditingContext()
++    let selection = TGMediaSelectionContext(groupingAllowed: false, selectionLimit: 1)
++    guard selection?.setItem(item, selected: true) == true,
++          let signals = TGMediaAssetsController.resultSignals(for: selection, editingContext: editing, intent: TGMediaAssetsControllerSendMediaIntent, currentItem: nil, storeAssets: false, convertToJpeg: false, descriptionGenerator: legacyAssetPickerItemGenerator(forceVideoDocument: false), saveEditedPhotos: false), signals.count == 1 else {
++        return .single(false)
++    }
++    return legacyAssetPickerEnqueueMessages(context: context, account: context.account, signals: signals)
++    |> take(1)
++    |> mapError { _ in RequestEditMessageError.generic }
++    |> mapToSignal { prepared -> Signal<RequestEditMessageResult, RequestEditMessageError> in
++        guard prepared.count == 1, let item = prepared.first, !item.isFile,
++              case let .message(_, _, _, replacement?, _, _, _, _, _, _) = item.message,
++              replacement.media is TelegramMediaImage
++                || ((replacement.media as? TelegramMediaFile).map { $0.isVideo && !$0.isAnimated && !$0.isInstantVideo } ?? false) else {
++            return .fail(.invalidGrouping)
+         }
+-        editor.setSubmitting(true)
+-        let completion = legacyAssetPickerEnqueueMessages(context: context, account: context.account, signals: signals)
++        return context.engine.messages.nagramiXPublishedAlbum(containing: target.id)
+         |> take(1)
+-        |> mapError { _ in RequestEditMessageError.generic }
+-        |> mapToSignal { prepared -> Signal<RequestEditMessageResult, RequestEditMessageError> in
+-            guard prepared.count == 1, let item = prepared.first, !item.isFile,
+-                  case let .message(_, _, _, replacement?, _, _, _, _, _, _) = item.message,
+-                  replacement.media is TelegramMediaImage
+-                    || ((replacement.media as? TelegramMediaFile).map { $0.isVideo && !$0.isAnimated && !$0.isInstantVideo } ?? false) else {
+-                return .fail(.invalidGrouping)
+-            }
+-            return context.engine.messages.nagramiXPublishedAlbum(containing: target.id)
+-            |> take(1)
+-            |> castError(RequestEditMessageError.self)
+-            |> mapToSignal { current -> Signal<RequestEditMessageResult, RequestEditMessageError> in
+-                let limits = context.currentLimitsConfiguration.with { EngineConfiguration.Limits($0) }
+-                guard let fresh = current.first(where: { $0.id == target.id }),
+-                      fresh.groupingKey == target.groupingKey,
+-                      let selectedId = nagramiXAlbumReplacementTarget(
+-                          originalSlots: originalGroup.map(\.id), currentSlots: current.map(\.id), selected: target.id,
+-                          originalMedia: nagramiXAlbumMedia(target._asMessage())?.id,
+-                          currentMedia: nagramiXAlbumMedia(fresh._asMessage())?.id
+-                      ),
+-                      canEditMessage(context: context, limitsConfiguration: limits, message: fresh._asMessage()) else {
+-                    return .fail(.restricted)
+-                }
+-                let message = fresh._asMessage()
+-                return context.engine.messages.requestEditMessage(
+-                    messageId: selectedId, text: message.text, media: .update(replacement),
+-                    entities: message.attributes.compactMap { $0 as? TextEntitiesMessageAttribute }.first,
+-                    richText: nil, inlineStickers: message.associatedMedia,
+-                    webpagePreviewAttribute: message.webpagePreviewAttribute,
+-                    invertMediaAttribute: message.attributes.compactMap { $0 as? InvertMediaMessageAttribute }.first,
+-                    hasMediaSpoiler: message.attributes.contains { $0 is MediaSpoilerMessageAttribute }
+-                )
++        |> castError(RequestEditMessageError.self)
++        |> mapToSignal { current -> Signal<RequestEditMessageResult, RequestEditMessageError> in
++            let limits = context.currentLimitsConfiguration.with { EngineConfiguration.Limits($0) }
++            guard let fresh = current.first(where: { $0.id == target.id }),
++                  fresh.groupingKey == target.groupingKey,
++                  let selectedId = nagramiXAlbumReplacementTarget(
++                      originalSlots: originalGroup.map(\.id), currentSlots: current.map(\.id), selected: target.id,
++                      originalMedia: nagramiXAlbumMedia(target._asMessage())?.id,
++                      currentMedia: nagramiXAlbumMedia(fresh._asMessage())?.id
++                  ),
++                  canEditMessage(context: context, limitsConfiguration: limits, message: fresh._asMessage()) else {
++                return .fail(.restricted)
+             }
++            let message = fresh._asMessage()
++            return context.engine.messages.requestEditMessage(
++                messageId: selectedId, text: message.text, media: .update(replacement),
++                entities: message.attributes.compactMap { $0 as? TextEntitiesMessageAttribute }.first,
++                richText: nil, inlineStickers: message.associatedMedia,
++                webpagePreviewAttribute: message.webpagePreviewAttribute,
++                invertMediaAttribute: message.attributes.compactMap { $0 as? InvertMediaMessageAttribute }.first,
++                hasMediaSpoiler: message.attributes.contains { $0 is MediaSpoilerMessageAttribute }
++            )
+         }
+-        var finished = false
+-        editor.retainSubmission((completion |> deliverOnMainQueue).startStandalone(next: { [weak editor] event in
+-            guard case let .done(saved) = event else { return }
+-            finished = true
+-            editor?.setSubmitting(false)
+-            if saved {
+-                editor?.dismiss(animated: true)
+-            } else {
+-                editor?.showAlbumError()
+-            }
+-        }, error: { [weak editor] _ in
+-            finished = true
+-            editor?.setSubmitting(false)
+-            editor?.showAlbumError()
+-        }, completed: { [weak editor] in
+-            if !finished {
+-                editor?.setSubmitting(false)
+-                editor?.showAlbumError()
+-            }
+-        }))
+     }
++    |> mapToSignal { event -> Signal<Bool, RequestEditMessageError> in
++        guard case let .done(saved) = event else { return .complete() }
++        return .single(saved)
++    }
++    |> `catch` { _ -> Signal<Bool, NoError> in .single(false) }
+ }

@@ -444,7 +444,8 @@ class CatalogTests(unittest.TestCase):
                          'message-drafts-localization.json', 'storage-management-localization.json',
                          'app-icon-materials-localization.json', 'settings-transfer-localization.json',
                          'album-editor-localization.json', 'settings-transfer-presentation-localization.json',
-                         'album-inline-preview-localization.json', 'published-album-preview-localization.json'):
+                         'album-inline-preview-localization.json', 'published-album-preview-localization.json',
+                         'published-album-batch-localization.json'):
             for key, translations in json.loads((port / filename).read_text()).items():
                 for code, value in translations.items():
                     expected[code][key] = value
@@ -478,7 +479,10 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(expected['ru']['NagramiX.AlbumEditor.ReplacementHint'], 'Изменится только выбранный кадр')
         self.assertEqual(expected['ru']['NagramiX.AlbumEditor.SelectFrame'], 'Выберите кадр для замены')
         self.assertEqual(expected['ru']['NagramiX.AlbumEditor.ReplaceFrame'], 'Заменить кадр')
-        self.assertTrue(all(len(values) == 834 for values in expected.values()))
+        self.assertEqual(expected['ru']['NagramiX.AlbumEditor.ReplaceAll'], 'Заменить все')
+        self.assertEqual(expected['ru']['NagramiX.AlbumEditor.SaveAll'], 'Сохранить всё')
+        self.assertEqual(expected['ru']['NagramiX.AlbumEditor.SaveResult'], 'Сохранено %@. Осталось %@.')
+        self.assertTrue(all(len(values) == 841 for values in expected.values()))
         with self.archive(expected) as archive:
             self.assertEqual(validate_settings_localizations(archive, PREFIX, version, upstream_pin=PIN_135), 71)
         for missing_key in ('NagramiX.Tabs.HideNewsAction', 'NagramiX.Archive.SaveFile', 'NagramiX.TabOrder.Reset',
@@ -487,7 +491,8 @@ class CatalogTests(unittest.TestCase):
                             'NagramiX.Storage.Title', 'NagramiX.Storage.Free', 'NagramiX.Icon.Ceramic',
                             'NagramiX.SettingsTransfer.Import', 'NagramiX.SettingsTransfer.BackupsHeader',
                             'NagramiX.AlbumEditor.ReorderHint', 'NagramiX.AlbumEditor.Shuffle',
-                            'NagramiX.AlbumEditor.SelectFrame', 'NagramiX.AlbumEditor.ReplaceFrame'):
+                            'NagramiX.AlbumEditor.SelectFrame', 'NagramiX.AlbumEditor.ReplaceFrame',
+                            'NagramiX.AlbumEditor.SaveAll', 'NagramiX.AlbumEditor.SaveResult'):
             with self.subTest(missing_key=missing_key):
                 def omit_key(code, values):
                     if code == 'ru':

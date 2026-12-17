@@ -945,6 +945,34 @@ def apply(source):
                    for values in published_album_labels.values())):
         raise ValueError('Invalid published album preview checkpoint')
 
+    published_batch_patch = PORT / 'published-album-batch.patch'
+    published_batch = json.loads(published_batch_patch.with_suffix('.json').read_text())
+    published_batch_catalog = PORT / 'published-album-batch-localization.json'
+    published_batch_labels = json.loads(published_batch_catalog.read_text())
+    published_batch_inputs = {
+        'submodules/MediaPickerUI/Sources/NagramiXAlbumDraft.swift': inline_album['outputs']['submodules/MediaPickerUI/Sources/NagramiXAlbumDraft.swift'],
+        'submodules/MediaPickerUI/Sources/NagramiXAlbumEditorController.swift': published_album['outputs']['submodules/MediaPickerUI/Sources/NagramiXAlbumEditorController.swift'],
+        album_editor_path: published_album['outputs'][album_editor_path],
+    }
+    batch_label_formats = {
+        'NagramiX.AlbumEditor.ReplaceAll': 0, 'NagramiX.AlbumEditor.ReplaceAvailable': 0,
+        'NagramiX.AlbumEditor.ReplaceNumbered': 1, 'NagramiX.AlbumEditor.PendingCount': 1,
+        'NagramiX.AlbumEditor.SaveAll': 0, 'NagramiX.AlbumEditor.SaveResult': 2,
+        'NagramiX.AlbumEditor.UnconfirmedFrame': 0,
+    }
+    if (hashlib.sha256(published_batch_patch.read_bytes()).hexdigest() != published_batch['patch_sha256']
+            or hashlib.sha256(published_batch_catalog.read_bytes()).hexdigest() != published_batch['localization_sha256']
+            or published_batch['upstream_pin'] != plan['target_pin']
+            or published_batch['base_tree'] != published_album['native_tree']
+            or published_batch['inputs'] != published_batch_inputs
+            or published_batch['outputs'].keys() != published_batch_inputs.keys()
+            or published_batch_labels.keys() != batch_label_formats.keys()
+            or any(set(values) != language_codes or not all(
+                value.strip() and value.count('%') == value.count('%@') == batch_label_formats[key]
+                for value in values.values()
+            ) for key, values in published_batch_labels.items())):
+        raise ValueError('Invalid published album batch checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1426,6 +1454,15 @@ def apply(source):
                 raise ValueError(f'Published album preview output changed: {name}')
         append_catalog_labels(published_album_patch, published_album_labels, env)
         verify_source_tree(published_album_patch, published_album, env)
+        for name, digest in published_batch['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Published album batch input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(published_batch_patch), env=env)
+        for name, digest in published_batch['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Published album batch output changed: {name}')
+        append_catalog_labels(published_batch_patch, published_batch_labels, env)
+        verify_source_tree(published_batch_patch, published_batch, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

@@ -85,6 +85,93 @@ struct NagramiXAlbumEditorTests {
         precondition(edits.isEmpty)
         submit(current: published)
         precondition(edits.count == 1 && edits[0].id == 102 && edits[0].caption == "unchanged caption")
-        print("Album: draft order, group, caption and spoiler; one published edit and stale edit rejection")
+        verifyPublishedBatch()
+        print("Album: draft order, caption and spoiler; published preview, full album save, partial retry and stale edit rejection")
+    }
+
+    static func verifyPublishedBatch() {
+        let slots = ["1", "2", "3", "4", "5"]
+        var edit = NagramiXPublishedAlbumDraft<String>(slots: slots, selectedId: "4", editableIds: Set(slots))!
+        edit.showPreview()
+        precondition(!edit.isReviewing)
+        precondition(!edit.replace("2", with: "wrong-frame"))
+        precondition(edit.replace("4", with: "video"))
+        edit.select("2")
+        precondition(edit.replace("2", with: "photo"))
+        let revision = edit.revision
+        edit.showPreview()
+        precondition(edit.isReviewing && edit.revision == revision)
+        precondition(!edit.replace("2", with: "wrong-mode"))
+        precondition(edit.pendingIds == ["2", "4"])
+        precondition(slots.map { edit.replacements[$0] ?? $0 } == ["1", "photo", "3", "video", "5"])
+        edit.resumeEditing()
+        edit.showPreview()
+        precondition(edit.pendingIds == ["2", "4"])
+
+        var requests: [(String, String)] = []
+        var pending: Subscriber<Bool, NoError>?
+        var finished = false
+        let requestsToSend = edit.pendingIds.map { (id: $0, asset: edit.replacements[$0]!) }
+        let batch = nagramiXSaveAlbumFrames(requestsToSend) { id, asset in
+            requests.append((id, asset))
+            return Signal { subscriber in
+                pending = subscriber
+                return EmptyDisposable
+            }
+        }
+        precondition(requests.isEmpty)
+        let running = batch.startStrict(next: { edit.recordResult(for: $0.id, saved: $0.saved) }, completed: { finished = true })
+        precondition(requests.map(\.0) == ["2"])
+        pending!.putNext(true)
+        precondition(requests.map(\.0) == ["2", "4"] && requests.map(\.1) == ["photo", "video"])
+        precondition(edit.savedIds == ["2"] && !finished)
+        pending!.putCompletion() // A transport that completes without confirmation is a failure.
+        precondition(finished && edit.failedIds == ["4"] && edit.pendingIds == ["4"])
+        running.dispose()
+
+        edit.resumeEditing()
+        edit.select("2")
+        precondition(!edit.canReplace("2") && !edit.replace("2", with: "already-saved"))
+        edit.showPreview()
+        let retry = edit.pendingIds.map { (id: $0, asset: edit.replacements[$0]!) }
+        let retryDisposable = nagramiXSaveAlbumFrames(retry) { id, asset in
+            requests.append((id, asset))
+            return .single(true)
+        }.startStrict(next: { edit.recordResult(for: $0.id, saved: $0.saved) })
+        precondition(requests.map(\.0) == ["2", "4", "4"])
+        precondition(edit.savedIds == ["2", "4"] && edit.failedIds.isEmpty && edit.pendingIds.isEmpty)
+        retryDisposable.dispose()
+
+        var limited = NagramiXPublishedAlbumDraft<String>(slots: slots, selectedId: "4", editableIds: ["2", "4"])!
+        precondition(limited.startGuide() && limited.selectedId == "2")
+        precondition(limited.replace("2", with: "photo") && limited.selectedId == "4")
+        limited.cancelGuide()
+        precondition(limited.pendingIds == ["2"] && limited.replaceableIds == ["2", "4"])
+
+        let fullSlots = (1 ... 10).map { String($0) }
+        var full = NagramiXPublishedAlbumDraft<String>(slots: fullSlots, selectedId: "10", editableIds: Set(fullSlots))!
+        precondition(full.startGuide())
+        for id in fullSlots {
+            precondition(full.selectedId == id)
+            precondition(full.replace(id, with: "new-\(id)"))
+        }
+        full.showPreview()
+        precondition(full.isReviewing && full.pendingIds == fullSlots)
+        var submitted: [String] = []
+        let fullBatch = full.pendingIds.map { (id: $0, asset: full.replacements[$0]!) }
+        let fullDisposable = nagramiXSaveAlbumFrames(fullBatch) { id, asset in
+            precondition(asset == "new-\(id)")
+            submitted.append(id)
+            return .single(id != "3")
+        }.startStrict(next: { full.recordResult(for: $0.id, saved: $0.saved) })
+        precondition(submitted == fullSlots && full.savedIds.count == 9 && full.pendingIds == ["3"] && full.failedIds == ["3"])
+        fullDisposable.dispose()
+        let last = full.pendingIds.map { (id: $0, asset: full.replacements[$0]!) }
+        let lastDisposable = nagramiXSaveAlbumFrames(last) { id, asset in
+            precondition(id == "3" && asset == "new-3")
+            return .single(true)
+        }.startStrict(next: { full.recordResult(for: $0.id, saved: $0.saved) })
+        precondition(full.savedIds == Set(fullSlots) && full.pendingIds.isEmpty && full.failedIds.isEmpty)
+        lastDisposable.dispose()
     }
 }
