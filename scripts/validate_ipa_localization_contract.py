@@ -476,7 +476,9 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(expected['ru']['NagramiX.AlbumEditor.Shuffle'], 'Перемешать')
         self.assertEqual(expected['ru']['NagramiX.AlbumEditor.ReorderHint'], 'Удержите и перетащите')
         self.assertEqual(expected['ru']['NagramiX.AlbumEditor.ReplacementHint'], 'Изменится только выбранный кадр')
-        self.assertTrue(all(len(values) == 832 for values in expected.values()))
+        self.assertEqual(expected['ru']['NagramiX.AlbumEditor.SelectFrame'], 'Выберите кадр для замены')
+        self.assertEqual(expected['ru']['NagramiX.AlbumEditor.ReplaceFrame'], 'Заменить кадр')
+        self.assertTrue(all(len(values) == 834 for values in expected.values()))
         with self.archive(expected) as archive:
             self.assertEqual(validate_settings_localizations(archive, PREFIX, version, upstream_pin=PIN_135), 71)
         for missing_key in ('NagramiX.Tabs.HideNewsAction', 'NagramiX.Archive.SaveFile', 'NagramiX.TabOrder.Reset',
@@ -484,7 +486,8 @@ class CatalogTests(unittest.TestCase):
                             'NagramiX.MessageDrafts.Tab', 'NagramiX.MessageDrafts.Settings',
                             'NagramiX.Storage.Title', 'NagramiX.Storage.Free', 'NagramiX.Icon.Ceramic',
                             'NagramiX.SettingsTransfer.Import', 'NagramiX.SettingsTransfer.BackupsHeader',
-                            'NagramiX.AlbumEditor.ReorderHint', 'NagramiX.AlbumEditor.Shuffle'):
+                            'NagramiX.AlbumEditor.ReorderHint', 'NagramiX.AlbumEditor.Shuffle',
+                            'NagramiX.AlbumEditor.SelectFrame', 'NagramiX.AlbumEditor.ReplaceFrame'):
             with self.subTest(missing_key=missing_key):
                 def omit_key(code, values):
                     if code == 'ru':
