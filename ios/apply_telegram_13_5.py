@@ -921,6 +921,30 @@ def apply(source):
                    for values in inline_album_labels.values())):
         raise ValueError('Invalid inline album preview checkpoint')
 
+    published_album_patch = PORT / 'published-album-preview.patch'
+    published_album = json.loads(published_album_patch.with_suffix('.json').read_text())
+    published_album_catalog = PORT / 'published-album-preview-localization.json'
+    published_album_labels = json.loads(published_album_catalog.read_text())
+    published_album_paths = {
+        'submodules/MediaPickerUI/Sources/NagramiXAlbumEditorController.swift',
+        inline_album_added,
+        'submodules/TelegramUI/Sources/ChatController.swift',
+        album_editor_path,
+    }
+    if (hashlib.sha256(published_album_patch.read_bytes()).hexdigest() != published_album['patch_sha256']
+            or hashlib.sha256(published_album_catalog.read_bytes()).hexdigest() != published_album['localization_sha256']
+            or published_album['upstream_pin'] != plan['target_pin']
+            or published_album['base_tree'] != inline_album['native_tree']
+            or set(published_album['inputs']) != published_album_paths
+            or set(published_album['outputs']) != published_album_paths
+            or any(published_album['inputs'][name] != inline_album['outputs'][name]
+                   for name in published_album_paths & inline_album['outputs'].keys())
+            or published_album['inputs'][album_editor_path] != album_ui_sdk['outputs'][album_editor_path]
+            or published_album_labels.keys() != {'NagramiX.AlbumEditor.SelectFrame', 'NagramiX.AlbumEditor.ReplaceFrame'}
+            or any(set(values) != language_codes or not all(value.strip() for value in values.values())
+                   for values in published_album_labels.values())):
+        raise ValueError('Invalid published album preview checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1393,6 +1417,15 @@ def apply(source):
                 raise ValueError(f'Inline album preview output changed: {name}')
         append_catalog_labels(inline_album_patch, inline_album_labels, env)
         verify_source_tree(inline_album_patch, inline_album, env)
+        for name, digest in published_album['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Published album preview input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(published_album_patch), env=env)
+        for name, digest in published_album['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Published album preview output changed: {name}')
+        append_catalog_labels(published_album_patch, published_album_labels, env)
+        verify_source_tree(published_album_patch, published_album, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

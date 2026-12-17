@@ -444,7 +444,7 @@ class CatalogTests(unittest.TestCase):
                          'message-drafts-localization.json', 'storage-management-localization.json',
                          'app-icon-materials-localization.json', 'settings-transfer-localization.json',
                          'album-editor-localization.json', 'settings-transfer-presentation-localization.json',
-                         'album-inline-preview-localization.json'):
+                         'album-inline-preview-localization.json', 'published-album-preview-localization.json'):
             for key, translations in json.loads((port / filename).read_text()).items():
                 for code, value in translations.items():
                     expected[code][key] = value

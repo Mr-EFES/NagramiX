@@ -1,0 +1,19 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "d45d82e8eef842f87cb2ea990dc2685d1e14ce93",
+  "patch_sha256": "6691f1a7e389de974df7527e7e646f012c2f7cf41d730759bf75f2d9c73f4450",
+  "localization_sha256": "c69cdd06ec2c559dd5c49b100a0c6a734c4625330002d68e6142287145976a90",
+  "inputs": {
+    "submodules/MediaPickerUI/Sources/NagramiXAlbumEditorController.swift": "d52fa9ba5e4bc8ac697781a161699330a265bc01151f1024a6cb9ee4b5205c82",
+    "submodules/MediaPickerUI/Sources/NagramiXAlbumPreviewActions.swift": "bd7f8ae2e3170093925ef61625834309cf941e1e84c539e892475d35ac6a7322",
+    "submodules/TelegramUI/Sources/ChatController.swift": "c815ff0f21b171a982175769a408eeabfe7d0a2fc144e8eaf12e6c2f0c600f3e",
+    "submodules/TelegramUI/Sources/NagramiXPublishedAlbum.swift": "b01da648339877f38b02c18a0dde14940da9aa3a9023a37b1f3ece132ea0db0d"
+  },
+  "outputs": {
+    "submodules/MediaPickerUI/Sources/NagramiXAlbumEditorController.swift": "b467843e1f11952db5020f02e53dd4363ffe9041529c6e0a9c1763d711486ca6",
+    "submodules/MediaPickerUI/Sources/NagramiXAlbumPreviewActions.swift": "41c941e80115b862949aca087041ab4c203ed70379dba558b372296605719726",
+    "submodules/TelegramUI/Sources/ChatController.swift": "13969fb009e2234bc73627ac81f26c6a0f430855c38fde278789ce3386385eae",
+    "submodules/TelegramUI/Sources/NagramiXPublishedAlbum.swift": "2976e3477f9e4d61ad03269b41a535ab330142efb9ea586528d16d763ea78de2"
+  },
+  "native_tree": "e13973b0d1980add0960d03b40c149894b42b3e0"
+}

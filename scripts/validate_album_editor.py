@@ -51,8 +51,25 @@ def validate(source, swiftc):
     assert 'guard self.currentDisplayMode == .selected, let assets = self.controller?.albumAssets()' in gallery
     assert r'self.albumAssets().map({ order.matches($0.map(\.uniqueIdentifier)) }) != true' in gallery
     assert 'self.sendAlbum(order: order, silently: silently, scheduleTime: scheduleTime, animated: animated, parameters: parameters, completion: completion)' in primary_send
-    assert 'private var isPreview = false' in editor and 'self.submit(self.draft.items, self.replacement, self)' in editor
-    assert 'item.id == self.replacement?.0' in editor and '.layer.borderWidth = selected ? 2.0' in editor
+    assert 'self.wallpaper.update(wallpaper: self.presentationData.chatWallpaper' in editor
+    assert 'videoPoster.show(NagramiXChatWallpaperSettings.configuration().visibleVideo)' in editor
+    assert '.lightContent : .darkContent' in editor
+    assert 'usesGlobalVideoWallpaper: self.nagramiXUsesGlobalVideoWallpaper' in edit
+    assert 'picker.overrideUserInterfaceStyle = owner.overrideUserInterfaceStyle' in actions
+    mosaic = block(editor, 'private func updateMosaic()')
+    assert 'var items = self.items' in mosaic
+    assert 'items[self.selectedIndex] = items[self.selectedIndex].replacingMedia(with: replacement)' in mosaic
+    assert 'chatMessageBubbleMosaicLayout(' in mosaic and 'zip(items, layout)' in mosaic
+    assert 'frame.highlight(index == self.selectedIndex' in editor and '.layer.borderWidth = selected ? 2.0' in editor
+    assert 'self.replacement == nil && self.editableIds.contains(self.items[index].id)' in editor
+    album_action = block(editor, '@objc private func actionPressed()')
+    assert 'guard !self.isPicking, !self.isSubmitting' in album_action
+    assert 'if let asset = self.replacement' in album_action
+    assert 'self.submit(self.items[self.selectedIndex].id, asset, self)' in album_action
+    assert 'allowedTypes: [.image, .video], limit: 1' in album_action
+    assert 'self.replacement = assets.first' in album_action
+    assert 'self.replacement = nil' in block(editor, '@objc private func goBack()')
+    assert 'button.title = isReviewing ? strings.Common_Save' in editor
     assert 'nagramiXCompleteMediaAlbum(messages, count: count)' in send and r'order.matches(messages.map(\.uniqueId))' in send
     assert 'order.matches(assets.map { $0.uniqueIdentifier })' in send
     assert r'albumOrder.matches(outcome.messages.map(\.uniqueId))' in native_send
@@ -84,6 +101,7 @@ def validate(source, swiftc):
     port = Path(__file__).resolve().parents[1] / 'ios/upstream_13_5'
     labels = json.loads((port / 'album-editor-localization.json').read_text())
     labels.update(json.loads((port / 'album-inline-preview-localization.json').read_text()))
+    labels.update(json.loads((port / 'published-album-preview-localization.json').read_text()))
     for key, values in labels.items():
         assert any(key in text for text in (gallery, editor, menu, preview, actions))
         for language, value in values.items():
