@@ -1,0 +1,259 @@
+diff --git a/submodules/ChatListUI/Sources/NagramiXHiddenChatSearch.swift b/submodules/ChatListUI/Sources/NagramiXHiddenChatSearch.swift
+index f5a5964697b670f280ad631457ce1ff76a00ab10..a1f7e05a5422363297e6bf4b0494993707c04912 100644
+--- a/submodules/ChatListUI/Sources/NagramiXHiddenChatSearch.swift
++++ b/submodules/ChatListUI/Sources/NagramiXHiddenChatSearch.swift
+@@ -9,2 +9,3 @@ import SwiftSignalKit
+ import TelegramCore
++import TelegramPresentationData
+ 
+@@ -13,3 +14,5 @@ public func nagramiXInstallHiddenChatSearch(_ search: SearchDisplayController, c
+     let entry = NagramiXHiddenChatSearch(search: search, context: context, parent: parent, isCurrent: isCurrent, close: close)
+-    search.nagramiXSetSearchSubmission(entry.submit)
++    let strings = context.sharedContext.currentPresentationData.with { $0 }.strings
++    search.nagramiXSetSearchSubmission(codeTitle: strings.nagramiXLocalized("NagramiX.HiddenChat.Code"),
++        searchTitle: strings.Common_Search, submit: entry.submit)
+ }
+@@ -33,3 +36,3 @@ private final class NagramiXHiddenChatSearch {
+     func submit(_ text: String) {
+-        guard !self.checking else { return }
++        guard !self.checking, !text.isEmpty else { return }
+         self.checking = true
+@@ -40,13 +43,19 @@ private final class NagramiXHiddenChatSearch {
+                 guard let self else { return }
+-                self.checking = false
+                 guard let search = self.search, self.isCurrent(), search.nagramiXHasSearchText(text),
+-                      self.parent?.viewIfLoaded?.window != nil, UIApplication.shared.applicationState == .active else { return }
++                      self.parent?.viewIfLoaded?.window != nil, UIApplication.shared.applicationState == .active else {
++                    self.checking = false
++                    return
++                }
++                search.nagramiXClearSearchText()
+                 switch result {
+                 case .success(nil):
+-                    search.contentNode.searchTextUpdated(text: text)
++                    self.checking = false
++                    let strings = self.context.sharedContext.currentPresentationData.with { $0 }.strings
++                    self.showError(strings.Login_InvalidCodeError.replacingOccurrences(of: ". ", with: ".\n"), ok: strings.Common_OK)
+                 case let .success(match?):
+-                    search.nagramiXClearSearchText()
+                     self.open(match.peer, ticket: match.ticket)
+                 case .failure:
+-                    search.nagramiXClearSearchText()
++                    self.checking = false
++                    let strings = self.context.sharedContext.currentPresentationData.with { $0 }.strings
++                    self.showError(strings.ChatImportActivity_ErrorGeneric, ok: strings.Common_OK)
+                 }
+@@ -56,6 +65,22 @@ private final class NagramiXHiddenChatSearch {
+ 
++    private func showError(_ message: String, ok: String) {
++        let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
++        alert.addAction(UIAlertAction(title: ok, style: .default))
++        self.parent?.present(alert, animated: true)
++    }
++
+     private func open(_ peer: Int64, ticket: UUID) {
+         let context = self.context
++        let scope = context.nagramiXHiddenChatsScope
+         let peerId = EnginePeer.Id(peer)
+-        guard context.nagramiXIsChatHidden(peerId) else { return }
++        guard context.nagramiXIsChatHidden(peerId) else {
++            self.checking = false
++            return
++        }
++
++        let makeChat: (UUID) -> ChatController = { ticket in
++            return context.sharedContext.makeChatController(context: context,
++                chatLocation: .peer(id: peerId), subject: nil, botStart: nil, mode: .standard(.default),
++                params: ChatControllerParams(nagramiXHiddenChatTicket: ticket))
++        }
+         let verification = context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
+@@ -69,11 +94,25 @@ private final class NagramiXHiddenChatSearch {
+                   let navigation = parent.navigationController as? NavigationController else { return }
+-            self.close()
+             if requiresVerification {
+-                presentAgeVerification(context: context, parentController: parent, completion: {})
+-                return
++                guard let challenge = NagramiXHiddenChats.beginAgeVerification(ticket, for: peer, in: scope) else { return }
++                self.close()
++                let baseStack = navigation.viewControllers.map(ObjectIdentifier.init)
++                presentAgeVerification(context: context, parentController: parent, completion: { [weak parent, weak navigation] in
++                    guard let navigation, navigation.viewControllers.count > baseStack.count else { return }
++                    // The scanner dismisses itself after its callback. Replace the verification flow once that has run.
++                    DispatchQueue.main.async { [weak parent, weak navigation] in
++                        guard let parent, let navigation, parent.navigationController === navigation,
++                              navigation.viewIfLoaded?.window != nil, UIApplication.shared.applicationState == .active else { return }
++                        if let tabs = parent.parent as? TabBarController, tabs.currentController !== parent { return }
++                        let controllers = navigation.viewControllers
++                        guard controllers.map(ObjectIdentifier.init).starts(with: baseStack),
++                              let freshTicket = NagramiXHiddenChats.completeAgeVerification(challenge, for: peer, in: scope) else { return }
++                        navigation.setViewControllers(Array(controllers.prefix(baseStack.count)) + [makeChat(freshTicket)], animated: true)
++                    }
++                })
++            } else {
++                self.close()
++                navigation.pushViewController(makeChat(ticket))
+             }
+-            let chat = context.sharedContext.makeChatController(context: context,
+-                chatLocation: .peer(id: peerId), subject: nil, botStart: nil, mode: .standard(.default),
+-                params: ChatControllerParams(nagramiXHiddenChatTicket: ticket))
+-            navigation.pushViewController(chat)
++        }, completed: { [weak self] in
++            self?.checking = false
+         })
+diff --git a/submodules/NagramiXCore/Sources/NagramiXHiddenChats.swift b/submodules/NagramiXCore/Sources/NagramiXHiddenChats.swift
+index 7277bc171eb434ed649cb8d034532d8a0f5de929..803fd00420948d7acd11ab68b563a49234a1bef0 100644
+--- a/submodules/NagramiXCore/Sources/NagramiXHiddenChats.swift
++++ b/submodules/NagramiXCore/Sources/NagramiXHiddenChats.swift
+@@ -21,2 +21,7 @@ struct NagramiXHiddenChatCredentials: Codable {
+ struct NagramiXHiddenChatTickets {
++    private enum Stage {
++        case opening
++        case verifyingAge
++    }
++
+     private struct Ticket {
+@@ -25,2 +30,3 @@ struct NagramiXHiddenChatTickets {
+         let deadline: TimeInterval
++        let stage: Stage
+     }
+@@ -32,3 +38,3 @@ struct NagramiXHiddenChatTickets {
+         let id = UUID()
+-        self.tickets[id] = Ticket(scope: scope, peer: peer, deadline: now + 5)
++        self.tickets[id] = Ticket(scope: scope, peer: peer, deadline: now + 5, stage: .opening)
+         return id
+@@ -37,3 +43,4 @@ struct NagramiXHiddenChatTickets {
+     mutating func consume(_ id: UUID, in scope: NagramiXHiddenChatScope, peer: Int64, now: TimeInterval) -> Bool {
+-        guard let ticket = self.tickets.removeValue(forKey: id) else { return false }
++        guard let ticket = self.tickets[id], ticket.stage == .opening else { return false }
++        self.tickets.removeValue(forKey: id)
+         return ticket.scope == scope && ticket.peer == peer && ticket.deadline > now
+@@ -41,2 +48,15 @@ struct NagramiXHiddenChatTickets {
+ 
++    mutating func beginAgeVerification(_ id: UUID, in scope: NagramiXHiddenChatScope, peer: Int64, now: TimeInterval) -> UUID? {
++        guard self.consume(id, in: scope, peer: peer, now: now) else { return nil }
++        let challenge = UUID()
++        self.tickets[challenge] = Ticket(scope: scope, peer: peer, deadline: .infinity, stage: .verifyingAge)
++        return challenge
++    }
++
++    mutating func completeAgeVerification(_ challenge: UUID, in scope: NagramiXHiddenChatScope, peer: Int64, now: TimeInterval) -> UUID? {
++        guard let ticket = self.tickets[challenge], ticket.stage == .verifyingAge,
++              ticket.scope == scope, ticket.peer == peer else { return nil }
++        return self.issue(in: scope, peer: peer, now: now)
++    }
++
+     mutating func revoke(in scope: NagramiXHiddenChatScope) {
+@@ -130,2 +150,14 @@ public enum NagramiXHiddenChats {
+ 
++    public static func beginAgeVerification(_ id: UUID, for peer: Int64, in scope: NagramiXHiddenChatScope) -> UUID? {
++        lock.lock()
++        defer { lock.unlock() }
++        return tickets.beginAgeVerification(id, in: scope, peer: peer, now: ProcessInfo.processInfo.systemUptime)
++    }
++
++    public static func completeAgeVerification(_ challenge: UUID, for peer: Int64, in scope: NagramiXHiddenChatScope) -> UUID? {
++        lock.lock()
++        defer { lock.unlock() }
++        return tickets.completeAgeVerification(challenge, in: scope, peer: peer, now: ProcessInfo.processInfo.systemUptime)
++    }
++
+     private static func change(in scope: NagramiXHiddenChatScope, _ update: (inout Set<Int64>) throws -> Void) throws {
+diff --git a/submodules/SearchBarNode/Sources/SearchBarNode.swift b/submodules/SearchBarNode/Sources/SearchBarNode.swift
+index dca6fb8d10ef9409911f27c5f0f08611e351f332..4b862b76242bdfb79f7c74b5b2fe083c13a5ccca 100644
+--- a/submodules/SearchBarNode/Sources/SearchBarNode.swift
++++ b/submodules/SearchBarNode/Sources/SearchBarNode.swift
+@@ -907,10 +907,33 @@ public class SearchBarNode: ASDisplayNode, UITextFieldDelegate {
+     public var tokensUpdated: (([SearchBarToken]) -> Void)?
++    private var nagramiXCodeAccessibilityLabel: String?
+ 
+-    public func nagramiXUseExactInput() {
+-        self.textField.autocapitalizationType = .none
+-        self.textField.autocorrectionType = .no
+-        self.textField.spellCheckingType = .no
+-        self.textField.smartQuotesType = .no
+-        self.textField.smartDashesType = .no
+-        self.textField.smartInsertDeleteType = .no
++    public func nagramiXInstallSearchInputSwitcher(codeTitle: String, searchTitle: String, changed: @escaping (Bool) -> Void) {
++        let control = UISegmentedControl(items: [codeTitle, searchTitle])
++        control.selectedSegmentIndex = 0
++        control.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
++        control.addAction(UIAction { [weak control] _ in
++            guard let control else { return }
++            changed(control.selectedSegmentIndex == 0)
++        }, for: .valueChanged)
++
++        let toolbar = UIToolbar()
++        toolbar.items = [
++            UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil),
++            UIBarButtonItem(customView: control),
++            UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil)
++        ]
++        toolbar.sizeToFit()
++        self.textField.inputAccessoryView = toolbar
++        self.textField.reloadInputViews()
++    }
++
++    public func nagramiXSetPrivateSearchInput(_ isPrivate: Bool, codeTitle: String) {
++        self.nagramiXCodeAccessibilityLabel = isPrivate ? codeTitle : nil
++        self.textField.isSecureTextEntry = isPrivate
++        self.textField.accessibilityLabel = self.nagramiXCodeAccessibilityLabel ?? self.placeholderString?.string
++        self.textField.autocapitalizationType = isPrivate ? .none : .sentences
++        self.textField.spellCheckingType = isPrivate ? .no : .default
++        self.textField.smartQuotesType = isPrivate ? .no : .default
++        self.textField.smartDashesType = isPrivate ? .no : .default
++        self.textField.smartInsertDeleteType = isPrivate ? .no : .default
+     }
+@@ -940,3 +963,3 @@ public class SearchBarNode: ASDisplayNode, UITextFieldDelegate {
+             // The placeholder is the field's name for VoiceOver ("Search"), also once text hides it.
+-            self.textField.accessibilityLabel = value?.string
++            self.textField.accessibilityLabel = self.nagramiXCodeAccessibilityLabel ?? value?.string
+         }
+diff --git a/submodules/SearchUI/Sources/SearchDisplayController.swift b/submodules/SearchUI/Sources/SearchDisplayController.swift
+index 2af48df8e2f988e240e1e35fb8a72994b80b7e1c..369a77f28d8b1029f5ae4df7526252c1ea40e7f3 100644
+--- a/submodules/SearchUI/Sources/SearchDisplayController.swift
++++ b/submodules/SearchUI/Sources/SearchDisplayController.swift
+@@ -58,2 +58,3 @@ public final class SearchDisplayController {
+     private var nagramiXSearchPrivacyObserver: NSObjectProtocol?
++    private var nagramiXIsPrivateSearch = false
+     
+@@ -160,11 +161,20 @@ public final class SearchDisplayController {
+ 
+-    public func nagramiXSetSearchSubmission(_ submit: @escaping (String) -> Void) {
++    public func nagramiXSetSearchSubmission(codeTitle: String, searchTitle: String, submit: @escaping (String) -> Void) {
+         guard let searchBar = self.searchBar else { return }
+-        searchBar.nagramiXUseExactInput()
+-        searchBar.textUpdated = { [weak contentNode = self.contentNode] _, _ in
+-            contentNode?.searchTextUpdated(text: "")
++        searchBar.textUpdated = { [weak self] text, _ in
++            guard let self else { return }
++            self.contentNode.searchTextUpdated(text: self.nagramiXIsPrivateSearch ? "" : text)
+         }
+-        searchBar.textReturned = submit
++        searchBar.textReturned = { [weak self] text in
++            if self?.nagramiXIsPrivateSearch == true {
++                submit(text)
++            }
++        }
++        self.nagramiXSwitchSearchInput(isPrivate: true, codeTitle: codeTitle)
++        searchBar.nagramiXInstallSearchInputSwitcher(codeTitle: codeTitle, searchTitle: searchTitle, changed: { [weak self] isPrivate in
++            self?.nagramiXSwitchSearchInput(isPrivate: isPrivate, codeTitle: codeTitle)
++        })
+         self.nagramiXSearchPrivacyObserver = NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+-            self?.nagramiXClearSearchText()
++            guard let self, self.nagramiXIsPrivateSearch else { return }
++            self.nagramiXClearSearchText()
+         }
+@@ -172,2 +182,8 @@ public final class SearchDisplayController {
+ 
++    private func nagramiXSwitchSearchInput(isPrivate: Bool, codeTitle: String) {
++        self.nagramiXClearSearchText()
++        self.nagramiXIsPrivateSearch = isPrivate
++        self.searchBar?.nagramiXSetPrivateSearchInput(isPrivate, codeTitle: codeTitle)
++    }
++
+     deinit {
+@@ -177,3 +193,3 @@ public final class SearchDisplayController {
+     public func nagramiXHasSearchText(_ text: String) -> Bool {
+-        return self.searchBar?.text == text
++        return self.nagramiXIsPrivateSearch && self.searchBar?.text == text
+     }

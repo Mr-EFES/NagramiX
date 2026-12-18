@@ -1,0 +1,18 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "f8698bf7dce67b2d28c1461a795d1b148b19fa6a",
+  "patch_sha256": "8b68bf4874021df23e69a18b60a0390aba167005ac903790a5ae10fc690a2a55",
+  "inputs": {
+    "submodules/ChatListUI/Sources/NagramiXHiddenChatSearch.swift": "0cb58b8a48298bb10bcb67554d41bef6ed702090925b49cbc52fbedc84e1246c",
+    "submodules/NagramiXCore/Sources/NagramiXHiddenChats.swift": "05b63abd01e5769576cc4aa662507d228179d498ce54edec21c85e768ad6ee64",
+    "submodules/SearchBarNode/Sources/SearchBarNode.swift": "824d2dfa2d03a34a5f124d2c7f82bf26ada4a2dd6a4754d5de8f12a2a423d143",
+    "submodules/SearchUI/Sources/SearchDisplayController.swift": "2aee0f6442631ef131abb91be3555efb9328b87bad67e64f3e8b05d4f9aa72f0"
+  },
+  "outputs": {
+    "submodules/ChatListUI/Sources/NagramiXHiddenChatSearch.swift": "3e35cfcd8e85b47384964b038b08eaa544d3db6163d332fe27b4ee61ca1cc88d",
+    "submodules/NagramiXCore/Sources/NagramiXHiddenChats.swift": "0bbe1913fd172a6c060756e0626a11a7101c007ec8e60053e6a4dbe79b60fbd9",
+    "submodules/SearchBarNode/Sources/SearchBarNode.swift": "83809802ec61278b9f50491b4fe0c3a5c2e046de40317502d4d91b0b2aaca712",
+    "submodules/SearchUI/Sources/SearchDisplayController.swift": "a1be35a589bdf8a46013109203d6acc63ec719a205a5add78370b2cf0631553d"
+  },
+  "native_tree": "c15ce32696d467f0816a403845e710574db39867"
+}

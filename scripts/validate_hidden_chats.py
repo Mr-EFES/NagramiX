@@ -25,14 +25,24 @@ def validate(source, swiftc):
     assert 'nagramiXInstallHiddenChatSearch' in legacy
     shared = read('submodules/ChatListUI/Sources/NagramiXHiddenChatSearch.swift')
     submit = block(shared, 'func submit(_ text:')
-    assert submit.index('unlockFromSearch(text, in: scope)') < submit.index('switch result')
-    exact = submit[submit.index('case let .success(match?):'):submit.index('case .failure:')]
-    assert exact.index('search.nagramiXClearSearchText()') < exact.index('self.open(match.peer, ticket: match.ticket)')
-    assert 'searchTextUpdated' not in exact
+    assert submit.index('unlockFromSearch(text, in: scope)') < submit.index('search.nagramiXClearSearchText()') < submit.index('switch result')
+    assert 'self.open(match.peer, ticket: match.ticket)' in submit
+    assert 'searchTextUpdated' not in submit
     opening = block(shared, 'private func open(')
     assert 'nagramiXHiddenChatTicket: ticket' in opening and 'requireAgeVerification(context: context, peer: peer)' in opening
+    age_flow = block(opening, 'if requiresVerification {')
+    assert age_flow.index('beginAgeVerification(ticket, for: peer, in: scope)') < age_flow.index('presentAgeVerification(')
+    continuation = block(age_flow, 'completion: { [weak parent, weak navigation]')
+    assert 'completeAgeVerification(challenge, for: peer, in: scope)' in continuation
+    assert 'setViewControllers(Array(controllers.prefix(baseStack.count)) + [makeChat(freshTicket)]' in continuation
+    assert 'unlockFromSearch' not in opening
     display = read('submodules/SearchUI/Sources/SearchDisplayController.swift')
-    assert 'contentNode?.searchTextUpdated(text: "")' in block(display, 'public func nagramiXSetSearchSubmission(')
+    bar = read('submodules/SearchBarNode/Sources/SearchBarNode.swift')
+    assert 'self.textField.isSecureTextEntry = isPrivate' in block(bar, 'public func nagramiXSetPrivateSearchInput(')
+    routing = '\n'.join(block(display, marker) for marker in (
+        'public func nagramiXSetSearchSubmission(', 'private func nagramiXSwitchSearchInput(',
+        'public func nagramiXHasSearchText(', 'public func nagramiXClearSearchText(', 'deinit {',
+    ))
     chat = read(UI + 'Sources/ChatController.swift')
     assert 'NagramiXHiddenChats.consumeTicket(ticket' in chat
     assert 'nagramiXEndHiddenChatSession()' in block(chat, 'override public func viewDidDisappear(')
@@ -68,7 +78,7 @@ def validate(source, swiftc):
     with tempfile.TemporaryDirectory(prefix='nagramix-hidden-chats-') as name:
         work = Path(name)
         code = work / 'HiddenChats.swift'
-        code.write_text(read(INDEX) + '\n' + core + '\n' + fixture.read_text())
+        code.write_text(read(INDEX) + '\n' + core + '\n' + fixture.read_text().replace('/* SEARCH ROUTING */', routing))
         for mode, flags in [('debug', []), ('optimized', ['-O'])]:
             binary = work / mode
             run([str(swiftc), '-warnings-as-errors', '-module-cache-path', str(work / 'modules'), '-parse-as-library', *flags, str(code), '-o', str(binary)])

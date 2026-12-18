@@ -1044,6 +1044,24 @@ def apply(source):
                 for value in values.values()) for key, values in hidden_chats_labels.items())):
         raise ValueError('Invalid hidden chats checkpoint')
 
+    hidden_search_patch = PORT / 'hidden-chat-search-follow-up.patch'
+    hidden_search = json.loads(hidden_search_patch.with_suffix('.json').read_text())
+    hidden_search_inputs = {
+        name: hidden_chats['outputs'][name]
+        for name in (
+            'submodules/ChatListUI/Sources/NagramiXHiddenChatSearch.swift',
+            'submodules/NagramiXCore/Sources/NagramiXHiddenChats.swift',
+            'submodules/SearchBarNode/Sources/SearchBarNode.swift',
+            'submodules/SearchUI/Sources/SearchDisplayController.swift',
+        )
+    }
+    if (hashlib.sha256(hidden_search_patch.read_bytes()).hexdigest() != hidden_search['patch_sha256']
+            or hidden_search['upstream_pin'] != plan['target_pin']
+            or hidden_search['base_tree'] != hidden_chats['native_tree']
+            or hidden_search['inputs'] != hidden_search_inputs
+            or hidden_search['outputs'].keys() != hidden_search_inputs.keys()):
+        raise ValueError('Invalid hidden chat search checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1568,6 +1586,14 @@ def apply(source):
                 raise ValueError(f'Hidden chats output changed: {name}')
         append_catalog_labels(hidden_chats_patch, hidden_chats_labels, env)
         verify_source_tree(hidden_chats_patch, hidden_chats, env)
+        for name, digest in hidden_search['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Hidden chat search input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(hidden_search_patch), env=env)
+        for name, digest in hidden_search['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Hidden chat search output changed: {name}')
+        verify_source_tree(hidden_search_patch, hidden_search, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

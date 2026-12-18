@@ -21,6 +21,7 @@ struct HiddenChatsTests {
         try require(NagramiXHiddenChats.unlockFromSearch(code.lowercased(), in: first) == nil)
         try require(NagramiXHiddenChats.unlockFromSearch(otherCode, in: second) == nil)
         try require(NagramiXHiddenChats.normalizedCode("  Cafe\u{301}  ") == "Café")
+        try searchInputRouting()
 
         let open = try unwrap(NagramiXHiddenChats.unlockFromSearch(code, in: first))
         try require(open.peer == 100)
@@ -41,8 +42,33 @@ struct HiddenChatsTests {
         let expired = tickets.issue(in: first, peer: 100, now: 0)
         try require(!tickets.consume(expired, in: first, peer: 100, now: 5))
 
+        let ageTicket = try unwrap(NagramiXHiddenChats.unlockFromSearch(code, in: first))
+        let ageChallenge = try unwrap(NagramiXHiddenChats.beginAgeVerification(ageTicket.ticket, for: 100, in: first))
+        try require(!NagramiXHiddenChats.consumeTicket(ageTicket.ticket, for: 100, in: first))
+        try require(!NagramiXHiddenChats.consumeTicket(ageChallenge, for: 100, in: first))
+        try require(NagramiXHiddenChats.completeAgeVerification(ageChallenge, for: 100, in: second) == nil)
+        try require(NagramiXHiddenChats.completeAgeVerification(ageChallenge, for: 200, in: first) == nil)
+        let verifiedTicket = try unwrap(NagramiXHiddenChats.completeAgeVerification(ageChallenge, for: 100, in: first))
+        try require(NagramiXHiddenChats.completeAgeVerification(ageChallenge, for: 100, in: first) == nil)
+        try require(NagramiXHiddenChats.consumeTicket(verifiedTicket, for: 100, in: first))
+        try require(!NagramiXHiddenChats.consumeTicket(verifiedTicket, for: 100, in: first))
+
+        let beforeAge = tickets.issue(in: first, peer: 100, now: 10)
+        let whileVerifying = try unwrap(tickets.beginAgeVerification(beforeAge, in: first, peer: 100, now: 11))
+        try require(!tickets.consume(whileVerifying, in: first, peer: 100, now: 120))
+        let afterAge = try unwrap(tickets.completeAgeVerification(whileVerifying, in: first, peer: 100, now: 120))
+        try require(tickets.consume(afterAge, in: first, peer: 100, now: 121))
+        let stale = tickets.issue(in: first, peer: 100, now: 130)
+        try require(tickets.beginAgeVerification(stale, in: first, peer: 100, now: 135) == nil)
+        let initial = tickets.issue(in: first, peer: 100, now: 140)
+        let superseded = try unwrap(tickets.beginAgeVerification(initial, in: first, peer: 100, now: 141))
+        _ = tickets.issue(in: first, peer: 200, now: 142)
+        try require(tickets.completeAgeVerification(superseded, in: first, peer: 100, now: 143) == nil)
+
         let pending = try unwrap(NagramiXHiddenChats.unlockFromSearch(code, in: first))
+        let revoked = try unwrap(NagramiXHiddenChats.beginAgeVerification(pending.ticket, for: 100, in: first))
         try NagramiXHiddenChats.restoreToList(100, in: first)
+        try require(NagramiXHiddenChats.completeAgeVerification(revoked, for: 100, in: first) == nil)
         try require(!NagramiXHiddenChats.consumeTicket(pending.ticket, for: 100, in: first))
         try require(!NagramiXHiddenChats.isHidden(100, in: first))
         try require(NagramiXHiddenChats.unlockFromSearch(code, in: first) == nil)
@@ -51,7 +77,7 @@ struct HiddenChatsTests {
         try require(NagramiXHiddenChats.unlockFromSearch(otherCode, in: first)?.peer == 200)
         try NagramiXHiddenChats.restoreToList(200, in: first)
         try require(first.read().isEmpty)
-        print("Hidden chats passed: independent codes, exact lookup, single use, exit, restore, account isolation")
+        print("Hidden chats passed: independent codes, private and public input, age verification continuation, single use, exit, restore, account isolation")
     }
 }
 
@@ -75,4 +101,79 @@ private func expect(_ error: NagramiXHiddenChats.Failure, line: UInt = #line, _ 
         return
     }
     throw CheckFailure(line: line)
+}
+
+
+private final class SearchBarNode {
+    var text = "" {
+        didSet { if text != oldValue { self.textUpdated?(text, nil) } }
+    }
+    var textUpdated: ((String, String?) -> Void)?
+    var textReturned: ((String) -> Void)?
+    var changed: ((Bool) -> Void)?
+    var isPrivate = false
+
+    func nagramiXInstallSearchInputSwitcher(codeTitle: String, searchTitle: String, changed: @escaping (Bool) -> Void) {
+        self.changed = changed
+    }
+
+    func nagramiXSetPrivateSearchInput(_ isPrivate: Bool, codeTitle: String) {
+        self.isPrivate = isPrivate
+    }
+}
+
+private final class SearchContentProbe {
+    var queries: [String] = []
+
+    func searchTextUpdated(text: String) {
+        if !text.isEmpty { self.queries.append(text) }
+    }
+}
+
+private enum UIApplication {
+    static let willResignActiveNotification = Notification.Name("HiddenChatTests.ResignActive")
+}
+
+private final class SearchDisplayController {
+    private let searchBar: SearchBarNode?
+    let contentNode = SearchContentProbe()
+    private var nagramiXSearchPrivacyObserver: NSObjectProtocol?
+    private var nagramiXIsPrivateSearch = false
+
+    init(bar: SearchBarNode) {
+        self.searchBar = bar
+    }
+
+    /* SEARCH ROUTING */
+}
+
+private func searchInputRouting() throws {
+    let bar = SearchBarNode()
+    let controller = SearchDisplayController(bar: bar)
+    var localSubmissions: [String] = []
+    controller.nagramiXSetSearchSubmission(codeTitle: "Code", searchTitle: "Search") {
+        localSubmissions.append($0)
+    }
+    try require(bar.isPrivate)
+    bar.text = "Сев"
+    bar.text = "Севрный ветер"
+    bar.textReturned?(bar.text)
+    try require(localSubmissions == ["Севрный ветер"])
+    try require(controller.contentNode.queries.isEmpty)
+
+    bar.changed?(false)
+    try require(!bar.isPrivate && bar.text.isEmpty)
+    try require(!controller.nagramiXHasSearchText(""))
+    try require(controller.contentNode.queries.isEmpty)
+    bar.text = "Обычный запрос"
+    bar.textReturned?(bar.text)
+    try require(controller.contentNode.queries == ["Обычный запрос"])
+    try require(localSubmissions == ["Севрный ветер"])
+
+    bar.changed?(true)
+    try require(bar.isPrivate && bar.text.isEmpty)
+    bar.text = "Северный ветер"
+    NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
+    try require(bar.text.isEmpty)
+    try require(controller.contentNode.queries == ["Обычный запрос"])
 }
