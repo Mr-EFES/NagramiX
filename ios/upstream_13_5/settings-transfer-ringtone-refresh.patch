@@ -1,0 +1,94 @@
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift b/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift
+index 8a2eaca26aa40eebb2db947a6692c7678a9ba452..79f29b7cca98b5c60fa8fd2cdb85133337ebe4e5 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift
+@@ -537,18 +537,43 @@ final class NagramiXSettingsTransferStore {
+ 
+     private func snapshotSounds(inApp: InAppNotificationSettings, files: NagramiXTransferFiles) async throws -> NagramiXTransferSounds {
+         let entry = try await Self.first(context.engine.data.subscribe(TelegramEngine.EngineData.Item.Configuration.ApplicationSpecificPreference(key: PreferencesKeys.globalNotifications)))
+-        let settings = entry?.get(GlobalNotificationSettings.self)?.effective ?? .defaultSettings
+-        guard let sounds = try await Self.first(context.engine.peers.nagramiXSettingsTransferRingtoneList()) else {
++        let current = entry?.get(GlobalNotificationSettings.self)?.effective ?? .defaultSettings
++        let cached = try await Self.first(context.engine.peers.notificationSoundList())
++        let (settings, library) = try await prepareSoundsForExport(current, cached: cached, files: files)
++        return NagramiXTransferSounds(global: settings, inApp: inApp, library: library)
++    }
++
++    private func prepareSoundsForExport(_ current: GlobalNotificationSettingsSet, cached: NotificationSoundList?, files: NagramiXTransferFiles) async throws -> (GlobalNotificationSettingsSet, [NagramiXTransferSounds.Sound]) {
++        if let cached {
++            let startIndex = files.files.count
++            do {
++                return (current, try await prepareRingtoneFiles(current, from: cached, files: files))
++            } catch NagramiXTransferError.missingMedia {
++                // A stale list or reference can be repaired from the server.
++                try files.discardAssets(startingAt: startIndex)
++            }
++        }
++
++        guard let fresh = try await Self.first(context.engine.peers.nagramiXRefreshSettingsTransferRingtoneList()) else {
+             throw NagramiXTransferError.missingMedia
+         }
++        var settings = current
++        Self.mapSounds(&settings) { sound in
++            resolvedNotificationSound(sound: sound, notificationSoundList: fresh)
++        }
++        return (settings, try await prepareRingtoneFiles(settings, from: fresh, files: files))
++    }
++
++    private func prepareRingtoneFiles(_ settings: GlobalNotificationSettingsSet, from list: NotificationSoundList, files: NagramiXTransferFiles) async throws -> [NagramiXTransferSounds.Sound] {
++        let custom = list.sounds.filter { builtinNotificationSoundFileName(id: $0.file.fileId.id) == nil }
++        try Self.validateSounds(settings, ids: Set(custom.map { $0.file.fileId.id }))
+         var library: [NagramiXTransferSounds.Sound] = []
+-        for sound in sounds.sounds where builtinNotificationSoundFileName(id: sound.file.fileId.id) == nil {
++        for sound in custom {
+             let data = try await resource(.soundList(resource: sound.file.resource))
+             library.append(.init(id: sound.file.fileId.id, title: sound.file.fileName ?? "NagramiX",
+                                  mime: sound.file.mimeType, file: try files.add(data)))
+         }
+-        try Self.validateSounds(settings, ids: Set(library.map(\.id)))
+-        return NagramiXTransferSounds(global: settings, inApp: inApp, library: library)
++        return library
+     }
+ 
+     private func restoreSounds(_ sounds: NagramiXTransferSounds, media: NagramiXTransferImportFiles, backupBatch: UUID) async throws -> NagramiXTransferSounds {
+@@ -825,6 +850,16 @@ private final class NagramiXTransferFiles {
+ 
+     init(directory: URL) { self.directory = directory }
+ 
++    func discardAssets(startingAt index: Int) throws {
++        for asset in (index..<files.count).reversed() {
++            let name = "asset-\(asset)"
++            if let file = files[name] {
++                try FileManager.default.removeItem(at: file)
++                files.removeValue(forKey: name)
++            }
++        }
++    }
++
+     func add(_ url: URL) throws -> String {
+         let name = "asset-\(files.count)"
+         let file = directory.appendingPathComponent(name)
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Peers/TelegramEnginePeers.swift b/submodules/TelegramCore/Sources/TelegramEngine/Peers/TelegramEnginePeers.swift
+index 5f35d35f7ab58f3512c303e2c3b4e920f8a52da1..4499056234f68332a9885b0091266c8a590e6ecb 100644
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Peers/TelegramEnginePeers.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Peers/TelegramEnginePeers.swift
+@@ -1398,6 +1398,19 @@ public extension TelegramEngine {
+             }
+         }
+ 
++        public func nagramiXRefreshSettingsTransferRingtoneList() -> Signal<NotificationSoundList?, NoError> {
++            let account = self.account
++            return requestNotificationSoundList(network: account.network, hash: 0)
++            |> mapToSignal { list -> Signal<NotificationSoundList?, NoError> in
++                guard let list else { return .single(nil) }
++                return account.postbox.transaction { transaction -> NotificationSoundList? in
++                    let journal = transaction.getPreferencesEntry(key: nagramiXBackupRingtoneJournalKey)?.get(NagramiXBackupRingtoneJournal.self)
++                    guard let hidden = journal?.uncommittedFiles, !hidden.isEmpty else { return list }
++                    return NotificationSoundList(hash: list.hash, sounds: list.sounds.filter { !hidden.contains($0.file.fileId.id) })
++                }
++            }
++        }
++
+         public func nagramiXSettingsTransferRingtoneList() -> Signal<NotificationSoundList?, NoError> {
+             return self.notificationSoundList()
+             |> take(1)

@@ -44,16 +44,51 @@ private final class CloudDocumentMediaResource {
 }
 
 private struct NotificationSoundList {
-    struct Sound {
+    struct NotificationSound {
         struct File {
             struct Id { let id: Int64 }
             let fileId: Id
             let resource: Any
+            var fileName: String? { "Sound \(fileId.id)" }
+            var mimeType: String { "audio/mpeg" }
         }
         let file: File
     }
-    let sounds: [Sound]
+    let hash: Int64
+    let sounds: [NotificationSound]
+
+    init(hash: Int64 = 20, sounds: [NotificationSound]) {
+        self.hash = hash
+        self.sounds = sounds
+    }
 }
+
+private enum PeerMessageSound: Codable, Equatable {
+    case `default`, none, cloud(fileId: Int64)
+}
+
+private let defaultCloudPeerNotificationSound = PeerMessageSound.cloud(fileId: 5078299559046677208)
+
+private func builtinNotificationSoundFileName(id: Int64) -> String? {
+    return .cloud(fileId: id) == defaultCloudPeerNotificationSound ? "100.m4a" : nil
+}
+
+private struct GlobalNotificationSettingsSet: Codable {
+    struct Chats: Codable {
+        struct Stories: Codable { var sound: PeerMessageSound = .default }
+        var sound: PeerMessageSound = .default
+        var storySettings = Stories()
+    }
+    struct Reactions: Codable { var sound: PeerMessageSound = .default }
+    var privateChats = Chats()
+    var groupChats = Chats()
+    var channels = Chats()
+    var reactionSettings = Reactions()
+}
+
+private struct InAppNotificationSettings: Codable {}
+
+// TRANSFER_SOUND_RESOLUTION
 
 private final class Network {
     var ids: Set<Int64>
@@ -61,6 +96,7 @@ private final class Network {
     var listed = false
     var failures: Set<Int64> = []
     var refreshes = 0
+    var listRequests = 0
     var cachedList: NotificationSoundList?
 
     init(_ ids: Set<Int64>) { self.ids = ids }
@@ -83,14 +119,27 @@ private final class Network {
 private final class Postbox {
     var journal: NagramiXBackupRingtoneJournal
     let process: UUID
+    struct Entry {
+        let journal: NagramiXBackupRingtoneJournal
+        func get<T>(_ type: T.Type) -> T? { journal as? T }
+    }
+    func getPreferencesEntry(key: Int) -> Entry? {
+        precondition(key == nagramiXBackupRingtoneJournalKey)
+        return Entry(journal: journal)
+    }
+    func transaction<T>(_ f: (Postbox) -> T) -> Signal<T, NoError> { .single(f(self)) }
+
     init(_ journal: NagramiXBackupRingtoneJournal, process: UUID) {
         self.journal = journal
         self.process = process
     }
 }
 
+private let nagramiXBackupRingtoneJournalKey = 1
+
 private func requestNotificationSoundList(network: Network, hash: Int64) -> Signal<NotificationSoundList?, NoError> {
     precondition(hash == 0)
+    network.listRequests += 1
     guard network.listed else { return .single(nil) }
     return .single(NotificationSoundList(sounds: network.ids.sorted().map {
         .init(file: .init(fileId: .init(id: $0), resource: CloudDocumentMediaResource($0)))
@@ -261,7 +310,15 @@ private final class ResourceBox {
 }
 
 private struct TransferResourceProbe {
-    struct MediaAccess { let resources: ResourceBox }
+    struct MediaAccess {
+        let resources: ResourceBox
+        private let ringtonePeers: RingtonePeerEngine?
+        var peers: RingtonePeerEngine { ringtonePeers! }
+        init(resources: ResourceBox, ringtonePeers: RingtonePeerEngine? = nil) {
+            self.resources = resources
+            self.ringtonePeers = ringtonePeers
+        }
+    }
     struct SharedContext { let accountManager: MediaAccess }
     let context: (sharedContext: SharedContext, engine: MediaAccess)
 
@@ -276,6 +333,7 @@ private struct TransferResourceProbe {
     // TRANSFER_RESOURCE
     // TRANSFER_CACHED_RESOURCE
     // TRANSFER_SNAPSHOT_WALLPAPERS
+    // TRANSFER_SOUND_EXPORT
 
     static func validate() async throws {
         let shared = ResourceBox()
@@ -309,6 +367,97 @@ private struct TransferResourceProbe {
             precondition(account.fetched.last == "40")
         }
         print("PASS: cached assets, stock pattern resolution by slug, cloud sound bytes and failed downloads")
+    }
+
+    static func validateSoundExport() async throws {
+        let shared = ResourceBox()
+        let account = ResourceBox()
+        let process = UUID(), batch = UUID()
+        var journal = NagramiXBackupRingtoneJournal()
+        journal.begin(batch, process: process)
+        journal.record(90, batch: batch, existed: false)
+        let postbox = Postbox(journal, process: process)
+        let network = Network([20, 40, 90])
+        let peers = RingtonePeerEngine(account: (postbox, network))
+        let probe = Self(context: (SharedContext(accountManager: MediaAccess(resources: shared)), MediaAccess(resources: account, ringtonePeers: peers)))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let files = NagramiXTransferFiles(directory: directory)
+        let photo = Data([91, 82, 73])
+        let photoName = try files.add(photo)
+        let cached = NotificationSoundList(sounds: [
+            .init(file: .init(fileId: .init(id: 20), resource: CloudDocumentMediaResource(21))),
+            .init(file: .init(fileId: .init(id: 40), resource: CloudDocumentMediaResource(41))),
+        ])
+        let sound1 = Data([20])
+        let sound2 = Data([40])
+        account.files["21"] = sound1
+        account.serverFiles = ["20": sound1, "40": sound2]
+        var settings = GlobalNotificationSettingsSet()
+        settings.privateChats.sound = .cloud(fileId: 20)
+        settings.reactionSettings.sound = .cloud(fileId: 40)
+        settings.channels.storySettings.sound = .none
+
+        do {
+            _ = try await probe.prepareSoundsForExport(settings, cached: cached, files: files)
+            preconditionFailure("No authoritative list is available to repair a failed download")
+        } catch NagramiXTransferError.missingMedia {
+            precondition(Set(files.files.keys) == [photoName] && account.fetched == ["41"])
+            let preserved = try Data(contentsOf: files.files[photoName]!)
+            precondition(preserved == photo)
+        }
+        network.listed = true
+        account.fetched = []
+        let (resolved, library) = try await probe.prepareSoundsForExport(settings, cached: cached, files: files)
+        precondition(resolved.privateChats.sound == settings.privateChats.sound && resolved.reactionSettings.sound == settings.reactionSettings.sound)
+        precondition(account.fetched == ["41", "20", "40"] && library.map(\.id) == [20, 40])
+        precondition(files.files.count == 3 && network.listRequests == 2)
+
+        let sounds = NagramiXTransferSounds(global: resolved, inApp: .init(), library: library)
+        let manifest = NagramiXTransferManifest(created: Date(), account: 1, sections: [
+            "wallpapers": .init(preferences: [:], payload: nil, files: [photoName]),
+            "notifications": .init(preferences: [:], payload: try JSONEncoder().encode(sounds), files: library.map(\.file)),
+        ])
+        let destination = directory.appendingPathComponent(manifest.filename)
+        try NagramiXSettingsArchive.write(manifest, files: files.files, to: destination)
+        let copy = try NagramiXSettingsArchive.read(destination)
+        let restored = try JSONDecoder().decode(NagramiXTransferSounds.self, from: copy.manifest.sections["notifications"]!.payload!)
+        let copied = try restored.library.map { try copy.file($0.file) }
+        let copiedPhoto = try copy.file(photoName)
+        precondition(copied == [sound1, sound2] && copiedPhoto == photo)
+        precondition(restored.global.reactionSettings.sound == .cloud(fileId: 40))
+
+        try files.discardAssets(startingAt: 1)
+        network.ids = [20, 90]
+        let (updated, remaining) = try await probe.prepareSoundsForExport(settings, cached: cached, files: files)
+        precondition(updated.privateChats.sound == .cloud(fileId: 20) && updated.channels.storySettings.sound == .none)
+        precondition(updated.reactionSettings.sound == defaultCloudPeerNotificationSound && remaining.map(\.id) == [20])
+        precondition(network.listRequests == 3 && files.files.count == 2 && postbox.journal.uncommittedFiles == [90])
+
+        try files.discardAssets(startingAt: 1)
+        let cold = try await probe.prepareSoundsForExport(settings, cached: nil, files: files)
+        precondition(cold.1.map(\.id) == [20] && network.listRequests == 4)
+        try files.discardAssets(startingAt: 1)
+        let current = NotificationSoundList(sounds: [.init(file: .init(fileId: .init(id: 20), resource: CloudDocumentMediaResource(20)))])
+        let offline = try await probe.prepareSoundsForExport(updated, cached: current, files: files)
+        precondition(offline.1.map(\.id) == [20] && network.listRequests == 4)
+        try files.discardAssets(startingAt: 1)
+        network.ids = [40]
+        account.files["40"] = nil
+        account.serverFiles["40"] = nil
+        do {
+            _ = try await probe.prepareSoundsForExport(settings, cached: nil, files: files)
+            preconditionFailure("A sound still in the server list must never be silently discarded")
+        } catch NagramiXTransferError.missingMedia {
+            precondition(Set(files.files.keys) == [photoName] && network.listRequests == 5)
+        }
+        network.ids = []
+        let empty = try await probe.prepareSoundsForExport(settings, cached: nil, files: files)
+        precondition(empty.0.privateChats.sound == defaultCloudPeerNotificationSound)
+        precondition(empty.0.reactionSettings.sound == defaultCloudPeerNotificationSound)
+        precondition(empty.1.isEmpty && Set(files.files.keys) == [photoName] && network.listRequests == 6)
+        print("PASS: stale ringtone refresh, deleted ringtone fallback, untouched media, cold and offline cache, failed downloads, and ZIP round-trip")
     }
 
     static func validateStockWallpaper() async throws {
@@ -417,6 +566,7 @@ struct NagramiXBackupRingtoneServerTests {
         print("PASS: ringtone transfer reads the published cache even while prefetch is blocked")
         try await TransferResourceProbe.validate()
         try await TransferResourceProbe.validateStockWallpaper()
+        try await TransferResourceProbe.validateSoundExport()
         precondition(nagramiXSettingsTransferErrorParagraphs("Файл не готов. Возможно, нет места.") == "Файл не готов.\nВозможно, нет места.")
         precondition(nagramiXSettingsTransferErrorParagraphs("文件不可用。请重试。") == "文件不可用。\n请重试。")
         precondition(nagramiXSettingsTransferErrorParagraphs("1.2 MB.\nTry again.") == "1.2 MB.\nTry again.")

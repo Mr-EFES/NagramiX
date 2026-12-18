@@ -64,6 +64,13 @@ def validate(source, swiftc):
     refresh = block(sounds, 'func synchronizeNotificationSoundListOnce(')
     assert refresh.index('_internal_setCachedNotificationSoundList') < refresh.index('return .single(.answered(')
     assert '|> then(refreshQuiet(combineLatest(signals) |> ignoreValues))' in refresh
+    refresh_ringtones = block(engine, 'public func nagramiXRefreshSettingsTransferRingtoneList()')
+    assert 'requestNotificationSoundList(network: account.network, hash: 0)' in refresh_ringtones
+    assert 'guard let list else { return .single(nil) }' in refresh_ringtones
+    assert 'journal?.uncommittedFiles' in refresh_ringtones
+    snapshot_sounds = block(settings, 'private func snapshotSounds(')
+    assert 'context.engine.peers.notificationSoundList()' in snapshot_sounds
+    assert 'prepareSoundsForExport(current, cached: cached, files: files)' in snapshot_sounds
     export = block(settings, '    func export(_ selected:')
     assert 'throw NagramiXSettingsExportError(section: section, cause: error)' in export
     assert 'if wallpapers.usesStockPattern { manifest.version = NagramiXTransferManifest.stockWallpaperVersion }' in export
@@ -85,13 +92,18 @@ def validate(source, swiftc):
     server_test = (Path(__file__).with_name('tests') / 'NagramiXBackupRingtoneServer.swift').read_text()
     server_test = server_test.replace('// RINGTONE_SERVER_UNDO', undo)
     ringtone_list = block(engine, 'public func nagramiXSettingsTransferRingtoneList()')
-    server_test = server_test.replace('// RINGTONE_TRANSFER_LIST', ringtone_list)
+    server_test = server_test.replace('// RINGTONE_TRANSFER_LIST', ringtone_list + '\n' + refresh_ringtones)
+    server_test = server_test.replace('// TRANSFER_SOUND_RESOLUTION', block(sounds, 'public func resolvedNotificationSound(').replace('public func', 'private func', 1))
+    sound_export = '\n'.join(block(settings, 'private ' + declaration + '(') for declaration in (
+        'func prepareSoundsForExport', 'func prepareRingtoneFiles', 'static func validateSounds', 'static func mapSounds',
+    ))
+    server_test = server_test.replace('// TRANSFER_SOUND_EXPORT', sound_export)
     server_test = server_test.replace('// TRANSFER_RESOURCE', block(settings, 'private func resource('))
     server_test = server_test.replace('// TRANSFER_CACHED_RESOURCE', block(settings, 'private func cachedResource('))
     server_test = server_test.replace('// TRANSFER_SNAPSHOT_WALLPAPERS', block(settings, 'private func snapshotWallpapers('))
     stock_data = (source / 'submodules/TelegramPresentationData/Sources/DefaultDayPresentationTheme.swift').read_text()
     definitions = '\n'.join(block(settings, name) for name in ('private enum NagramiXTransferWallpaper:',
-        'private struct NagramiXTransferWallpapers:', 'private final class NagramiXTransferFiles '))
+        'private struct NagramiXTransferWallpapers:', 'private struct NagramiXTransferSounds:', 'private final class NagramiXTransferFiles '))
     definitions += '\n' + block(stock_data, 'public struct BuiltinWallpaperData ')
     definitions += '\n' + block(stock_data, 'public extension BuiltinWallpaperData ').replace(
         block(stock_data, 'static func generate(network:'), '', 1)

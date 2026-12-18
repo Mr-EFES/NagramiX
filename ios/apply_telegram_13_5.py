@@ -1147,6 +1147,19 @@ def apply(source):
                 for value in values.values()) for key, values in hidden_search_submit_labels.items())):
         raise ValueError('Invalid hidden chat search submission checkpoint')
 
+    transfer_ringtone_refresh_patch = PORT / 'settings-transfer-ringtone-refresh.patch'
+    transfer_ringtone_refresh = json.loads(transfer_ringtone_refresh_patch.with_suffix('.json').read_text())
+    transfer_ringtone_refresh_paths = {
+        'submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift',
+        'submodules/TelegramCore/Sources/TelegramEngine/Peers/TelegramEnginePeers.swift',
+    }
+    if (hashlib.sha256(transfer_ringtone_refresh_patch.read_bytes()).hexdigest() != transfer_ringtone_refresh['patch_sha256']
+            or transfer_ringtone_refresh['upstream_pin'] != plan['target_pin']
+            or transfer_ringtone_refresh['base_tree'] != hidden_search_submit['native_tree']
+            or transfer_ringtone_refresh['inputs'].keys() != transfer_ringtone_refresh_paths
+            or transfer_ringtone_refresh['outputs'].keys() != transfer_ringtone_refresh_paths):
+        raise ValueError('Invalid settings transfer ringtone refresh checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1719,6 +1732,14 @@ def apply(source):
                 raise ValueError(f'Hidden chat search submission output changed: {name}')
         append_catalog_labels(hidden_search_submit_patch, hidden_search_submit_labels, env)
         verify_source_tree(hidden_search_submit_patch, hidden_search_submit, env)
+        for name, digest in transfer_ringtone_refresh['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Settings transfer ringtone refresh input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(transfer_ringtone_refresh_patch), env=env)
+        for name, digest in transfer_ringtone_refresh['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Settings transfer ringtone refresh output changed: {name}')
+        verify_source_tree(transfer_ringtone_refresh_patch, transfer_ringtone_refresh, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
