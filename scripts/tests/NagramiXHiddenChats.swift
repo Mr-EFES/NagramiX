@@ -363,12 +363,10 @@ private final class HideChatForm {
     }
 
     func toggleVisibility(_ field: UITextField) {
-        let eye = EyeButton()
-        let toggle: (Int) -> Void = { [weak self, weak eye, weak field] _ in
-            /* VISIBILITY ACTION */
-        }
-        toggle(0)
+        self.toggleCodeVisibility(field, eye: nil)
     }
+
+    /* VISIBILITY ACTION */
 
     /* FORM HANDLERS */
 }
@@ -410,9 +408,13 @@ private func hideFormAndMenu() throws {
     try require(form.confirm.isEnabled && form.validationHint.isHidden)
 
     form.toggleVisibility(form.code)
-    try require(!form.code.isSecureTextEntry && form.code.text == "секрет" && form.confirm.isEnabled)
+    try require(!form.code.isSecureTextEntry)
+    try require(form.code.text == "секрет")
+    try require(form.confirm.isEnabled)
     form.toggleVisibility(form.code)
-    try require(form.code.isSecureTextEntry && form.code.text == "секрет" && form.confirm.isEnabled)
+    try require(form.code.isSecureTextEntry)
+    try require(form.code.text == "секрет")
+    try require(form.confirm.isEnabled)
     _ = form.textFieldShouldReturn(form.repeated)
     try require(form.saveCount == 1)
 

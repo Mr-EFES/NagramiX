@@ -1,0 +1,35 @@
+diff --git a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/NagramiXHideChatScreen.swift b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/NagramiXHideChatScreen.swift
+index 35ff251164e71925a209aab757e0358e90cefaf5..2c409c0a6259ebfa877b265880fa80faa93f0213 100644
+--- a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/NagramiXHideChatScreen.swift
++++ b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/NagramiXHideChatScreen.swift
+@@ -191,12 +191,7 @@ private final class NagramiXHideChatScreen: ViewController, UITextFieldDelegate
+         eye.accessibilityLabel = self.localized("Reveal")
+         eye.addAction(UIAction { [weak self, weak eye, weak field] _ in
+             guard let field else { return }
+-            let text = field.text
+-            field.isSecureTextEntry.toggle()
+-            field.text = text
+-            eye?.isSelected = !field.isSecureTextEntry
+-            eye?.setImage(UIImage(systemName: field.isSecureTextEntry ? "eye" : "eye.slash"), for: .normal)
+-            self?.updateButton()
++            self?.toggleCodeVisibility(field, eye: eye)
+         }, for: .touchUpInside)
+         eye.widthAnchor.constraint(equalToConstant: 44).isActive = true
+         eye.heightAnchor.constraint(equalToConstant: 44).isActive = true
+@@ -206,6 +201,16 @@ private final class NagramiXHideChatScreen: ViewController, UITextFieldDelegate
+         return row
+     }
+ 
++    private func toggleCodeVisibility(_ field: UITextField, eye: UIButton?) {
++        let text = field.text
++        let isSecure = !field.isSecureTextEntry
++        field.isSecureTextEntry = isSecure
++        field.text = text
++        eye?.isSelected = !isSecure
++        eye?.setImage(UIImage(systemName: isSecure ? "eye" : "eye.slash"), for: .normal)
++        self.updateButton()
++    }
++
+     func textFieldDidChangeSelection(_ textField: UITextField) {
+         self.updateButton()
+     }

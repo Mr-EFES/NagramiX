@@ -120,7 +120,8 @@ def validate(source, swiftc):
     form_handlers = '\n'.join(block(form, marker) for marker in (
         'private func updateButton()', 'func textFieldDidChangeSelection(', 'func textFieldShouldReturn(',
     ))
-    visibility_action = block(field, 'eye.addAction(UIAction').split('_ in', 1)[1].rsplit('}', 1)[0].strip()
+    assert 'self?.toggleCodeVisibility(field, eye: eye)' in block(field, 'eye.addAction(UIAction')
+    visibility_action = block(form, 'private func toggleCodeVisibility(').replace('UIButton?', 'EyeButton?')
     insertion = hide_menu[hide_menu.index('var updatedItems = items'):hide_menu.index('return updatedItems') + len('return updatedItems')]
 
     # Use the real store and files on the host. Substitute only platform services

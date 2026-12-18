@@ -1170,6 +1170,16 @@ def apply(source):
             or hidden_search_capture['outputs'].keys() != {hidden_search_capture_path}):
         raise ValueError('Invalid hidden chat search capture checkpoint')
 
+    hidden_code_visibility_patch = PORT / 'hidden-chat-code-visibility.patch'
+    hidden_code_visibility = json.loads(hidden_code_visibility_patch.with_suffix('.json').read_text())
+    hidden_code_visibility_path = 'submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/NagramiXHideChatScreen.swift'
+    if (hashlib.sha256(hidden_code_visibility_patch.read_bytes()).hexdigest() != hidden_code_visibility['patch_sha256']
+            or hidden_code_visibility['upstream_pin'] != plan['target_pin']
+            or hidden_code_visibility['base_tree'] != hidden_search_capture['native_tree']
+            or hidden_code_visibility['inputs'] != {hidden_code_visibility_path: hidden_search_submit['outputs'][hidden_code_visibility_path]}
+            or hidden_code_visibility['outputs'].keys() != {hidden_code_visibility_path}):
+        raise ValueError('Invalid hidden chat code visibility checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1756,6 +1766,12 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + hidden_search_capture_path, env=env)).hexdigest() != hidden_search_capture['outputs'][hidden_search_capture_path]:
             raise ValueError('Hidden chat search capture output changed')
         verify_source_tree(hidden_search_capture_patch, hidden_search_capture, env)
+        if hashlib.sha256(git('show', ':' + hidden_code_visibility_path, env=env)).hexdigest() != hidden_code_visibility['inputs'][hidden_code_visibility_path]:
+            raise ValueError('Hidden chat code visibility input changed')
+        git('apply', '--cached', '--whitespace=nowarn', str(hidden_code_visibility_patch), env=env)
+        if hashlib.sha256(git('show', ':' + hidden_code_visibility_path, env=env)).hexdigest() != hidden_code_visibility['outputs'][hidden_code_visibility_path]:
+            raise ValueError('Hidden chat code visibility output changed')
+        verify_source_tree(hidden_code_visibility_patch, hidden_code_visibility, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
