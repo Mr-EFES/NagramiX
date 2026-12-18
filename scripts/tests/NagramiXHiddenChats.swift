@@ -230,7 +230,7 @@ private final class SearchDisplayController {
 }
 
 private final class SearchEntryProbe {
-    let search: SearchDisplayController?
+    weak var search: SearchDisplayController?
     struct Parent { let viewIfLoaded: View? = View() }
     struct View { let window: Bool? = true }
     let parent: Parent? = Parent()
@@ -263,10 +263,9 @@ private func searchInputRouting(in scope: NagramiXHiddenChatScope, code: String)
     let controller = SearchDisplayController(bar: bar)
     let entry = SearchEntryProbe(search: controller, scope: scope)
     let content = controller.contentNode
-    content.nagramiXSubmitTelegramSearch = { text in
-        entry.submit(text, searchInTelegram: { [weak content] in content?.nagramiXRunTelegramSearch(text) })
+    content.nagramiXSubmitTelegramSearch = { [weak content] text in
+        entry.submit(text, searchInTelegram: { content?.nagramiXRunTelegramSearch(text) })
     }
-    defer { content.nagramiXSubmitTelegramSearch = nil }
     controller.nagramiXSetSearchSubmission { [weak entry] text in entry?.submit(text) }
     try require(bar.configured)
 

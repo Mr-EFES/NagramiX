@@ -1,0 +1,15 @@
+diff --git a/submodules/ChatListUI/Sources/NagramiXHiddenChatSearch.swift b/submodules/ChatListUI/Sources/NagramiXHiddenChatSearch.swift
+index 6ca83ac1a0932104b50dbff01bb89d000e4ad4fc..378efa9e377ddb48a54021a581cd9ec4b3187fe6 100644
+--- a/submodules/ChatListUI/Sources/NagramiXHiddenChatSearch.swift
++++ b/submodules/ChatListUI/Sources/NagramiXHiddenChatSearch.swift
+@@ -12,8 +12,8 @@ import TelegramPresentationData
+ public func nagramiXInstallHiddenChatSearch(_ search: SearchDisplayController, context: AccountContext, parent: ViewController, isCurrent: @escaping () -> Bool, close: @escaping () -> Void) {
+     guard let content = search.contentNode as? ChatListSearchContainerNode else { return }
+     let entry = NagramiXHiddenChatSearch(search: search, context: context, parent: parent, isCurrent: isCurrent, close: close)
+-    content.nagramiXSetTelegramSearch { text in
+-        entry.submit(text, searchInTelegram: { [weak content] in
++    content.nagramiXSetTelegramSearch { [weak content] text in
++        entry.submit(text, searchInTelegram: {
+             content?.nagramiXRunTelegramSearch(text)
+         })
+     }

@@ -1160,6 +1160,16 @@ def apply(source):
             or transfer_ringtone_refresh['outputs'].keys() != transfer_ringtone_refresh_paths):
         raise ValueError('Invalid settings transfer ringtone refresh checkpoint')
 
+    hidden_search_capture_patch = PORT / 'hidden-chat-search-capture.patch'
+    hidden_search_capture = json.loads(hidden_search_capture_patch.with_suffix('.json').read_text())
+    hidden_search_capture_path = 'submodules/ChatListUI/Sources/NagramiXHiddenChatSearch.swift'
+    if (hashlib.sha256(hidden_search_capture_patch.read_bytes()).hexdigest() != hidden_search_capture['patch_sha256']
+            or hidden_search_capture['upstream_pin'] != plan['target_pin']
+            or hidden_search_capture['base_tree'] != transfer_ringtone_refresh['native_tree']
+            or hidden_search_capture['inputs'] != {hidden_search_capture_path: hidden_search_submit['outputs'][hidden_search_capture_path]}
+            or hidden_search_capture['outputs'].keys() != {hidden_search_capture_path}):
+        raise ValueError('Invalid hidden chat search capture checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1740,6 +1750,12 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
                 raise ValueError(f'Settings transfer ringtone refresh output changed: {name}')
         verify_source_tree(transfer_ringtone_refresh_patch, transfer_ringtone_refresh, env)
+        if hashlib.sha256(git('show', ':' + hidden_search_capture_path, env=env)).hexdigest() != hidden_search_capture['inputs'][hidden_search_capture_path]:
+            raise ValueError('Hidden chat search capture input changed')
+        git('apply', '--cached', '--whitespace=nowarn', str(hidden_search_capture_patch), env=env)
+        if hashlib.sha256(git('show', ':' + hidden_search_capture_path, env=env)).hexdigest() != hidden_search_capture['outputs'][hidden_search_capture_path]:
+            raise ValueError('Hidden chat search capture output changed')
+        verify_source_tree(hidden_search_capture_patch, hidden_search_capture, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

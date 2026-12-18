@@ -1,0 +1,12 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "1d21084b75c3cca67fec15552a1c7aa4e1f6979b",
+  "patch_sha256": "36b837a6839e9f817852b12b3ce037766c350c00749eaa3a66c841bc9097a9d3",
+  "inputs": {
+    "submodules/ChatListUI/Sources/NagramiXHiddenChatSearch.swift": "bc51f88cb702c30d9499d868fd47fc6a40eb15e8e3770ae5617116fc3e0fc986"
+  },
+  "outputs": {
+    "submodules/ChatListUI/Sources/NagramiXHiddenChatSearch.swift": "4d62b392b8d0ec55f076ea2b0347dcd272111789f928ef4c8d8de33deed6b5a7"
+  },
+  "native_tree": "d3666b48b90470a58b79e6ac3f0a2241c49e234d"
+}

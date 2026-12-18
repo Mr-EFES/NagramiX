@@ -31,6 +31,7 @@ def validate(source, swiftc):
     assert match.index('search.nagramiXClearSearchText()') < match.index('self.open(match.peer, ticket: match.ticket)')
     assert 'searchTextUpdated' not in submit
     install = block(shared, 'public func nagramiXInstallHiddenChatSearch(')
+    assert 'content.nagramiXSetTelegramSearch { [weak content] text in' in install
     assert 'entry.submit(text, searchInTelegram:' in install and 'content?.nagramiXRunTelegramSearch(text)' in install
     assert 'search.nagramiXSetSearchSubmission { text in\n        entry.submit(text)' in install
     opening = block(shared, 'private func open(')
