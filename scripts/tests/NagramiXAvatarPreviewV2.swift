@@ -178,7 +178,7 @@ final class Menu { var dismissed = 0; func dismiss(completion:()->Void) { dismis
 final class ChatControllerImpl: Controller {
     let context:Context,chatLocation:ChatLocation
     var chatLocationContextHolder:Int?; var currentChatListFilter:Int32?; var navigationController:AnyObject?
-    var nagramiXReadHistoryDisabled=false,nagramiXKeepFullChatForPreviewReply=false
+    var nagramiXReadHistoryDisabled=false,nagramiXKeepFullChatAfterPreview=false
     var nagramiXPreviewCommitController:ChatControllerImpl?
     var nagramiXPendingPreviewReply:(location:ChatLocation,message:Message,subject:ChatInterfaceState.ReplyMessageSubject)?
     var presentationInterfaceState:PresentationState
@@ -253,14 +253,15 @@ final class WeakHost { weak var value: ChatListV2PageInteractionHost? }
         check(preview.nagramiXCommitReadOnlyPreview(reply:(message,subject)),"reply consumes read-only preview")
         let active=nav.viewControllers.last as! ChatControllerImpl
         check(active !== preview && !active.nagramiXReadHistoryDisabled && active.canReadHistory.value,"reply opens normal readable chat")
-        check(active.nagramiXKeepFullChatForPreviewReply && active.presentationInterfaceState.reply?.id==message.id,"reply preserves full conversation and selected message")
+        check(active.nagramiXKeepFullChatAfterPreview && active.presentationInterfaceState.reply?.id==message.id,"reply preserves full conversation and selected message")
         check(active.nagramiXPendingPreviewReply?.subject.messageId==message.id && active.chatDisplayNode.focused==1,"staged reply survives load and focuses input")
         check(nav.viewControllers.count==2 && preview.currentContextController!.dismissed==1,"commit dismisses menu and replaces only preview")
         preview.nagramiXCommitReadOnlyPreview(reply:(message,subject));check(nav.viewControllers.count==2,"repeated reply does not stack controllers")
         nav.viewControllers.removeLast();check(nav.viewControllers.last === screen,"single Back returns to list")
         preview.nagramiXPreviewCommitController=nil;nav.viewControllers=[screen,preview];preview.currentContextController=nil
-        var copied=0;preview.nagramiXCommitReadOnlyPreview(completion:{_ in copied += 1})
-        check(copied==1 && nav.viewControllers.count==2 && nav.viewControllers.last !== preview,"copy commits to ordinary chat once")
+        var committed:ChatControllerImpl?
+        preview.nagramiXCommitReadOnlyPreview(completion:{committed=$0})
+        check(nav.viewControllers.count==2 && nav.viewControllers.last === committed && committed?.nagramiXKeepFullChatAfterPreview==true,"explicit action commits to full ordinary chat")
         nav.viewControllers=[screen];let prior=screen.context.sharedContext.navigations.count
         preview.nagramiXCommitReadOnlyPreview(reply:(message,subject));check(screen.context.sharedContext.navigations.count==prior,"closed preview cannot resurrect chat")
         check(!active.nagramiXCommitReadOnlyPreview(),"ordinary chat bypasses preview commit")

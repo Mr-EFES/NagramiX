@@ -84,8 +84,9 @@ def draft_fixes():
 def peel(source, env, paths):
     plan = checked_plan()
     paths = set(paths)
-    previous = peel_stages(source, env, paths, draft_fixes())
-    previous.update(peel_storage_management(source, env, paths))
+    # Remove later chat-list changes before checking the draft fix digests.
+    previous = peel_storage_management(source, env, paths)
+    previous.update(peel_stages(source, env, paths, draft_fixes()))
     previous.update(peel_stages(source, env, paths & {path for path, digest in plan['inputs'].items() if digest},
                                [(plan, PATCH)]))
     return previous

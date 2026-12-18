@@ -62,9 +62,11 @@ def previous_message_sources(source):
         peel_speech(source, env, speech_plan()['inputs'])
         from other_runtime_fixes import reverse_other
         reverse_other(source, env)
-        from features_runtime_fixes import reverse_features
+        from features_runtime_fixes import checked_plan as features_plan, reverse_features
+        from interface_settings_v2 import checked_plan as interface_plan, reverse_settings
+        from message_drafts import peel as peel_drafts
+        peel_drafts(source, env, features_plan()['outputs'].keys() | interface_plan()['outputs'].keys())
         reverse_features(source, env)
-        from interface_settings_v2 import reverse_settings
         reverse_settings(source, env)
         reverse_proxy(source, env)
         reverse_voice(source, env)
@@ -117,9 +119,29 @@ private struct EnginePeer {
 }
 private func nagramiXTemporaryReplySignedSource(_ message:Message,authorName:String)->Message { message }
 private enum TransferMode { case copyToSingleRecipient }
+private final class PreviewActionMenu {
+    private(set) var dismissals = 0
+    func dismiss(completion: () -> Void) {
+        self.dismissals += 1
+        completion()
+    }
+}
 private final class ChatControllerImpl {
-    let send:([Message])->Void
-    init(_ send:@escaping([Message])->Void) { self.send=send }
+    let send: ([Message]) -> Void
+    let nagramiXReadHistoryDisabled: Bool
+    let committed: () -> Void
+    init(_ send: @escaping ([Message]) -> Void, preview: Bool = false, committed: @escaping () -> Void = {}) {
+        self.send = send
+        self.nagramiXReadHistoryDisabled = preview
+        self.committed = committed
+    }
+    @discardableResult
+    func nagramiXCommitReadOnlyPreview(contextAlreadyDismissed: Bool, completion: (ChatControllerImpl) -> Void) -> Bool {
+        precondition(contextAlreadyDismissed && self.nagramiXReadHistoryDisabled)
+        self.committed()
+        completion(ChatControllerImpl(self.send))
+        return true
+    }
     func presentAccountFrozenInfoIfNeeded(delay:Bool)->Bool { false }
     func forwardMessages(messages:[Message],resetCurrent:Bool,transferMode:TransferMode,nagramiXTransferTitle:String) { send(messages) }
 }
@@ -128,8 +150,15 @@ private final class ChatControllerImpl {
     fixture = fixture.replace('private struct MenuState {', 'private struct MenuState { let nameDisplayOrder=0;')
     fixture = fixture.replace('private struct MenuAccount {', 'private struct MenuAccount { let nagramiXMessageArchive=ArchiveLookup();')
     fixture = fixture.replace('private enum Finish { case dismissWithoutContent }', 'private enum Finish { case `default`, dismissWithoutContent }')
-    fixture = fixture.replace('    let forwardMessages: ([Message]) -> Void', '''    func chatController()->Any { ChatControllerImpl(forwardMessages) }
+    fixture = fixture.replace('let action: ((Int?,', 'let action: ((PreviewActionMenu?,')
+    fixture = fixture.replace('    let forwardMessages: ([Message]) -> Void', '''    let controller: ChatControllerImpl
+    func chatController() -> Any { self.controller }
     let forwardMessages: ([Message]) -> Void''')
+    fixture = fixture.replace('    var calls: [String] = []', '    var previewCommits = 0\n    var calls: [String] = []')
+    fixture = fixture.replace('image: Bool = false) ->', 'image: Bool = false, preview: Bool = false) ->')
+    fixture = fixture.replace('MenuInteraction(forwardMessages: receive("repost"),', '''MenuInteraction(
+            controller: ChatControllerImpl(receive("repost"), preview: preview, committed: { previewCommits += 1 }),
+            forwardMessages: receive("repost"),''')
     fixture = fixture.replace('!messages.isEmpty && messages.allSatisfy(nagramiXCanProcessOrdinaryMessage)', '''!messages.isEmpty && messages.allSatisfy {
         $0.ordinary && (!$0.nagramiXRequiresFreeContentCopy || FreeContentProbe.enabled)
             && (!$0.containsSecretMedia || $0.temporary)
@@ -149,6 +178,13 @@ private final class ChatControllerImpl {
     precondition(protectedMenu.map(\\.text)==keys)
     for item in protectedMenu { item.action?(nil) { _ in } }
     precondition(Array(calls.suffix(3))==["repost","single","broadcast"])
+    let previewMenu = items(localOnly, [localOnly], preview: true)
+    let contextMenu = PreviewActionMenu()
+    previewMenu[1].action?(contextMenu) { _ in }
+    previewMenu[2].action?(contextMenu) { _ in }
+    precondition(previewCommits == 0 && contextMenu.dismissals == 0)
+    previewMenu[0].action?(contextMenu) { _ in preconditionFailure("Repost owns preview menu dismissal") }
+    precondition(previewCommits == 1 && contextMenu.dismissals == 1 && calls.last == "repost")
     precondition(items(text,[text],protected:true).map(\\.text)==keys)
     FreeContentProbe.enabled=false
     precondition(items(localOnly,[localOnly]).isEmpty)''')
@@ -363,57 +399,52 @@ def validate_preferences(source, swiftc, folder):
             os.environ['XDG_CONFIG_HOME'] = previous
 
 
-def validate_preview_copy(source, swiftc, folder):
+def validate_preview_actions(source, swiftc, folder):
     controller = (source / UI / 'ChatController.swift').read_text()
-    interaction = (source / 'submodules/TelegramUI/Components/ChatControllerInteraction/Sources/ChatControllerInteraction.swift').read_text()
-    declaration, = (line.strip() for line in controller.splitlines() if 'public private(set) var controllerInteraction:' in line)
-    copy, = (line.strip() for line in interaction.splitlines() if 'public let copyText:' in line)
-    route, = (line.strip() for line in controller.splitlines() if 'if strongSelf.nagramiXCommitReadOnlyPreview(completion:' in line)
-    code = '''import Foundation
-public final class ChatControllerInteraction {
-    // ACTUAL_COPY
-    init(_ copy: @escaping (String)->Void) { self.copyText=copy }
-}
-final class Controller {
-    // ACTUAL_PROPERTY
-    var preview=false
-    var next:Controller?
-    init(_ interaction:ChatControllerInteraction?) { self.controllerInteraction=interaction }
-    func nagramiXCommitReadOnlyPreview(completion:(Controller)->Void)->Bool {
-        guard preview else { return false }
-        if let next { completion(next) }
-        return true
-    }
-    func tap(_ text:String) {
-        let strongSelf=self
-        // ACTUAL_ROUTE
-        controllerInteraction?.copyText(text)
-    }
-}
-@main struct PreviewCopyTests {
-    static func main() {
-        var oldCopies:[String]=[],activeCopies:[String]=[]
-        let old=Controller(ChatControllerInteraction { oldCopies.append($0) })
-        let active=Controller(ChatControllerInteraction { activeCopies.append($0) })
-        old.preview=true;old.next=active;old.tap("from-preview")
-        precondition(oldCopies.isEmpty && activeCopies==["from-preview"])
-        active.tap("ordinary")
-        precondition(activeCopies==["from-preview","ordinary"])
-        old.next=Controller(nil);old.tap("not-ready")
-        old.next=nil;old.tap("cancelled")
-        precondition(oldCopies.isEmpty && activeCopies==["from-preview","ordinary"])
-        print("Preview copy: actual optional interaction and closure compile; active, ordinary, not-ready and cancelled routes passed")
-    }
-}
-'''.replace('// ACTUAL_COPY', copy).replace('// ACTUAL_PROPERTY', declaration).replace('// ACTUAL_ROUTE', route)
-    for result in execute(swiftc, folder, 'PreviewCopyBoundary', code):
+    menu = (source / UI / 'ChatInterfaceStateContextMenus.swift').read_text()
+    load = (source / UI / 'Chat/ChatControllerLoadDisplayNode.swift').read_text()
+    forward = (source / UI / 'ChatControllerForwardMessages.swift').read_text()
+
+    copy = block(controller, 'let nagramiXInteractionCopyText:')
+    assert 'storeMessageTextInPasteboard(text, entities: nil)' in copy
+    assert 'nagramiXCommitReadOnlyPreview' not in copy
+    copy_menu = menu[menu.index('let copyTextWithEntities ='):menu.index('var showTranslateIfTopical')]
+    assert 'f(.default)' in copy_menu and 'nagramiXCommitReadOnlyPreview' not in copy_menu
+
+    read_gate, = (line.strip() for line in controller.splitlines() if 'return allowsHistoryReads &&' in line)
+    read_permission, = (line.strip() for line in controller.splitlines() if 'let allowsHistoryReads =' in line)
+    assert 'self.computedCanReadHistoryPromise.set(self.canReadHistoryValue)' in controller
+    assert 'historyNode.canReadHistory.set(self.computedCanReadHistoryPromise.get())' in controller
+    assert 'transferMode: needsCopy ? .copyToSingleRecipient : .forwardWithoutSource' in load
+    assert 'resetCurrent: false, transferMode: .copyAsNew' in load
+    assert 'nagramiXSelectCopyRecipient(peer, threadId: threadId)' in forward
+    forward_method = send_tests.function_block(forward, '    func forwardMessages(messages:')
+    forward_gate = forward_method.split('\n        let selectionTitle', 1)[0]
+    assert 'if !self.nagramiXReadHistoryDisabled {\n                self.chatDisplayNode.dismissInput()' in forward_method
+    signed_repost = menu[menu.index('let repost: (ChatControllerImpl)'):menu.index('if NagramiXTabSettings.current.showForwardWithoutAuthor')]
+    assert 'menu.dismiss(completion: openChat)' in signed_repost
+    assert 'nagramiXCommitReadOnlyPreview(contextAlreadyDismissed: true, completion: repost)' in signed_repost
+    delete = load[load.index('}, deleteMessages:'):load.index('}, forwardSelectedMessages:')]
+    assert delete.index('contextController.dismiss(completion: openChat)') < delete.index('let messageIds =')
+    assert 'active.interfaceInteraction?.deleteMessages(messages, nil, { _ in })' in delete
+    pin = block(load, 'let pinAction: (Bool, Bool) -> Void')
+    pin_menu = load[load.index(pin) + len(pin):load.index('}, unpinMessage:')]
+    for string, arguments in (
+        ('Conversation_PinMessagesFor(EnginePeer(peer)', 'true, false'),
+        ('Conversation_PinMessagesForMe', 'true, true'),
+        ('Conversation_PinMessageAlert_PinAndNotifyMembers', 'true, false'),
+        ('Conversation_PinMessageAlert_OnlyPin', 'false, false'),
+    ):
+        action = pin_menu.split(string, 1)[1].split('})))', 1)[0]
+        assert f'pinAction({arguments})' in action
+    assert 'if !strongSelf.nagramiXReadHistoryDisabled, let peer = peer as? TelegramChannel' in pin_menu
+
+    fixture = (ROOT / 'scripts/tests/NagramiXPreviewMessageActions.swift').read_text()
+    fixture = fixture.replace('// READ_PERMISSION', read_permission).replace('// READ_GATE', read_gate)
+    fixture = fixture.replace('// FORWARD_GATE', forward_gate).replace('// PIN_ACTION', pin)
+
+    for result in execute(swiftc, folder, 'PreviewMessageActions', fixture):
         print(result['mode'], result['output'], flush=True)
-    broken = code.replace('active.controllerInteraction?.copyText(text)', 'active.controllerInteraction.copyText(text)')
-    assert broken != code
-    path = folder / 'PreviewCopyOld.swift'
-    path.write_text(broken)
-    rejected = subprocess.run([str(swiftc), '-parse-as-library', '-typecheck', '-warnings-as-errors', '-module-cache-path', str(folder / 'cache'), str(path)], capture_output=True, text=True)
-    assert rejected.returncode != 0 and 'must be unwrapped' in rejected.stderr, rejected.stderr
 
 
 def validate(source, swiftc):
@@ -434,7 +465,7 @@ def validate(source, swiftc):
     texts[archive_tests.ARCHIVE] = (source / archive_tests.ARCHIVE).read_text()
     with tempfile.TemporaryDirectory(prefix='reply-13-5-messages-') as tmp:
         validate_preferences(source, swiftc, Path(tmp))
-        validate_preview_copy(source, swiftc, Path(tmp))
+        validate_preview_actions(source, swiftc, Path(tmp))
         result = send_tests.execute(texts, swiftc, Path(tmp))
         print('temporary reply send', json.dumps(result, ensure_ascii=False), flush=True)
     print('native 13.5 message restoration', len(plan['outputs']), 'source files checked', flush=True)

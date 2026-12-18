@@ -1,0 +1,20 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "c15ce32696d467f0816a403845e710574db39867",
+  "patch_sha256": "773c8964b1c3da8ced1e6ab9cd95ff25181374ca86f41a6203d970d7596d7dac",
+  "inputs": {
+    "submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift": "2473af04dbd076cb1b367a28393bfd3ce0dc0a0f4236e02b0022d467c218218a",
+    "submodules/TelegramUI/Sources/ChatController.swift": "fa05169fe2079f1e8b63dcb632fa1148685b401ba749f251f6302084fbe6b6a2",
+    "submodules/TelegramUI/Sources/ChatControllerForwardMessages.swift": "7d5215ce8a8c63c15e1c49d63bedbcbc69ab92eed64bc0875c447288ab522534",
+    "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift": "560480e000b351d4fc74bfa83c94550f1c64e986d6f499597a1a1bf3cd54cfb3",
+    "submodules/TelegramUI/Sources/NavigateToChatController.swift": "02a712c8ac503367a8fba964de8c90d8a982f738b2f844677d8ecb252c212c76"
+  },
+  "outputs": {
+    "submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift": "6da4dc5ca9f8979fcf818843acc61702a5ab09493db63f7cc34577999a344399",
+    "submodules/TelegramUI/Sources/ChatController.swift": "6f4e3ab732b18f2caf71f9b43b9205e581df3239a72cd156a1258b8bd665328a",
+    "submodules/TelegramUI/Sources/ChatControllerForwardMessages.swift": "b55bb18178d7cd9fba553e268e758f82f4c0959abbc60b0c3c98aebbbfe3e14b",
+    "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift": "1b007fc11562113d692d5bbd6fa29145094932763d2bd4a1ab5be2ec496fa770",
+    "submodules/TelegramUI/Sources/NavigateToChatController.swift": "755dac9e6f71314544447da01783de726bf1c606d13b9298743a347b06f41314"
+  },
+  "native_tree": "fa74cd56b11b6c375fa29b00b3f5fe853e92e0f9"
+}

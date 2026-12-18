@@ -2,6 +2,7 @@
 """Validate the three Features audit fixes; no SDK/IPA build or device claim."""
 import argparse,json,tempfile
 from pathlib import Path
+from album_editor import previous_bytes as before_album
 from features_runtime_fixes import source_contract,previous_sources,ROOT,APP,CORE,GHOST,STORIES,COMPONENT
 from features_runtime_checks import core_fixture,ui_fixture
 from validate_telegram_13_5_interface_settings import probe
@@ -16,7 +17,8 @@ def validate(source,swiftc):
     app=(source/APP).read_text();old=before[APP].decode()
     assert 'let context: AccountContextImpl' in app and 'self.scheduledCallPeerDisposable.dispose()' in app
     assert 'func requestCall(peerId: EnginePeer.Id, isVideo: Bool, completion: @escaping () -> Void)' in (source/'submodules/AccountContext/Sources/AccountContext.swift').read_text()
-    assert old.replace('let _ = strongSelf.context.sharedContext.callManager?.requestCall(context: strongSelf.context, peerId: peerId, isVideo: isVideo, endCurrentIfAny: false)','strongSelf.context.requestCall(peerId: peerId, isVideo: isVideo, completion: {})',1)==app
+    app_at_checkpoint = before_album(source, APP, app.encode()).decode()
+    assert old.replace('let _ = strongSelf.context.sharedContext.callManager?.requestCall(context: strongSelf.context, peerId: peerId, isVideo: isVideo, endCurrentIfAny: false)','strongSelf.context.requestCall(peerId: peerId, isVideo: isVideo, completion: {})',1)==app_at_checkpoint
     # Camera buttons are unchanged: only swipe direction/entry/active transition gates change.
     story=(source/STORIES).read_text();old_story=before[STORIES].decode()
     assert block(story,'    public func storyCameraTransitionOut(')==block(old_story,'    public func storyCameraTransitionOut(')

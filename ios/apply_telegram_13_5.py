@@ -1062,6 +1062,19 @@ def apply(source):
             or hidden_search['outputs'].keys() != hidden_search_inputs.keys()):
         raise ValueError('Invalid hidden chat search checkpoint')
 
+    preview_actions_patch = PORT / 'preview-message-actions.patch'
+    preview_actions = json.loads(preview_actions_patch.with_suffix('.json').read_text())
+    preview_action_paths = {'submodules/TelegramUI/Sources/' + name for name in (
+        'Chat/ChatControllerLoadDisplayNode.swift', 'ChatController.swift', 'ChatControllerForwardMessages.swift',
+        'ChatInterfaceStateContextMenus.swift', 'NavigateToChatController.swift',
+    )}
+    if (hashlib.sha256(preview_actions_patch.read_bytes()).hexdigest() != preview_actions['patch_sha256']
+            or preview_actions['upstream_pin'] != plan['target_pin']
+            or preview_actions['base_tree'] != hidden_search['native_tree']
+            or preview_actions['inputs'].keys() != preview_action_paths
+            or preview_actions['outputs'].keys() != preview_action_paths):
+        raise ValueError('Invalid preview message actions checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1594,6 +1607,14 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
                 raise ValueError(f'Hidden chat search output changed: {name}')
         verify_source_tree(hidden_search_patch, hidden_search, env)
+        for name, digest in preview_actions['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Preview message actions input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(preview_actions_patch), env=env)
+        for name, digest in preview_actions['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Preview message actions output changed: {name}')
+        verify_source_tree(preview_actions_patch, preview_actions, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

@@ -37,7 +37,8 @@ def bodies(source):
     normalized = normalized.replace('self.clearRowHighlight()', 'self.chatListDisplayNode.mainContainerNode.currentItemNode.clearHighlightAnimated(true)')
     normalized = normalized.replace('host.chatListFilter?.id', 'self.chatListDisplayNode.mainContainerNode.currentItemNode.chatListFilter?.id')
     assert normalized == legacy, 'V2 and legacy chat list preview routes differ beyond ownership/highlight adaptation'
-    assert row.replace(route + '\n\n', '', 1).replace('\nimport NagramiXCore', '', 1).encode() == before[ROW]
+    historical_row = before_message_drafts(source, ROW, row.encode()).decode()
+    assert historical_row.replace(route + '\n\n', '', 1).replace('\nimport NagramiXCore', '', 1).encode() == before[ROW]
     historical_host = before_message_drafts(source, HOST, host.encode()).decode()
     host_previous = historical_host.replace('    var nagramiXOpenChatWithoutReadReceipts: ((ChatListItem) -> Void)?\n', '', 1).replace(bridge + '\n', '', 1)
     assert host_previous.encode() == before[HOST]
@@ -59,7 +60,7 @@ def bodies(source):
     assert panel.count('self.controller?.nagramiXReadHistoryDisabled == true ?') == 5
     load = (source / UI / 'Chat/ChatControllerLoadDisplayNode.swift').read_text()
     assert 'nagramiXCommitReadOnlyPreview(reply:' in load and 'nagramiXPendingPreviewReply' in load
-    assert 'active.nagramiXKeepFullChatForPreviewReply = true' in commit
+    assert 'active.nagramiXKeepFullChatAfterPreview = true' in commit
     return plan, (public, editing, previous_editing, editing_guard), {
         'BRIDGE': bridge,
         'ROUTE': route,
@@ -139,7 +140,7 @@ def validate(source, swiftc):
               'current_chat_list_routes_match': True,
               'input_panel_guards': 5, 'swift_parse_files': 4, 'settings_default': 'fresh ON; existing persisted OFF retained',
               'sdk': 'compile_pending', 'device': 'device_pending',
-              'boundaries': 'Actual activation, eligibility, V2 bridge/route, preference observer and reply/copy commit/staging bodies. UIKit/navigation, peer/Signal/engine and UI state adapters are bounded; full SDK and iPhone remain pending.'}
+              'boundaries': 'Actual activation, eligibility, V2 bridge/route, preference observer, preview exit and reply staging. UIKit/navigation, peer/Signal/engine and UI state adapters are bounded; full SDK and iPhone remain pending.'}
     print(json.dumps(report, ensure_ascii=False, indent=2), flush=True)
     return report
 

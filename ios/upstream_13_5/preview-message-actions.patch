@@ -1,0 +1,177 @@
+diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
+index a70714356f92ca509c0038e6d8adbad4de0d1df6..46d0b842db52b22c1da3654ae9f45c86da74b4fc 100644
+--- a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
++++ b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
+@@ -2433,4 +2433,18 @@ extension ChatControllerImpl {
+             }
+             
++            if self.nagramiXReadHistoryDisabled {
++                let openChat: () -> Void = { [weak self] in
++                    self?.nagramiXCommitReadOnlyPreview(contextAlreadyDismissed: true, completion: { active in
++                        active.interfaceInteraction?.deleteMessages(messages, nil, { _ in })
++                    })
++                }
++                if let contextController {
++                    contextController.dismiss(completion: openChat)
++                } else {
++                    openChat()
++                }
++                return
++            }
++
+             let messageIds = Set(self.nagramiXPostSelectionIds(messages.map { $0.id }))
+             let candidates = self.context.account.nagramiXMessageArchive.localPostDeletionCandidates(messages: messages)
+@@ -3610,23 +3624,26 @@ extension ChatControllerImpl {
+                 if let peer = strongSelf.presentationInterfaceState.renderedPeer?.peer {
+                     if strongSelf.canManagePin() {
+-                        let pinAction: (Bool, Bool) -> Void = { notify, forThisPeerOnlyIfPossible in
+-                            if let strongSelf = self {
++                        let pinAction: (Bool, Bool) -> Void = { [weak self] notify, forThisPeerOnlyIfPossible in
++                            guard let self else { return }
++                            let applyPin: (ChatControllerImpl) -> Void = { controller in
+                                 let disposable: MetaDisposable
+-                                if let current = strongSelf.unpinMessageDisposable {
++                                if let current = controller.unpinMessageDisposable {
+                                     disposable = current
+                                 } else {
+                                     disposable = MetaDisposable()
+-                                    strongSelf.unpinMessageDisposable = disposable
++                                    controller.unpinMessageDisposable = disposable
+                                 }
+-                                disposable.set(strongSelf.context.engine.messages.requestUpdatePinnedMessage(peerId: currentPeerId, update: .pin(id: messageId, silent: !notify, forThisPeerOnlyIfPossible: forThisPeerOnlyIfPossible)).startStrict(completed: {
+-                                    guard let strongSelf = self else {
+-                                        return
+-                                    }
+-                                    strongSelf.contentData?.scrolledToMessageIdValue = nil
++                                disposable.set(controller.context.engine.messages.requestUpdatePinnedMessage(peerId: currentPeerId, update: .pin(id: messageId, silent: !notify, forThisPeerOnlyIfPossible: forThisPeerOnlyIfPossible)).startStrict(completed: { [weak controller] in
++                                    controller?.contentData?.scrolledToMessageIdValue = nil
+                                 }))
+                             }
++                            if notify && !forThisPeerOnlyIfPossible,
++                               self.nagramiXCommitReadOnlyPreview(contextAlreadyDismissed: true, completion: applyPin) {
++                                return
++                            }
++                            applyPin(self)
+                         }
+                         
+-                        if let peer = peer as? TelegramChannel, case .broadcast = peer.info, let contextController = contextController {
++                        if !strongSelf.nagramiXReadHistoryDisabled, let peer = peer as? TelegramChannel, case .broadcast = peer.info, let contextController = contextController {
+                             contextController.dismiss(completion: {
+                                 pinAction(true, false)
+diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/TelegramUI/Sources/ChatController.swift
+index d89d308fc868896dcb61b818c26050cde0464b15..c804ed8a8ac2c0a840f99c91c51733558211510a 100644
+--- a/submodules/TelegramUI/Sources/ChatController.swift
++++ b/submodules/TelegramUI/Sources/ChatController.swift
+@@ -481,5 +481,5 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+     let nagramiXReadHistoryDisabled: Bool
+     private weak var nagramiXPreviewCommitController: ChatControllerImpl?
+-    var nagramiXKeepFullChatForPreviewReply = false
++    var nagramiXKeepFullChatAfterPreview = false
+     var nagramiXPendingPreviewReply: (location: ChatLocation, message: Message, subject: ChatInterfaceState.ReplyMessageSubject)?
+     var nagramiXVisibleForDeferredReactions = false
+@@ -5080,5 +5080,4 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+         let nagramiXInteractionCopyText: (String) -> Void = { [weak self] text in
+             if let strongSelf = self {
+-                if strongSelf.nagramiXCommitReadOnlyPreview(completion: { active in active.controllerInteraction?.copyText(text) }) { return }
+                 storeMessageTextInPasteboard(text, entities: nil)
+                 
+@@ -7119,4 +7118,5 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+         
+         // `chatReadsHeld`: the app is opening a tapped notification, which may be for another chat.
++        let allowsHistoryReads = !self.nagramiXReadHistoryDisabled
+         self.canReadHistoryDisposable = (combineLatest(
+             context.sharedContext.applicationBindings.applicationInForeground,
+@@ -7125,5 +7125,5 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+             context.sharedContext.applicationBindings.chatReadsHeld
+         ) |> map { inForeground, globallyEnabled, hasBrowserOrWebAppInFront, chatReadsHeld in
+-            return inForeground && globallyEnabled && !hasBrowserOrWebAppInFront && !chatReadsHeld
++            return allowsHistoryReads && inForeground && globallyEnabled && !hasBrowserOrWebAppInFront && !chatReadsHeld
+         } |> deliverOnMainQueue).startStrict(next: { [weak self] value in
+             if let strongSelf = self, strongSelf.canReadHistoryValue != value {
+@@ -8047,6 +8047,6 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+                 chatLocationContextHolder: self.chatLocationContextHolder, chatListFilter: self.currentChatListFilter)
+             self.nagramiXPreviewCommitController = active
++            active.nagramiXKeepFullChatAfterPreview = true
+             if let reply {
+-                active.nagramiXKeepFullChatForPreviewReply = true
+                 guard active.nagramiXStagePreviewReply(message: reply.message, subject: reply.subject) else { return }
+             }
+diff --git a/submodules/TelegramUI/Sources/ChatControllerForwardMessages.swift b/submodules/TelegramUI/Sources/ChatControllerForwardMessages.swift
+index 2a5ef4e654d6733528b49d575468bd668e81f5ee..c8d2d3d5a75b87de7ab716f409409a078ebcabc5 100644
+--- a/submodules/TelegramUI/Sources/ChatControllerForwardMessages.swift
++++ b/submodules/TelegramUI/Sources/ChatControllerForwardMessages.swift
+@@ -84,5 +84,5 @@ extension ChatControllerImpl {
+ 
+     func forwardMessages(messages: [EngineRawMessage], options: ChatInterfaceForwardOptionsState? = nil, resetCurrent: Bool, transferMode: NagramiXMessageTransferMode = .forwardWithSource, nagramiXProtectedMediaPrepared: Bool = false, nagramiXCopyObjectsPrepared: Bool = false, nagramiXTransferTitle: String? = nil) {
+-        if self.nagramiXCommitReadOnlyPreview(completion: { active in
++        if transferMode == .forwardWithSource, self.nagramiXCommitReadOnlyPreview(completion: { active in
+             active.forwardMessages(messages: messages, options: options, resetCurrent: resetCurrent, transferMode: transferMode,
+                 nagramiXProtectedMediaPrepared: nagramiXProtectedMediaPrepared, nagramiXCopyObjectsPrepared: nagramiXCopyObjectsPrepared,
+@@ -791,5 +791,7 @@ extension ChatControllerImpl {
+                 }
+             }
+-            self.chatDisplayNode.dismissInput()
++            if !self.nagramiXReadHistoryDisabled {
++                self.chatDisplayNode.dismissInput()
++            }
+             self.effectiveNavigationController?.pushViewController(controller)
+         })
+diff --git a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+index f15e21974d0362d281f52c953430bbff3f6bc2b8..3b530cf9413f4d09b2ba40bd73666619d921a6a6 100644
+--- a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
++++ b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+@@ -1586,10 +1586,5 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+                                 }
+                             }
+-                            if let controller = interfaceInteraction.chatController() as? ChatControllerImpl,
+-                               controller.nagramiXReadHistoryDisabled {
+-                                _ = controller.nagramiXCommitReadOnlyPreview()
+-                            } else {
+-                                f(.default)
+-                            }
++                            f(.default)
+                         })))
+                     }
+@@ -2135,5 +2130,5 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+             actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.nagramiXForwardWithAuthor, icon: { theme in
+                 generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.actionSheet.primaryTextColor)
+-            }, action: { _, finish in
++            }, action: { menu, finish in
+                 guard nagramiXCanCopyMessagesAsNew(transferMessages, accountPeerId: context.account.peerId),
+                       let controller = interfaceInteraction.chatController() as? ChatControllerImpl,
+@@ -2143,7 +2138,21 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+                     return nagramiXTemporaryReplySignedSource(source, authorName: author)
+                 }
+-                controller.forwardMessages(messages: copies, resetCurrent: false, transferMode: .copyToSingleRecipient,
+-                    nagramiXTransferTitle: chatPresentationInterfaceState.strings.nagramiXForwardWithAuthor)
+-                finish(.dismissWithoutContent)
++                let repost: (ChatControllerImpl) -> Void = { active in
++                    active.forwardMessages(messages: copies, resetCurrent: false, transferMode: .copyToSingleRecipient,
++                        nagramiXTransferTitle: chatPresentationInterfaceState.strings.nagramiXForwardWithAuthor)
++                }
++                if controller.nagramiXReadHistoryDisabled {
++                    let openChat: () -> Void = { [weak controller] in
++                        controller?.nagramiXCommitReadOnlyPreview(contextAlreadyDismissed: true, completion: repost)
++                    }
++                    if let menu {
++                        menu.dismiss(completion: openChat)
++                    } else {
++                        openChat()
++                    }
++                } else {
++                    repost(controller)
++                    finish(.dismissWithoutContent)
++                }
+             })))
+         }
+diff --git a/submodules/TelegramUI/Sources/NavigateToChatController.swift b/submodules/TelegramUI/Sources/NavigateToChatController.swift
+index 9401d0d25457303aa62fb54243718bb5efc13b8b..91936bd8fe2d020143391a8bb10bb0b3f5ab8b96 100644
+--- a/submodules/TelegramUI/Sources/NavigateToChatController.swift
++++ b/submodules/TelegramUI/Sources/NavigateToChatController.swift
+@@ -84,5 +84,5 @@ public func navigateToChatControllerImpl(_ params: NavigateToChatControllerParam
+         }
+         
+-        if (params.chatController as? ChatControllerImpl)?.nagramiXReadHistoryDisabled != true, (params.chatController as? ChatControllerImpl)?.nagramiXKeepFullChatForPreviewReply != true, case let .peer(peer) = params.chatLocation, case let .channel(channel) = peer, channel.flags.contains(.isForum), !viewForumAsMessages {
++        if (params.chatController as? ChatControllerImpl)?.nagramiXReadHistoryDisabled != true, (params.chatController as? ChatControllerImpl)?.nagramiXKeepFullChatAfterPreview != true, case let .peer(peer) = params.chatLocation, case let .channel(channel) = peer, channel.flags.contains(.isForum), !viewForumAsMessages {
+             for controller in params.navigationController.viewControllers.reversed() {
+                 var chatListController: ChatListController?
