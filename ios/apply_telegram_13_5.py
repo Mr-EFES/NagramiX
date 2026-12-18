@@ -1117,6 +1117,36 @@ def apply(source):
             or hidden_avatar['outputs'].keys() != hidden_avatar_paths):
         raise ValueError('Invalid hidden chat avatar checkpoint')
 
+    hidden_search_submit_patch = PORT / 'hidden-chat-search-submit.patch'
+    hidden_search_submit = json.loads(hidden_search_submit_patch.with_suffix('.json').read_text())
+    hidden_search_submit_catalog = PORT / 'hidden-chat-search-submit-localization.json'
+    hidden_search_submit_labels = json.loads(hidden_search_submit_catalog.read_text())
+    hidden_search_submit_paths = {'submodules/' + name for name in (
+        'ChatListUI/Sources/ChatListSearchContainerNode.swift',
+        'ChatListUI/Sources/ChatListSearchListPaneNode.swift',
+        'ChatListUI/Sources/ChatListSearchPaneContainerNode.swift',
+        'ChatListUI/Sources/NagramiXHiddenChatSearch.swift',
+        'NagramiXCore/Sources/NagramiXHiddenChats.swift',
+        'SearchBarNode/Sources/SearchBarNode.swift',
+        'SearchUI/Sources/SearchDisplayController.swift',
+        'TelegramUI/Components/ChatList/ChatListV2Screen/Sources/NagramiXHideChatScreen.swift',
+        'TelegramUI/Sources/Chat/ChatControllerOpenPeer.swift',
+        'TelegramUI/Sources/Chat/NagramiXHiddenChatSession.swift',
+        'TelegramUI/Sources/ChatController.swift',
+    )}
+    hidden_search_submit_keys = {'NagramiX.HiddenChat.' + name for name in ('ChangeCode', 'SearchTelegram', 'SearchHint')}
+    if (hashlib.sha256(hidden_search_submit_patch.read_bytes()).hexdigest() != hidden_search_submit['patch_sha256']
+            or hashlib.sha256(hidden_search_submit_catalog.read_bytes()).hexdigest() != hidden_search_submit['localization_sha256']
+            or hidden_search_submit['upstream_pin'] != plan['target_pin']
+            or hidden_search_submit['base_tree'] != hidden_avatar['native_tree']
+            or hidden_search_submit['inputs'].keys() != hidden_search_submit_paths
+            or hidden_search_submit['outputs'].keys() != hidden_search_submit_paths
+            or hidden_search_submit_labels.keys() != hidden_search_submit_keys
+            or any(set(values) != language_codes or not all(
+                value.strip() and '%' not in value and len(value.splitlines()) == (2 if key.endswith('.SearchHint') else 1)
+                for value in values.values()) for key, values in hidden_search_submit_labels.items())):
+        raise ValueError('Invalid hidden chat search submission checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1680,6 +1710,15 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
                 raise ValueError(f'Hidden chat avatar output changed: {name}')
         verify_source_tree(hidden_avatar_patch, hidden_avatar, env)
+        for name, digest in hidden_search_submit['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Hidden chat search submission input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(hidden_search_submit_patch), env=env)
+        for name, digest in hidden_search_submit['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Hidden chat search submission output changed: {name}')
+        append_catalog_labels(hidden_search_submit_patch, hidden_search_submit_labels, env)
+        verify_source_tree(hidden_search_submit_patch, hidden_search_submit, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

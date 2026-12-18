@@ -128,7 +128,8 @@ def peel(source, env, paths):
 
 
 def previous_catalog(path, data):
-    for labels in (PORT / 'hidden-chats-localization.json',
+    for labels in (PORT / 'hidden-chat-search-submit-localization.json',
+                   PORT / 'hidden-chat-form-localization.json', PORT / 'hidden-chats-localization.json',
                    PORT / 'settings-transfer-layout-localization.json',
                    PORT / 'published-album-batch-localization.json',
                    PORT / 'published-album-preview-localization.json',

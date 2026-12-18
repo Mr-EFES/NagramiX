@@ -1,0 +1,33 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "8b62f97787fe88a510797138c851c850a1081446",
+  "patch_sha256": "3bdc51c772bb0f259c454eaa975213728cae84cb8883c6c6600d735a2c4b0199",
+  "localization_sha256": "53483d562c16a7f36ab9b8fe09059c924c4da60b276d31df7693227f128fb7a2",
+  "inputs": {
+    "submodules/ChatListUI/Sources/ChatListSearchContainerNode.swift": "11edcb287a9b641d1205cf03303d25f92c60d3be78dfdff8ebfd1de6ef5da39f",
+    "submodules/ChatListUI/Sources/ChatListSearchListPaneNode.swift": "a9894dff7e7912904788a2801e008ffa1628b575ef65b5617cc697bc37dc6516",
+    "submodules/ChatListUI/Sources/ChatListSearchPaneContainerNode.swift": "59d4f91eabcea691725d0dd1913c4ac8d20b1d10cda327a9c156cf3633e2d71d",
+    "submodules/ChatListUI/Sources/NagramiXHiddenChatSearch.swift": "3e35cfcd8e85b47384964b038b08eaa544d3db6163d332fe27b4ee61ca1cc88d",
+    "submodules/NagramiXCore/Sources/NagramiXHiddenChats.swift": "0bbe1913fd172a6c060756e0626a11a7101c007ec8e60053e6a4dbe79b60fbd9",
+    "submodules/SearchBarNode/Sources/SearchBarNode.swift": "83809802ec61278b9f50491b4fe0c3a5c2e046de40317502d4d91b0b2aaca712",
+    "submodules/SearchUI/Sources/SearchDisplayController.swift": "a1be35a589bdf8a46013109203d6acc63ec719a205a5add78370b2cf0631553d",
+    "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/NagramiXHideChatScreen.swift": "a3343cc173da7f5b5781696110089ce64717d4da2478be3feb505d182b048ee4",
+    "submodules/TelegramUI/Sources/Chat/ChatControllerOpenPeer.swift": "80226f8e46d4a103c9ce65515ef39ac65f04ae5be20e087bd49760bde37f3851",
+    "submodules/TelegramUI/Sources/Chat/NagramiXHiddenChatSession.swift": "3852b8fc7c24b10ce92282bab2713cf478434ce379936ee6c8177b4092db545c",
+    "submodules/TelegramUI/Sources/ChatController.swift": "6f4e3ab732b18f2caf71f9b43b9205e581df3239a72cd156a1258b8bd665328a"
+  },
+  "outputs": {
+    "submodules/ChatListUI/Sources/ChatListSearchContainerNode.swift": "9c0295adea6b62e3a3b389fec3503d7ae6b617535d3f5a3e9f82772bda54e5b9",
+    "submodules/ChatListUI/Sources/ChatListSearchListPaneNode.swift": "287a7ed3007bbfd7904d61327f51c0cbd9cfe203b012484e26d127827d58cb25",
+    "submodules/ChatListUI/Sources/ChatListSearchPaneContainerNode.swift": "7f35c67c645e6953fbef7d1397f435cd00e10bb87c522368328b88aed1b5c30b",
+    "submodules/ChatListUI/Sources/NagramiXHiddenChatSearch.swift": "bc51f88cb702c30d9499d868fd47fc6a40eb15e8e3770ae5617116fc3e0fc986",
+    "submodules/NagramiXCore/Sources/NagramiXHiddenChats.swift": "6089c51e26e4f8f4b03f736137d2d704d3ba4f7cc7a9747d3ecfd6a2345821a5",
+    "submodules/SearchBarNode/Sources/SearchBarNode.swift": "022e1c64569945ff905ed2641ef8a838b4a1f03b4bd7a2e73638ab4ae28b4872",
+    "submodules/SearchUI/Sources/SearchDisplayController.swift": "a4634e0d095ad5d1115b62b8041d4e44f481f3f74f2e87b5ca2797e39c571813",
+    "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/NagramiXHideChatScreen.swift": "d732e61ea4689769e0df818d81d88e8c245829b769cef6b073fec6819a816e08",
+    "submodules/TelegramUI/Sources/Chat/ChatControllerOpenPeer.swift": "7e5f69fb821d1ea6c2e5fe46f9c8236d8346711600defc9711ad6ed7d9cbb9fb",
+    "submodules/TelegramUI/Sources/Chat/NagramiXHiddenChatSession.swift": "623735b1cbca7db1eb766506eb1a45ec0beeb8ac2f0291747c1915dac5a52c43",
+    "submodules/TelegramUI/Sources/ChatController.swift": "5d906d2700ad3c84c7992ede5c3630391eda0cd316e24c3cae5aea0d2439778f"
+  },
+  "native_tree": "d00a6b9a98eb5fbfe2a4ea4756875ddfc7f12a89"
+}

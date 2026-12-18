@@ -1,0 +1,701 @@
+diff --git a/submodules/ChatListUI/Sources/ChatListSearchContainerNode.swift b/submodules/ChatListUI/Sources/ChatListSearchContainerNode.swift
+index a69a65183764561ebcb152ee03195e78dd796fbc..e86ef01130d4241ac1178d12d8a16991b6bbc4d4 100644
+--- a/submodules/ChatListUI/Sources/ChatListSearchContainerNode.swift
++++ b/submodules/ChatListUI/Sources/ChatListSearchContainerNode.swift
+@@ -9,6 +9,7 @@ import TelegramUIPreferences
+ import MergeLists
+ import AccountContext
+ import SearchUI
++import NagramiXCore
+ import ContactsPeerItem
+ import ChatListSearchItemHeader
+ import ContactListUI
+@@ -145,8 +146,11 @@ public final class ChatListSearchContainerNode: SearchDisplayControllerContentNo
+     /// the search controller lays the content out under the field alone.
+     public var additionalTopInset: CGFloat = 0.0
+ 
+-    private var searchQueryValue: String?
+-    private let searchQuery = Promise<String?>(nil)
++    private var searchQueryValue: String? { self.searchRequestValue.text }
++    private var searchRequestValue = ChatListSearchRequest(text: nil, allowsRemote: true)
++    private let searchQuery = Promise<ChatListSearchRequest>(ChatListSearchRequest(text: nil, allowsRemote: true))
++    private var nagramiXSubmitTelegramSearch: ((String) -> Void)?
++    private let nagramiXTelegramSearchButton = UIButton(type: .system)
+     private var searchOptionsValue: ChatListSearchOptions?
+     private let searchOptions = Promise<ChatListSearchOptions?>(nil)
+     
+@@ -434,7 +438,7 @@ public final class ChatListSearchContainerNode: SearchDisplayControllerContentNo
+         
+         self.filterContainerNode.filterPressed?(initialFilter)
+         
+-        let searchQuerySignal = self.searchQuery.get()
++        let searchQuerySignal = self.searchQuery.get() |> map { $0.text } |> distinctUntilChanged
+         
+         let suggestedPeers: Signal<[EnginePeer], NoError>
+         if case .chatList = location {
+@@ -485,7 +489,7 @@ public final class ChatListSearchContainerNode: SearchDisplayControllerContentNo
+         }
+         |> take(1)
+ 
+-        self.suggestedFiltersDisposable.set((combineLatest(suggestedPeers, self.suggestedDates.get(), self.selectedFilterPromise.get(), self.searchQuery.get(), accountPeer)
++        self.suggestedFiltersDisposable.set((combineLatest(suggestedPeers, self.suggestedDates.get(), self.selectedFilterPromise.get(), searchQuerySignal, accountPeer)
+         |> mapToSignal { peers, dates, selectedFilter, searchQuery, accountPeer -> Signal<([EnginePeer], [(Date?, Date, String?)], ChatListSearchFilterEntryId?, String?, EnginePeer?), NoError> in
+             if searchQuery?.isEmpty ?? true {
+                 return .single((peers, dates, selectedFilter?.id, searchQuery, accountPeer))
+@@ -731,17 +735,48 @@ public final class ChatListSearchContainerNode: SearchDisplayControllerContentNo
+         }
+     }
+     
++    func nagramiXSetTelegramSearch(_ submit: @escaping (String) -> Void) {
++        self.nagramiXSubmitTelegramSearch = submit
++        var configuration = UIButton.Configuration.plain()
++        configuration.image = UIImage(systemName: "magnifyingglass")
++        configuration.imagePadding = 8.0
++        self.nagramiXTelegramSearchButton.configuration = configuration
++        self.nagramiXTelegramSearchButton.titleLabel?.numberOfLines = 0
++        self.nagramiXTelegramSearchButton.titleLabel?.textAlignment = .center
++        self.nagramiXTelegramSearchButton.addTarget(self, action: #selector(self.nagramiXTelegramSearchPressed), for: .touchUpInside)
++        self.nagramiXTelegramSearchButton.isHidden = true
++        self.view.addSubview(self.nagramiXTelegramSearchButton)
++        self.searchTextUpdated(text: self.searchQueryValue ?? "")
++    }
++
++    @objc private func nagramiXTelegramSearchPressed() {
++        guard let text = self.searchQueryValue, !self.searchRequestValue.allowsRemote else { return }
++        self.nagramiXSubmitTelegramSearch?(text)
++    }
++
++    func nagramiXRunTelegramSearch(_ text: String) {
++        guard self.nagramiXSubmitTelegramSearch != nil, self.searchQueryValue == text else { return }
++        self.updateSearchRequest(ChatListSearchRequest(text: text, allowsRemote: true))
++        self.dismissInput()
++    }
++
+     override public func searchTextUpdated(text: String) {
+-        let searchQuery: String? = !text.isEmpty ? text : nil
++        let request = ChatListSearchRequest(text: text.isEmpty ? nil : text, allowsRemote: self.nagramiXSubmitTelegramSearch == nil)
++        if request.text != nil, request.text == self.searchQueryValue, self.searchRequestValue.allowsRemote { return }
++        self.updateSearchRequest(request)
++        self.suggestedDates.set(.single(suggestDates(for: text, strings: self.presentationData.strings, dateTimeFormat: self.presentationData.dateTimeFormat)))
++    }
+ 
+-        if !text.hasPrefix("#") && self.paneContainerNode.currentPaneKey == .publicPosts {
++    private func updateSearchRequest(_ request: ChatListSearchRequest) {
++        guard self.searchRequestValue != request else { return }
++        if request.allowsRemote, request.text?.hasPrefix("#") != true && self.paneContainerNode.currentPaneKey == .publicPosts {
+             self.paneContainerNode.requestSelectPane(.chats)
+         }
+-        
+-        self.searchQuery.set(.single(searchQuery))
+-        self.searchQueryValue = searchQuery
+-        
+-        self.suggestedDates.set(.single(suggestDates(for: text, strings: self.presentationData.strings, dateTimeFormat: self.presentationData.dateTimeFormat)))
++        self.searchRequestValue = request
++        self.searchQuery.set(.single(request))
++        if self.nagramiXSubmitTelegramSearch != nil, let (layout, navigationBarHeight) = self.validLayout {
++            self.containerLayoutUpdated(layout, navigationBarHeight: navigationBarHeight, transition: .immediate)
++        }
+     }
+     
+     private func currentPaneUpdated(_ key: ChatListSearchPaneKey, transitionFraction: CGFloat = 0.0, transition: ContainedViewLayoutTransition) {
+@@ -881,7 +916,22 @@ public final class ChatListSearchContainerNode: SearchDisplayControllerContentNo
+         let isFirstTime = self.validLayout == nil
+         self.validLayout = (layout, navigationBarHeight)
+         
+-        let topInset = navigationBarHeight + self.additionalTopInset
++        var topInset = navigationBarHeight + self.additionalTopInset
++        if let text = self.searchQueryValue, !self.searchRequestValue.allowsRemote, self.stateValue.selectedMessageIds == nil,
++           !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
++           var configuration = self.nagramiXTelegramSearchButton.configuration {
++            configuration.title = self.presentationData.strings.nagramiXLocalized("NagramiX.HiddenChat.SearchTelegram")
++            configuration.baseForegroundColor = self.presentationData.theme.list.itemAccentColor
++            self.nagramiXTelegramSearchButton.configuration = configuration
++            let left = layout.safeInsets.left + 12.0
++            let width = max(0.0, layout.size.width - left - layout.safeInsets.right - 12.0)
++            let height = max(44.0, self.nagramiXTelegramSearchButton.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
++            self.nagramiXTelegramSearchButton.isHidden = false
++            transition.updateFrame(view: self.nagramiXTelegramSearchButton, frame: CGRect(x: left, y: topInset, width: width, height: height))
++            topInset += height
++        } else {
++            self.nagramiXTelegramSearchButton.isHidden = true
++        }
+         
+         transition.updateFrame(node: self.filterContainerNode, frame: self.filterContainerFrame(layout: layout))
+         self.updateFilterContainerNode(layout: layout, transition: transition)
+diff --git a/submodules/ChatListUI/Sources/ChatListSearchListPaneNode.swift b/submodules/ChatListUI/Sources/ChatListSearchListPaneNode.swift
+index 7f28fc25f6044baed01f8fc636e752694a45fff9..ba3de273e95662b670f307e5d0188b81aeb3dac3 100644
+--- a/submodules/ChatListUI/Sources/ChatListSearchListPaneNode.swift
++++ b/submodules/ChatListUI/Sources/ChatListSearchListPaneNode.swift
+@@ -1599,6 +1599,11 @@ private struct DownloadItem: Equatable {
+     }
+ }
+ 
++struct ChatListSearchRequest: Equatable {
++    let text: String?
++    let allowsRemote: Bool
++}
++
+ private func filteredPeerSearchQueryResults(value: ([FoundPeer], [FoundPeer]), scope: TelegramSearchPeersScope) -> ([FoundPeer], [FoundPeer]) {
+     switch scope {
+     case .everywhere, .privateChats, .bots, .groups, .globalPosts:
+@@ -1784,6 +1789,7 @@ final class ChatListSearchListPaneNode: ASDisplayNode, ChatListSearchPaneNode {
+     }
+ 
+     private var searchQueryValue: String?
++    private var allowsRemoteSearch = true
+     private var searchOptionsValue: ChatListSearchOptions?
+     private var approvedGlobalPostQueryStateValue: ApprovedGlobalPostQueryState?
+     private var globalPostSearchStateValue: TelegramGlobalPostSearchState?
+@@ -1851,7 +1857,7 @@ final class ChatListSearchListPaneNode: ASDisplayNode, ChatListSearchPaneNode {
+ 
+     private var refreshGlobalPostSearchStateDisposable: Disposable?
+ 
+-    init(context: AccountContext, animationCache: AnimationCache, animationRenderer: MultiAnimationRenderer, updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)? = nil, interaction: ChatListSearchInteraction, key: ChatListSearchPaneKey, peersFilter: ChatListNodePeersFilter, requestPeerType: [ReplyMarkupButtonRequestPeerType]?, excludedPeerIds: Set<EnginePeer.Id>, location: ChatListControllerLocation, communityId: EnginePeer.Id? = nil, searchQuery: Signal<String?, NoError>, searchOptions: Signal<ChatListSearchOptions?, NoError>, navigationController: NavigationController?, parentController: ViewController?, globalPeerSearchContext: GlobalPeerSearchContext?) {
++    init(context: AccountContext, animationCache: AnimationCache, animationRenderer: MultiAnimationRenderer, updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)? = nil, interaction: ChatListSearchInteraction, key: ChatListSearchPaneKey, peersFilter: ChatListNodePeersFilter, requestPeerType: [ReplyMarkupButtonRequestPeerType]?, excludedPeerIds: Set<EnginePeer.Id>, location: ChatListControllerLocation, communityId: EnginePeer.Id? = nil, searchQuery: Signal<ChatListSearchRequest, NoError>, searchOptions: Signal<ChatListSearchOptions?, NoError>, navigationController: NavigationController?, parentController: ViewController?, globalPeerSearchContext: GlobalPeerSearchContext?) {
+         self.context = context
+         self.animationCache = animationCache
+         self.animationRenderer = animationRenderer
+@@ -2217,7 +2223,8 @@ final class ChatListSearchListPaneNode: ASDisplayNode, ChatListSearchPaneNode {
+ 
+         let foundItems: Signal<([ChatListSearchEntry], Bool, String?)?, NoError> = combineLatest(queue: .mainQueue(), searchQuery, self.approvedGlobalPostQueryState.get(), searchOptions, self.searchScopePromise.get(), downloadItems, globalPostSearchStateType, isPremium)
+         |> debounceOnMainThread
+-        |> mapToSignal { [weak self] query, approvedGlobalPostQueryState, options, searchScope, downloadItems, _, _ -> Signal<([ChatListSearchEntry], Bool, String?)?, NoError> in
++        |> mapToSignal { [weak self] request, approvedGlobalPostQueryState, options, searchScope, downloadItems, _, _ -> Signal<([ChatListSearchEntry], Bool, String?)?, NoError> in
++            let query = request.text
+             if query == nil && (options == nil || options?.withUpdatedFolder(nil).isEmpty == true) && [.chats, .topics, .channels, .apps].contains(key) {
+                 let _ = currentRemotePeers.swap(nil)
+                 return .single(nil)
+@@ -2782,7 +2789,7 @@ final class ChatListSearchListPaneNode: ASDisplayNode, ChatListSearchPaneNode {
+ 
+             let foundRemotePeers: Signal<([FoundPeer], [FoundPeer], [AdPeer], Bool), NoError>
+             let currentRemotePeersValue: ([FoundPeer], [FoundPeer], [AdPeer]) = currentRemotePeers.with { $0 } ?? ([], [], [])
+-            if communityId != nil || peersFilter.contains(.onlyLocationResults) {
++            if !request.allowsRemote || communityId != nil || peersFilter.contains(.onlyLocationResults) {
+                 foundRemotePeers = .single(([], [], [], false))
+             } else if case .savedMessagesChats = location {
+                 foundRemotePeers = .single(([], [], [], false))
+@@ -2864,7 +2871,7 @@ final class ChatListSearchListPaneNode: ASDisplayNode, ChatListSearchPaneNode {
+             }
+ 
+             let foundPublicMessages: Signal<([FoundRemoteMessages], Bool), NoError>
+-            if key == .chats || key == .publicPosts, !peersFilter.contains(.onlyLocationResults), let query, query.hasPrefix("#") {
++            if request.allowsRemote, key == .chats || key == .publicPosts, !peersFilter.contains(.onlyLocationResults), let query, query.hasPrefix("#") {
+                 let searchSignal = context.engine.messages.searchHashtagPosts(hashtag: finalQuery, state: nil, limit: 10)
+ 
+                 let loadMore: Signal<([FoundRemoteMessages], Bool), NoError>
+@@ -2931,7 +2938,7 @@ final class ChatListSearchListPaneNode: ASDisplayNode, ChatListSearchPaneNode {
+             let cleanFinalQuery = finalQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+ 
+             let foundRemoteMessages: Signal<([FoundRemoteMessages], Bool), NoError>
+-            if key == .publicPosts {
++            if !request.allowsRemote || key == .publicPosts {
+                 foundRemoteMessages = .single(([FoundRemoteMessages(messages: [], readCounters: [:], threadsData: [:], totalCount: 0)], false))
+             } else if case .savedMessagesChats = location, !peersFilter.contains(.onlyLocationResults) {
+                 foundRemoteMessages = .single(([FoundRemoteMessages(messages: [], readCounters: [:], threadsData: [:], totalCount: 0)], false))
+@@ -3042,7 +3049,9 @@ final class ChatListSearchListPaneNode: ASDisplayNode, ChatListSearchPaneNode {
+             }
+ 
+             let resolvedMessage: Signal<EngineMessage?, NoError>
+-            if case .savedMessagesChats = location {
++            if !request.allowsRemote {
++                resolvedMessage = .single(nil)
++            } else if case .savedMessagesChats = location {
+                 resolvedMessage = .single(nil)
+             } else if peersFilter.contains(.onlyLocationResults) {
+                 resolvedMessage = .single(nil)
+@@ -3059,7 +3068,7 @@ final class ChatListSearchListPaneNode: ASDisplayNode, ChatListSearchPaneNode {
+             }
+ 
+             let foundThreads: Signal<[EngineChatList.Item], NoError>
+-            if case let .forum(peerId) = location, (key == .topics || key == .chats), let topicIconFileId = options?.topicIconFileId {
++            if request.allowsRemote, case let .forum(peerId) = location, (key == .topics || key == .chats), let topicIconFileId = options?.topicIconFileId {
+                 // The server filters by icon (layer 234), with the query if there is one; the local list would only
+                 // show the topics loaded so far. No empty first value: it would flash "no results" until the answer.
+                 foundThreads = context.engine.messages.searchForumTopics(peerId: peerId, query: cleanFinalQuery.isEmpty ? nil : cleanFinalQuery, iconEmojiId: topicIconFileId)
+@@ -3082,6 +3091,7 @@ final class ChatListSearchListPaneNode: ASDisplayNode, ChatListSearchPaneNode {
+                     return filteredItems
+                 }
+                 |> mapToSignal { local -> Signal<[EngineChatList.Item], NoError> in
++                    guard request.allowsRemote else { return .single(local) }
+                     return .single(local)
+                     |> then(context.engine.messages.searchForumTopics(peerId: peerId, query: finalQuery)
+                     |> map { remoteResult in
+@@ -3590,7 +3600,7 @@ final class ChatListSearchListPaneNode: ASDisplayNode, ChatListSearchPaneNode {
+                     }
+                 }
+ 
+-                if case .chats = key, !peersFilter.contains(.excludeRecent), isViablePhoneNumber(finalQuery) {
++                if request.allowsRemote, case .chats = key, !peersFilter.contains(.excludeRecent), isViablePhoneNumber(finalQuery) {
+                     entries.append(.addContact(finalQuery, presentationData.theme, presentationData.strings))
+                 }
+ 
+@@ -3905,7 +3915,7 @@ final class ChatListSearchListPaneNode: ASDisplayNode, ChatListSearchPaneNode {
+         let previousAdsHidden = Atomic<Bool>(value: false)
+ 
+         self.searchQueryDisposable = (searchQuery
+-        |> deliverOnMainQueue).startStrict(next: { [weak self, weak listInteraction, weak chatListInteraction] query in
++        |> deliverOnMainQueue).startStrict(next: { [weak self, weak listInteraction, weak chatListInteraction] request in
+             guard let self else {
+                 return
+             }
+@@ -3913,10 +3923,11 @@ final class ChatListSearchListPaneNode: ASDisplayNode, ChatListSearchPaneNode {
+             if let searchQueryValue = self.searchQueryValue, searchQueryValue == self.approvedGlobalPostQueryStateValue?.query {
+                 self.approvedGlobalPostQueryState.set(nil)
+             }
+-            self.searchQueryValue = query
++            self.searchQueryValue = request.text
++            self.allowsRemoteSearch = request.allowsRemote
+ 
+-            listInteraction?.searchTextHighightState = query
+-            chatListInteraction?.searchTextHighightState = query
++            listInteraction?.searchTextHighightState = request.text
++            chatListInteraction?.searchTextHighightState = request.text
+         })
+         self.globalPostSearchState.set(context.engine.data.subscribe(
+             TelegramEngine.EngineData.Item.Messages.GlobalPostSearchState()
+@@ -5487,6 +5498,7 @@ final class ChatListSearchListPaneNode: ASDisplayNode, ChatListSearchPaneNode {
+                             guard let self else {
+                                 return
+                             }
++                            guard self.allowsRemoteSearch else { return }
+                             if !self.isPremium {
+                                 guard let navigationController = self.navigationController else {
+                                     return
+@@ -5771,7 +5783,7 @@ final class ChatListSearchListPaneNode: ASDisplayNode, ChatListSearchPaneNode {
+                         var emptyResultsButtonContent: EmptyResultsButton.Content?
+                         var emptyResultsButtonSubtitleText: String?
+ 
+-                        if strongSelf.key == .globalPosts, let globalSearchStateValue = transition.globalSearchStateValue {
++                        if strongSelf.allowsRemoteSearch, strongSelf.key == .globalPosts, let globalSearchStateValue = transition.globalSearchStateValue {
+                             if !strongSelf.isPremium {
+                                 emptyResultsButtonContent = .premiumRequired
+                                 emptyResultsTitle = strongSelf.presentationData.strings.ChatList_GlobalSearch_StartPlaceholder_Title
+diff --git a/submodules/ChatListUI/Sources/ChatListSearchPaneContainerNode.swift b/submodules/ChatListUI/Sources/ChatListSearchPaneContainerNode.swift
+index 13cd7d4b62b9f212d91d4c5181d1f43b4df12f3f..3c90b72903d5051b4eee249df28f126f64ac2c29 100644
+--- a/submodules/ChatListUI/Sources/ChatListSearchPaneContainerNode.swift
++++ b/submodules/ChatListUI/Sources/ChatListSearchPaneContainerNode.swift
+@@ -150,7 +150,7 @@ private final class ChatListSearchPendingPane {
+         excludedPeerIds: Set<EnginePeer.Id>,
+         location: ChatListControllerLocation,
+         communityId: EnginePeer.Id?,
+-        searchQuery: Signal<String?, NoError>,
++        searchQuery: Signal<ChatListSearchRequest, NoError>,
+         searchOptions: Signal<ChatListSearchOptions?, NoError>,
+         globalPeerSearchContext: GlobalPeerSearchContext?,
+         key: ChatListSearchPaneKey,
+@@ -182,7 +182,7 @@ final class ChatListSearchPaneContainerNode: ASDisplayNode, ASGestureRecognizerD
+     private let excludedPeerIds: Set<EnginePeer.Id>
+     var location: ChatListControllerLocation
+     private let communityId: EnginePeer.Id?
+-    private let searchQuery: Signal<String?, NoError>
++    private let searchQuery: Signal<ChatListSearchRequest, NoError>
+     private let searchOptions: Signal<ChatListSearchOptions?, NoError>
+     private let globalPeerSearchContext: GlobalPeerSearchContext
+     private let navigationController: NavigationController?
+@@ -218,7 +218,7 @@ final class ChatListSearchPaneContainerNode: ASDisplayNode, ASGestureRecognizerD
+     
+     private var currentAvailablePanes: [ChatListSearchPaneKey]?
+     
+-    init(context: AccountContext, animationCache: AnimationCache, animationRenderer: MultiAnimationRenderer, updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)? = nil, peersFilter: ChatListNodePeersFilter, requestPeerType: [ReplyMarkupButtonRequestPeerType]?, excludedPeerIds: Set<EnginePeer.Id>, location: ChatListControllerLocation, communityId: EnginePeer.Id? = nil, searchQuery: Signal<String?, NoError>, searchOptions: Signal<ChatListSearchOptions?, NoError>, navigationController: NavigationController?, parentController: ViewController?) {
++    init(context: AccountContext, animationCache: AnimationCache, animationRenderer: MultiAnimationRenderer, updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)? = nil, peersFilter: ChatListNodePeersFilter, requestPeerType: [ReplyMarkupButtonRequestPeerType]?, excludedPeerIds: Set<EnginePeer.Id>, location: ChatListControllerLocation, communityId: EnginePeer.Id? = nil, searchQuery: Signal<ChatListSearchRequest, NoError>, searchOptions: Signal<ChatListSearchOptions?, NoError>, navigationController: NavigationController?, parentController: ViewController?) {
+         self.context = context
+         self.animationCache = animationCache
+         self.animationRenderer = animationRenderer
+diff --git a/submodules/ChatListUI/Sources/NagramiXHiddenChatSearch.swift b/submodules/ChatListUI/Sources/NagramiXHiddenChatSearch.swift
+index a1f7e05a5422363297e6bf4b0494993707c04912..6ca83ac1a0932104b50dbff01bb89d000e4ad4fc 100644
+--- a/submodules/ChatListUI/Sources/NagramiXHiddenChatSearch.swift
++++ b/submodules/ChatListUI/Sources/NagramiXHiddenChatSearch.swift
+@@ -10,11 +10,16 @@ import TelegramCore
+ import TelegramPresentationData
+ 
+ public func nagramiXInstallHiddenChatSearch(_ search: SearchDisplayController, context: AccountContext, parent: ViewController, isCurrent: @escaping () -> Bool, close: @escaping () -> Void) {
+-    guard !NagramiXHiddenChats.hiddenPeers(in: context.nagramiXHiddenChatsScope).isEmpty else { return }
++    guard let content = search.contentNode as? ChatListSearchContainerNode else { return }
+     let entry = NagramiXHiddenChatSearch(search: search, context: context, parent: parent, isCurrent: isCurrent, close: close)
+-    let strings = context.sharedContext.currentPresentationData.with { $0 }.strings
+-    search.nagramiXSetSearchSubmission(codeTitle: strings.nagramiXLocalized("NagramiX.HiddenChat.Code"),
+-        searchTitle: strings.Common_Search, submit: entry.submit)
++    content.nagramiXSetTelegramSearch { text in
++        entry.submit(text, searchInTelegram: { [weak content] in
++            content?.nagramiXRunTelegramSearch(text)
++        })
++    }
++    search.nagramiXSetSearchSubmission { text in
++        entry.submit(text)
++    }
+ }
+ 
+ private final class NagramiXHiddenChatSearch {
+@@ -33,7 +38,7 @@ private final class NagramiXHiddenChatSearch {
+         self.close = close
+     }
+ 
+-    func submit(_ text: String) {
++    func submit(_ text: String, searchInTelegram: (() -> Void)? = nil) {
+         guard !self.checking, !text.isEmpty else { return }
+         self.checking = true
+         let scope = self.context.nagramiXHiddenChatsScope
+@@ -46,18 +51,19 @@ private final class NagramiXHiddenChatSearch {
+                     self.checking = false
+                     return
+                 }
+-                search.nagramiXClearSearchText()
+                 switch result {
+                 case .success(nil):
+                     self.checking = false
+-                    let strings = self.context.sharedContext.currentPresentationData.with { $0 }.strings
+-                    self.showError(strings.Login_InvalidCodeError.replacingOccurrences(of: ". ", with: ".\n"), ok: strings.Common_OK)
++                    searchInTelegram?()
+                 case let .success(match?):
++                    search.nagramiXClearSearchText()
+                     self.open(match.peer, ticket: match.ticket)
+                 case .failure:
+                     self.checking = false
+-                    let strings = self.context.sharedContext.currentPresentationData.with { $0 }.strings
+-                    self.showError(strings.ChatImportActivity_ErrorGeneric, ok: strings.Common_OK)
++                    if searchInTelegram != nil {
++                        let strings = self.context.sharedContext.currentPresentationData.with { $0 }.strings
++                        self.showError(strings.ChatImportActivity_ErrorGeneric, ok: strings.Common_OK)
++                    }
+                 }
+             }
+         }
+diff --git a/submodules/NagramiXCore/Sources/NagramiXHiddenChats.swift b/submodules/NagramiXCore/Sources/NagramiXHiddenChats.swift
+index 803fd00420948d7acd11ab68b563a49234a1bef0..4ca18713401a8e0f5db23f2a2fbc7867c91376bf 100644
+--- a/submodules/NagramiXCore/Sources/NagramiXHiddenChats.swift
++++ b/submodules/NagramiXCore/Sources/NagramiXHiddenChats.swift
+@@ -118,6 +118,21 @@ public enum NagramiXHiddenChats {
+         }
+     }
+ 
++    public static func changeCode(_ peer: Int64, code: String, in scope: NagramiXHiddenChatScope) throws {
++        guard isValidCode(code) else { throw Failure.invalidCode }
++        try change(in: scope) { peers in
++            guard peers.contains(peer), var credentials = try load(in: scope), credentials.verifiers[peer] != nil else {
++                throw Failure.unavailable
++            }
++            let verifier = try derive(code, salt: credentials.salt)
++            if let existingPeer = credentials.matchingPeer(verifier: verifier, hiddenPeers: peers), existingPeer != peer {
++                throw Failure.duplicateCode
++            }
++            credentials.verifiers[peer] = verifier
++            try save(credentials, in: scope)
++        }
++    }
++
+     public static func restoreToList(_ peer: Int64, in scope: NagramiXHiddenChatScope) throws {
+         try change(in: scope) { peers in
+             guard peers.remove(peer) != nil else { return }
+diff --git a/submodules/SearchBarNode/Sources/SearchBarNode.swift b/submodules/SearchBarNode/Sources/SearchBarNode.swift
+index 4b862b76242bdfb79f7c74b5b2fe083c13a5ccca..d535bb53cbff51049d3607dddaa0317bb4ff018c 100644
+--- a/submodules/SearchBarNode/Sources/SearchBarNode.swift
++++ b/submodules/SearchBarNode/Sources/SearchBarNode.swift
+@@ -905,39 +905,15 @@ public class SearchBarNode: ASDisplayNode, UITextFieldDelegate {
+     public var focusUpdated: ((Bool) -> Void)?
+     
+     public var tokensUpdated: (([SearchBarToken]) -> Void)?
+-    private var nagramiXCodeAccessibilityLabel: String?
+-
+-    public func nagramiXInstallSearchInputSwitcher(codeTitle: String, searchTitle: String, changed: @escaping (Bool) -> Void) {
+-        let control = UISegmentedControl(items: [codeTitle, searchTitle])
+-        control.selectedSegmentIndex = 0
+-        control.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+-        control.addAction(UIAction { [weak control] _ in
+-            guard let control else { return }
+-            changed(control.selectedSegmentIndex == 0)
+-        }, for: .valueChanged)
+-
+-        let toolbar = UIToolbar()
+-        toolbar.items = [
+-            UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil),
+-            UIBarButtonItem(customView: control),
+-            UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil)
+-        ]
+-        toolbar.sizeToFit()
+-        self.textField.inputAccessoryView = toolbar
+-        self.textField.reloadInputViews()
++    public func nagramiXConfigureSearchInput() {
++        self.textField.autocapitalizationType = .none
++        self.textField.autocorrectionType = .no
++        self.textField.spellCheckingType = .no
++        self.textField.smartQuotesType = .no
++        self.textField.smartDashesType = .no
++        self.textField.smartInsertDeleteType = .no
+     }
+ 
+-    public func nagramiXSetPrivateSearchInput(_ isPrivate: Bool, codeTitle: String) {
+-        self.nagramiXCodeAccessibilityLabel = isPrivate ? codeTitle : nil
+-        self.textField.isSecureTextEntry = isPrivate
+-        self.textField.accessibilityLabel = self.nagramiXCodeAccessibilityLabel ?? self.placeholderString?.string
+-        self.textField.autocapitalizationType = isPrivate ? .none : .sentences
+-        self.textField.spellCheckingType = isPrivate ? .no : .default
+-        self.textField.smartQuotesType = isPrivate ? .no : .default
+-        self.textField.smartDashesType = isPrivate ? .no : .default
+-        self.textField.smartInsertDeleteType = isPrivate ? .no : .default
+-    }
+-    
+     private let inlineSearchPlaceholder: SearchBarPlaceholderNode
+     private var inlineSearchPlaceholderContentsView: SearchBarPlaceholderContentView?
+     
+@@ -961,7 +937,7 @@ public class SearchBarNode: ASDisplayNode, UITextFieldDelegate {
+         } set(value) {
+             self.textField.placeholderString = value
+             // The placeholder is the field's name for VoiceOver ("Search"), also once text hides it.
+-            self.textField.accessibilityLabel = self.nagramiXCodeAccessibilityLabel ?? value?.string
++            self.textField.accessibilityLabel = value?.string
+         }
+     }
+     
+diff --git a/submodules/SearchUI/Sources/SearchDisplayController.swift b/submodules/SearchUI/Sources/SearchDisplayController.swift
+index 369a77f28d8b1029f5ae4df7526252c1ea40e7f3..e5f7f528b94c904e722a53bf340529f0a36b8ce1 100644
+--- a/submodules/SearchUI/Sources/SearchDisplayController.swift
++++ b/submodules/SearchUI/Sources/SearchDisplayController.swift
+@@ -56,7 +56,7 @@ public final class SearchDisplayController {
+     
+     private var isSearchingDisposable: Disposable?
+     private var nagramiXSearchPrivacyObserver: NSObjectProtocol?
+-    private var nagramiXIsPrivateSearch = false
++    private var nagramiXSearchSubmission: ((String) -> Void)?
+     
+     public init(
+         presentationData: PresentationData,
+@@ -157,33 +157,23 @@ public final class SearchDisplayController {
+         searchBar.clearTokens = { [weak contentNode] in
+             contentNode?.searchTextClearTokens()
+         }
++        self.nagramiXRouteSearchSubmission(searchBar)
+     }
+ 
+-    public func nagramiXSetSearchSubmission(codeTitle: String, searchTitle: String, submit: @escaping (String) -> Void) {
+-        guard let searchBar = self.searchBar else { return }
+-        searchBar.textUpdated = { [weak self] text, _ in
+-            guard let self else { return }
+-            self.contentNode.searchTextUpdated(text: self.nagramiXIsPrivateSearch ? "" : text)
+-        }
+-        searchBar.textReturned = { [weak self] text in
+-            if self?.nagramiXIsPrivateSearch == true {
+-                submit(text)
+-            }
+-        }
+-        self.nagramiXSwitchSearchInput(isPrivate: true, codeTitle: codeTitle)
+-        searchBar.nagramiXInstallSearchInputSwitcher(codeTitle: codeTitle, searchTitle: searchTitle, changed: { [weak self] isPrivate in
+-            self?.nagramiXSwitchSearchInput(isPrivate: isPrivate, codeTitle: codeTitle)
+-        })
+-        self.nagramiXSearchPrivacyObserver = NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+-            guard let self, self.nagramiXIsPrivateSearch else { return }
+-            self.nagramiXClearSearchText()
+-        }
++    private func nagramiXRouteSearchSubmission(_ searchBar: SearchBarNode) {
++        guard let submit = self.nagramiXSearchSubmission else { return }
++        searchBar.nagramiXConfigureSearchInput()
++        searchBar.textReturned = submit
+     }
+ 
+-    private func nagramiXSwitchSearchInput(isPrivate: Bool, codeTitle: String) {
+-        self.nagramiXClearSearchText()
+-        self.nagramiXIsPrivateSearch = isPrivate
+-        self.searchBar?.nagramiXSetPrivateSearchInput(isPrivate, codeTitle: codeTitle)
++    public func nagramiXSetSearchSubmission(_ submit: @escaping (String) -> Void) {
++        self.nagramiXSearchSubmission = submit
++        if let searchBar = self.searchBar { self.nagramiXRouteSearchSubmission(searchBar) }
++        if self.nagramiXSearchPrivacyObserver == nil {
++            self.nagramiXSearchPrivacyObserver = NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
++                self?.nagramiXClearSearchText()
++            }
++        }
+     }
+ 
+     deinit {
+@@ -191,12 +181,15 @@ public final class SearchDisplayController {
+     }
+ 
+     public func nagramiXHasSearchText(_ text: String) -> Bool {
+-        return self.nagramiXIsPrivateSearch && self.searchBar?.text == text
++        return !self.isDeactivating && self.searchBar?.text == text
+     }
+ 
+     public func nagramiXClearSearchText() {
+-        self.searchBar?.text = ""
+-        self.contentNode.searchTextUpdated(text: "")
++        if let searchBar = self.searchBar, !searchBar.text.isEmpty {
++            searchBar.text = ""
++        } else {
++            self.contentNode.searchTextUpdated(text: "")
++        }
+     }
+     
+     public func updatePresentationData(_ presentationData: PresentationData) {
+diff --git a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/NagramiXHideChatScreen.swift b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/NagramiXHideChatScreen.swift
+index 6099652ec1b6a1694a6548786c6c88fc71aba9bb..35ff251164e71925a209aab757e0358e90cefaf5 100644
+--- a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/NagramiXHideChatScreen.swift
++++ b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/NagramiXHideChatScreen.swift
+@@ -51,6 +51,7 @@ private final class NagramiXHideChatScreen: ViewController, UITextFieldDelegate
+     private let code = UITextField()
+     private let repeated = UITextField()
+     private let confirm = UIButton(type: .system)
++    private lazy var codeHint = self.label("", secondary: true)
+     private lazy var validationHint = self.label("", secondary: true)
+     private let avatar = AvatarNode(font: avatarPlaceholderFont(size: 22.0))
+     private var scrollTop: NSLayoutConstraint?
+@@ -118,6 +119,7 @@ private final class NagramiXHideChatScreen: ViewController, UITextFieldDelegate
+         fields.axis = .vertical
+         fields.spacing = 10
+         fields.addArrangedSubview(self.field(self.code, title: self.localized("Code"), returnKeyType: .next))
++        fields.addArrangedSubview(self.codeHint)
+         let separator = UIView()
+         separator.backgroundColor = theme.list.itemBlocksSeparatorColor
+         separator.heightAnchor.constraint(equalToConstant: UIScreenPixel).isActive = true
+@@ -126,7 +128,7 @@ private final class NagramiXHideChatScreen: ViewController, UITextFieldDelegate
+         fields.addArrangedSubview(self.validationHint)
+         self.addCard(fields, to: stack)
+ 
+-        let hint = self.label(self.localized("Hint"), secondary: true)
++        let hint = self.label(self.localized("SearchHint"), secondary: true)
+         stack.addArrangedSubview(hint)
+         var button = UIButton.Configuration.filled()
+         button.title = self.localized("Hide")
+@@ -223,18 +225,17 @@ private final class NagramiXHideChatScreen: ViewController, UITextFieldDelegate
+         let isValid = NagramiXHiddenChats.isValidCode(code)
+         self.confirm.isEnabled = !self.saving && isValid && code == repeated
+ 
+-        let hint: String?
++        let codeHint: String?
+         if code.count < 6 {
+-            hint = self.localized("MinimumLength")
+-        } else if !isValid {
+-            hint = self.presentation.strings.Login_InvalidCodeError
+-        } else if !repeated.isEmpty && code != repeated {
+-            hint = self.localized("CodesDoNotMatch")
++            codeHint = self.localized("MinimumLength")
+         } else {
+-            hint = nil
++            codeHint = isValid ? nil : self.presentation.strings.Login_InvalidCodeError
+         }
+-        self.validationHint.text = hint
+-        self.validationHint.isHidden = hint == nil
++        self.codeHint.text = codeHint
++        self.codeHint.isHidden = codeHint == nil
++        let repeatHint = isValid && !repeated.isEmpty && code != repeated ? self.localized("CodesDoNotMatch") : nil
++        self.validationHint.text = repeatHint
++        self.validationHint.isHidden = repeatHint == nil
+     }
+ 
+     @objc private func save() {
+diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerOpenPeer.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerOpenPeer.swift
+index 1323c4534404681a10fd523d9916a500e5fe34a7..9cbd03b3e68b407a4fb9923697551739729a89ca 100644
+--- a/submodules/TelegramUI/Sources/Chat/ChatControllerOpenPeer.swift
++++ b/submodules/TelegramUI/Sources/Chat/ChatControllerOpenPeer.swift
+@@ -345,6 +345,14 @@ extension ChatControllerImpl {
+     func nagramiXOpenHiddenChatMenu(sourceView: UIView, gesture: ContextGesture?) {
+         guard self.nagramiXHiddenChatSession, let peerId = self.chatLocation.peerId else { return }
+         let strings = self.presentationData.strings
++        let changeCode = ContextMenuItem.action(ContextMenuActionItem(text: strings.nagramiXLocalized("NagramiX.HiddenChat.ChangeCode"), icon: { theme in
++            return generateTintedImage(image: UIImage(bundleImageName: "Item List/Icons/Key"), color: theme.contextMenu.primaryColor)
++        }, action: { [weak self] _, complete in
++            complete(.default)
++            DispatchQueue.main.async { [weak self] in
++                self?.nagramiXPromptChangeHiddenChatCode(peerId)
++            }
++        }))
+         let restore = ContextMenuItem.action(ContextMenuActionItem(text: strings.nagramiXLocalized("NagramiX.HiddenChat.Restore"), icon: { theme in
+             return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/List"), color: theme.contextMenu.primaryColor)
+         }, action: { [weak self] _, complete in
+@@ -355,7 +363,7 @@ extension ChatControllerImpl {
+         }))
+         let controller = makeContextController(presentationData: self.presentationData,
+             source: .reference(HeaderContextReferenceContentSource(controller: self, sourceView: sourceView)),
+-            items: .single(ContextController.Items(content: .list([restore]))), gesture: gesture)
++            items: .single(ContextController.Items(content: .list([changeCode, restore]))), gesture: gesture)
+         self.presentInGlobalOverlay(controller)
+     }
+ 
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXHiddenChatSession.swift b/submodules/TelegramUI/Sources/Chat/NagramiXHiddenChatSession.swift
+index 5721927f8c773e660fa06965980b3e554cbbc2de..03a36a7d8b51740188cb20bc1aa675da55deb2c4 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXHiddenChatSession.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXHiddenChatSession.swift
+@@ -30,9 +30,74 @@ extension ChatControllerImpl {
+     func nagramiXEndHiddenChatSession() {
+         guard self.nagramiXHiddenChatSession else { return }
+         self.nagramiXHiddenChatSession = false
++        if let alert = self.nagramiXChangeHiddenChatCodeAlert, alert.presentingViewController != nil {
++            alert.dismiss(animated: false)
++        }
+         let _ = self.nagramiXConcealLockedChat()
+     }
+ 
++    func nagramiXPromptChangeHiddenChatCode(_ peerId: EnginePeer.Id) {
++        guard self.nagramiXHiddenChatSession, self.chatLocation.peerId == peerId, self.presentedViewController == nil else { return }
++        let strings = self.presentationData.strings
++        let minimum = strings.nagramiXLocalized("NagramiX.HiddenChat.MinimumLength")
++        let mismatch = strings.nagramiXLocalized("NagramiX.HiddenChat.CodesDoNotMatch")
++        let alert = UIAlertController(title: strings.nagramiXLocalized("NagramiX.HiddenChat.ChangeCode"), message: minimum, preferredStyle: .alert)
++        alert.modalPresentationStyle = .overFullScreen
++        for key in ["NagramiX.HiddenChat.Code", "NagramiX.HiddenChat.Repeat"] {
++            alert.addTextField { field in
++                let title = strings.nagramiXLocalized(key)
++                field.placeholder = title
++                field.accessibilityLabel = title
++                field.isSecureTextEntry = true
++                field.autocapitalizationType = .none
++                field.autocorrectionType = .no
++                field.spellCheckingType = .no
++                field.smartQuotesType = .no
++                field.smartDashesType = .no
++                field.smartInsertDeleteType = .no
++            }
++        }
++        guard let fields = alert.textFields, fields.count == 2 else { return }
++        alert.addAction(UIAlertAction(title: strings.Common_Cancel, style: .cancel))
++        let save = UIAlertAction(title: strings.Common_Save, style: .default, handler: { [weak self, weak alert] _ in
++            guard let self, self.nagramiXHiddenChatSession, self.chatLocation.peerId == peerId,
++                  let code = alert?.textFields?.first?.text else { return }
++            let scope = self.context.nagramiXHiddenChatsScope
++            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
++                let result = Result { try NagramiXHiddenChats.changeCode(peerId.toInt64(), code: code, in: scope) }
++                DispatchQueue.main.async { [weak self] in
++                    guard let self, self.nagramiXHiddenChatSession, self.viewIfLoaded?.window != nil,
++                          case let .failure(error) = result else { return }
++                    let message = (error as? NagramiXHiddenChats.Failure) == .duplicateCode
++                        ? strings.nagramiXLocalized("NagramiX.HiddenChat.Duplicate")
++                        : strings.ChatImportActivity_ErrorGeneric
++                    let failure = UIAlertController(title: nil, message: message, preferredStyle: .alert)
++                    failure.addAction(UIAlertAction(title: strings.Common_OK, style: .default))
++                    self.nagramiXChangeHiddenChatCodeAlert = failure
++                    self.present(failure, animated: true)
++                }
++            }
++        })
++        save.isEnabled = false
++        for field in fields {
++            field.addAction(UIAction { [weak alert, weak save] _ in
++                guard let fields = alert?.textFields, fields.count == 2 else { return }
++                let code = NagramiXHiddenChats.normalizedCode(fields[0].text ?? "")
++                let repeated = NagramiXHiddenChats.normalizedCode(fields[1].text ?? "")
++                let isValid = NagramiXHiddenChats.isValidCode(code)
++                save?.isEnabled = isValid && code == repeated
++                if !isValid {
++                    alert?.message = code.count < 6 ? minimum : strings.Login_InvalidCodeError
++                } else {
++                    alert?.message = !repeated.isEmpty && code != repeated ? mismatch : nil
++                }
++            }, for: .editingChanged)
++        }
++        alert.addAction(save)
++        self.nagramiXChangeHiddenChatCodeAlert = alert
++        self.present(alert, animated: true)
++    }
++
+     func nagramiXConfirmRestoreHiddenChat(_ peerId: EnginePeer.Id) {
+         guard self.nagramiXHiddenChatSession, self.chatLocation.peerId == peerId else { return }
+         let strings = self.presentationData.strings
+diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/TelegramUI/Sources/ChatController.swift
+index c804ed8a8ac2c0a840f99c91c51733558211510a..a158368fe83daeb919c54c42702f7af9a34fd97e 100644
+--- a/submodules/TelegramUI/Sources/ChatController.swift
++++ b/submodules/TelegramUI/Sources/ChatController.swift
+@@ -299,5 +299,6 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+     let wallpaperReady = Promise<Bool>()
+     private var nagramiXWallpaperScreenVisible = false
+     var nagramiXHiddenChatSession = false
++    weak var nagramiXChangeHiddenChatCodeAlert: UIAlertController?
+     private(set) var nagramiXUsesGlobalVideoWallpaper = false
+     let presentationReady = Promise<Bool>()

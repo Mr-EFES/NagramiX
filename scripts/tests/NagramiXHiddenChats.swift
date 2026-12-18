@@ -21,7 +21,7 @@ struct HiddenChatsTests {
         try require(NagramiXHiddenChats.unlockFromSearch(code.lowercased(), in: first) == nil)
         try require(NagramiXHiddenChats.unlockFromSearch(otherCode, in: second) == nil)
         try require(NagramiXHiddenChats.normalizedCode("  Cafe\u{301}  ") == "Café")
-        try searchInputRouting()
+        try searchInputRouting(in: first, code: code)
         try hideFormAndMenu()
 
         let open = try unwrap(NagramiXHiddenChats.unlockFromSearch(code, in: first))
@@ -78,7 +78,8 @@ struct HiddenChatsTests {
         try require(NagramiXHiddenChats.unlockFromSearch(otherCode, in: first)?.peer == 200)
         try NagramiXHiddenChats.restoreToList(200, in: first)
         try require(first.read().isEmpty)
-        print("Hidden chats passed: form input, menu order, independent codes, private and public input, age verification continuation, single use, exit, restore, account isolation")
+        try changeCode(in: first, isolatedFrom: second)
+        print("Hidden chats passed: form input, menu order, every search pane, local typo handling, explicit Telegram search, code changes and failure recovery, age verification continuation, single use, exit, restore, account isolation")
     }
 }
 
@@ -105,78 +106,215 @@ private func expect(_ error: NagramiXHiddenChats.Failure, line: UInt = #line, _ 
 }
 
 
+private func changeCode(in scope: NagramiXHiddenChatScope, isolatedFrom otherScope: NagramiXHiddenChatScope) throws {
+    let original = "Старое слово"
+    let updated = "Новое слово"
+    try NagramiXHiddenChats.hide(200, code: original, in: scope)
+    try NagramiXHiddenChats.hide(300, code: "Код другого чата", in: scope)
+    let pending = try unwrap(NagramiXHiddenChats.unlockFromSearch(original, in: scope))
+    try expect(.invalidCode) { try NagramiXHiddenChats.changeCode(200, code: "short", in: scope) }
+    try expect(.duplicateCode) { try NagramiXHiddenChats.changeCode(200, code: "Код другого чата", in: scope) }
+    try expect(.unavailable) { try NagramiXHiddenChats.changeCode(200, code: updated, in: otherScope) }
+    NagramiXHiddenChats.testKeychainWriteFails = true
+    defer { NagramiXHiddenChats.testKeychainWriteFails = false }
+    try expect(.unavailable) { try NagramiXHiddenChats.changeCode(200, code: updated, in: scope) }
+    NagramiXHiddenChats.testKeychainWriteFails = false
+    try require(NagramiXHiddenChats.consumeTicket(pending.ticket, for: 200, in: scope))
+    try require(NagramiXHiddenChats.unlockFromSearch(updated, in: scope) == nil)
+    let stale = try unwrap(NagramiXHiddenChats.unlockFromSearch(original, in: scope))
+    let challenge = try unwrap(NagramiXHiddenChats.beginAgeVerification(stale.ticket, for: 200, in: scope))
+    try NagramiXHiddenChats.changeCode(200, code: "  \(updated)  ", in: scope)
+    try require(scope.read() == [200, 300])
+    try require(NagramiXHiddenChats.completeAgeVerification(challenge, for: 200, in: scope) == nil)
+    try require(NagramiXHiddenChats.unlockFromSearch(original, in: scope) == nil)
+    try require(NagramiXHiddenChats.unlockFromSearch(updated, in: otherScope) == nil)
+    let fresh = try unwrap(NagramiXHiddenChats.unlockFromSearch(updated, in: scope))
+    try require(fresh.peer == 200 && NagramiXHiddenChats.consumeTicket(fresh.ticket, for: 200, in: scope))
+    try require(NagramiXHiddenChats.unlockFromSearch("Код другого чата", in: scope)?.peer == 300)
+}
+
+/* SEARCH REQUEST */
+/* SEARCH PANES */
+
 private final class SearchBarNode {
     var text = "" {
         didSet { if text != oldValue { self.textUpdated?(text, nil) } }
     }
     var textUpdated: ((String, String?) -> Void)?
     var textReturned: ((String) -> Void)?
-    var changed: ((Bool) -> Void)?
-    var isPrivate = false
+    var configured = false
 
-    func nagramiXInstallSearchInputSwitcher(codeTitle: String, searchTitle: String, changed: @escaping (Bool) -> Void) {
-        self.changed = changed
-    }
-
-    func nagramiXSetPrivateSearchInput(_ isPrivate: Bool, codeTitle: String) {
-        self.isPrivate = isPrivate
+    func nagramiXConfigureSearchInput() {
+        self.configured = true
     }
 }
+
+private struct SearchStrings {
+    let ChatImportActivity_ErrorGeneric = "generic error"
+    let Common_OK = "OK"
+}
+
+private struct SearchPresentationData {
+    let strings = SearchStrings()
+    let dateTimeFormat = ""
+}
+
+private struct SearchSharedContext {
+    var currentPresentationData: Self { self }
+    func with<T>(_ f: (SearchPresentationData) -> T) -> T { f(SearchPresentationData()) }
+}
+
+private struct SearchAccount {
+    let nagramiXHiddenChatsScope: NagramiXHiddenChatScope
+    let sharedContext = SearchSharedContext()
+}
+
+private final class SearchPaneProbe {
+    var currentPaneKey = ChatListSearchPaneKey.chats
+    func requestSelectPane(_ key: ChatListSearchPaneKey) { self.currentPaneKey = key }
+}
+
+private enum SearchValue<T> { case single(T) }
+
+private final class SearchValueProbe<T> {
+    private(set) var updates: [T] = []
+    func set(_ value: SearchValue<T>) {
+        if case let .single(update) = value { self.updates.append(update) }
+    }
+}
+
+private func suggestDates(for text: String, strings: SearchStrings, dateTimeFormat: String) -> [String] { [] }
 
 private final class SearchContentProbe {
-    var queries: [String] = []
+    var searchQueryValue: String? { self.searchRequestValue.text }
+    var searchRequestValue = ChatListSearchRequest(text: nil, allowsRemote: false)
+    let searchQuery = SearchValueProbe<ChatListSearchRequest>()
+    let suggestedDates = SearchValueProbe<[String]>()
+    let presentationData = SearchPresentationData()
+    let paneContainerNode = SearchPaneProbe()
+    var nagramiXSubmitTelegramSearch: ((String) -> Void)?
+    var validLayout: (Int, Int)?
+    enum Transition { case immediate }
+    func containerLayoutUpdated(_ layout: Int, navigationBarHeight: Int, transition: Transition) {}
+    func dismissInput() {}
 
-    func searchTextUpdated(text: String) {
-        if !text.isEmpty { self.queries.append(text) }
+    var remoteQueries: [String] {
+        self.searchQuery.updates.filter(\.allowsRemote).compactMap(\.text)
     }
+
+    /* SEARCH CONTENT ROUTING */
 }
 
-private enum UIApplication {
+private final class UIApplication {
     static let willResignActiveNotification = Notification.Name("HiddenChatTests.ResignActive")
+    static let shared = UIApplication()
+    enum State { case active }
+    let applicationState = State.active
 }
 
 private final class SearchDisplayController {
     private let searchBar: SearchBarNode?
     let contentNode = SearchContentProbe()
     private var nagramiXSearchPrivacyObserver: NSObjectProtocol?
-    private var nagramiXIsPrivateSearch = false
+    private var nagramiXSearchSubmission: ((String) -> Void)?
+    var isDeactivating = false
 
     init(bar: SearchBarNode) {
         self.searchBar = bar
+        bar.textUpdated = { [weak contentNode = self.contentNode] text, _ in
+            contentNode?.searchTextUpdated(text: text)
+        }
     }
 
     /* SEARCH ROUTING */
 }
 
-private func searchInputRouting() throws {
+private final class SearchEntryProbe {
+    let search: SearchDisplayController?
+    struct Parent { let viewIfLoaded: View? = View() }
+    struct View { let window: Bool? = true }
+    let parent: Parent? = Parent()
+    let context: SearchAccount
+    var checking = false
+    var opened: [Int64] = []
+    var errors: [String] = []
+
+    init(search: SearchDisplayController, scope: NagramiXHiddenChatScope) {
+        self.search = search
+        self.context = SearchAccount(nagramiXHiddenChatsScope: scope)
+    }
+
+    func isCurrent() -> Bool { true }
+
+    func open(_ peer: Int64, ticket: UUID) {
+        if NagramiXHiddenChats.consumeTicket(ticket, for: peer, in: self.context.nagramiXHiddenChatsScope) {
+            self.opened.append(peer)
+        }
+        self.checking = false
+    }
+
+    func showError(_ message: String, ok: String) { self.errors.append(message) }
+
+    /* SEARCH SUBMIT */
+}
+
+private func searchInputRouting(in scope: NagramiXHiddenChatScope, code: String) throws {
     let bar = SearchBarNode()
     let controller = SearchDisplayController(bar: bar)
-    var localSubmissions: [String] = []
-    controller.nagramiXSetSearchSubmission(codeTitle: "Code", searchTitle: "Search") {
-        localSubmissions.append($0)
+    let entry = SearchEntryProbe(search: controller, scope: scope)
+    let content = controller.contentNode
+    content.nagramiXSubmitTelegramSearch = { text in
+        entry.submit(text, searchInTelegram: { [weak content] in content?.nagramiXRunTelegramSearch(text) })
     }
-    try require(bar.isPrivate)
-    bar.text = "Сев"
-    bar.text = "Севрный ветер"
-    bar.textReturned?(bar.text)
-    try require(localSubmissions == ["Севрный ветер"])
-    try require(controller.contentNode.queries.isEmpty)
+    defer { content.nagramiXSubmitTelegramSearch = nil }
+    controller.nagramiXSetSearchSubmission { [weak entry] text in entry?.submit(text) }
+    try require(bar.configured)
 
-    bar.changed?(false)
-    try require(!bar.isPrivate && bar.text.isEmpty)
-    try require(!controller.nagramiXHasSearchText(""))
-    try require(controller.contentNode.queries.isEmpty)
+    func finishSubmission() throws {
+        let deadline = Date().addingTimeInterval(2)
+        while entry.checking && Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.005))
+        }
+        try require(!entry.checking)
+    }
+
+    var expected: [Int64] = []
+    for key in ChatListSearchPaneKey.allCases {
+        content.paneContainerNode.requestSelectPane(key)
+        bar.text = "Севрный ветер"
+        bar.textReturned?(bar.text)
+        try finishSubmission()
+        try require(content.paneContainerNode.currentPaneKey == key)
+        try require(content.remoteQueries.isEmpty && entry.opened == expected && entry.errors.isEmpty)
+        bar.text = code
+        bar.textReturned?(bar.text)
+        try finishSubmission()
+        expected.append(100)
+        try require(bar.text.isEmpty && entry.opened == expected && content.remoteQueries.isEmpty)
+    }
+
+    bar.text = code
+    content.nagramiXSubmitTelegramSearch?(bar.text)
+    try finishSubmission()
+    expected.append(100)
+    try require(entry.opened == expected && bar.text.isEmpty && content.remoteQueries.isEmpty)
     bar.text = "Обычный запрос"
     bar.textReturned?(bar.text)
-    try require(controller.contentNode.queries == ["Обычный запрос"])
-    try require(localSubmissions == ["Севрный ветер"])
-
-    bar.changed?(true)
-    try require(bar.isPrivate && bar.text.isEmpty)
-    bar.text = "Северный ветер"
+    try finishSubmission()
+    try require(content.remoteQueries.isEmpty)
+    content.nagramiXSubmitTelegramSearch?(bar.text)
+    try finishSubmission()
+    try require(content.remoteQueries == ["Обычный запрос"])
+    bar.text = "Обычный запрсо"
+    bar.textReturned?(bar.text)
+    try finishSubmission()
+    try require(content.remoteQueries == ["Обычный запрос"] && entry.opened == expected)
+    content.nagramiXSubmitTelegramSearch?(bar.text)
+    bar.text = code
+    try finishSubmission()
+    try require(content.remoteQueries == ["Обычный запрос"] && entry.opened == expected)
     NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
-    try require(bar.text.isEmpty)
-    try require(controller.contentNode.queries == ["Обычный запрос"])
+    try require(bar.text.isEmpty && content.searchRequestValue.text == nil && !content.searchRequestValue.allowsRemote)
 }
 
 private final class UITextField {
@@ -212,6 +350,7 @@ private final class HideChatForm {
     let code = UITextField()
     let repeated = UITextField()
     var confirm = Button()
+    var codeHint = Label()
     var validationHint = Label()
     let presentation = Presentation()
     var saving = false
@@ -254,11 +393,11 @@ private func insertHideChatItem(_ hideItem: ContextMenuItem, into items: [Contex
 private func hideFormAndMenu() throws {
     let form = HideChatForm()
     form.textFieldDidChangeSelection(form.code)
-    try require(!form.confirm.isEnabled && form.validationHint.text == "MinimumLength")
+    try require(!form.confirm.isEnabled && form.codeHint.text == "MinimumLength")
     form.code.text = "слово"
     form.repeated.text = "слово"
     form.textFieldDidChangeSelection(form.repeated)
-    try require(!form.confirm.isEnabled && form.validationHint.text == "MinimumLength")
+    try require(!form.confirm.isEnabled && form.codeHint.text == "MinimumLength")
     try require(!form.textFieldShouldReturn(form.code) && form.repeated.hasFocus)
 
     form.code.text = "секрет"
@@ -285,7 +424,7 @@ private func hideFormAndMenu() throws {
     form.code.text = String(repeating: "я", count: 129)
     form.repeated.text = form.code.text
     form.textFieldDidChangeSelection(form.code)
-    try require(!form.confirm.isEnabled && form.validationHint.text == "invalid")
+    try require(!form.confirm.isEnabled && form.codeHint.text == "invalid")
 
     let hide = ContextMenuItem.action(MenuAction(label: "hide", id: nil))
     let delete = ContextMenuItem.action(MenuAction(label: "delete", id: AnyHashable(ChatListContextMenuActionId.deleteChat)))
