@@ -1095,6 +1095,16 @@ def apply(source):
                 for value in values.values()) for values in hidden_form_labels.values())):
         raise ValueError('Invalid hidden chat form checkpoint')
 
+    hidden_restore_icon_patch = PORT / 'hidden-chat-restore-icon.patch'
+    hidden_restore_icon = json.loads(hidden_restore_icon_patch.with_suffix('.json').read_text())
+    hidden_restore_icon_path = 'submodules/TelegramUI/Sources/Chat/ChatControllerOpenPeer.swift'
+    if (hashlib.sha256(hidden_restore_icon_patch.read_bytes()).hexdigest() != hidden_restore_icon['patch_sha256']
+            or hidden_restore_icon['upstream_pin'] != plan['target_pin']
+            or hidden_restore_icon['base_tree'] != hidden_form['native_tree']
+            or hidden_restore_icon['inputs'].keys() != {hidden_restore_icon_path}
+            or hidden_restore_icon['outputs'].keys() != {hidden_restore_icon_path}):
+        raise ValueError('Invalid hidden chat restore icon checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1644,6 +1654,12 @@ def apply(source):
                 raise ValueError(f'Hidden chat form output changed: {name}')
         append_catalog_labels(hidden_form_patch, hidden_form_labels, env)
         verify_source_tree(hidden_form_patch, hidden_form, env)
+        if hashlib.sha256(git('show', ':' + hidden_restore_icon_path, env=env)).hexdigest() != hidden_restore_icon['inputs'][hidden_restore_icon_path]:
+            raise ValueError('Hidden chat restore icon input changed')
+        git('apply', '--cached', '--whitespace=nowarn', str(hidden_restore_icon_patch), env=env)
+        if hashlib.sha256(git('show', ':' + hidden_restore_icon_path, env=env)).hexdigest() != hidden_restore_icon['outputs'][hidden_restore_icon_path]:
+            raise ValueError('Hidden chat restore icon output changed')
+        verify_source_tree(hidden_restore_icon_patch, hidden_restore_icon, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

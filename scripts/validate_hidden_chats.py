@@ -62,6 +62,11 @@ def validate(source, swiftc):
     assert 'let row = UIStackView(arrangedSubviews: [field, eye])' in field
     hide_menu = block(form, 'func nagramiXHiddenChatItems(')
     assert 'generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Lock"), color: theme.contextMenu.primaryColor)' in hide_menu
+    restore_menu = block(read(UI + 'Sources/Chat/ChatControllerOpenPeer.swift'), 'func nagramiXOpenHiddenChatMenu(')
+    restore_icon = block(restore_menu, 'icon: { theme in')
+    assert 'generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/List"), color: theme.contextMenu.primaryColor)' in restore_icon
+    assert (source / (UI + 'Images.xcassets/Chat/Context Menu/List.imageset/Contents.json')).is_file()
+    assert 'self?.nagramiXConfirmRestoreHiddenChat(peerId)' in restore_menu
     menus = read('submodules/ChatListUI/Sources/ChatContextMenus.swift')
     delete_menu = block(menus, 'let appendDeleteOrUngroupItem =')
     assert 'id: ChatListContextMenuActionId.deleteChat, text: strings.ChatList_Context_Delete' in delete_menu

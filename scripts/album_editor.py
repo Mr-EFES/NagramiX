@@ -19,7 +19,7 @@ def stages():
                  'settings-transfer-presentation', 'album-inline-preview', 'published-album-preview',
                  'published-album-batch', 'settings-transfer-export', 'settings-transfer-layout',
                  'motion-bake-cpu-clock', 'hidden-chats', 'hidden-chat-search-follow-up',
-                 'preview-message-actions', 'hidden-chat-form'):
+                 'preview-message-actions', 'hidden-chat-form', 'hidden-chat-restore-icon'):
         patch = PORT / (name + '.patch')
         plan = json.loads(patch.with_suffix('.json').read_text())
         assert plan['upstream_pin'] == previous['upstream_pin']

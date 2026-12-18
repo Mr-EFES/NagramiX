@@ -1,0 +1,11 @@
+diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerOpenPeer.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerOpenPeer.swift
+index 1ca0886e5530a46c3d2e573bba5efc4fa8f81b8b..1323c4534404681a10fd523d9916a500e5fe34a7 100644
+--- a/submodules/TelegramUI/Sources/Chat/ChatControllerOpenPeer.swift
++++ b/submodules/TelegramUI/Sources/Chat/ChatControllerOpenPeer.swift
+@@ -347,5 +347,5 @@ extension ChatControllerImpl {
+         let strings = self.presentationData.strings
+         let restore = ContextMenuItem.action(ContextMenuActionItem(text: strings.nagramiXLocalized("NagramiX.HiddenChat.Restore"), icon: { theme in
+-            UIImage(systemName: "text.line.first.and.arrowtriangle.forward")?.withTintColor(theme.contextMenu.primaryColor, renderingMode: .alwaysOriginal)
++            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/List"), color: theme.contextMenu.primaryColor)
+         }, action: { [weak self] _, complete in
+             complete(.default)
