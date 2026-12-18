@@ -1026,6 +1026,24 @@ def apply(source):
             or set(motion_bake['outputs']) != {motion_bake_path}):
         raise ValueError('Invalid MotionBake CPU clock checkpoint')
 
+    hidden_chats_patch = PORT / 'hidden-chats.patch'
+    hidden_chats = json.loads(hidden_chats_patch.with_suffix('.json').read_text())
+    hidden_chats_catalog = PORT / 'hidden-chats-localization.json'
+    hidden_chats_labels = json.loads(hidden_chats_catalog.read_text())
+    hidden_chats_keys = {'NagramiX.HiddenChat.' + name for name in (
+        'Hide', 'Code', 'Repeat', 'Hint', 'Reveal', 'Duplicate', 'Restore', 'RestoreTitle', 'RestoreBody', 'Confirm',
+    )}
+    if (hashlib.sha256(hidden_chats_patch.read_bytes()).hexdigest() != hidden_chats['patch_sha256']
+            or hashlib.sha256(hidden_chats_catalog.read_bytes()).hexdigest() != hidden_chats['localization_sha256']
+            or hidden_chats['upstream_pin'] != plan['target_pin']
+            or hidden_chats['base_tree'] != motion_bake['native_tree']
+            or hidden_chats['inputs'].keys() != hidden_chats['outputs'].keys()
+            or hidden_chats_labels.keys() != hidden_chats_keys
+            or any(set(values) != language_codes or not all(
+                value.strip() and '%' not in value and len(value.splitlines()) == (2 if key.endswith('.Hint') else 1)
+                for value in values.values()) for key, values in hidden_chats_labels.items())):
+        raise ValueError('Invalid hidden chats checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1539,6 +1557,17 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + motion_bake_path, env=env)).hexdigest() != motion_bake['outputs'][motion_bake_path]:
             raise ValueError('MotionBake CPU clock output changed')
         verify_source_tree(motion_bake_patch, motion_bake, env)
+        tracked = set(git('ls-files', '-z', env=env).decode().split('\0'))
+        for name, digest in hidden_chats['inputs'].items():
+            current = hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() if name in tracked else None
+            if current != digest:
+                raise ValueError(f'Hidden chats input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(hidden_chats_patch), env=env)
+        for name, digest in hidden_chats['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Hidden chats output changed: {name}')
+        append_catalog_labels(hidden_chats_patch, hidden_chats_labels, env)
+        verify_source_tree(hidden_chats_patch, hidden_chats, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

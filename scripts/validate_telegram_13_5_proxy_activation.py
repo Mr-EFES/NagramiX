@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import subprocess
 import tempfile
+from album_editor import previous_bytes as before_album
 from proxy_icon_activation import ROOT, CONTEXT, source_contract, previous_sources
 from validate_quick_format import block
 from validate_telegram_13_5_proxy_button import fixture as header_fixture, probe
@@ -36,7 +37,8 @@ def validate(source,swiftc):
     assert 'updateProxySettings' not in helper and 'transaction' not in helper
     assert text.count('import NagramiXCore\n')==1
     assert '"//submodules/NagramiXCore:NagramiXCore"' in (source/'submodules/TelegramUI/BUILD').read_text()
-    restored=text.replace('import NagramiXCore\n\n'+helper+'\n\n','',1)
+    stage_text=before_album(source, CONTEXT, text.encode()).decode()
+    restored=stage_text.replace('import NagramiXCore\n\n'+helper+'\n\n','',1)
     restored=restored.replace('    private var nagramiXProxyIconActivationDisposable: Disposable?\n','',1)
     restored=restored.replace('            self.nagramiXProxyIconActivationDisposable = nagramiXObserveProxyIconActivation(accountManager: accountManager)\n','',1)
     restored=restored.replace('        self.nagramiXProxyIconActivationDisposable?.dispose()\n','',1)

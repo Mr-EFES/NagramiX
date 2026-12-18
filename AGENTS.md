@@ -128,6 +128,7 @@
 ## Локализация и проверки
 
 - Любые видимые строки, ошибки, VoiceOver и debug-пункты добавлять во все71 языка из `ios/app_language_localization/languages.json`. Общий lookup PresentationStrings/NagramiXCore и штатные строки Telegram; никаких ручных веток только RU/EN или английских копий вместо перевода. Аргументы во всех каталогах одинаковы.
+- В подсказках и диалогах NagramiX каждое новое предложение после точки начинать с новой строки.
 - Заголовки категорий и групп результатов поиска — `.uppercased()` после локализации; названия строк и переключателей — обычного регистра. Обязательный settings_header_contract не отключать.
 - Перед main/push завершать проверки изменённого набора, `validate_release_metadata.py` и `git diff --check`. Перед SDK — полный обязательный source/localization/Postbox/cold набор и `check_upstreams.py --require-current`; движущийся upstream pin не подставлять.
 - Строковые обращения сверять с реальными NagramiXPresentationStrings/NagramiXAppLocalization, выполнять final `validate_custom_member_references.py` и реальные getter/caller compiler checks. Не придумывать custom members в doubles. Полный `validate_localization_standard.py` перед выпуском, без allow-incomplete/source-contract-only.

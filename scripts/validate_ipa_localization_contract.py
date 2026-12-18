@@ -445,7 +445,8 @@ class CatalogTests(unittest.TestCase):
                          'app-icon-materials-localization.json', 'settings-transfer-localization.json',
                          'album-editor-localization.json', 'settings-transfer-presentation-localization.json',
                          'album-inline-preview-localization.json', 'published-album-preview-localization.json',
-                         'published-album-batch-localization.json', 'settings-transfer-layout-localization.json'):
+                         'published-album-batch-localization.json', 'settings-transfer-layout-localization.json',
+                         'hidden-chats-localization.json'):
             for key, translations in json.loads((port / filename).read_text()).items():
                 for code, value in translations.items():
                     expected[code][key] = value
@@ -484,7 +485,9 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(expected['ru']['NagramiX.AlbumEditor.SaveResult'], 'Сохранено %@. Осталось %@.')
         self.assertEqual(expected['ru']['NagramiX.SettingsTransfer.Caption.messages'], 'Спойлеры · Автопереход · Блокировки')
         self.assertEqual(expected['ru']['NagramiX.SettingsTransfer.Caption.other'], 'Перевод · Расшифровка · Загрузка')
-        self.assertTrue(all(len(values) == 848 for values in expected.values()))
+        self.assertEqual(expected['ru']['NagramiX.HiddenChat.Hint'],
+                         'Чат исчезнет из списка.\nЧтобы открыть его, введите кодовое слово в поиске.')
+        self.assertTrue(all(len(values) == 858 for values in expected.values()))
         with self.archive(expected) as archive:
             self.assertEqual(validate_settings_localizations(archive, PREFIX, version, upstream_pin=PIN_135), 71)
         for missing_key in ('NagramiX.Tabs.HideNewsAction', 'NagramiX.Archive.SaveFile', 'NagramiX.TabOrder.Reset',
@@ -495,7 +498,7 @@ class CatalogTests(unittest.TestCase):
                             'NagramiX.AlbumEditor.ReorderHint', 'NagramiX.AlbumEditor.Shuffle',
                             'NagramiX.AlbumEditor.SelectFrame', 'NagramiX.AlbumEditor.ReplaceFrame',
                             'NagramiX.AlbumEditor.SaveAll', 'NagramiX.AlbumEditor.SaveResult',
-                            'NagramiX.SettingsTransfer.Caption.other'):
+                            'NagramiX.SettingsTransfer.Caption.other', 'NagramiX.HiddenChat.Restore'):
             with self.subTest(missing_key=missing_key):
                 def omit_key(code, values):
                     if code == 'ru':

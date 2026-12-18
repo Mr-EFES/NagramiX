@@ -230,6 +230,8 @@ def settings_v2_entry_test(source):
 
 
 def validate(source, swiftc):
+    from validate_hidden_chats import validate as validate_hidden
+    validate_hidden(source, swiftc)
     with tempfile.TemporaryDirectory(prefix='nagramix-motion-bake-') as name:
         for result in execute(swiftc, Path(name), 'MotionBakeClock', motion_bake_clock_test(source)):
             print(result['mode'], result['output'], flush=True)

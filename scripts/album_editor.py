@@ -17,7 +17,8 @@ def stages():
     for name in ('album-editor', 'settings-transfer-album-fixes', 'settings-transfer-album-sdk-compile',
                  'settings-transfer-ui-sdk-compile', 'published-album-ui-sdk-compile',
                  'settings-transfer-presentation', 'album-inline-preview', 'published-album-preview',
-                 'published-album-batch', 'settings-transfer-export', 'settings-transfer-layout'):
+                 'published-album-batch', 'settings-transfer-export', 'settings-transfer-layout',
+                 'motion-bake-cpu-clock', 'hidden-chats'):
         patch = PORT / (name + '.patch')
         plan = json.loads(patch.with_suffix('.json').read_text())
         assert plan['upstream_pin'] == previous['upstream_pin']

@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Verify the final hidden chat routes and run the local storage and session logic."""
+import argparse
+from pathlib import Path
+import tempfile
+
+from validate_quick_format import block
+from validate_local_copy_delivery import run
+
+
+SOURCE = 'submodules/NagramiXCore/Sources/NagramiXHiddenChats.swift'
+INDEX = 'submodules/NagramiXMediaSettings/Sources/NagramiXHiddenChatIndex.swift'
+UI = 'submodules/TelegramUI/'
+V2 = UI + 'Components/ChatList/ChatListV2Screen/Sources/'
+
+
+def validate(source, swiftc):
+    def read(name):
+        return (source / name).read_text()
+
+    core = read(SOURCE)
+    search = read(V2 + 'ChatListV2ScreenSearch.swift')
+    legacy = read('submodules/ChatListUI/Sources/ChatListControllerNode.swift')
+    assert 'nagramiXInstallHiddenChatSearch' in search and 'guard !self.context.nagramiXIsChatHidden(peer.id)' in search
+    assert 'nagramiXInstallHiddenChatSearch' in legacy
+    shared = read('submodules/ChatListUI/Sources/NagramiXHiddenChatSearch.swift')
+    submit = block(shared, 'func submit(_ text:')
+    assert submit.index('unlockFromSearch(text, in: scope)') < submit.index('switch result')
+    exact = submit[submit.index('case let .success(match?):'):submit.index('case .failure:')]
+    assert exact.index('search.nagramiXClearSearchText()') < exact.index('self.open(match.peer, ticket: match.ticket)')
+    assert 'searchTextUpdated' not in exact
+    opening = block(shared, 'private func open(')
+    assert 'nagramiXHiddenChatTicket: ticket' in opening and 'requireAgeVerification(context: context, peer: peer)' in opening
+    display = read('submodules/SearchUI/Sources/SearchDisplayController.swift')
+    assert 'contentNode?.searchTextUpdated(text: "")' in block(display, 'public func nagramiXSetSearchSubmission(')
+    chat = read(UI + 'Sources/ChatController.swift')
+    assert 'NagramiXHiddenChats.consumeTicket(ticket' in chat
+    assert 'nagramiXEndHiddenChatSession()' in block(chat, 'override public func viewDidDisappear(')
+    session = read(UI + 'Sources/Chat/NagramiXHiddenChatSession.swift')
+    assert 'NagramiXHiddenChats.restoreToList' in session
+    assert 'self.context.nagramiXIsChatHidden(peerId)' in session
+    assert 'nagramiXIsChatHidden' in read(UI + 'Sources/NavigateToChatController.swift')
+    assert 'hiddenPeers.contains' in read('submodules/ChatListUI/Sources/Node/ChatListNodeEntries.swift')
+    assert 'scope.read()' in read('Telegram/NotificationService/Sources/NotificationService.swift')
+    assert 'scope.read()' in read('Telegram/WidgetKitWidget/TodayViewController.swift')
+
+    # Use the real store and files on the host. Substitute only platform services
+    # because the Linux runner has neither the iOS Keychain nor CommonCrypto.
+    assert 'kSecAttrAccessibleWhenUnlockedThisDeviceOnly' in core
+    assert 'kCCPRFHmacAlgSHA256), 600_000' in core
+    for module in ('Security', 'CommonCrypto', 'NagramiXMediaSettings'):
+        core = core.replace(f'import {module}\n', '')
+    platform = {
+        'private static func query(': 'private static var testKeychain: [NagramiXHiddenChatScope: Data] = [:]',
+        'private static func load(': '''private static func load(in scope: NagramiXHiddenChatScope) throws -> NagramiXHiddenChatCredentials? {
+            guard let data = testKeychain[scope] else { return nil }
+            return try JSONDecoder().decode(NagramiXHiddenChatCredentials.self, from: data)
+        }''',
+        'private static func save(': '''private static func save(_ credentials: NagramiXHiddenChatCredentials, in scope: NagramiXHiddenChatScope) throws {
+            testKeychain[scope] = try JSONEncoder().encode(credentials)
+        }''',
+        'private static func randomSalt(': 'private static func randomSalt() throws -> Data { Data(repeating: 3, count: 16) }',
+        'private static func derive(': 'private static func derive(_ code: String, salt: Data) throws -> Data { salt + Data(normalizedCode(code).utf8) }',
+    }
+    for marker, replacement in platform.items():
+        core = core.replace(block(core, marker), replacement)
+    fixture = Path(__file__).with_name('tests') / 'NagramiXHiddenChats.swift'
+    with tempfile.TemporaryDirectory(prefix='nagramix-hidden-chats-') as name:
+        work = Path(name)
+        code = work / 'HiddenChats.swift'
+        code.write_text(read(INDEX) + '\n' + core + '\n' + fixture.read_text())
+        for mode, flags in [('debug', []), ('optimized', ['-O'])]:
+            binary = work / mode
+            run([str(swiftc), '-warnings-as-errors', '-module-cache-path', str(work / 'modules'), '-parse-as-library', *flags, str(code), '-o', str(binary)])
+            print(mode, run([str(binary)]).stdout.strip(), flush=True)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--source', required=True, type=Path)
+    parser.add_argument('--swiftc', default='swiftc')
+    args = parser.parse_args()
+    validate(args.source, args.swiftc)

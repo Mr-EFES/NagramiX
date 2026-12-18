@@ -6,6 +6,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from album_editor import peel as peel_album, previous_bytes as before_album
+
 ROOT = Path(__file__).resolve().parents[1]
 STAGE = 'proxy-icon-activation'
 CONTEXT = 'submodules/TelegramUI/Sources/SharedAccountContext.swift'
@@ -23,7 +25,7 @@ def checked_plan():
 def source_contract(source):
     plan = checked_plan()
     for path, digest in plan['outputs'].items():
-        assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
+        assert hashlib.sha256(before_album(source, path, (source / path).read_bytes())).hexdigest() == digest, path
     return plan
 
 
@@ -32,6 +34,7 @@ def reverse_activation(source, env, paths=None):
     selected = set(plan['outputs']) if paths is None else set(paths) & set(plan['outputs'])
     def git(*args):
         return subprocess.check_output(['git', *map(str, args)], cwd=source, env=env)
+    peel_album(source, env, selected)
     changed = []
     for path in sorted(selected):
         digest = hashlib.sha256(git('show', ':' + path)).hexdigest()
