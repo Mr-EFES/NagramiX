@@ -1,0 +1,14 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "f214dbb67244b0549e1d2bbd200e31b19bff8b6b",
+  "patch_sha256": "f06f3569dd99683a2066e30948fcc0bd4eba8a898bd5544a02603c93f14b0353",
+  "inputs": {
+    "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenRowActions.swift": "e2ea3050b5c11c17535de3c88471b8d934623e5afd211f8a3cded1ecd6a6f347",
+    "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/NagramiXHideChatScreen.swift": "4a8b3ec2e82b76fe7e2d01a47e87a23e6fb96d7268635d63aa5547db2f3aee85"
+  },
+  "outputs": {
+    "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenRowActions.swift": "338f930fc54568813d9bfdd4d4f75ef5c0f032b75ac982edb277aebf512956f2",
+    "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/NagramiXHideChatScreen.swift": "a3343cc173da7f5b5781696110089ce64717d4da2478be3feb505d182b048ee4"
+  },
+  "native_tree": "8b62f97787fe88a510797138c851c850a1081446"
+}

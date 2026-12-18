@@ -62,6 +62,16 @@ def validate(source, swiftc):
     assert 'let row = UIStackView(arrangedSubviews: [field, eye])' in field
     hide_menu = block(form, 'func nagramiXHiddenChatItems(')
     assert 'generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Lock"), color: theme.contextMenu.primaryColor)' in hide_menu
+    row_actions = read(V2 + 'ChatListV2ScreenRowActions.swift')
+    hide_calls = [line for line in row_actions.splitlines() if '.nagramiXHiddenChatItems(' in line]
+    assert len(hide_calls) == 2 and all('renderedPeer: peer' in line for line in hide_calls)
+    assert 'let displayPeer = renderedPeer.chatOrMonoforumMainPeer ?? peer' in hide_menu
+    assert 'peerId: peer.id, displayPeer: displayPeer' in hide_menu
+    layout = block(form, 'override func loadDisplayNode()')
+    assert layout.index('self.avatar.frame = CGRect(origin: .zero, size: avatarSize)') < layout.index('self.avatar.setPeer(')
+    assert 'peer: self.displayPeer, emptyColor: theme.list.mediaPlaceholderColor, displayDimensions: avatarSize' in layout
+    assert 'avatarContainer.addSubview(self.avatar.view)' in layout and 'identity.addArrangedSubview(avatarContainer)' in layout
+    assert 'self.displayPeer.displayTitle(' in layout
     restore_menu = block(read(UI + 'Sources/Chat/ChatControllerOpenPeer.swift'), 'func nagramiXOpenHiddenChatMenu(')
     restore_icon = block(restore_menu, 'icon: { theme in')
     assert 'generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/List"), color: theme.contextMenu.primaryColor)' in restore_icon
@@ -70,7 +80,8 @@ def validate(source, swiftc):
     menus = read('submodules/ChatListUI/Sources/ChatContextMenus.swift')
     delete_menu = block(menus, 'let appendDeleteOrUngroupItem =')
     assert 'id: ChatListContextMenuActionId.deleteChat, text: strings.ChatList_Context_Delete' in delete_menu
-    assert 'self.updateButton()' in block(form, 'private func save()')
+    save = block(form, 'private func save()')
+    assert 'self.updateButton()' in save and 'let peer = self.peerId.toInt64()' in save
     form_handlers = '\n'.join(block(form, marker) for marker in (
         'private func updateButton()', 'func textFieldDidChangeSelection(', 'func textFieldShouldReturn(',
     ))

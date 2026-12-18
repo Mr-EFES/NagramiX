@@ -1,0 +1,104 @@
+diff --git a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenRowActions.swift b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenRowActions.swift
+index 26b4a12e62d8495a953863e4b062673d42fe87c9..6dfe796c0dcc779850f354af22ae60a3147797e2 100644
+--- a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenRowActions.swift
++++ b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenRowActions.swift
+@@ -382,7 +382,7 @@ extension ChatListV2Screen {
+                         } else {
+                             let chatListController = strongSelf.context.sharedContext.makeChatListController(context: strongSelf.context, location: .forum(peerId: channel.id), controlsHistoryPreload: false, hideNetworkActivityStatus: true, previewing: true, enableDebugActions: false, isSideList: false)
+                             chatListController.navigationPresentation = .master
+-                            let contextController = makeContextController(context: strongSelf.context, presentationData: strongSelf.presentationData, source: .controller(ChatListV2ContextControllerContentSource(controller: chatListController, sourceNode: node, navigationController: strongSelf.navigationController as? NavigationController)), items: strongSelf.nagramiXHiddenChatItems(chatContextMenuItems(context: strongSelf.context, peerId: peer.peerId, promoInfo: promoInfo, source: .chatList(filter: strongSelf.chatListDisplayNode.mainContainerNode.currentItemNode.chatListFilter), chatListController: strongSelf, joined: joined), peer: peer.peer, location: item.chatListLocation) |> map { ContextController.Items(content: .list($0)) }, gesture: gesture)
++                            let contextController = makeContextController(context: strongSelf.context, presentationData: strongSelf.presentationData, source: .controller(ChatListV2ContextControllerContentSource(controller: chatListController, sourceNode: node, navigationController: strongSelf.navigationController as? NavigationController)), items: strongSelf.nagramiXHiddenChatItems(chatContextMenuItems(context: strongSelf.context, peerId: peer.peerId, promoInfo: promoInfo, source: .chatList(filter: strongSelf.chatListDisplayNode.mainContainerNode.currentItemNode.chatListFilter), chatListController: strongSelf, joined: joined), renderedPeer: peer, location: item.chatListLocation) |> map { ContextController.Items(content: .list($0)) }, gesture: gesture)
+                             strongSelf.presentInGlobalOverlay(contextController)
+                         }
+                     } else if let peer = peer.peer, peer.id == strongSelf.context.account.peerId, peerData.displayAsTopicList {
+@@ -423,7 +423,7 @@ extension ChatListV2Screen {
+                             source = .controller(ChatListV2ContextControllerContentSource(controller: chatController, sourceNode: node, navigationController: strongSelf.navigationController as? NavigationController))
+                         }
+                         
+-                        let contextController = makeContextController(context: strongSelf.context, presentationData: strongSelf.presentationData, source: source, items: strongSelf.nagramiXHiddenChatItems(chatContextMenuItems(context: strongSelf.context, peerId: peer.peerId, promoInfo: promoInfo, source: .chatList(filter: strongSelf.chatListDisplayNode.mainContainerNode.currentItemNode.chatListFilter), chatListController: strongSelf, joined: joined), peer: peer.peer, location: item.chatListLocation) |> map { ContextController.Items(content: .list($0)) }, gesture: gesture)
++                        let contextController = makeContextController(context: strongSelf.context, presentationData: strongSelf.presentationData, source: source, items: strongSelf.nagramiXHiddenChatItems(chatContextMenuItems(context: strongSelf.context, peerId: peer.peerId, promoInfo: promoInfo, source: .chatList(filter: strongSelf.chatListDisplayNode.mainContainerNode.currentItemNode.chatListFilter), chatListController: strongSelf, joined: joined), renderedPeer: peer, location: item.chatListLocation) |> map { ContextController.Items(content: .list($0)) }, gesture: gesture)
+                         strongSelf.presentInGlobalOverlay(contextController)
+                         
+                         dismissPreviewingImpl = { [weak self, weak contextController] animateIn in
+diff --git a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/NagramiXHideChatScreen.swift b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/NagramiXHideChatScreen.swift
+index ee60dd77109b07877f73b81116487ce2456ad2b4..6099652ec1b6a1694a6548786c6c88fc71aba9bb 100644
+--- a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/NagramiXHideChatScreen.swift
++++ b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/NagramiXHideChatScreen.swift
+@@ -13,10 +13,11 @@ import TelegramCore
+ import TelegramPresentationData
+ 
+ extension ChatListV2Screen {
+-    func nagramiXHiddenChatItems(_ items: Signal<[ContextMenuItem], NoError>, peer: EnginePeer?, location: ChatListControllerLocation) -> Signal<[ContextMenuItem], NoError> {
+-        guard !self.isSideList, case .chatList = location, let peer, peer.id != self.context.account.peerId else { return items }
++    func nagramiXHiddenChatItems(_ items: Signal<[ContextMenuItem], NoError>, renderedPeer: EngineRenderedPeer, location: ChatListControllerLocation) -> Signal<[ContextMenuItem], NoError> {
++        guard !self.isSideList, case .chatList = location, let peer = renderedPeer.peer, peer.id != self.context.account.peerId else { return items }
+         if case .community = peer { return items }
+         let scope = self.context.nagramiXHiddenChatsScope
++        let displayPeer = renderedPeer.chatOrMonoforumMainPeer ?? peer
+         return items |> map { [weak self] items in
+             guard let self, !NagramiXHiddenChats.isHidden(peer.id.toInt64(), in: scope) else { return items }
+             let strings = self.presentationData.strings
+@@ -26,7 +27,7 @@ extension ChatListV2Screen {
+                 complete(.default)
+                 DispatchQueue.main.async { [weak self] in
+                     guard let self else { return }
+-                    let screen = NagramiXHideChatScreen(context: self.context, presentationData: self.presentationData, peer: peer, scope: scope)
++                    let screen = NagramiXHideChatScreen(context: self.context, presentationData: self.presentationData, peerId: peer.id, displayPeer: displayPeer, scope: scope)
+                     self.push(screen)
+                 }
+             }))
+@@ -44,7 +45,8 @@ extension ChatListV2Screen {
+ private final class NagramiXHideChatScreen: ViewController, UITextFieldDelegate {
+     private let context: AccountContext
+     private let presentation: PresentationData
+-    private let peer: EnginePeer
++    private let peerId: EnginePeer.Id
++    private let displayPeer: EnginePeer
+     private let scope: NagramiXHiddenChatsScope
+     private let code = UITextField()
+     private let repeated = UITextField()
+@@ -54,10 +56,11 @@ private final class NagramiXHideChatScreen: ViewController, UITextFieldDelegate
+     private var scrollTop: NSLayoutConstraint?
+     private var saving = false
+ 
+-    init(context: AccountContext, presentationData: PresentationData, peer: EnginePeer, scope: NagramiXHiddenChatsScope) {
++    init(context: AccountContext, presentationData: PresentationData, peerId: EnginePeer.Id, displayPeer: EnginePeer, scope: NagramiXHiddenChatsScope) {
+         self.context = context
+         self.presentation = presentationData
+-        self.peer = peer
++        self.peerId = peerId
++        self.displayPeer = displayPeer
+         self.scope = scope
+         super.init(navigationBarPresentationData: NavigationBarPresentationData(presentationData: presentationData))
+         self.title = self.localized("Hide")
+@@ -100,12 +103,15 @@ private final class NagramiXHideChatScreen: ViewController, UITextFieldDelegate
+         let identity = UIStackView()
+         identity.alignment = .center
+         identity.spacing = 16
+-        let avatarView = self.avatar.view
+-        self.avatar.setPeerV2(context: self.context, theme: theme, peer: self.peer, displayDimensions: CGSize(width: 48, height: 48))
+-        identity.addArrangedSubview(avatarView)
+-        avatarView.widthAnchor.constraint(equalToConstant: 48).isActive = true
+-        avatarView.heightAnchor.constraint(equalToConstant: 48).isActive = true
+-        identity.addArrangedSubview(self.label(self.peer.displayTitle(strings: self.presentation.strings, displayOrder: self.presentation.nameDisplayOrder)))
++        let avatarSize = CGSize(width: 48, height: 48)
++        let avatarContainer = UIView()
++        self.avatar.frame = CGRect(origin: .zero, size: avatarSize)
++        self.avatar.setPeer(context: self.context, theme: theme, peer: self.displayPeer, emptyColor: theme.list.mediaPlaceholderColor, displayDimensions: avatarSize)
++        avatarContainer.addSubview(self.avatar.view)
++        identity.addArrangedSubview(avatarContainer)
++        avatarContainer.widthAnchor.constraint(equalToConstant: avatarSize.width).isActive = true
++        avatarContainer.heightAnchor.constraint(equalToConstant: avatarSize.height).isActive = true
++        identity.addArrangedSubview(self.label(self.displayPeer.displayTitle(strings: self.presentation.strings, displayOrder: self.presentation.nameDisplayOrder)))
+         self.addCard(identity, to: stack)
+ 
+         let fields = UIStackView()
+@@ -238,7 +244,7 @@ private final class NagramiXHideChatScreen: ViewController, UITextFieldDelegate
+         self.updateButton()
+         self.view.endEditing(true)
+         let scope = self.scope
+-        let peer = self.peer.id.toInt64()
++        let peer = self.peerId.toInt64()
+         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+             let result = Result { try NagramiXHiddenChats.hide(peer, code: code, in: scope) }
+             if case .success = result {

@@ -1105,6 +1105,18 @@ def apply(source):
             or hidden_restore_icon['outputs'].keys() != {hidden_restore_icon_path}):
         raise ValueError('Invalid hidden chat restore icon checkpoint')
 
+    hidden_avatar_patch = PORT / 'hidden-chat-avatar.patch'
+    hidden_avatar = json.loads(hidden_avatar_patch.with_suffix('.json').read_text())
+    hidden_avatar_paths = {'submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/' + name for name in (
+        'ChatListV2ScreenRowActions.swift', 'NagramiXHideChatScreen.swift',
+    )}
+    if (hashlib.sha256(hidden_avatar_patch.read_bytes()).hexdigest() != hidden_avatar['patch_sha256']
+            or hidden_avatar['upstream_pin'] != plan['target_pin']
+            or hidden_avatar['base_tree'] != hidden_restore_icon['native_tree']
+            or hidden_avatar['inputs'].keys() != hidden_avatar_paths
+            or hidden_avatar['outputs'].keys() != hidden_avatar_paths):
+        raise ValueError('Invalid hidden chat avatar checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1660,6 +1672,14 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + hidden_restore_icon_path, env=env)).hexdigest() != hidden_restore_icon['outputs'][hidden_restore_icon_path]:
             raise ValueError('Hidden chat restore icon output changed')
         verify_source_tree(hidden_restore_icon_patch, hidden_restore_icon, env)
+        for name, digest in hidden_avatar['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Hidden chat avatar input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(hidden_avatar_patch), env=env)
+        for name, digest in hidden_avatar['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Hidden chat avatar output changed: {name}')
+        verify_source_tree(hidden_avatar_patch, hidden_avatar, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
