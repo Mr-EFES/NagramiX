@@ -1075,6 +1075,26 @@ def apply(source):
             or preview_actions['outputs'].keys() != preview_action_paths):
         raise ValueError('Invalid preview message actions checkpoint')
 
+    hidden_form_patch = PORT / 'hidden-chat-form.patch'
+    hidden_form = json.loads(hidden_form_patch.with_suffix('.json').read_text())
+    hidden_form_catalog = PORT / 'hidden-chat-form-localization.json'
+    hidden_form_labels = json.loads(hidden_form_catalog.read_text())
+    hidden_form_paths = {
+        'submodules/ChatListUI/Sources/ChatContextMenus.swift',
+        'submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/NagramiXHideChatScreen.swift',
+    }
+    if (hashlib.sha256(hidden_form_patch.read_bytes()).hexdigest() != hidden_form['patch_sha256']
+            or hashlib.sha256(hidden_form_catalog.read_bytes()).hexdigest() != hidden_form['localization_sha256']
+            or hidden_form['upstream_pin'] != plan['target_pin']
+            or hidden_form['base_tree'] != preview_actions['native_tree']
+            or hidden_form['inputs'].keys() != hidden_form_paths
+            or hidden_form['outputs'].keys() != hidden_form_paths
+            or hidden_form_labels.keys() != {'NagramiX.HiddenChat.MinimumLength', 'NagramiX.HiddenChat.CodesDoNotMatch'}
+            or any(set(values) != language_codes or not all(
+                value.strip() and '%' not in value and len(value.splitlines()) == 1
+                for value in values.values()) for values in hidden_form_labels.values())):
+        raise ValueError('Invalid hidden chat form checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1615,6 +1635,15 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
                 raise ValueError(f'Preview message actions output changed: {name}')
         verify_source_tree(preview_actions_patch, preview_actions, env)
+        for name, digest in hidden_form['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Hidden chat form input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(hidden_form_patch), env=env)
+        for name, digest in hidden_form['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Hidden chat form output changed: {name}')
+        append_catalog_labels(hidden_form_patch, hidden_form_labels, env)
+        verify_source_tree(hidden_form_patch, hidden_form, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

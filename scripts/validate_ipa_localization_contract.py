@@ -446,7 +446,7 @@ class CatalogTests(unittest.TestCase):
                          'album-editor-localization.json', 'settings-transfer-presentation-localization.json',
                          'album-inline-preview-localization.json', 'published-album-preview-localization.json',
                          'published-album-batch-localization.json', 'settings-transfer-layout-localization.json',
-                         'hidden-chats-localization.json'):
+                         'hidden-chats-localization.json', 'hidden-chat-form-localization.json'):
             for key, translations in json.loads((port / filename).read_text()).items():
                 for code, value in translations.items():
                     expected[code][key] = value
@@ -487,7 +487,9 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(expected['ru']['NagramiX.SettingsTransfer.Caption.other'], 'Перевод · Расшифровка · Загрузка')
         self.assertEqual(expected['ru']['NagramiX.HiddenChat.Hint'],
                          'Чат исчезнет из списка.\nЧтобы открыть его, введите кодовое слово в поиске.')
-        self.assertTrue(all(len(values) == 858 for values in expected.values()))
+        self.assertEqual(expected['ru']['NagramiX.HiddenChat.MinimumLength'], 'Не менее 6 символов')
+        self.assertEqual(expected['ru']['NagramiX.HiddenChat.CodesDoNotMatch'], 'Кодовые слова не совпадают')
+        self.assertTrue(all(len(values) == 860 for values in expected.values()))
         with self.archive(expected) as archive:
             self.assertEqual(validate_settings_localizations(archive, PREFIX, version, upstream_pin=PIN_135), 71)
         for missing_key in ('NagramiX.Tabs.HideNewsAction', 'NagramiX.Archive.SaveFile', 'NagramiX.TabOrder.Reset',

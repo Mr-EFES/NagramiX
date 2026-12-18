@@ -1,0 +1,163 @@
+diff --git a/submodules/ChatListUI/Sources/ChatContextMenus.swift b/submodules/ChatListUI/Sources/ChatContextMenus.swift
+index 899ca792fdde04cccd45f7001643638a9e95e6cb..c15ebbda20624eedfab352165185ef70b982f574 100644
+--- a/submodules/ChatListUI/Sources/ChatContextMenus.swift
++++ b/submodules/ChatListUI/Sources/ChatContextMenus.swift
+@@ -82,4 +82,8 @@ private func chatContextMenuPeerIsMuted(peer: EnginePeer, notificationSettings:
+ }
+ 
++public enum ChatListContextMenuActionId: Hashable {
++    case deleteChat
++}
++
+ public func chatContextMenuItems(context: AccountContext, peerId: EnginePeer.Id, promoInfo: ChatListNodeEntryPromoInfo?, source: ChatContextMenuSource, chatListController: ChatListMenuHost?, joined: Bool) -> Signal<[ContextMenuItem], NoError> {
+     let presentationData = context.sharedContext.currentPresentationData.with({ $0 })
+@@ -554,5 +558,5 @@ public func chatContextMenuItems(context: AccountContext, peerId: EnginePeer.Id,
+                                 })))
+                             } else {
+-                                items.append(.action(ContextMenuActionItem(text: strings.ChatList_Context_Delete, textColor: .destructive, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: theme.contextMenu.destructiveColor) }, action: { _, f in
++                                items.append(.action(ContextMenuActionItem(id: ChatListContextMenuActionId.deleteChat, text: strings.ChatList_Context_Delete, textColor: .destructive, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: theme.contextMenu.destructiveColor) }, action: { _, f in
+                                     if let chatListController = chatListController {
+                                         chatListController.deletePeerChat(peerId: peerId, joined: joined)
+diff --git a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/NagramiXHideChatScreen.swift b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/NagramiXHideChatScreen.swift
+index c4d0240055263d90e4450c02890001f7f3b01e10..ee60dd77109b07877f73b81116487ce2456ad2b4 100644
+--- a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/NagramiXHideChatScreen.swift
++++ b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/NagramiXHideChatScreen.swift
+@@ -5,4 +5,5 @@ import AccountContext
+ import AsyncDisplayKit
+ import AvatarNode
++import ChatListUI
+ import ContextUI
+ import Display
+@@ -20,6 +21,6 @@ extension ChatListV2Screen {
+             guard let self, !NagramiXHiddenChats.isHidden(peer.id.toInt64(), in: scope) else { return items }
+             let strings = self.presentationData.strings
+-            return items + [.action(ContextMenuActionItem(text: strings.nagramiXLocalized("NagramiX.HiddenChat.Hide"), icon: { theme in
+-                return UIImage(systemName: "lock")?.withTintColor(theme.contextMenu.primaryColor, renderingMode: .alwaysOriginal)
++            let hideItem = ContextMenuItem.action(ContextMenuActionItem(text: strings.nagramiXLocalized("NagramiX.HiddenChat.Hide"), icon: { theme in
++                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Lock"), color: theme.contextMenu.primaryColor)
+             }, action: { [weak self] _, complete in
+                 complete(.default)
+@@ -29,10 +30,17 @@ extension ChatListV2Screen {
+                     self.push(screen)
+                 }
+-            }))]
++            }))
++            var updatedItems = items
++            let insertionIndex = items.firstIndex { item in
++                guard case let .action(action) = item else { return false }
++                return action.id == AnyHashable(ChatListContextMenuActionId.deleteChat)
++            } ?? items.endIndex
++            updatedItems.insert(hideItem, at: insertionIndex)
++            return updatedItems
+         }
+     }
+ }
+ 
+-private final class NagramiXHideChatScreen: ViewController {
++private final class NagramiXHideChatScreen: ViewController, UITextFieldDelegate {
+     private let context: AccountContext
+     private let presentation: PresentationData
+@@ -42,4 +50,5 @@ private final class NagramiXHideChatScreen: ViewController {
+     private let repeated = UITextField()
+     private let confirm = UIButton(type: .system)
++    private lazy var validationHint = self.label("", secondary: true)
+     private let avatar = AvatarNode(font: avatarPlaceholderFont(size: 22.0))
+     private var scrollTop: NSLayoutConstraint?
+@@ -103,10 +112,11 @@ private final class NagramiXHideChatScreen: ViewController {
+         fields.axis = .vertical
+         fields.spacing = 10
+-        fields.addArrangedSubview(self.field(self.code, title: self.localized("Code")))
++        fields.addArrangedSubview(self.field(self.code, title: self.localized("Code"), returnKeyType: .next))
+         let separator = UIView()
+         separator.backgroundColor = theme.list.itemBlocksSeparatorColor
+         separator.heightAnchor.constraint(equalToConstant: UIScreenPixel).isActive = true
+         fields.addArrangedSubview(separator)
+-        fields.addArrangedSubview(self.field(self.repeated, title: self.localized("Repeat")))
++        fields.addArrangedSubview(self.field(self.repeated, title: self.localized("Repeat"), returnKeyType: .done))
++        fields.addArrangedSubview(self.validationHint)
+         self.addCard(fields, to: stack)
+ 
+@@ -148,11 +158,16 @@ private final class NagramiXHideChatScreen: ViewController {
+     }
+ 
+-    private func field(_ field: UITextField, title: String) -> UIStackView {
+-        let column = UIStackView()
+-        column.axis = .vertical
+-        column.addArrangedSubview(self.label(title))
++    private func field(_ field: UITextField, title: String, returnKeyType: UIReturnKeyType) -> UIStackView {
++        let theme = self.presentation.theme
+         field.accessibilityLabel = title
+         field.font = .preferredFont(forTextStyle: .body)
+-        field.textColor = self.presentation.theme.list.itemPrimaryTextColor
++        field.textColor = theme.list.itemPrimaryTextColor
++        field.attributedPlaceholder = NSAttributedString(string: title, attributes: [
++            .foregroundColor: theme.list.itemSecondaryTextColor,
++        ])
++        field.delegate = self
++        field.returnKeyType = returnKeyType
++        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
++        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+         field.adjustsFontForContentSizeCategory = true
+         field.isSecureTextEntry = true
+@@ -167,24 +182,56 @@ private final class NagramiXHideChatScreen: ViewController {
+         eye.tintColor = self.presentation.theme.list.itemSecondaryTextColor
+         eye.accessibilityLabel = self.localized("Reveal")
+-        eye.addAction(UIAction { [weak eye, weak field] _ in
++        eye.addAction(UIAction { [weak self, weak eye, weak field] _ in
+             guard let field else { return }
++            let text = field.text
+             field.isSecureTextEntry.toggle()
++            field.text = text
+             eye?.isSelected = !field.isSecureTextEntry
+             eye?.setImage(UIImage(systemName: field.isSecureTextEntry ? "eye" : "eye.slash"), for: .normal)
++            self?.updateButton()
+         }, for: .touchUpInside)
+         eye.widthAnchor.constraint(equalToConstant: 44).isActive = true
+         eye.heightAnchor.constraint(equalToConstant: 44).isActive = true
+         let row = UIStackView(arrangedSubviews: [field, eye])
+-        column.addArrangedSubview(row)
+-        return column
++        row.axis = .horizontal
++        row.alignment = .fill
++        return row
++    }
++
++    func textFieldDidChangeSelection(_ textField: UITextField) {
++        self.updateButton()
++    }
++
++    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
++        if textField === self.code {
++            self.repeated.becomeFirstResponder()
++        } else {
++            self.save()
++        }
++        return false
+     }
+ 
+     @objc private func updateButton() {
+         let code = NagramiXHiddenChats.normalizedCode(self.code.text ?? "")
+-        self.confirm.isEnabled = !self.saving && NagramiXHiddenChats.isValidCode(code)
+-            && code == NagramiXHiddenChats.normalizedCode(self.repeated.text ?? "")
++        let repeated = NagramiXHiddenChats.normalizedCode(self.repeated.text ?? "")
++        let isValid = NagramiXHiddenChats.isValidCode(code)
++        self.confirm.isEnabled = !self.saving && isValid && code == repeated
++
++        let hint: String?
++        if code.count < 6 {
++            hint = self.localized("MinimumLength")
++        } else if !isValid {
++            hint = self.presentation.strings.Login_InvalidCodeError
++        } else if !repeated.isEmpty && code != repeated {
++            hint = self.localized("CodesDoNotMatch")
++        } else {
++            hint = nil
++        }
++        self.validationHint.text = hint
++        self.validationHint.isHidden = hint == nil
+     }
+ 
+     @objc private func save() {
++        self.updateButton()
+         guard self.confirm.isEnabled, let code = self.code.text else { return }
+         self.saving = true

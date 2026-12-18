@@ -22,6 +22,7 @@ struct HiddenChatsTests {
         try require(NagramiXHiddenChats.unlockFromSearch(otherCode, in: second) == nil)
         try require(NagramiXHiddenChats.normalizedCode("  Cafe\u{301}  ") == "Café")
         try searchInputRouting()
+        try hideFormAndMenu()
 
         let open = try unwrap(NagramiXHiddenChats.unlockFromSearch(code, in: first))
         try require(open.peer == 100)
@@ -77,7 +78,7 @@ struct HiddenChatsTests {
         try require(NagramiXHiddenChats.unlockFromSearch(otherCode, in: first)?.peer == 200)
         try NagramiXHiddenChats.restoreToList(200, in: first)
         try require(first.read().isEmpty)
-        print("Hidden chats passed: independent codes, private and public input, age verification continuation, single use, exit, restore, account isolation")
+        print("Hidden chats passed: form input, menu order, independent codes, private and public input, age verification continuation, single use, exit, restore, account isolation")
     }
 }
 
@@ -176,4 +177,121 @@ private func searchInputRouting() throws {
     NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
     try require(bar.text.isEmpty)
     try require(controller.contentNode.queries == ["Обычный запрос"])
+}
+
+private final class UITextField {
+    var text: String?
+    var isSecureTextEntry = true {
+        didSet { self.text = nil }
+    }
+    private(set) var hasFocus = false
+
+    @discardableResult
+    func becomeFirstResponder() -> Bool {
+        self.hasFocus = true
+        return true
+    }
+}
+
+private struct UIImage {
+    let systemName: String
+}
+
+private final class EyeButton {
+    enum State { case normal }
+    var isSelected = false
+    func setImage(_ image: UIImage, for state: State) {}
+}
+
+private final class HideChatForm {
+    struct Button { var isEnabled = false }
+    struct Label { var text: String?; var isHidden = true }
+    struct Strings { let Login_InvalidCodeError = "invalid" }
+    struct Presentation { let strings = Strings() }
+
+    let code = UITextField()
+    let repeated = UITextField()
+    var confirm = Button()
+    var validationHint = Label()
+    let presentation = Presentation()
+    var saving = false
+    private(set) var saveCount = 0
+
+    func localized(_ key: String) -> String { key }
+
+    func save() {
+        self.updateButton()
+        if self.confirm.isEnabled { self.saveCount += 1 }
+    }
+
+    func toggleVisibility(_ field: UITextField) {
+        let eye = EyeButton()
+        let toggle: (Int) -> Void = { [weak self, weak eye, weak field] _ in
+            /* VISIBILITY ACTION */
+        }
+        toggle(0)
+    }
+
+    /* FORM HANDLERS */
+}
+
+/* MENU ACTION ID */
+
+private struct MenuAction: Equatable {
+    let label: String
+    let id: AnyHashable?
+}
+
+private enum ContextMenuItem: Equatable {
+    case action(MenuAction)
+    case separator
+}
+
+private func insertHideChatItem(_ hideItem: ContextMenuItem, into items: [ContextMenuItem]) -> [ContextMenuItem] {
+    /* MENU INSERTION */
+}
+
+private func hideFormAndMenu() throws {
+    let form = HideChatForm()
+    form.textFieldDidChangeSelection(form.code)
+    try require(!form.confirm.isEnabled && form.validationHint.text == "MinimumLength")
+    form.code.text = "слово"
+    form.repeated.text = "слово"
+    form.textFieldDidChangeSelection(form.repeated)
+    try require(!form.confirm.isEnabled && form.validationHint.text == "MinimumLength")
+    try require(!form.textFieldShouldReturn(form.code) && form.repeated.hasFocus)
+
+    form.code.text = "секрет"
+    form.repeated.text = "пароли"
+    form.textFieldDidChangeSelection(form.code)
+    try require(!form.confirm.isEnabled && form.validationHint.text == "CodesDoNotMatch")
+    _ = form.textFieldShouldReturn(form.repeated)
+    try require(form.saveCount == 0)
+    form.repeated.text = "  секрет  "
+    form.textFieldDidChangeSelection(form.repeated)
+    try require(form.confirm.isEnabled && form.validationHint.isHidden)
+
+    form.toggleVisibility(form.code)
+    try require(!form.code.isSecureTextEntry && form.code.text == "секрет" && form.confirm.isEnabled)
+    form.toggleVisibility(form.code)
+    try require(form.code.isSecureTextEntry && form.code.text == "секрет" && form.confirm.isEnabled)
+    _ = form.textFieldShouldReturn(form.repeated)
+    try require(form.saveCount == 1)
+
+    form.saving = true
+    form.textFieldDidChangeSelection(form.code)
+    try require(!form.confirm.isEnabled)
+    form.saving = false
+    form.code.text = String(repeating: "я", count: 129)
+    form.repeated.text = form.code.text
+    form.textFieldDidChangeSelection(form.code)
+    try require(!form.confirm.isEnabled && form.validationHint.text == "invalid")
+
+    let hide = ContextMenuItem.action(MenuAction(label: "hide", id: nil))
+    let delete = ContextMenuItem.action(MenuAction(label: "delete", id: AnyHashable(ChatListContextMenuActionId.deleteChat)))
+    for label in ["mute", "unmute"] {
+        let notifications = ContextMenuItem.action(MenuAction(label: label, id: nil))
+        try require(insertHideChatItem(hide, into: [.separator, notifications, delete]) == [.separator, notifications, hide, delete])
+        try require(insertHideChatItem(hide, into: [notifications]) == [notifications, hide])
+    }
 }

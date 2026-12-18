@@ -420,7 +420,8 @@ def expected_nagramix_catalogs(version: str | None = None, *, source_commit: str
                                  ('settings-transfer-localization.json', ''), ('album-editor-localization.json', ''),
                                  ('settings-transfer-presentation-localization.json', ''), ('album-inline-preview-localization.json', ''),
                                  ('published-album-preview-localization.json', ''), ('published-album-batch-localization.json', ''),
-                                 ('settings-transfer-layout-localization.json', ''), ('hidden-chats-localization.json', '')]:
+                                 ('settings-transfer-layout-localization.json', ''), ('hidden-chats-localization.json', ''),
+                                 ('hidden-chat-form-localization.json', '')]:
             path = 'ios/upstream_13_5/' + filename
             if source_commit is None:
                 labels = json.loads((ROOT / path).read_bytes())

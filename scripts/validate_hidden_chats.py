@@ -54,6 +54,24 @@ def validate(source, swiftc):
     assert 'scope.read()' in read('Telegram/NotificationService/Sources/NotificationService.swift')
     assert 'scope.read()' in read('Telegram/WidgetKitWidget/TodayViewController.swift')
 
+    form = read(V2 + 'NagramiXHideChatScreen.swift')
+    field = block(form, 'private func field(')
+    assert 'field.attributedPlaceholder = NSAttributedString(string: title' in field
+    assert 'field.delegate = self' in field and 'field.returnKeyType = returnKeyType' in field
+    assert 'field.addTarget(self, action: #selector(self.updateButton), for: .editingChanged)' in field
+    assert 'let row = UIStackView(arrangedSubviews: [field, eye])' in field
+    hide_menu = block(form, 'func nagramiXHiddenChatItems(')
+    assert 'generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Lock"), color: theme.contextMenu.primaryColor)' in hide_menu
+    menus = read('submodules/ChatListUI/Sources/ChatContextMenus.swift')
+    delete_menu = block(menus, 'let appendDeleteOrUngroupItem =')
+    assert 'id: ChatListContextMenuActionId.deleteChat, text: strings.ChatList_Context_Delete' in delete_menu
+    assert 'self.updateButton()' in block(form, 'private func save()')
+    form_handlers = '\n'.join(block(form, marker) for marker in (
+        'private func updateButton()', 'func textFieldDidChangeSelection(', 'func textFieldShouldReturn(',
+    ))
+    visibility_action = block(field, 'eye.addAction(UIAction').split('_ in', 1)[1].rsplit('}', 1)[0].strip()
+    insertion = hide_menu[hide_menu.index('var updatedItems = items'):hide_menu.index('return updatedItems') + len('return updatedItems')]
+
     # Use the real store and files on the host. Substitute only platform services
     # because the Linux runner has neither the iOS Keychain nor CommonCrypto.
     assert 'kSecAttrAccessibleWhenUnlockedThisDeviceOnly' in core
@@ -74,11 +92,16 @@ def validate(source, swiftc):
     }
     for marker, replacement in platform.items():
         core = core.replace(block(core, marker), replacement)
-    fixture = Path(__file__).with_name('tests') / 'NagramiXHiddenChats.swift'
+    fixture = (Path(__file__).with_name('tests') / 'NagramiXHiddenChats.swift').read_text()
+    fixture = (fixture.replace('/* SEARCH ROUTING */', routing)
+               .replace('/* FORM HANDLERS */', form_handlers)
+               .replace('/* VISIBILITY ACTION */', visibility_action)
+               .replace('/* MENU ACTION ID */', block(menus, 'public enum ChatListContextMenuActionId:'))
+               .replace('/* MENU INSERTION */', insertion))
     with tempfile.TemporaryDirectory(prefix='nagramix-hidden-chats-') as name:
         work = Path(name)
         code = work / 'HiddenChats.swift'
-        code.write_text(read(INDEX) + '\n' + core + '\n' + fixture.read_text().replace('/* SEARCH ROUTING */', routing))
+        code.write_text(read(INDEX) + '\n' + core + '\n' + fixture)
         for mode, flags in [('debug', []), ('optimized', ['-O'])]:
             binary = work / mode
             run([str(swiftc), '-warnings-as-errors', '-module-cache-path', str(work / 'modules'), '-parse-as-library', *flags, str(code), '-o', str(binary)])
