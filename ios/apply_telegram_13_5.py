@@ -1016,6 +1016,16 @@ def apply(source):
                    for value in values.values()) for values in transfer_layout_labels.values())):
         raise ValueError('Invalid settings transfer layout checkpoint')
 
+    motion_bake_path = 'submodules/TelegramUI/Components/MotionBake/Sources/MotionBake.swift'
+    motion_bake_patch = PORT / 'motion-bake-cpu-clock.patch'
+    motion_bake = json.loads(motion_bake_patch.with_suffix('.json').read_text())
+    if (hashlib.sha256(motion_bake_patch.read_bytes()).hexdigest() != motion_bake['patch_sha256']
+            or motion_bake['upstream_pin'] != plan['target_pin']
+            or motion_bake['base_tree'] != transfer_layout['native_tree']
+            or set(motion_bake['inputs']) != {motion_bake_path}
+            or set(motion_bake['outputs']) != {motion_bake_path}):
+        raise ValueError('Invalid MotionBake CPU clock checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1523,6 +1533,12 @@ def apply(source):
                 raise ValueError(f'Settings transfer layout output changed: {name}')
         append_catalog_labels(transfer_layout_patch, transfer_layout_labels, env)
         verify_source_tree(transfer_layout_patch, transfer_layout, env)
+        if hashlib.sha256(git('show', ':' + motion_bake_path, env=env)).hexdigest() != motion_bake['inputs'][motion_bake_path]:
+            raise ValueError('MotionBake CPU clock input changed')
+        git('apply', '--cached', '--whitespace=nowarn', str(motion_bake_patch), env=env)
+        if hashlib.sha256(git('show', ':' + motion_bake_path, env=env)).hexdigest() != motion_bake['outputs'][motion_bake_path]:
+            raise ValueError('MotionBake CPU clock output changed')
+        verify_source_tree(motion_bake_patch, motion_bake, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

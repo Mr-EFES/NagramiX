@@ -1,0 +1,43 @@
+diff --git a/submodules/TelegramUI/Components/MotionBake/Sources/MotionBake.swift b/submodules/TelegramUI/Components/MotionBake/Sources/MotionBake.swift
+index 3f9418782ad95cba81e3b255aff0171224a85a86..441d995ed810cc6edfee0e635f2e472d417d8808 100644
+--- a/submodules/TelegramUI/Components/MotionBake/Sources/MotionBake.swift
++++ b/submodules/TelegramUI/Components/MotionBake/Sources/MotionBake.swift
+@@ -3,4 +3,10 @@ import UIKit
+ import CoreList
+ 
++private func motionBakeCPUNanoseconds(from start: UInt64, to end: UInt64) -> Double {
++    // A missing or backwards diagnostic sample must never interrupt the animation.
++    guard start != 0, end >= start else { return 0.0 }
++    return Double(end - start)
++}
++
+ /// A layer subtree recorded onto a scroll motion (`ProfileHeaderBake`'s shape; it began as chat list v2's header recording,
+ /// its design section 9). The host's pass runs once per vertex of a flight's timeline in `.record` mode and the subtree is
+@@ -135,6 +141,6 @@ public final class MotionBake {
+         let recorder = MotionBakeLayerRecorder(roots: self.roots(), captures: self.captures, vertexCount: vertices.count, excludedSubtrees: self.excludedSubtrees())
+         var passes = 0
+-        var passNanoseconds: UInt64 = 0
+-        var captureNanoseconds: UInt64 = 0
++        var passNanoseconds: Double = 0.0
++        var captureNanoseconds: Double = 0.0
+         for index in 0 ..< vertices.count {
+             // A run of equal inputs shares its first vertex's pass. Only consecutive ones: a layer created between two
+@@ -153,13 +159,13 @@ public final class MotionBake {
+             recorder.capture(vertex: index)
+             let captureEnd = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+-            passNanoseconds += captureStart - passStart
+-            captureNanoseconds += captureEnd - captureStart
++            passNanoseconds += motionBakeCPUNanoseconds(from: passStart, to: captureStart)
++            captureNanoseconds += motionBakeCPUNanoseconds(from: captureStart, to: captureEnd)
+             passes += 1
+         }
+         let installStart = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+         self.install(recorder.recording(on: expanded))
+-        let installNanoseconds = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - installStart
+-        self.lastCostBreakdown = (Double(passNanoseconds) / 1_000_000.0, Double(captureNanoseconds) / 1_000_000.0, Double(installNanoseconds) / 1_000_000.0)
+-        let cpuMilliseconds = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - startCPU) / 1_000_000.0
++        let installNanoseconds = motionBakeCPUNanoseconds(from: installStart, to: clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID))
++        self.lastCostBreakdown = (passNanoseconds / 1_000_000.0, captureNanoseconds / 1_000_000.0, installNanoseconds / 1_000_000.0)
++        let cpuMilliseconds = motionBakeCPUNanoseconds(from: startCPU, to: clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1_000_000.0
+         self.lastCost = (vertices.count, passes, (CACurrentMediaTime() - start) * 1000.0, cpuMilliseconds)
+     }

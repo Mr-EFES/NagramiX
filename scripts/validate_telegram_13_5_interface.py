@@ -14,6 +14,16 @@ from validate_telegram_13_5_startup_localization import validate as validate_sta
 from validate_telegram_13_5_bot_delete import validate as validate_bot_delete
 
 
+def motion_bake_clock_test(source):
+    folder = source / 'submodules/TelegramUI/Components/MotionBake/Sources'
+    motion_bake = (folder / 'MotionBake.swift').read_text()
+    kinks = (folder / 'MotionBakeKinks.swift').read_text().replace(
+        'import CoreGraphics\n', '#if canImport(CoreGraphics)\nimport CoreGraphics\n#endif\n')
+    fixture = (Path(__file__).with_name('tests') / 'NagramiXMotionBakeClock.swift').read_text()
+    return (fixture.replace('// MOTION_BAKE_TIMING', block(motion_bake, 'private func motionBakeCPUNanoseconds('))
+            .replace('// MOTION_BAKE_RECORD', block(motion_bake, 'private func record(_ timeline:')) + '\n' + kinks)
+
+
 def compact_chat_list_test(source):
     chat_list = source / 'submodules/TelegramUI/Components/ChatList'
     screen = chat_list / 'ChatListV2Screen'
@@ -220,6 +230,9 @@ def settings_v2_entry_test(source):
 
 
 def validate(source, swiftc):
+    with tempfile.TemporaryDirectory(prefix='nagramix-motion-bake-') as name:
+        for result in execute(swiftc, Path(name), 'MotionBakeClock', motion_bake_clock_test(source)):
+            print(result['mode'], result['output'], flush=True)
     from validate_album_editor import validate as validate_album
     validate_album(source, swiftc)
     from validate_settings_transfer_recovery import validate as validate_transfer_recovery
