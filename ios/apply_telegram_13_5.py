@@ -1180,6 +1180,16 @@ def apply(source):
             or hidden_code_visibility['outputs'].keys() != {hidden_code_visibility_path}):
         raise ValueError('Invalid hidden chat code visibility checkpoint')
 
+    rich_edit_patch = PORT / 'rich-edit-acknowledgment.patch'
+    rich_edit = json.loads(rich_edit_patch.with_suffix('.json').read_text())
+    rich_edit_path = 'submodules/TelegramCore/Sources/PendingMessages/RequestEditMessage.swift'
+    if (hashlib.sha256(rich_edit_patch.read_bytes()).hexdigest() != rich_edit['patch_sha256']
+            or rich_edit['upstream_pin'] != plan['target_pin']
+            or rich_edit['base_tree'] != hidden_code_visibility['native_tree']
+            or rich_edit['inputs'].keys() != {rich_edit_path}
+            or rich_edit['outputs'].keys() != {rich_edit_path}):
+        raise ValueError('Invalid rich edit acknowledgment checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1772,6 +1782,12 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + hidden_code_visibility_path, env=env)).hexdigest() != hidden_code_visibility['outputs'][hidden_code_visibility_path]:
             raise ValueError('Hidden chat code visibility output changed')
         verify_source_tree(hidden_code_visibility_patch, hidden_code_visibility, env)
+        if hashlib.sha256(git('show', ':' + rich_edit_path, env=env)).hexdigest() != rich_edit['inputs'][rich_edit_path]:
+            raise ValueError('Rich edit acknowledgment input changed')
+        git('apply', '--cached', '--whitespace=nowarn', str(rich_edit_patch), env=env)
+        if hashlib.sha256(git('show', ':' + rich_edit_path, env=env)).hexdigest() != rich_edit['outputs'][rich_edit_path]:
+            raise ValueError('Rich edit acknowledgment output changed')
+        verify_source_tree(rich_edit_patch, rich_edit, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

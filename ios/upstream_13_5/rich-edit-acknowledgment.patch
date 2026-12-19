@@ -1,0 +1,79 @@
+diff --git a/submodules/TelegramCore/Sources/PendingMessages/RequestEditMessage.swift b/submodules/TelegramCore/Sources/PendingMessages/RequestEditMessage.swift
+index 18715491299a2f9ad289df50b05c271a9bfb763e..84a8ec79c0d8d06b2f93557f665d233bd13c3c6c 100644
+--- a/submodules/TelegramCore/Sources/PendingMessages/RequestEditMessage.swift
++++ b/submodules/TelegramCore/Sources/PendingMessages/RequestEditMessage.swift
+@@ -307,20 +307,28 @@ private func requestEditMessageInternal(accountPeerId: PeerId, postbox: Postbox,
+                     return nil
+                 }
+ 
+-                func confirms(_ article: RichTextMessageAttribute?) -> Bool {
+-                    guard let richText, let article, case let .inputRichMessage(uploaded)? = resolvedRichMessage else { return false }
++                func richEditConfirmation(_ article: RichTextMessageAttribute?) -> (attachments: Bool, document: Bool) {
++                    guard let richText, let article, case let .inputRichMessage(uploaded)? = resolvedRichMessage else { return (false, false) }
+                     let received = article.fullInstantPage ?? article.instantPage
+-                    guard received.isComplete else { return false }
++                    guard received.isComplete else { return (false, false) }
+                     let blocks = uploaded.blocks.map { InstantPageBlock(apiBlock: $0) }
+                     let expected = InstantPage(blocks: blocks, rawMedia: received.rawMedia, isComplete: true, rtl: richText.instantPage.rtl, url: "", views: nil)
+                     let original = chatInputContent(fromInstantPage: richText.instantPage)
+                     let sent = chatInputContent(fromInstantPage: expected)
+                     let actual = chatInputContent(fromInstantPage: received)
+-                    return sent.allMedia.count == original.allMedia.count && actual.plainText == original.plainText
+-                        && actual == sent
++                    let sentIds = sent.allMedia.compactMap(\.id)
++                    let actualMedia = actual.allMedia
++                    guard sentIds.count == original.allMedia.count, actualMedia.count == sentIds.count,
++                          actualMedia.compactMap(\.id) == sentIds else { return (false, false) }
++
++                    // A successful edit RPC can return normalized rich text. Check the
++                    // uploaded attachment IDs in document order without comparing the editor's layout.
++                    // A no-op reply still needs the entire saved document to match.
++                    let documentMatches = actual.plainText == original.plainText && actual == sent
++                    return (!sentIds.isEmpty || documentMatches, documentMatches)
+                 }
+ 
+-                func confirmFullEdit() -> Signal<RequestEditMessageResult, RequestEditMessageInternalError> {
++                func confirmFullEdit(requiresExactContent: Bool) -> Signal<RequestEditMessageResult, RequestEditMessageInternalError> {
+                     guard messageId.namespace == Namespaces.Message.Cloud else { return .single(.done(false)) }
+                     return network.request(Api.functions.messages.getRichMessage(peer: inputPeer, id: messageId.id))
+                     |> map { response -> RequestEditMessageResult in
+@@ -332,7 +340,8 @@ private func requestEditMessageInternal(accountPeerId: PeerId, postbox: Postbox,
+                         case .messagesNotModified: return .done(false)
+                         }
+                         let article = editedMessage(in: messages)?.attributes.compactMap { $0 as? RichTextMessageAttribute }.first
+-                        return .done(confirms(article))
++                        let confirmation = richEditConfirmation(article)
++                        return .done(requiresExactContent ? confirmation.document : confirmation.attachments)
+                     }
+                     |> mapError { _ in RequestEditMessageInternalError.error(.generic) }
+                 }
+@@ -375,8 +384,9 @@ private func requestEditMessageInternal(accountPeerId: PeerId, postbox: Postbox,
+                             if case let .update(fromMedia) = nagramiXEditMedia, let toMedia = toMedia {
+                                 applyMediaResourceChanges(from: fromMedia.media, to: toMedia, postbox: postbox, force: true)
+                             }
+-                            let richEditApplied = richText?.instantPage.rawMedia.isEmpty != false || confirms(toRichText)
+-                            if let richText, let toRichText, toRichText.instantPage.isComplete, richEditApplied {
++                            let richConfirmation = richEditConfirmation(toRichText)
++                            let richEditApplied = richText?.instantPage.rawMedia.isEmpty != false || richConfirmation.attachments
++                            if let richText, let toRichText, toRichText.instantPage.isComplete, richConfirmation.document {
+                                 applyMediaResourceChanges(from: richText, to: toRichText, postbox: postbox, force: true)
+                             }
+                             
+@@ -499,7 +509,7 @@ private func requestEditMessageInternal(accountPeerId: PeerId, postbox: Postbox,
+                         |> mapError { _ -> RequestEditMessageInternalError in }
+                         |> mapToSignal { confirmation -> Signal<RequestEditMessageResult, RequestEditMessageInternalError> in
+                             guard confirmation.native else { return .single(.done(false)) }
+-                            if !confirmation.rich { return confirmFullEdit() }
++                            if !confirmation.rich { return confirmFullEdit(requiresExactContent: false) }
+                             return .single(.done(true))
+                         }
+                     } else {
+@@ -508,7 +518,7 @@ private func requestEditMessageInternal(accountPeerId: PeerId, postbox: Postbox,
+                             let saved = nagramiXConfirmedAttachment(id, caption: text, savedText: message.text, media: message.media)
+                             guard saved != nil else { return .single(.done(false)) }
+                         }
+-                        if let richText, !richText.instantPage.rawMedia.isEmpty { return confirmFullEdit() }
++                        if let richText, !richText.instantPage.rawMedia.isEmpty { return confirmFullEdit(requiresExactContent: true) }
+                         return .single(.done(true))
+                     }
+                 }

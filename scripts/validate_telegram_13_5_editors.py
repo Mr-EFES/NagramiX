@@ -206,6 +206,33 @@ def validate_picker_caption_draft(source, swiftc, work):
         print(result['mode'], result['output'], flush=True)
 
 
+def validate_rich_edit_acknowledgment(source, swiftc, work):
+    request_path = source / captions.REQUEST
+    request = request_path.read_text()
+    confirmation = block(request, 'func richEditConfirmation(')
+    assert 'richConfirmation.attachments' in request
+    assert 'toRichText.instantPage.isComplete, richConfirmation.document' in request
+    assert 'if !confirmation.rich { return confirmFullEdit(requiresExactContent: false) }' in request
+    assert 'if let richText, !richText.instantPage.rawMedia.isEmpty { return confirmFullEdit(requiresExactContent: true) }' in request
+    assert 'requiresExactContent ? confirmation.document : confirmation.attachments' in request
+
+    editor = (source / captions.EDIT).read_text()
+    node = (source / (UI + 'Sources/ChatControllerNode.swift')).read_text()
+    controller = (source / (UI + 'Sources/ChatController.swift')).read_text()
+    context_menu = (source / (UI + 'Sources/ChatInterfaceStateContextMenus.swift')).read_text()
+    assert 'self.sendCurrentMessage(sendWithoutFormatting: sendWithoutFormatting)' in block(node, 'func openExpandedInput()')
+    assert 'self.interfaceInteraction?.editMessage()' in block(node, 'if let _ = effectivePresentationInterfaceState.interfaceState.editMessage,')
+    assert 'interfaceInteraction.setupEditMessage(message.id' in block(controller, 'controllerInteraction.nagramiXEditMessageOnDoubleTap =')
+    assert 'interfaceInteraction.setupEditMessage(messages[0].id' in context_menu
+    assert 'case .applied:\n                                                closeEdit()' in editor
+
+    fixture = (Path(__file__).with_name('tests') / 'NagramiXRichEditAcknowledgment.swift').read_text()
+    code = fixture.replace('// RICH_EDIT_CONFIRMATION', confirmation)
+    for result in execute(swiftc, work, 'RichEditAcknowledgment', code):
+        print(result['mode'], result['output'], flush=True)
+    subprocess.run([str(swiftc), '-frontend', '-parse', str(request_path)], check=True)
+
+
 def validate(source, swiftc):
     menu = (source / captions.MENU).read_text()
     chat = (source / 'submodules/TelegramUI/Sources/ChatController.swift').read_text()
@@ -223,6 +250,7 @@ def validate(source, swiftc):
         validate_picker_caption_draft(source, swiftc, work)
         validate_callbacks(source, swiftc, work)
         validate_identity((source / captions.REQUEST).read_text(), swiftc, work)
+        validate_rich_edit_acknowledgment(source, swiftc, work)
         # Only the test host uses the historical wire and editor stubs. The functions
         # handling media IDs, albums, captions and replacements come from the 13.5 checkout.
         host = work / 'fixture-source'
