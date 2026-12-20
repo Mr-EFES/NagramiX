@@ -1,0 +1,653 @@
+diff --git a/submodules/ImageCompression/Sources/NagramiXPhotoMetadata.swift b/submodules/ImageCompression/Sources/NagramiXPhotoMetadata.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..89f5428eacd8407a02fbee3fef0a3a541ecc56a6
+--- /dev/null
++++ b/submodules/ImageCompression/Sources/NagramiXPhotoMetadata.swift
+@@ -0,0 +1,126 @@
++import Foundation
++#if canImport(ImageIO)
++import ImageIO
++#endif
++
++/// Removes application metadata from an outgoing JPEG without decoding or re-encoding
++/// its pixels. Keep the rendering headers, including the embedded color profile.
++public func nagramiXStripJPEGMetadata(_ data: Data) -> Data? {
++    return data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) -> Data? in
++        guard bytes.count >= 4, bytes[0] == 0xff, bytes[1] == 0xd8 else {
++            return nil
++        }
++
++        let jfif = Array("JFIF\0".utf8)
++        let icc = Array("ICC_PROFILE\0".utf8)
++        let adobe = Array("Adobe".utf8)
++        var output = Data()
++        var copyStart = 0
++        var offset = 2
++        var sawScan = false
++        var inScan = false
++
++        while offset < bytes.count {
++            if inScan && bytes[offset] != 0xff {
++                offset += 1
++                continue
++            }
++            let markerStart = offset
++            guard bytes[offset] == 0xff else { return nil }
++            repeat {
++                offset += 1
++            } while offset < bytes.count && bytes[offset] == 0xff
++            guard offset < bytes.count else { return nil }
++
++            let marker = bytes[offset]
++            offset += 1
++            if inScan && (marker == 0 || (0xd0...0xd7).contains(marker)) {
++                continue
++            }
++            inScan = false
++
++            if marker == 0xd9 {
++                guard sawScan else { return nil }
++                if copyStart == 0 && offset == bytes.count {
++                    return data
++                }
++                output.append(contentsOf: bytes[copyStart..<offset])
++                return output
++            }
++            guard marker != 0, marker != 0xd8, !(0xd0...0xd7).contains(marker),
++                  offset + 1 < bytes.count else {
++                return nil
++            }
++
++            let length = Int(bytes[offset]) * 256 + Int(bytes[offset + 1])
++            guard length >= 2, length <= bytes.count - offset else { return nil }
++            let end = offset + length
++            let payload = bytes[(offset + 2)..<end]
++            let keepApplicationSegment = (marker == 0xe0 && payload.count == 14 && payload.starts(with: jfif))
++                || (marker == 0xe2 && payload.count >= 14 && payload.starts(with: icc))
++                || (marker == 0xee && payload.count == 12 && payload.starts(with: adobe))
++            if marker == 0xfe || ((0xe0...0xef).contains(marker) && !keepApplicationSegment) {
++                output.append(contentsOf: bytes[copyStart..<markerStart])
++                copyStart = end
++            }
++            offset = end
++            if marker == 0xda {
++                sawScan = true
++                inScan = true
++            }
++        }
++        // Never send the original bytes if the encoded JPEG could not be sanitized.
++        return nil
++    }
++}
++
++#if canImport(ImageIO)
++public func nagramiXPhotoCaptureMetadata(_ source: CGImageSource) -> CGImageMetadata? {
++    guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any] else {
++        return nil
++    }
++    let metadata = CGImageMetadataCreateMutable()
++    // Carry capture information when requested, without copying thumbnail pixels,
++    // the source orientation, or dimensions from before resizing.
++    let fields: [(CFString, [CFString])] = [
++        (kCGImagePropertyTIFFDictionary, [kCGImagePropertyTIFFMake, kCGImagePropertyTIFFModel, kCGImagePropertyTIFFDateTime]),
++        (kCGImagePropertyExifDictionary, [
++            kCGImagePropertyExifDateTimeOriginal, kCGImagePropertyExifDateTimeDigitized,
++            kCGImagePropertyExifExposureTime, kCGImagePropertyExifFNumber, kCGImagePropertyExifFocalLength
++        ]),
++        (kCGImagePropertyGPSDictionary, [
++            kCGImagePropertyGPSLatitude, kCGImagePropertyGPSLatitudeRef,
++            kCGImagePropertyGPSLongitude, kCGImagePropertyGPSLongitudeRef,
++            kCGImagePropertyGPSAltitude, kCGImagePropertyGPSAltitudeRef,
++            kCGImagePropertyGPSDateStamp, kCGImagePropertyGPSTimeStamp
++        ])
++    ]
++    var hasValues = false
++    for (dictionary, keys) in fields {
++        guard let values = properties[dictionary as String] as? [String: Any] else { continue }
++        for key in keys {
++            if let value = values[key as String],
++               CGImageMetadataSetValueMatchingImageProperty(metadata, dictionary, key, value as AnyObject) {
++                hasValues = true
++            }
++        }
++    }
++    return hasValues ? metadata : nil
++}
++
++public func nagramiXJPEGWithPhotoCaptureMetadata(_ data: Data, metadata: CGImageMetadata) -> Data {
++    guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return data }
++    let output = NSMutableData()
++    guard let destination = CGImageDestinationCreateWithData(output as CFMutableData, "public.jpeg" as CFString, 1, nil) else {
++        return data
++    }
++    let options = [
++        kCGImageDestinationMetadata as String: metadata,
++        kCGImageDestinationMergeMetadata as String: true
++    ] as [String: Any]
++    if CGImageDestinationCopyImageSource(destination, source, options as CFDictionary, nil), output.length > 0 {
++        return output as Data
++    }
++    return data
++}
++#endif
+diff --git a/submodules/LegacyMediaPickerUI/Sources/LegacyMediaPickers.swift b/submodules/LegacyMediaPickerUI/Sources/LegacyMediaPickers.swift
+index d65cfb113900b91eb8291809e2c5b717d1a05a90..778a4af57898effee2a4da4c742175350166df22 100644
+--- a/submodules/LegacyMediaPickerUI/Sources/LegacyMediaPickers.swift
++++ b/submodules/LegacyMediaPickerUI/Sources/LegacyMediaPickers.swift
+@@ -480,7 +480,11 @@ public func legacyAssetPickerEnqueueMessages(
+                                         defer {
+                                             EngineTempBox.shared.dispose(tempFile)
+                                         }
+-                                        if let scaledImageData = nagramiXCompressImageToJPEG(scaledImage, quality: outgoingPhotoQuality, tempFilePath: tempFile.path) {
++                                        if let encoded = nagramiXCompressImageToJPEG(scaledImage, quality: outgoingPhotoQuality, tempFilePath: tempFile.path) {
++                                            guard let scaledImageData = mediaSettings.removePhotoMetadata ? nagramiXStripJPEGMetadata(encoded) : encoded else {
++                                                subscriber.putError(Void())
++                                                return
++                                            }
+                                             do {
+                                                 try scaledImageData.write(to: URL(fileURLWithPath: tempFilePath), options: .atomic)
+                                             } catch {
+@@ -693,7 +697,7 @@ public func legacyAssetPickerEnqueueMessages(
+                                         let size = CGSize(width: CGFloat(asset.pixelWidth), height: CGFloat(asset.pixelHeight))
+                                         let maxSide: CGFloat = (item.forceHd || outgoingPhotoHD) ? 2560.0 : 1280.0
+                                         let scaledSize = size.aspectFittedOrSmaller(CGSize(width: maxSide, height: maxSide))
+-                                        let resource = PhotoLibraryMediaResource(localIdentifier: asset.localIdentifier, uniqueId: Int64.random(in: Int64.min ... Int64.max), quality: Int32((outgoingPhotoQuality * 100.0).rounded()), forceHd: item.forceHd || outgoingPhotoHD)
++                                        let resource = PhotoLibraryMediaResource(localIdentifier: asset.localIdentifier, uniqueId: Int64.random(in: Int64.min ... Int64.max), quality: Int32((outgoingPhotoQuality * 100.0).rounded()), forceHd: item.forceHd || outgoingPhotoHD, removePhotoMetadata: mediaSettings.removePhotoMetadata)
+                                     
+                                         let media: EngineRawMedia
+                                         representations.append(TelegramMediaImageRepresentation(dimensions: PixelDimensions(scaledSize), resource: resource, progressiveSizes: [], immediateThumbnailData: nil, hasVideo: false, isPersonal: false))
+diff --git a/submodules/LocalMediaResources/Sources/FetchPhotoLibraryImageResource.swift b/submodules/LocalMediaResources/Sources/FetchPhotoLibraryImageResource.swift
+index 55db05020e3424e37a29806475671ce18b14f6f7..9cd409264f9a43e81f795b0b09f586b88016daef 100644
+--- a/submodules/LocalMediaResources/Sources/FetchPhotoLibraryImageResource.swift
++++ b/submodules/LocalMediaResources/Sources/FetchPhotoLibraryImageResource.swift
+@@ -2,6 +2,7 @@ import Foundation
+ import NagramiXMediaSettings
+ import UIKit
+ import Photos
++import ImageIO
+ import SwiftSignalKit
+ import TelegramCore
+ import ImageCompression
+@@ -105,7 +106,50 @@ extension UIImage.Orientation {
+ 
+ private let fetchPhotoWorkers = ThreadPool(threadCount: 3, threadPriority: 0.2)
+ 
+-public func fetchPhotoLibraryResource(localIdentifier: String, width: Int32?, height: Int32?, format: MediaImageFormat?, quality: Int32?, hd: Bool, useExif: Bool) -> Signal<EngineMediaResourceDataFetchResult, EngineMediaResourceDataFetchError> {
++private func fetchPhotoCaptureMetadata(localIdentifier: String) -> Signal<CGImageMetadata?, NoError> {
++    return Signal { subscriber in
++        let assets = PHAsset.fetchAssets(withLocalIdentifiers: [localIdentifier], options: nil)
++        guard let asset = assets.firstObject else {
++            subscriber.putNext(nil)
++            subscriber.putCompletion()
++            return EmptyDisposable
++        }
++        let options = PHImageRequestOptions()
++        options.isNetworkAccessAllowed = true
++        options.deliveryMode = .highQualityFormat
++        let manager = PHImageManager.default()
++        let id = manager.requestImageDataAndOrientation(for: asset, options: options) { data, _, _, info in
++            if (info?[PHImageResultIsDegradedKey] as? Bool) == true {
++                return
++            }
++            let metadata = data.flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }.flatMap(nagramiXPhotoCaptureMetadata)
++            subscriber.putNext(metadata)
++            subscriber.putCompletion()
++        }
++        return ActionDisposable { manager.cancelImageRequest(id) }
++    }
++}
++
++public func fetchPhotoLibraryResource(localIdentifier: String, width: Int32?, height: Int32?, format: MediaImageFormat?, quality: Int32?, hd: Bool, removePhotoMetadata: Bool? = nil, useExif: Bool) -> Signal<EngineMediaResourceDataFetchResult, EngineMediaResourceDataFetchError> {
++    let image = fetchEncodedPhotoLibraryResource(localIdentifier: localIdentifier, width: width, height: height, format: format, quality: quality, hd: hd, photoMetadataPolicy: removePhotoMetadata, useExif: useExif)
++    guard removePhotoMetadata == false else { return image }
++
++    // Only opt-out uploads request capture metadata. Ordinary sends continue
++    // using the resized PhotoKit image without retrieving the source bytes.
++    let metadata = fetchPhotoCaptureMetadata(localIdentifier: localIdentifier)
++    |> timeout(12.0, queue: Queue.concurrentDefaultQueue(), alternate: .single(nil))
++    |> castError(EngineMediaResourceDataFetchError.self)
++    return combineLatest(image, metadata)
++    |> map { part, metadata -> EngineMediaResourceDataFetchResult in
++        guard let metadata, case let .dataPart(offset, data, _, complete) = part, complete, offset == 0 else {
++            return part
++        }
++        let updated = nagramiXJPEGWithPhotoCaptureMetadata(data, metadata: metadata)
++        return .dataPart(resourceOffset: 0, data: updated, range: 0 ..< Int64(updated.count), complete: true)
++    }
++}
++
++private func fetchEncodedPhotoLibraryResource(localIdentifier: String, width: Int32?, height: Int32?, format: MediaImageFormat?, quality: Int32?, hd: Bool, photoMetadataPolicy: Bool?, useExif: Bool) -> Signal<EngineMediaResourceDataFetchResult, EngineMediaResourceDataFetchError> {
+     return Signal { subscriber in
+         let mediaSettings = NagramiXMediaSettings.current
+         // New photo resources persist the enqueue-time JPEG quality; old nil-q
+@@ -176,7 +220,13 @@ public func fetchPhotoLibraryResource(localIdentifier: String, width: Int32?, he
+                                 
+                                 let scale = min(1.0, min(size.width / max(1.0, image.size.width), size.height / max(1.0, image.size.height)))
+                                 let scaledSize = CGSize(width: floor(image.size.width * scale), height: floor(image.size.height * scale))
+-                                let scaledImage = resizedImage(image, for: scaledSize)
++                                let scaledImage: UIImage?
++                                if photoMetadataPolicy != nil && image.imageOrientation != .up {
++                                    // Bake the orientation into the outgoing pixels before dropping its tag.
++                                    scaledImage = scaleImageToPixelSize(image: image, size: scaledSize)
++                                } else {
++                                    scaledImage = resizedImage(image, for: scaledSize)
++                                }
+                                 
+ #if DEBUG
+                                 print("scaled completion \((CACurrentMediaTime() - startTime) * 1000.0) ms")
+@@ -188,7 +238,12 @@ public func fetchPhotoLibraryResource(localIdentifier: String, width: Int32?, he
+                                     defer {
+                                         EngineTempBox.shared.dispose(tempFile)
+                                     }
+-                                    if let scaledImage = scaledImage, let data = ((width == nil && height == nil && format == nil) ? nagramiXCompressImageToJPEG(scaledImage, quality: outgoingPhotoQuality, tempFilePath: tempFile.path) : compressImageToJPEG(scaledImage, quality: 0.6, tempFilePath: tempFile.path)) {
++                                    if let scaledImage = scaledImage, let encoded = ((width == nil && height == nil && format == nil) ? nagramiXCompressImageToJPEG(scaledImage, quality: outgoingPhotoQuality, tempFilePath: tempFile.path) : compressImageToJPEG(scaledImage, quality: 0.6, tempFilePath: tempFile.path)) {
++                                        guard let data = photoMetadataPolicy == true ? nagramiXStripJPEGMetadata(encoded) : encoded else {
++                                            subscriber.putError(.generic)
++                                            semaphore.signal()
++                                            return
++                                        }
+     #if DEBUG
+                                         print("compression completion \((CACurrentMediaTime() - startTime) * 1000.0) ms")
+     #endif
+diff --git a/submodules/LocalMediaResources/Sources/MediaResources.swift b/submodules/LocalMediaResources/Sources/MediaResources.swift
+index 4c6b3654e3556cef4ed6235976bf55c2b964998d..28d80f4a5f506e05dc7dc957c59b7a8e28ac5d99 100644
+--- a/submodules/LocalMediaResources/Sources/MediaResources.swift
++++ b/submodules/LocalMediaResources/Sources/MediaResources.swift
+@@ -340,7 +340,9 @@ public class PhotoLibraryMediaResource: TelegramMediaResource {
+     public let quality: Int32?
+     public let forceHd: Bool
+     
+-    public init(localIdentifier: String, uniqueId: Int64, width: Int32? = nil, height: Int32? = nil, format: MediaImageFormat? = nil, quality: Int32? = nil, forceHd: Bool = false) {
++    public let removePhotoMetadata: Bool?
++
++    public init(localIdentifier: String, uniqueId: Int64, width: Int32? = nil, height: Int32? = nil, format: MediaImageFormat? = nil, quality: Int32? = nil, forceHd: Bool = false, removePhotoMetadata: Bool? = nil) {
+         self.localIdentifier = localIdentifier
+         self.uniqueId = uniqueId
+         self.width = width
+@@ -348,6 +350,7 @@ public class PhotoLibraryMediaResource: TelegramMediaResource {
+         self.format = format
+         self.quality = quality
+         self.forceHd = forceHd
++        self.removePhotoMetadata = removePhotoMetadata
+     }
+     
+     public required init(decoder: EnginePostboxDecoder) {
+@@ -358,6 +361,7 @@ public class PhotoLibraryMediaResource: TelegramMediaResource {
+         self.format = decoder.decodeOptionalInt32ForKey("f").flatMap(MediaImageFormat.init(rawValue:))
+         self.quality = decoder.decodeOptionalInt32ForKey("q")
+         self.forceHd = decoder.decodeBoolForKey("hd", orElse: false)
++        self.removePhotoMetadata = decoder.decodeOptionalInt32ForKey("nm").map { $0 != 0 }
+     }
+     
+     public func encode(_ encoder: EnginePostboxEncoder) {
+@@ -384,10 +388,17 @@ public class PhotoLibraryMediaResource: TelegramMediaResource {
+             encoder.encodeNil(forKey: "q")
+         }
+         encoder.encodeBool(self.forceHd, forKey: "hd")
++        if let removePhotoMetadata = self.removePhotoMetadata {
++            encoder.encodeInt32(removePhotoMetadata ? 1 : 0, forKey: "nm")
++        }
+     }
+     
+     public var id: EngineRawMediaResourceId {
+-        return EngineRawMediaResourceId(PhotoLibraryMediaResourceId(localIdentifier: self.localIdentifier, resourceId: self.uniqueId).uniqueId)
++        let base = PhotoLibraryMediaResourceId(localIdentifier: self.localIdentifier, resourceId: self.uniqueId).uniqueId
++        if let removePhotoMetadata = self.removePhotoMetadata {
++            return EngineRawMediaResourceId(base + (removePhotoMetadata ? "-nm1" : "-nm0"))
++        }
++        return EngineRawMediaResourceId(base)
+     }
+     
+     public func isEqual(to: EngineRawMediaResource) -> Bool {
+@@ -410,7 +421,7 @@ public class PhotoLibraryMediaResource: TelegramMediaResource {
+             if self.quality != to.quality {
+                 return false
+             }
+-            if self.forceHd != to.forceHd {
++            if self.forceHd != to.forceHd || self.removePhotoMetadata != to.removePhotoMetadata {
+                 return false
+             }
+             return true
+diff --git a/submodules/NagramiXMediaSettings/Sources/NagramiXMediaSettings.swift b/submodules/NagramiXMediaSettings/Sources/NagramiXMediaSettings.swift
+index 5050f8d36662a08ba4d743ec465d06b614f47234..721458232e6b3b4ad0a41f500d64dc0d0eb4875c 100644
+--- a/submodules/NagramiXMediaSettings/Sources/NagramiXMediaSettings.swift
++++ b/submodules/NagramiXMediaSettings/Sources/NagramiXMediaSettings.swift
+@@ -7,6 +7,7 @@ public struct NagramiXMediaSettings: Equatable {
+         static let photoQuality = "nagramix.photos.quality"
+         static let sendLargePhotos = "nagramix.photos.sendLarge"
+         static let highQualityPhotos = "nagramix.photos.highQuality"
++        static let removePhotoMetadata = "nagramix.photos.removeMetadata"
+         static let legacyOriginalPhotos = "nagramix.photos.original"
+         static let originalVideos = "nagramix.videos.original"
+         static let roundVideo = "nagramix.videos.roundVideo"
+@@ -19,6 +20,7 @@ public struct NagramiXMediaSettings: Equatable {
+     // Legacy HD preference: retained for saved manual mode; no separate settings control.
+     public var sendLargePhotos: Bool
+     public var highQualityPhotos: Bool
++    public var removePhotoMetadata: Bool
+     public var originalVideos: Bool
+     public var roundVideo: Bool
+     public var stickerSize: Int
+@@ -27,10 +29,11 @@ public struct NagramiXMediaSettings: Equatable {
+ 
+     public static let `default` = NagramiXMediaSettings(photoQuality: 100, sendLargePhotos: true, stickerSize: 100, showStickerTime: false)
+ 
+-    public init(photoQuality: Int, sendLargePhotos: Bool, stickerSize: Int, showStickerTime: Bool, highQualityPhotos: Bool = true, originalVideos: Bool = false, autoRevealSpoilers: Bool = true, roundVideo: Bool = true) {
++    public init(photoQuality: Int, sendLargePhotos: Bool, stickerSize: Int, showStickerTime: Bool, highQualityPhotos: Bool = true, originalVideos: Bool = false, autoRevealSpoilers: Bool = true, roundVideo: Bool = true, removePhotoMetadata: Bool = true) {
+         self.photoQuality = Self.normalizedPercentage(photoQuality)
+         self.sendLargePhotos = sendLargePhotos
+         self.highQualityPhotos = highQualityPhotos
++        self.removePhotoMetadata = removePhotoMetadata
+         self.originalVideos = originalVideos
+         self.roundVideo = roundVideo
+         self.stickerSize = Self.normalizedPercentage(stickerSize)
+@@ -86,7 +89,8 @@ public struct NagramiXMediaSettings: Equatable {
+             highQualityPhotos: defaults.object(forKey: Key.highQualityPhotos) as? Bool ?? defaults.object(forKey: Key.legacyOriginalPhotos) as? Bool ?? Self.default.highQualityPhotos,
+             originalVideos: defaults.object(forKey: Key.originalVideos) as? Bool ?? Self.default.originalVideos,
+             autoRevealSpoilers: Self.autoRevealSpoilersEnabled,
+-            roundVideo: defaults.object(forKey: Key.roundVideo) as? Bool ?? true
++            roundVideo: defaults.object(forKey: Key.roundVideo) as? Bool ?? true,
++            removePhotoMetadata: defaults.object(forKey: Key.removePhotoMetadata) as? Bool ?? Self.default.removePhotoMetadata
+         )
+     }
+ 
+@@ -97,6 +101,7 @@ public struct NagramiXMediaSettings: Equatable {
+         defaults.set(Self.normalizedPercentage(value.photoQuality), forKey: Key.photoQuality)
+         defaults.set(value.sendLargePhotos, forKey: Key.sendLargePhotos)
+         defaults.set(value.highQualityPhotos, forKey: Key.highQualityPhotos)
++        defaults.set(value.removePhotoMetadata, forKey: Key.removePhotoMetadata)
+         defaults.set(value.originalVideos, forKey: Key.originalVideos)
+         if previous.originalVideos != value.originalVideos {
+             Self.publishOriginalVideosForSharing()
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsController.swift b/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
+index 5576948825d469549681a99fab50b0239ae81e27..f550c84880ffc1806d177def78090cf06c74e58e 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
+@@ -40,6 +40,7 @@ private struct NagramiXSettingsControllerArguments {
+     let updateSearchQuery: (String) -> Void
+     let updatePhotoQuality: (Int) -> Void
+     let updateHighQualityPhotos: (Bool) -> Void
++    let updateRemovePhotoMetadata: (Bool) -> Void
+     let updateOriginalVideos: (Bool) -> Void
+     let updateStickerSize: (Int) -> Void
+     let updateShowStickerTime: (Bool) -> Void
+@@ -343,6 +344,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+     case photoQuality(Int)
+     case photoQualityInfo
+     case highQualityPhotos(Bool)
++    case removePhotoMetadata(Bool)
+     case originalVideos(Bool)
+     case roundVideo(Bool)
+     case stickersHeader
+@@ -364,7 +366,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case .videoMessagesHeader, .selfieCountdown, .useRearCameraForVideoMessages, .keepMusicPlayingWhileRecording, .viewOnceRecording, .keepMusicPlayingWhileRecordingInfo, .featureStoriesHeader, .hideStories, .storyCameraSwipeEnabled,
+                 .confirmStoryViewing, .enableStoryRepost, .downloadStories, .callsHeader, .confirmOutgoingCalls, .skipCallRating:
+             return .features
+-        case .photosHeader, .highQualityPhotos, .photoQualityHeader, .photoQuality, .photoQualityInfo,
++        case .photosHeader, .highQualityPhotos, .removePhotoMetadata, .photoQualityHeader, .photoQuality, .photoQualityInfo,
+                 .anonymousStickers, .stickersHeader, .stickerSizeHeader, .stickerSize, .showStickerTime, .stickerSizeInfo:
+             return .features
+         case .sendSilently, .quickFormatting, .autoRevealSpoilers, .hideBlockedMessages, .antiCaps, .doubleTapEdit, .doubleTapEditInfo, .messagesHeader, .autoMuteNewChannels, .autoMuteNewChannelsInfo, .voiceAutoplay, .voiceAutoplayInfo, .previewMessages, .saveTemporaryMessages, .temporaryMessagesInfo, .showDeletedMessages, .showDeletedMessagesInfo, .deletedMessageLabel, .messageEditHistory, .messageEditHistoryInfo, .clearMessageArchive, .readAllLocally, .readAllOnServer, .messageArchiveInfo:
+@@ -408,7 +410,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+             return NagramiXSettingsSection.calls.rawValue
+         case .sendSilently, .quickFormatting, .autoRevealSpoilers, .hideBlockedMessages, .antiCaps, .doubleTapEdit, .doubleTapEditInfo, .messagesHeader, .autoMuteNewChannels, .autoMuteNewChannelsInfo, .voiceAutoplay, .voiceAutoplayInfo, .previewMessages, .saveTemporaryMessages, .temporaryMessagesInfo, .showDeletedMessages, .showDeletedMessagesInfo, .deletedMessageLabel, .messageEditHistory, .messageEditHistoryInfo, .clearMessageArchive, .readAllLocally, .readAllOnServer, .messageArchiveInfo:
+             return NagramiXSettingsSection.messages.rawValue
+-        case .photosHeader, .highQualityPhotos, .photoQualityHeader, .photoQuality, .photoQualityInfo:
++        case .photosHeader, .highQualityPhotos, .removePhotoMetadata, .photoQualityHeader, .photoQuality, .photoQualityInfo:
+             return NagramiXSettingsSection.photos.rawValue
+         case .anonymousStickers, .stickersHeader, .stickerSizeHeader, .stickerSize, .showStickerTime, .stickerSizeInfo:
+             return NagramiXSettingsSection.stickers.rawValue
+@@ -572,6 +574,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case .photoQuality: return 92
+         case .photoQualityInfo: return 93
+         case .highQualityPhotos: return 137
++        case .removePhotoMetadata: return 176
+         case .originalVideos: return 138
+         case .roundVideo: return 5030
+         case .stickersHeader: return 96
+@@ -595,6 +598,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+             case .skipCallRating: return 515
+             case .showChannelBottomPanel: return 71
+             case .highQualityPhotos: return 901
++            case .removePhotoMetadata: return 902
+             case .privacyHeader: return 490
+             case .readLocally: return 491
+             case let .privacyToggle(option, _):
+@@ -748,6 +752,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case .confirmOutgoingCalls: return .symbol("phone.badge.checkmark", fallback: "phone.arrow.up.right")
+         case .skipCallRating: return .symbol("star.slash", fallback: "star")
+         case .highQualityPhotos: return .symbol("photo", fallback: "camera")
++        case .removePhotoMetadata: return .symbol("photo.badge.checkmark", fallback: "shield")
+         case .photoQuality: return .symbol("slider.horizontal.3", fallback: "line.3.horizontal.decrease")
+         case .anonymousStickers: return .symbol("face.smiling.inverse", fallback: "face.smiling")
+         case .stickerSize: return .symbol("arrow.up.left.and.arrow.down.right", fallback: "arrow.left.and.right")
+@@ -1070,6 +1075,8 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+             return ItemListTextItem(presentationData: presentationData, text: .plain(presentationData.strings.nagramiXPhotoQualityInfo), sectionId: self.section)
+         case let .highQualityPhotos(value):
+             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXHighQualityPhotos, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateHighQualityPhotos)
++        case let .removePhotoMetadata(value):
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXLocalized("NagramiX.Settings.Photos.RemoveMetadata"), value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateRemovePhotoMetadata)
+         case .stickersHeader:
+             return ItemListSectionHeaderItem(presentationData: presentationData, text: presentationData.strings.nagramiXStickersHeader.uppercased(), sectionId: self.section)
+         case .stickerSizeHeader:
+@@ -1268,6 +1275,7 @@ private extension NagramiXSettingsEntry {
+         case .photoQuality: return strings.nagramiXPhotoQuality
+         case .photoQualityInfo: return strings.nagramiXPhotoQualityInfo
+         case .highQualityPhotos: return strings.nagramiXHighQualityPhotos
++        case .removePhotoMetadata: return strings.nagramiXLocalized("NagramiX.Settings.Photos.RemoveMetadata")
+         case .originalVideos: return strings.nagramiXOriginalVideos
+         case .roundVideo: return strings.nagramiXRoundVideoTitle
+         case .stickersHeader: return strings.nagramiXStickersHeader
+@@ -1449,7 +1457,7 @@ private func nagramiXAllSettingsEntries(settings: NagramiXTabSettings, privacy:
+     if settings.downloads.enabled {
+         downloadEntries.append(.downloadAccelerationMode(settings.downloads.mode))
+     }
+-    var photoEntries: [NagramiXSettingsEntry] = [.photosHeader, .highQualityPhotos(settings.media.highQualityPhotos)]
++    var photoEntries: [NagramiXSettingsEntry] = [.photosHeader, .highQualityPhotos(settings.media.highQualityPhotos), .removePhotoMetadata(settings.media.removePhotoMetadata)]
+     if !settings.media.highQualityPhotos {
+         photoEntries += [.photoQualityHeader, .photoQuality(settings.media.photoQuality)]
+     }
+@@ -1689,6 +1697,7 @@ public func nagramiXSettingsController(context: AccountContext) -> ViewControlle
+         },
+         updatePhotoQuality: { value in update { $0.media.photoQuality = value } },
+         updateHighQualityPhotos: { value in update { $0.media.highQualityPhotos = value } },
++        updateRemovePhotoMetadata: { value in update { $0.media.removePhotoMetadata = value } },
+         updateOriginalVideos: { value in update { $0.media.originalVideos = value } },
+         updateStickerSize: { value in update { $0.media.stickerSize = value } },
+         updateShowStickerTime: { value in update { $0.media.showStickerTime = value } },
+diff --git a/submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift b/submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift
+index 6e498540de137a981cda5f058d5dd4e033c4eb71..39e4412cc07a96ac329a10f332a2507a96257478 100644
+--- a/submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift
++++ b/submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift
+@@ -30,7 +30,7 @@ enum NagramiXTransferPreferences {
+             + rules("messages.deletedMessageLabel", .text) + rules("stickers.size", .integer),
+         .privacy: rules("privacy.individual.v2 privacy.ghost.v1", .dictionary) + rules("privacy.messageReadMode.v1", .text)
+             + rules("stories.anonymousViewing stories.hide stories.confirmViewing profiles.showExactLastSeen profiles.showIds profiles.showRegistrationDate profiles.showMutualContactIcon", .bool),
+-        .other: rules("downloads.accelerationEnabled calls.confirmOutgoing calls.skipRating calls.forceTcp video.pipSwipe video.backgroundPlayback videoMessages.selfieCountdown videoMessages.useRearCamera stories.disableCameraSwipe stories.enableRepost stories.download photos.highQuality photos.original photos.sendLarge videos.original videos.roundVideo recording.viewOnce roundVideo.quality.cinematic roundVideo.quality.enabled", .bool)
++        .other: rules("downloads.accelerationEnabled calls.confirmOutgoing calls.skipRating calls.forceTcp video.pipSwipe video.backgroundPlayback videoMessages.selfieCountdown videoMessages.useRearCamera stories.disableCameraSwipe stories.enableRepost stories.download photos.highQuality photos.removeMetadata photos.original photos.sendLarge videos.original videos.roundVideo recording.viewOnce roundVideo.quality.cinematic roundVideo.quality.enabled", .bool)
+             + rules("downloads.accelerationMode photos.quality roundVideo.quality.bitrate roundVideo.quality.resolution roundVideo.quality.fps roundVideo.quality.codec", .integer)
+             + rules("translation.configuration.v1 transcription.configuration.v1", .data)
+     ]
+diff --git a/submodules/TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendLivePhoto.swift b/submodules/TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendLivePhoto.swift
+index 2df361a36285abd316176df0f0360f648bc7379f..ce699fd580613596080b33e617a45c9fb7ceae41 100644
+--- a/submodules/TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendLivePhoto.swift
++++ b/submodules/TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendLivePhoto.swift
+@@ -277,7 +277,7 @@ func chatMediaSendLivePhotoMedia(item: ChatMediaSendItem, pixelSize: CGSize, mod
+     if mode == .live {
+         let nominalDimensions = item.values.map(chatMediaEditorCroppedNominalDimensions(values:)) ?? PixelDimensions(pixelSize)
+         let videoFile = chatMediaSendLivePhotoVideoFile(resource: resource, values: values, duration: prepared.video.duration)
+-        return chatMediaSendRenderedImageMedia(image: prepared.image, nominalDimensions: nominalDimensions, thumbnail: prepared.image, stickerFiles: item.stickers, forceHd: false, photoQuality: item.options.nagramiXPhotoQuality, livePhotoVideo: videoFile, storeResourceData: storeResourceData)
++        return chatMediaSendRenderedImageMedia(image: prepared.image, nominalDimensions: nominalDimensions, thumbnail: prepared.image, stickerFiles: item.stickers, forceHd: false, photoQuality: item.options.nagramiXPhotoQuality, removePhotoMetadata: item.options.nagramiXRemovePhotoMetadata, livePhotoVideo: videoFile, storeResourceData: storeResourceData)
+     } else {
+         return chatMediaSendEditedVideoFile(resource: resource, values: values, duration: prepared.video.duration, fileName: "video.mp4", thumbnail: prepared.image, cover: prepared.image, stickerFiles: item.stickers, storeResourceData: storeResourceData)
+     }
+diff --git a/submodules/TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendMessages.swift b/submodules/TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendMessages.swift
+index 95c4d7e2598c8b66666ad3f233588971594e64cb..2db39b499b780fe0d7036998356a2fd47a8e869e 100644
+--- a/submodules/TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendMessages.swift
++++ b/submodules/TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendMessages.swift
+@@ -6,6 +6,8 @@ import LegacyComponents
+ import LegacyMediaPickerUI
+ import TextFormat
+ import ImageCompression
++import ImageIO
++import NagramiXMediaSettings
+ import LocalMediaResources
+ import MediaEditor
+ 
+@@ -93,7 +95,7 @@ func chatMediaSendVideoCover(_ cover: UIImage, storeResourceData: (EngineMediaRe
+     )
+ }
+ 
+-func chatMediaSendRenderedImageMedia(image: UIImage, nominalDimensions: PixelDimensions, thumbnail: UIImage?, stickerFiles: [TelegramMediaFile], forceHd: Bool, photoQuality: Int32? = nil, livePhotoVideo: TelegramMediaFile? = nil, storeResourceData: (EngineMediaResource.Id, Data) -> Void) -> TelegramMediaImage? {
++func chatMediaSendRenderedImageMedia(image: UIImage, nominalDimensions: PixelDimensions, thumbnail: UIImage?, stickerFiles: [TelegramMediaFile], forceHd: Bool, photoQuality: Int32? = nil, removePhotoMetadata: Bool? = nil, metadataSourcePath: String? = nil, livePhotoVideo: TelegramMediaFile? = nil, storeResourceData: (EngineMediaResource.Id, Data) -> Void) -> TelegramMediaImage? {
+     var representations: [TelegramMediaImageRepresentation] = []
+     if let thumbnail {
+         if let representation = chatMediaSendThumbnailRepresentation(thumbnail: thumbnail, fittedTo: thumbnail.size, storeResourceData: storeResourceData) {
+@@ -118,10 +120,24 @@ func chatMediaSendRenderedImageMedia(image: UIImage, nominalDimensions: PixelDim
+     } else {
+         encodedData = compressImageToJPEG(scaledImage, quality: 0.6, tempFilePath: tempFile.path)
+     }
+-    guard let scaledImageData = encodedData else {
++    guard let encodedData else { return nil }
++    let shouldRemove = removePhotoMetadata ?? NagramiXMediaSettings.current.removePhotoMetadata
++    let scaledImageData: Data
++    if shouldRemove {
++        guard let stripped = nagramiXStripJPEGMetadata(encodedData) else { return nil }
++        scaledImageData = stripped
++    } else if let metadataSourcePath,
++              let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: metadataSourcePath) as CFURL, nil),
++              let metadata = nagramiXPhotoCaptureMetadata(source) {
++        scaledImageData = nagramiXJPEGWithPhotoCaptureMetadata(encodedData, metadata: metadata)
++    } else {
++        scaledImageData = encodedData
++    }
++    do {
++        try scaledImageData.write(to: URL(fileURLWithPath: tempFilePath), options: .atomic)
++    } catch {
+         return nil
+     }
+-    let _ = try? scaledImageData.write(to: URL(fileURLWithPath: tempFilePath))
+ 
+     let resource = LocalFileReferenceMediaResource(localFilePath: tempFilePath, randomId: randomId)
+     representations.append(TelegramMediaImageRepresentation(dimensions: PixelDimensions(scaledSize), resource: resource, progressiveSizes: [], immediateThumbnailData: nil, hasVideo: false, isPersonal: false))
+@@ -136,7 +152,7 @@ func chatMediaSendRenderedImageMedia(image: UIImage, nominalDimensions: PixelDim
+     return TelegramMediaImage(imageId: EngineMedia.Id(namespace: Namespaces.Media.LocalImage, id: randomId), representations: representations, immediateThumbnailData: nil, reference: nil, partialReference: nil, flags: imageFlags, video: livePhotoVideo)
+ }
+ 
+-func chatMediaSendLibraryPhotoMedia(identifier: String, pixelSize: CGSize, thumbnail: UIImage?, forceHd: Bool, photoQuality: Int32? = nil, storeResourceData: (EngineMediaResource.Id, Data) -> Void) -> TelegramMediaImage {
++func chatMediaSendLibraryPhotoMedia(identifier: String, pixelSize: CGSize, thumbnail: UIImage?, forceHd: Bool, photoQuality: Int32? = nil, removePhotoMetadata: Bool? = nil, storeResourceData: (EngineMediaResource.Id, Data) -> Void) -> TelegramMediaImage {
+     var representations: [TelegramMediaImageRepresentation] = []
+     if let thumbnail {
+         if let representation = chatMediaSendThumbnailRepresentation(thumbnail: thumbnail, fittedTo: thumbnail.size, storeResourceData: storeResourceData) {
+@@ -147,7 +163,7 @@ func chatMediaSendLibraryPhotoMedia(identifier: String, pixelSize: CGSize, thumb
+     var randomId: Int64 = 0
+     arc4random_buf(&randomId, 8)
+     let scaledSize = chatMediaEditorImageSendSize(nominalDimensions: PixelDimensions(pixelSize), forceHd: forceHd)
+-    let resource = PhotoLibraryMediaResource(localIdentifier: identifier, uniqueId: Int64.random(in: Int64.min ... Int64.max), quality: photoQuality, forceHd: forceHd)
++    let resource = PhotoLibraryMediaResource(localIdentifier: identifier, uniqueId: Int64.random(in: Int64.min ... Int64.max), quality: photoQuality, forceHd: forceHd, removePhotoMetadata: removePhotoMetadata)
+     representations.append(TelegramMediaImageRepresentation(dimensions: PixelDimensions(scaledSize), resource: resource, progressiveSizes: [], immediateThumbnailData: nil, hasVideo: false, isPersonal: false))
+     return TelegramMediaImage(imageId: EngineMedia.Id(namespace: Namespaces.Media.LocalImage, id: randomId), representations: representations, immediateThumbnailData: nil, reference: nil, partialReference: nil, flags: [])
+ }
+@@ -273,6 +289,7 @@ func chatMediaSendLibraryFileName(_ fileName: String?) -> String {
+ 
+ private func chatMediaSendItemMedia(item: ChatMediaSendItem, forceHd: Bool, storeResourceData: (EngineMediaResource.Id, Data) -> Void) -> (media: EngineRawMedia, stickerFiles: [TelegramMediaFile])? {
+     let photoQuality = item.options.nagramiXPhotoQuality
++    let removePhotoMetadata = item.options.nagramiXRemovePhotoMetadata ?? NagramiXMediaSettings.current.removePhotoMetadata
+     if let preparedImage = item.preparedImage {
+         return (preparedImage, item.stickers)
+     }
+@@ -299,17 +316,17 @@ private func chatMediaSendItemMedia(item: ChatMediaSendItem, forceHd: Bool, stor
+             }
+         } else if let renderedImage = item.renderedImage {
+             let nominalDimensions = item.values.map(chatMediaEditorCroppedNominalDimensions(values:)) ?? PixelDimensions(pixelSize)
+-            guard let media = chatMediaSendRenderedImageMedia(image: renderedImage, nominalDimensions: nominalDimensions, thumbnail: item.thumbnail, stickerFiles: item.stickers, forceHd: forceHd, photoQuality: photoQuality, storeResourceData: storeResourceData) else {
++            guard let media = chatMediaSendRenderedImageMedia(image: renderedImage, nominalDimensions: nominalDimensions, thumbnail: item.thumbnail, stickerFiles: item.stickers, forceHd: forceHd, photoQuality: photoQuality, removePhotoMetadata: removePhotoMetadata, storeResourceData: storeResourceData) else {
+                 return nil
+             }
+             return (media, item.stickers)
+         } else {
+-            return (chatMediaSendLibraryPhotoMedia(identifier: identifier, pixelSize: pixelSize, thumbnail: item.thumbnail, forceHd: forceHd, photoQuality: photoQuality, storeResourceData: storeResourceData), [])
++            return (chatMediaSendLibraryPhotoMedia(identifier: identifier, pixelSize: pixelSize, thumbnail: item.thumbnail, forceHd: forceHd, photoQuality: photoQuality, removePhotoMetadata: removePhotoMetadata, storeResourceData: storeResourceData), [])
+         }
+     case let .image(image):
+         let sourceImage = item.renderedImage ?? image
+         let nominalDimensions = item.values.map(chatMediaEditorCroppedNominalDimensions(values:)) ?? PixelDimensions(sourceImage.size)
+-        guard let media = chatMediaSendRenderedImageMedia(image: sourceImage, nominalDimensions: nominalDimensions, thumbnail: item.thumbnail, stickerFiles: item.stickers, forceHd: forceHd, photoQuality: photoQuality, storeResourceData: storeResourceData) else {
++        guard let media = chatMediaSendRenderedImageMedia(image: sourceImage, nominalDimensions: nominalDimensions, thumbnail: item.thumbnail, stickerFiles: item.stickers, forceHd: forceHd, photoQuality: photoQuality, removePhotoMetadata: removePhotoMetadata, storeResourceData: storeResourceData) else {
+             return nil
+         }
+         return (media, item.stickers)
+@@ -325,7 +342,7 @@ private func chatMediaSendItemMedia(item: ChatMediaSendItem, forceHd: Bool, stor
+             }
+             sourceImage = scaledImage
+         }
+-        guard let media = chatMediaSendRenderedImageMedia(image: sourceImage, nominalDimensions: nominalDimensions, thumbnail: item.thumbnail ?? sourceImage, stickerFiles: item.stickers, forceHd: forceHd, photoQuality: photoQuality, storeResourceData: storeResourceData) else {
++        guard let media = chatMediaSendRenderedImageMedia(image: sourceImage, nominalDimensions: nominalDimensions, thumbnail: item.thumbnail ?? sourceImage, stickerFiles: item.stickers, forceHd: forceHd, photoQuality: photoQuality, removePhotoMetadata: removePhotoMetadata, metadataSourcePath: path, storeResourceData: storeResourceData) else {
+             return nil
+         }
+         return (media, item.stickers)
+diff --git a/submodules/TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendPlan.swift b/submodules/TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendPlan.swift
+index 194bd72c3ea7c51544c2e834c6c23ff237e95a8b..93f606c15f306772dd688349bfd16026ac3725d9 100644
+--- a/submodules/TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendPlan.swift
++++ b/submodules/TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendPlan.swift
+@@ -14,6 +14,7 @@ public struct ChatMediaSendItemOptions: Equatable {
+     public var nagramiXRoundVideo: Bool = false
+     // Enqueue-time snapshot; nil retains native behavior for independent callers.
+     public var nagramiXPhotoQuality: Int32? = nil
++    public var nagramiXRemovePhotoMetadata: Bool? = nil
+ 
+     public init(caption: NSAttributedString? = nil, timer: Int32? = nil, spoiler: Bool = false, price: Int64? = nil, isAnimation: Bool = false, hasAnimatedPainting: Bool = false, livePhotoLoopOrBounce: Bool = false, isLivePhoto: Bool = false, isMuted: Bool = false, excludedFromGrouping: Bool = false) {
+         self.caption = caption
+diff --git a/submodules/TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendRender.swift b/submodules/TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendRender.swift
+index 397cac73af847d40c5d090f4c78c28cc167f968e..131ba4169b3fadc0e95e65c8d7f199de852fa632 100644
+--- a/submodules/TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendRender.swift
++++ b/submodules/TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendRender.swift
+@@ -384,7 +384,13 @@ func chatMediaSendPreparedRenderedImage(item: ChatMediaSendItem, image: UIImage,
+     } else {
+         nominalDimensions = PixelDimensions(image.size)
+     }
+-    return chatMediaSendRenderedImageMedia(image: image, nominalDimensions: nominalDimensions, thumbnail: image, stickerFiles: item.stickers, forceHd: forceHd, photoQuality: item.options.nagramiXPhotoQuality, storeResourceData: storeResourceData)
++    let metadataSourcePath: String?
++    if case let .imageFile(path, _) = item.source {
++        metadataSourcePath = path
++    } else {
++        metadataSourcePath = nil
++    }
++    return chatMediaSendRenderedImageMedia(image: image, nominalDimensions: nominalDimensions, thumbnail: image, stickerFiles: item.stickers, forceHd: forceHd, photoQuality: item.options.nagramiXPhotoQuality, removePhotoMetadata: item.options.nagramiXRemovePhotoMetadata, metadataSourcePath: metadataSourcePath, storeResourceData: storeResourceData)
+ }
+ 
+ func chatMediaSendMessages(items: [ChatMediaSendItem], global: ChatMediaSendGlobalOptions, renderer: ChatMediaSendRendering, gifConverter: ChatMediaSendGifConverting = ChatMediaSendGifConverter.shared, livePhotoPreparer: ChatMediaSendLivePhotoPreparing = ChatMediaSendLivePhotoPreparer.shared, makeGroupingKey: @escaping () -> Int64, storeResourceData: @escaping (EngineMediaResource.Id, Data) -> Void, buildMessages: @escaping ([ChatMediaSendItem], [ChatMediaSendPlannedItem], Bool, (EngineMediaResource.Id, Data) -> Void) -> (messages: [LegacyAssetPickerEnqueueMessage], skippedIndices: [Int]) = { items, plan, forceHd, storeResourceData in
+@@ -567,6 +573,7 @@ func nagramiXPhotoSendOptions(items: [ChatMediaSendItem], global: ChatMediaSendG
+         }
+         hasPhotos = true
+         item.options.nagramiXPhotoQuality = settings.outgoingPhotoQuality
++        item.options.nagramiXRemovePhotoMetadata = settings.removePhotoMetadata
+         return item
+     }
+     var global = global
+diff --git a/submodules/TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendSingleItem.swift b/submodules/TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendSingleItem.swift
+index c5a4c834ddb56adc3cbcda3e0556dd73e8abc21a..f97fbaa0a47ad927a1f36d9365fe0d5e289e64ae 100644
+--- a/submodules/TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendSingleItem.swift
++++ b/submodules/TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendSingleItem.swift
+@@ -110,7 +110,7 @@ public func chatMediaEditorEnqueueMessage(
+     switch result.media {
+     case let .image(image, nominalDimensions):
+         let settings = NagramiXMediaSettings.current
+-        guard let imageMedia = chatMediaSendRenderedImageMedia(image: image, nominalDimensions: nominalDimensions, thumbnail: result.thumbnail, stickerFiles: stickerFiles, forceHd: forceHd || settings.outgoingPhotoHD, photoQuality: settings.outgoingPhotoQuality, storeResourceData: storeResourceData) else {
++        guard let imageMedia = chatMediaSendRenderedImageMedia(image: image, nominalDimensions: nominalDimensions, thumbnail: result.thumbnail, stickerFiles: stickerFiles, forceHd: forceHd || settings.outgoingPhotoHD, photoQuality: settings.outgoingPhotoQuality, removePhotoMetadata: settings.removePhotoMetadata, storeResourceData: storeResourceData) else {
+             return nil
+         }
+         media = imageMedia
+diff --git a/submodules/TelegramUI/Components/TelegramAccountAuxiliaryMethods/Sources/TelegramAccountAuxiliaryMethods.swift b/submodules/TelegramUI/Components/TelegramAccountAuxiliaryMethods/Sources/TelegramAccountAuxiliaryMethods.swift
+index 9812643c4eef09e7341f2f2ea4e6e4282c904694..6cf7db34909be77a488fcab4648bc7b6456fe477 100644
+--- a/submodules/TelegramUI/Components/TelegramAccountAuxiliaryMethods/Sources/TelegramAccountAuxiliaryMethods.swift
++++ b/submodules/TelegramUI/Components/TelegramAccountAuxiliaryMethods/Sources/TelegramAccountAuxiliaryMethods.swift
+@@ -69,7 +69,7 @@ public func makeTelegramAccountAuxiliaryMethods(uploadInBackground: ((Postbox, M
+             }
+             |> castError(MediaResourceDataFetchError.self)
+             |> mapToSignal { useExif -> Signal<MediaResourceDataFetchResult, MediaResourceDataFetchError> in
+-                return fetchPhotoLibraryResource(localIdentifier: photoLibraryResource.localIdentifier, width: photoLibraryResource.width, height: photoLibraryResource.height, format: photoLibraryResource.format, quality: photoLibraryResource.quality, hd: photoLibraryResource.forceHd, useExif: useExif)
++                return fetchPhotoLibraryResource(localIdentifier: photoLibraryResource.localIdentifier, width: photoLibraryResource.width, height: photoLibraryResource.height, format: photoLibraryResource.format, quality: photoLibraryResource.quality, hd: photoLibraryResource.forceHd, removePhotoMetadata: photoLibraryResource.removePhotoMetadata, useExif: useExif)
+             }
+         } else if let resource = resource as? ICloudFileResource {
+             return fetchICloudFileResource(resource: resource)

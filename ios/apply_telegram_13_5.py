@@ -1260,6 +1260,38 @@ def apply(source):
             ) for values in glass_messages_labels.values())):
         raise ValueError('Invalid glass messages checkpoint')
 
+    photo_metadata_patch = PORT / 'photo-metadata.patch'
+    photo_metadata = json.loads(photo_metadata_patch.with_suffix('.json').read_text())
+    photo_metadata_catalog = PORT / 'photo-metadata-localization.json'
+    photo_metadata_labels = json.loads(photo_metadata_catalog.read_text())
+    new_photo_metadata_path = 'submodules/ImageCompression/Sources/NagramiXPhotoMetadata.swift'
+    photo_metadata_paths = {new_photo_metadata_path} | {'submodules/' + name for name in (
+        'LegacyMediaPickerUI/Sources/LegacyMediaPickers.swift',
+        'LocalMediaResources/Sources/FetchPhotoLibraryImageResource.swift',
+        'LocalMediaResources/Sources/MediaResources.swift',
+        'NagramiXMediaSettings/Sources/NagramiXMediaSettings.swift',
+        'SettingsUI/Sources/NagramiXSettingsController.swift',
+        'SettingsUI/Sources/NagramiXTransferPreferences.swift',
+        'TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendLivePhoto.swift',
+        'TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendMessages.swift',
+        'TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendPlan.swift',
+        'TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendRender.swift',
+        'TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendSingleItem.swift',
+        'TelegramUI/Components/TelegramAccountAuxiliaryMethods/Sources/TelegramAccountAuxiliaryMethods.swift',
+    )}
+    if (hashlib.sha256(photo_metadata_patch.read_bytes()).hexdigest() != photo_metadata['patch_sha256']
+            or hashlib.sha256(photo_metadata_catalog.read_bytes()).hexdigest() != photo_metadata['localization_sha256']
+            or photo_metadata['upstream_pin'] != plan['target_pin']
+            or photo_metadata['base_tree'] != glass_messages['native_tree']
+            or photo_metadata['inputs'].keys() != photo_metadata_paths
+            or {name for name, digest in photo_metadata['inputs'].items() if digest is None} != {new_photo_metadata_path}
+            or photo_metadata['outputs'].keys() != photo_metadata_paths
+            or photo_metadata_labels.keys() != {'NagramiX.Settings.Photos.RemoveMetadata'}
+            or any(set(values) != language_codes or not all(
+                value.strip() and '%' not in value and len(value.splitlines()) == 1 for value in values.values()
+            ) for values in photo_metadata_labels.values())):
+        raise ValueError('Invalid photo metadata checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1892,6 +1924,17 @@ def apply(source):
                 raise ValueError(f'Glass messages output changed: {name}')
         append_catalog_labels(glass_messages_patch, glass_messages_labels, env, replaced_tail=message_translucency_labels)
         verify_source_tree(glass_messages_patch, glass_messages, env)
+        if git('ls-files', '--', new_photo_metadata_path, env=env):
+            raise ValueError(f'Photo metadata helper already exists: {new_photo_metadata_path}')
+        for name, digest in photo_metadata['inputs'].items():
+            if digest is not None and hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Photo metadata input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(photo_metadata_patch), env=env)
+        for name, digest in photo_metadata['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Photo metadata output changed: {name}')
+        append_catalog_labels(photo_metadata_patch, photo_metadata_labels, env)
+        verify_source_tree(photo_metadata_patch, photo_metadata, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

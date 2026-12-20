@@ -16,8 +16,12 @@ from validate_quick_format import block
 def validate(source, swiftc):
     prior = stage_plan('message-translucency')
     plan = stage_plan('glass-messages')
+    follow_up = stage_plan('photo-metadata')
     assert plan['inputs'] == {path: prior['outputs'][path] for path in plan['outputs']}
     for path, digest in (prior['outputs'] | plan['outputs']).items():
+        if path in follow_up['inputs']:
+            assert follow_up['inputs'][path] == digest, path
+            digest = follow_up['outputs'][path]
         assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
     background_module = source / 'submodules/ChatMessageBackground'
     background = (background_module / 'Sources/ChatMessageBackground.swift').read_text()

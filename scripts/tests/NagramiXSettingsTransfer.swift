@@ -37,6 +37,7 @@ struct NagramiXSettingsTransferTest {
         let squareAvatars = "nagramix.interface.squareAvatars"
         let translucentMessages = "nagramix.interface.translucentMessages"
         let glassMessages = "nagramix.interface.glassMessages"
+        let removePhotoMetadata = "nagramix.photos.removeMetadata"
         let secret = "nagramix.transcription.credential.userEntry.v1.test"
         origin.set(false, forKey: hide)
         origin.set(["chats", "calls", "contacts", "news", "settings"], forKey: tabs)
@@ -44,6 +45,7 @@ struct NagramiXSettingsTransferTest {
         origin.set(true, forKey: squareAvatars)
         origin.set(false, forKey: translucentMessages)
         origin.set(true, forKey: glassMessages)
+        origin.set(false, forKey: removePhotoMetadata)
         origin.set(["online": true, "typing": false, "readMode": "local"], forKey: "nagramix.privacy.individual.v2")
         origin.set(2, forKey: "nagramix.downloads.accelerationMode")
         origin.set(Data(#"{"enabled":true,"provider":"apple"}"#.utf8), forKey: "nagramix.translation.configuration.v1")
@@ -72,7 +74,7 @@ struct NagramiXSettingsTransferTest {
         try check(archive.manifest.available == Set(NagramiXTransferSection.allCases), "All seven sections must survive")
         try check(archive.manifest.created == date && archive.manifest.account == 123456789, "Archive metadata")
         try check(archiveURL.lastPathComponent == "NagramiX_123456789_161226.zip", "Archive name")
-        try check(archive.manifest.settingsCount == 11, "Last copy count")
+        try check(archive.manifest.settingsCount == 12, "Last copy count")
         for (name, url) in files {
             try check(archive.file(name) == Data(contentsOf: url), "Asset byte-for-byte match: \(name)")
         }
@@ -103,6 +105,7 @@ struct NagramiXSettingsTransferTest {
         try check(!destination.bool(forKey: squareAvatars), "Message-only import preserves avatar shape")
         try check(destination.bool(forKey: translucentMessages), "Message-only import preserves bubble translucency")
         try check(!destination.bool(forKey: glassMessages), "Message-only import keeps glass off")
+        try check(destination.object(forKey: removePhotoMetadata) == nil, "Message-only import leaves photo privacy at its default")
         for section in NagramiXTransferSection.allCases {
             let values = try NagramiXTransferPreferences.prepare(section, values: archive.manifest.sections[section.rawValue]!.preferences)
             NagramiXTransferPreferences.apply(values, defaults: destination)
@@ -110,6 +113,7 @@ struct NagramiXSettingsTransferTest {
         try check(destination.string(forKey: font) == "serif", "Restore selected appearance")
         try check(destination.bool(forKey: squareAvatars), "Restore square avatars from appearance")
         try check(destination.bool(forKey: glassMessages) && !destination.bool(forKey: translucentMessages), "Restore only glass from appearance")
+        try check(destination.object(forKey: removePhotoMetadata) as? Bool == false, "Restore explicit photo metadata opt-out")
         let enabled = try PropertyListSerialization.data(fromPropertyList: [true], format: .binary, options: 0)
         let legacy = try NagramiXTransferPreferences.prepare(.appearance, values: [translucentMessages: enabled])
         NagramiXTransferPreferences.apply(legacy, defaults: destination)

@@ -230,6 +230,8 @@ def settings_v2_entry_test(source):
 
 
 def validate(source, swiftc):
+    from validate_photo_metadata import validate as validate_photo_metadata
+    validate_photo_metadata(source, swiftc)
     from validate_message_translucency import validate as validate_translucency
     validate_translucency(source, swiftc)
     from validate_square_chat_avatars import validate as validate_square_avatars

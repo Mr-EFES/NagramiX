@@ -1,0 +1,37 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "43857895193ee0e041e4c00650a55e43edfb3ce6",
+  "patch_sha256": "cf4af990d4bb2e2c218a677366bb6a8705a97c83162d88f8c0f1516454a66742",
+  "localization_sha256": "70310d3f025ff0e752eebbdac6e4944e936bc83ecf7a800c5482ce16095be67b",
+  "inputs": {
+    "submodules/ImageCompression/Sources/NagramiXPhotoMetadata.swift": null,
+    "submodules/LegacyMediaPickerUI/Sources/LegacyMediaPickers.swift": "699e0877887920c99a0c453c80b5bb25e37bcc4e088658b77743256232d37d6e",
+    "submodules/LocalMediaResources/Sources/FetchPhotoLibraryImageResource.swift": "22943af3b8d46d0c183f37c3ebe7be04bcf5952143cd5e16328b0f3939efd37e",
+    "submodules/LocalMediaResources/Sources/MediaResources.swift": "527575f4a6ccd359fe1093e4656aeb36e00eaa41c314245524761a63830169df",
+    "submodules/NagramiXMediaSettings/Sources/NagramiXMediaSettings.swift": "bd4bf83685f744664d050374df3b3a469ddddb0cf8520d1aff6288b89ecb372a",
+    "submodules/SettingsUI/Sources/NagramiXSettingsController.swift": "e68d518955fe710134c0ba114444ffef98c9c5bfdfd0d8885d0a0bc995dadb7f",
+    "submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift": "8a90ce731f6844016915d188a048a9f68d4910cddc709bf22708912d31aa989c",
+    "submodules/TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendLivePhoto.swift": "9decb737f52fe0116bfebf88c6eb23de826c6778979936c0ede63bb730ce7790",
+    "submodules/TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendMessages.swift": "f250402cdd8411a9b48b8dc250d30b5e26dc5969922aa0c1460794e07585d654",
+    "submodules/TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendPlan.swift": "bb7a2f6866ea6b50cf065406a19eb1900a1131af79c99723ac430e727cb92b20",
+    "submodules/TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendRender.swift": "95be41b4e59728d6d93158ce7c74077fe7946a2d697b5a0de3dedf6c3f7cf743",
+    "submodules/TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendSingleItem.swift": "c4e848061907834e8445fbcc8f49ca944ec2ebba7e14a29c323bfe7a968ffa99",
+    "submodules/TelegramUI/Components/TelegramAccountAuxiliaryMethods/Sources/TelegramAccountAuxiliaryMethods.swift": "4eea4c25d246bfde5ab4a3e19cd1c86686245f85c4865ab1c3a1f651973b4b16"
+  },
+  "outputs": {
+    "submodules/ImageCompression/Sources/NagramiXPhotoMetadata.swift": "e6a9748a76ec0d069abf07505e8a28cf834db0fd42bbfe78f927a223a806aa1b",
+    "submodules/LegacyMediaPickerUI/Sources/LegacyMediaPickers.swift": "6315ff21565fd467d7baf6866abad96fc2a97699796e27b92fd4005db0fa2724",
+    "submodules/LocalMediaResources/Sources/FetchPhotoLibraryImageResource.swift": "051c1087faae69c5f9c00a1f305c02d03937243917a60e4dc52202cb6659ff00",
+    "submodules/LocalMediaResources/Sources/MediaResources.swift": "a0de5ebc6e79b2bb2e3534cf4ae53bf3e3ffc71d5c6f58a07033c089b9cfb1ef",
+    "submodules/NagramiXMediaSettings/Sources/NagramiXMediaSettings.swift": "fc3f2acb24191127f3bf438def3498cfbbd80f8faf5b45899450f0dda10c9c05",
+    "submodules/SettingsUI/Sources/NagramiXSettingsController.swift": "c46bb598bc4d924cc4ea2de78556cabc8c4b7fb74c05c0f45b83b8b676664097",
+    "submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift": "e793e8ed9942ce61f97e34759114e1fd3c604d169d411ba23e0b033b9fe6a448",
+    "submodules/TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendLivePhoto.swift": "ed2c66318b950a7cc07f2615431cb1e6a555e48daf0f9ff40dacef8ab1c549a2",
+    "submodules/TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendMessages.swift": "50aa66ca7e7ee99db401ea61dd1bee4dde197cc988a8e96da36ae7fa06eaf267",
+    "submodules/TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendPlan.swift": "e54812e56f52c210cd9d4c06b9eaa13e2dfa999d1a68f7ddfaba8c0cbd53d14b",
+    "submodules/TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendRender.swift": "37aee8e96abc8a9e2bed94d9dc56f38f555781eeb52d8ebb88af65598bf191a1",
+    "submodules/TelegramUI/Components/ChatMediaSend/Sources/ChatMediaSendSingleItem.swift": "1635c638db79a69c968d49334900c7af217a284588810c9751e3229547b0dcd6",
+    "submodules/TelegramUI/Components/TelegramAccountAuxiliaryMethods/Sources/TelegramAccountAuxiliaryMethods.swift": "9485a59fd177d3c27ba68fac4c5b79928a8a534e9eb3b36f5b50eead4da6ff3f"
+  },
+  "native_tree": "4c440b7b7822acaefe9d31cfcb93009ab40592d7"
+}
