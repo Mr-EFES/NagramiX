@@ -14,6 +14,7 @@ from youtube_background_continuity_js import harness
 
 PATCH = PORT / 'pip-background-completion.patch'
 RECOVERY_PATCH = PORT / 'pip-end-recovery.patch'
+RESTORE_PATCH = PORT / 'pip-completed-gallery-restore.patch'
 TESTS = Path(__file__).with_name('tests')
 
 
@@ -24,14 +25,18 @@ def plan():
     return checkpoint
 
 
+def stages():
+    return [(stage_plan(patch.stem), patch) for patch in (RESTORE_PATCH, RECOVERY_PATCH)] + [(plan(), PATCH)]
+
+
 def peel(source, env, paths):
-    return peel_stages(source, env, paths, [(stage_plan(RECOVERY_PATCH.stem), RECOVERY_PATCH), (plan(), PATCH)])
+    return peel_stages(source, env, paths, stages())
 
 
 def previous_sources(source):
-    recovery = stage_plan(RECOVERY_PATCH.stem)
-    selected = [path for path, digest in plan()['outputs'].items() if (source / path).is_file()
-                and hashlib.sha256((source / path).read_bytes()).hexdigest() in (digest, recovery['outputs'].get(path))]
+    known = [stage['outputs'] for stage, _ in stages()]
+    selected = [path for path in (GALLERY, WEB) if (source / path).is_file()
+                and hashlib.sha256((source / path).read_bytes()).hexdigest() in {output.get(path) for output in known}]
     if not selected:
         return {}
     with tempfile.TemporaryDirectory(prefix='before-pip-background-completion-') as name:
@@ -49,9 +54,10 @@ def check_web(source, work):
 
 
 def validate(source, swiftc, work):
-    recovery = stage_plan(RECOVERY_PATCH.stem)
-    assert recovery['inputs'][GALLERY] == plan()['outputs'][GALLERY]
-    for path, digest in {**plan()['outputs'], **recovery['outputs']}.items():
+    restore, recovery, original = [stage for stage, _ in stages()]
+    assert recovery['inputs'][GALLERY] == original['outputs'][GALLERY]
+    assert restore['inputs'][GALLERY] == recovery['outputs'][GALLERY]
+    for path, digest in {**original['outputs'], **recovery['outputs'], **restore['outputs']}.items():
         assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
         run([swiftc, '-frontend', '-parse', source / path])
 
@@ -66,7 +72,8 @@ def validate(source, swiftc, work):
     fixture = fixture.replace('// FOREGROUND_OBSERVER', block(
         gallery, '        self.nagramiXDidBecomeActiveObserver = NotificationCenter.default.addObserver('))
     for method in ('nagramiXReconcilePlaybackEnd', 'nagramiXConfirmPlaybackEnd',
-                   'nagramiXFinishPendingPlayback', 'nagramiXStopCompletedPiP'):
+                   'nagramiXFinishPendingPlayback', 'nagramiXVisiblePlaybackGallery',
+                   'nagramiXDismissCompletedPlayback', 'nagramiXStopCompletedPiP'):
         marker = '    func ' if method == 'nagramiXReconcilePlaybackEnd' else '    private func '
         body = block(gallery, marker + method + '(').replace('private func', 'func', 1)
         fixture = fixture.replace('// ' + method, body)

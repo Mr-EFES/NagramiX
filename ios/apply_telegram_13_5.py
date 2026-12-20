@@ -1312,6 +1312,16 @@ def apply(source):
             or pip_end_recovery['outputs'].keys() != pip_end_recovery_paths):
         raise ValueError('Invalid PiP end recovery checkpoint')
 
+    pip_restore_patch = PORT / 'pip-completed-gallery-restore.patch'
+    pip_restore = json.loads(pip_restore_patch.with_suffix('.json').read_text())
+    pip_restore_path = 'submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift'
+    if (hashlib.sha256(pip_restore_patch.read_bytes()).hexdigest() != pip_restore['patch_sha256']
+            or pip_restore['upstream_pin'] != plan['target_pin']
+            or pip_restore['base_tree'] != pip_end_recovery['native_tree']
+            or pip_restore['inputs'] != {pip_restore_path: pip_end_recovery['outputs'][pip_restore_path]}
+            or pip_restore['outputs'].keys() != {pip_restore_path}):
+        raise ValueError('Invalid completed PiP gallery restore checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1963,6 +1973,10 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
                 raise ValueError(f'PiP end recovery output changed: {name}')
         verify_source_tree(pip_end_recovery_patch, pip_end_recovery, env)
+        git('apply', '--cached', '--whitespace=nowarn', str(pip_restore_patch), env=env)
+        if hashlib.sha256(git('show', ':' + pip_restore_path, env=env)).hexdigest() != pip_restore['outputs'][pip_restore_path]:
+            raise ValueError(f'Completed PiP gallery restore output changed: {pip_restore_path}')
+        verify_source_tree(pip_restore_patch, pip_restore, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

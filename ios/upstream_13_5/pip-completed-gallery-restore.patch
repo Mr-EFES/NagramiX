@@ -1,0 +1,74 @@
+diff --git a/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift b/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift
+index 9fc79aaebc784ffb20a9c94deea267fb630b2298..8ff669c8ab048d28a859c1f31d027ee891e568ea 100644
+--- a/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift
++++ b/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift
+@@ -1347,6 +1347,7 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
+     private var nagramiXHasPlayedCurrentVideo = false
+     private var nagramiXAwaitingPause = false
+     private var nagramiXPlaybackFinished = false
++    private var nagramiXDidDismissCompletedPlayback = false
+     private var nagramiXPendingPlaybackFinish: UInt64?
+     private var nagramiXIsAnimatedVideo = false
+     private let nagramiXPlaybackCommandId = Atomic<UInt64>(value: 0)
+@@ -2000,6 +2001,7 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
+             self.nagramiXObservedPlaying = false
+             self.nagramiXAwaitingPause = false
+             self.nagramiXPlaybackFinished = false
++            self.nagramiXDidDismissCompletedPlayback = false
+             self.nagramiXPendingPlaybackFinish = nil
+             self.nagramiXIsAnimatedVideo = isAnimated
+             _ = self.nagramiXPlaybackCommandId.modify { $0 &+ 1 }
+@@ -4217,6 +4219,7 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
+         if self.nagramiXPlaybackFinished {
+             // A stop requested while the device is locked may be deferred by the system.
+             self.nagramiXStopCompletedPiP()
++            self.nagramiXDismissCompletedPlayback()
+             return
+         }
+         guard !self.nagramiXIsAnimatedVideo, !self.isLivePhoto, let node = self.videoNode else { return }
+@@ -4244,13 +4247,14 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
+     }
+ 
+     private func nagramiXFinishPendingPlayback() {
+-        guard !self.nagramiXPlaybackFinished, let node = self.videoNode,
++        if self.nagramiXPlaybackFinished {
++            self.nagramiXDismissCompletedPlayback()
++            return
++        }
++        guard let node = self.videoNode,
+               self.nagramiXPendingPlaybackFinish == self.nagramiXPlaybackCommandId.with({ $0 }) else { return }
+         let ownsPiP = self.context.sharedContext.mediaManager.currentPictureInPictureNode === self
+-        let controller = self.galleryController()
+-        let visible = !self.isAnimatingOut && self.isCentral == true && controller?.view.window != nil
+-            && controller?.nagramiXPiPGalleryNode?.pager.centralItemNode() === self
+-        guard ownsPiP || (visible && node.ownsContentNode) else { return }
++        guard ownsPiP || (node.ownsContentNode && self.nagramiXVisiblePlaybackGallery() != nil) else { return }
+         self.nagramiXPlaybackFinished = true
+         self.nagramiXPendingPlaybackFinish = nil
+         if let status = self.playerStatusValue { self.maybeStorePlaybackStatus(status: status) }
+@@ -4267,9 +4271,22 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
+         self.nagramiXStopCompletedPiP()
+         node.pause()
+         self.nagramiXUpdateBackgroundVideoPlayback()
+-        if visible {
+-            controller?.nagramiXPiPGalleryNode?.dismiss?()
+-        }
++        self.nagramiXDismissCompletedPlayback()
++    }
++
++    private func nagramiXVisiblePlaybackGallery() -> GalleryControllerNode? {
++        guard !self.isAnimatingOut, self.isCentral == true, let controller = self.galleryController(),
++              let gallery = controller.nagramiXPiPGalleryNode, controller.view.window != nil,
++              gallery.pager.centralItemNode() === self else { return nil }
++        return gallery
++    }
++
++    private func nagramiXDismissCompletedPlayback() {
++        guard self.nagramiXPlaybackFinished, !self.nagramiXDidDismissCompletedPlayback,
++              let dismiss = self.nagramiXVisiblePlaybackGallery()?.dismiss else { return }
++        // PiP can stop while its gallery is still attaching. Dismiss it once it is visible.
++        self.nagramiXDidDismissCompletedPlayback = true
++        dismiss()
+     }
+ 
+     private func nagramiXStopCompletedPiP() {

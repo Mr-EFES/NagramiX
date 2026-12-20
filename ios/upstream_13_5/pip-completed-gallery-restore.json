@@ -1,0 +1,12 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "5f7756bb709ff446ed6efad86e2ee358ab56795d",
+  "native_tree": "7e63660359863ec155a89d64bd7aedaa4a809a1c",
+  "patch_sha256": "d5c4edcda09737f2ca67b34f519dd4de1f315aa25879ea980f3aa3e1e345b155",
+  "inputs": {
+    "submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift": "1a4d3d9f00aa6c5cfc0a09be79d8362c34113af1873a54494cb82a39fc03bd54"
+  },
+  "outputs": {
+    "submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift": "8d88a89ecfc21adb9336e792e58d552bc52b7d9149a6c5c749621cf35acb1d96"
+  }
+}

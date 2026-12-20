@@ -70,14 +70,14 @@ final class Pager {
     func centralItemNode() -> Gallery? { self.item }
 }
 
-final class GalleryNode {
+final class GalleryControllerNode {
     let pager = Pager()
     var dismiss: (() -> Void)?
 }
 
 final class Controller {
     let view = View()
-    var nagramiXPiPGalleryNode: GalleryNode? = GalleryNode()
+    var nagramiXPiPGalleryNode: GalleryControllerNode? = GalleryControllerNode()
 }
 
 enum Phase { case waiting, starting, active }
@@ -100,6 +100,7 @@ final class Gallery {
     var videoNode: UniversalVideoNode? = UniversalVideoNode()
     var nagramiXDidBecomeActiveObserver: NSObjectProtocol?
     var nagramiXPlaybackFinished = false
+    var nagramiXDidDismissCompletedPlayback = false
     var nagramiXPendingPlaybackFinish: UInt64?
     let nagramiXPlaybackCommandId = Command()
     var nagramiXIsAnimatedVideo = false
@@ -136,6 +137,8 @@ final class Gallery {
     // nagramiXReconcilePlaybackEnd
     // nagramiXConfirmPlaybackEnd
     // nagramiXFinishPendingPlayback
+    // nagramiXVisiblePlaybackGallery
+    // nagramiXDismissCompletedPlayback
     // nagramiXStopCompletedPiP
 }
 
@@ -206,6 +209,35 @@ final class Gallery {
         activate()
         precondition(previewDismissals == 1 && preview.item?.completions == 1,
                      "a preview closes once when its window is restored")
+
+        for embedded in [false, true] {
+            let restoring = Gallery()
+            restoring.isCentral = true
+            restoring.nagramiXWebPiPTransitionStarted = embedded
+            let galleryNode = restoring.controller.nagramiXPiPGalleryNode!
+            galleryNode.pager.item = restoring
+            let content = NativePictureInPictureContentImpl()
+            restoring.nativePictureInPictureContent = content
+            let manager = restoring.context.sharedContext.mediaManager
+            manager.currentPictureInPictureNode = restoring
+            var restoredDismissals = 0
+            galleryNode.dismiss = { restoredDismissals += 1 }
+            let video = restoring.videoNode!
+            restoring.nagramiXConfirmPlaybackEnd(video, command: 0)
+            precondition(content.stopRequests + video.exitRequests == 1 && restoredDismissals == 0,
+                         "the end closes PiP before its returning window attaches")
+            manager.currentPictureInPictureNode = nil
+            restoring.controller.view.window = NSObject()
+            let anotherPage = Gallery()
+            galleryNode.pager.item = anotherPage
+            restoring.nagramiXReconcilePlaybackEnd()
+            precondition(restoredDismissals == 0, "a different central page stays on screen")
+            galleryNode.pager.item = restoring
+            restoring.nagramiXReconcilePlaybackEnd()
+            restoring.nagramiXFinishPendingPlayback()
+            precondition(restoredDismissals == 1 && restoring.item?.completions == 1,
+                         "the returning window closes once after PiP has already stopped")
+        }
 
         let next = Gallery()
         next.isCentral = true
