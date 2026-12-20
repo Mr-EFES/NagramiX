@@ -1335,6 +1335,19 @@ def apply(source):
             or transfer_icons['outputs'].keys() != transfer_icons_paths):
         raise ValueError('Invalid settings transfer icons checkpoint')
 
+    message_materials_patch = PORT / 'message-background-materials.patch'
+    message_materials = json.loads(message_materials_patch.with_suffix('.json').read_text())
+    message_material_paths = {
+        'submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift',
+        'submodules/NagramiXCore/Sources/NagramiXTabSettings.swift',
+    }
+    if (hashlib.sha256(message_materials_patch.read_bytes()).hexdigest() != message_materials['patch_sha256']
+            or message_materials['upstream_pin'] != plan['target_pin']
+            or message_materials['base_tree'] != transfer_icons['native_tree']
+            or message_materials['inputs'].keys() != message_material_paths
+            or message_materials['outputs'].keys() != message_material_paths):
+        raise ValueError('Invalid message background materials checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1998,6 +2011,14 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
                 raise ValueError(f'Settings transfer icons output changed: {name}')
         verify_source_tree(transfer_icons_patch, transfer_icons, env)
+        for name, digest in message_materials['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Message background materials input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(message_materials_patch), env=env)
+        for name, digest in message_materials['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Message background materials output changed: {name}')
+        verify_source_tree(message_materials_patch, message_materials, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

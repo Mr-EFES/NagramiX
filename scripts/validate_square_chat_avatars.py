@@ -15,7 +15,9 @@ from validate_quick_format import block
 
 def validate(source, swiftc):
     plan = stage_plan('square-chat-avatars')
-    follow_ups = [stage_plan(name) for name in ('message-translucency', 'glass-messages', 'photo-metadata')]
+    follow_ups = [stage_plan(name) for name in (
+        'message-translucency', 'glass-messages', 'photo-metadata', 'message-background-materials',
+    )]
     for path, digest in plan['outputs'].items():
         for follow_up in follow_ups:
             if path in follow_up['inputs']:

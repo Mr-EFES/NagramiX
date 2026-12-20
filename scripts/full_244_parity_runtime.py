@@ -404,21 +404,26 @@ func require(_ condition:Bool,_ message:String) { if !condition { print(message)
 '''.replace('KEYS',json.dumps(sorted(keys)))
     for name in properties:
         changes='wanted.'+name+'.toggle()'
+        normalize = ''
         if name in ['saveTemporaryMessages','replayViewOnce']:
             changes='wanted.saveTemporaryMessages = !before.'+name+'; wanted.replayViewOnce = !before.'+name
+        if 'glassMessages' in properties and name in ('glassMessages', 'translucentMessages'):
+            other = 'translucentMessages' if name == 'glassMessages' else 'glassMessages'
+            normalize = f'if wanted.{name} {{ wanted.{other} = false }}'
         body+='''
   do {
    let before=NagramiXTabSettings.current
    var wanted=before
    CHANGES
    NagramiXTabSettings.update { $0=wanted }
+   NORMALIZE
    let actual=NagramiXTabSettings.current
    require(snapshot(actual)==snapshot(wanted),"whole preference update/alias isolation FIELD")
    NagramiXTabSettings.update { $0=before }
    require(snapshot(NagramiXTabSettings.current)==snapshot(before),"whole preference restore FIELD")
    checks += 2
   }
-'''.replace('CHANGES',changes).replace('FIELD',name)
+'''.replace('CHANGES',changes).replace('NORMALIZE',normalize).replace('FIELD',name)
     body+='''
   print("actual preference whole snapshots: \\(checks) checks")
   let json=try JSONSerialization.data(withJSONObject:["fresh":fresh,"fields":FIELDS,"checks":checks],options:[.sortedKeys])
@@ -443,9 +448,11 @@ func require(_ condition:Bool,_ message:String) { if !condition { print(message)
         'showDeletedMessages', 'saveTemporaryMessages', 'replayViewOnce', 'messageEditHistory',
     )
     expected = dict.fromkeys(enabled, True) | dict.fromkeys(disabled, False)
-    for key in ('squareAvatars', 'translucentMessages', 'glassMessages'):
+    for key in ('squareAvatars', 'glassMessages'):
         if key in properties:
             expected[key] = False
+    if 'translucentMessages' in properties:
+        expected['translucentMessages'] = True
     before_drafts = before_message_drafts(source, TAB, tab.encode())
     if before_drafts != tab.encode():
         expected['messageDrafts'] = True

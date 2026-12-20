@@ -16,12 +16,14 @@ from validate_quick_format import block
 def validate(source, swiftc):
     prior = stage_plan('message-translucency')
     plan = stage_plan('glass-messages')
-    follow_up = stage_plan('photo-metadata')
+    materials = stage_plan('message-background-materials')
+    follow_ups = (stage_plan('photo-metadata'), materials)
     assert plan['inputs'] == {path: prior['outputs'][path] for path in plan['outputs']}
     for path, digest in (prior['outputs'] | plan['outputs']).items():
-        if path in follow_up['inputs']:
-            assert follow_up['inputs'][path] == digest, path
-            digest = follow_up['outputs'][path]
+        for follow_up in follow_ups:
+            if path in follow_up['inputs']:
+                assert follow_up['inputs'][path] == digest, path
+                digest = follow_up['outputs'][path]
         assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
     background_module = source / 'submodules/ChatMessageBackground'
     background = (background_module / 'Sources/ChatMessageBackground.swift').read_text()
@@ -46,11 +48,14 @@ def validate(source, swiftc):
     style_inputs = bubble[update:bubble.index('strongSelf.backgroundNode.setType(', update)]
     assert 'bubbleCorners: item.presentationData.chatBubbleCorners' in style_inputs
     assert 'allowsGlass: !usesCircularMask' in style_inputs
+    assert 'strongSelf.backgroundWallpaperNode.setType(type: backgroundType' in bubble[update:]
     assert 'let usesCircularMask = item.message.media.contains { ($0 as? TelegramMediaFile)?.isInstantVideo == true }' in bubble
     assert '|| self.backgroundNode.nagramiXFillOpacity < 1.0' in bubble
     item_view = (chat / 'ChatMessageItemView/Sources/ChatMessageItemView.swift').read_text()
     wide_post = block(item_view, 'public func updateNagramiXWidePostContainer(')
     assert wide_post.index('background.updateNagramiXAppearance(') < wide_post.index('background.setType(')
+    assert 'background.backdropNode = backdrop' in wide_post
+    assert 'backdrop.setType(type: type' in wide_post
     assert 'maskMode = background.nagramiXFillOpacity < 1.0' in wide_post
     controller = (source / 'submodules/TelegramUI/Sources/ChatControllerNode.swift').read_text()
     observer = block(controller, 'for name in [NagramiXTabSettings.wideChannelPostsChangedNotification,')
@@ -59,20 +64,29 @@ def validate(source, swiftc):
 
     fixture = (Path(__file__).with_name('tests') / 'NagramiXMessageTranslucency.swift').read_text()
     model = preferences_fixture(source).split('func snapshot(', 1)[0].replace('UserDefaults.standard', 'translucencyDefaults')
-    opacity_property = next(line.strip() for line in background.splitlines() if 'public private(set) var nagramiXFillOpacity:' in line)
+    render_background = block(background, 'public func setType(type: ChatMessageBackgroundType, highlighted:')
+    assert 'hasWallpaper && !self.nagramiXUsesTranslucentFill && self.nagramiXGlassCorners == nil' in render_background
+    assert render_background.count('if maskMode && !highlighted && (self.nagramiXUsesTranslucentFill ||') == 2
+    properties = (
+        'public private(set) var nagramiXFillOpacity:', 'private var nagramiXUsesTranslucentFill',
+        'private var nagramiXGlassCorners:',
+    )
     background_properties = '\n'.join((
         block(background, 'public weak var backdropNode: ChatMessageBubbleBackdrop?'),
-        opacity_property,
-        'private var nagramiXGlassCorners: PresentationChatBubbleCorners?',
+        *(next(line.strip() for line in background.splitlines() if line.strip().startswith(marker)) for marker in properties),
         block(background, 'public func updateNagramiXAppearance('),
     ))
     backdrop_properties = '\n'.join((
         block(background, 'public private(set) var backgroundContent: WallpaperBubbleBackgroundNode?'),
-        'fileprivate var glassCorners: PresentationChatBubbleCorners?\nprivate var glassView: NagramiXGlassBubbleView?',
+        *(next(line.strip() for line in background.splitlines() if line.strip().startswith(marker)) for marker in (
+            'fileprivate var usesTranslucentFill', 'fileprivate var glassCorners:', 'private var glassView:',
+        )),
         block(background, 'fileprivate var fillOpacity: CGFloat'),
     ))
     backdrop = block(background, 'public final class ChatMessageBubbleBackdrop: ASDisplayNode')
-    assert 'self.updateGlass(type: type, theme: theme)' in block(backdrop, 'public func setType(')
+    render_backdrop = block(backdrop, 'public func setType(')
+    assert 'self.updateGlass(type: type, theme: theme)' in render_backdrop
+    assert 'self.updateContent(type: type, backgroundNode: backgroundNode, typeUpdated: typeUpdated)' in render_backdrop
     assert backdrop.count('if let glassView = self.glassView {') == 4
     glass_view = '\n'.join(block(background, marker) for marker in (
         'public enum ChatMessageBackgroundMergeType:', 'public enum ChatMessageBackgroundType:',
@@ -85,9 +99,10 @@ def validate(source, swiftc):
                .replace('// INITIAL_IMAGE_OPACITY', initial_opacity)
                .replace('// GLASS_VIEW', glass_view)
                .replace('// UPDATE_GLASS', block(backdrop, 'private func updateGlass('))
+               .replace('// UPDATE_CONTENT', block(backdrop, 'func updateContent('))
                .replace('// HISTORY_OBSERVER', observer))
 
-    run([swiftc, '-frontend', '-parse', *(source / path for path in plan['outputs'] if path.endswith('.swift'))])
+    run([swiftc, '-frontend', '-parse', *(source / path for path in plan['outputs'])])
     with tempfile.TemporaryDirectory(prefix='nagramix-message-translucency-') as name:
         work = Path(name)
         path = work / 'MessageTranslucency.swift'
@@ -100,7 +115,7 @@ def validate(source, swiftc):
             suite = 'NagramiXMessageTranslucency-' + uuid.uuid4().hex
             for scenario in ('fresh', 'read-glass', 'read-translucent', 'read-off'):
                 run([binary, scenario, suite], env=env, timeout=30)
-            print(f'{mode}: fresh OFF, immediate mutual exclusion, dark/light glass masks, native fallbacks and cold reloads passed', flush=True)
+            print(f'{mode}: fresh translucency, chat and wide-post materials, immediate switching, native fallbacks and cold reloads passed', flush=True)
 
 
 if __name__ == '__main__':
