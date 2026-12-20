@@ -11,6 +11,7 @@ from validate_quick_format import block
 
 SETTINGS = 'submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift'
 CONTROLLER = 'submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift'
+GLYPHS = 'submodules/SettingsUI/Sources/NagramiXSettingsGlyph.swift'
 THEME = 'submodules/TelegramUIPreferences/Sources/PresentationThemeSettings.swift'
 PEERS = 'submodules/TelegramCore/Sources/TelegramEngine/Peers/'
 JOURNAL = PEERS + 'NagramiXBackupRingtoneJournal.swift'
@@ -19,6 +20,7 @@ JOURNAL = PEERS + 'NagramiXBackupRingtoneJournal.swift'
 def validate(source, swiftc):
     settings = (source / SETTINGS).read_text()
     controller = (source / CONTROLLER).read_text()
+    glyphs = (source / GLYPHS).read_text()
     settings_list = (source / SETTINGS_LIST).read_text()
     theme = (source / THEME).read_text()
     presentation = (source / 'submodules/TelegramPresentationData/Sources/PresentationData.swift').read_text()
@@ -37,6 +39,19 @@ def validate(source, swiftc):
     init_controller = block(controller, '    private init(context: AccountContext, page: Page)')
     assert '\n        self.statusBar.statusBarStyle = presentation.theme.rootController.statusBarStyle.style' in init_controller
     assert '\n            self.statusBar.statusBarStyle = value.theme.rootController.statusBarStyle.style' in init_controller
+    assert 'if self.isNodeLoaded { self.rebuild() }' in init_controller
+    home = block(controller, 'private func rebuild()').split('case .export:', 1)[0]
+    assert 'row(localized("Export"), icon: folderBadge(export: true)' in home
+    assert 'row(localized("Import"), icon: folderBadge(export: false)' in home
+    assert '.image(theme: presentation.theme)' in block(controller, 'private func folderBadge(')
+    themed_image = block(glyphs, 'func image(theme:')
+    assert 'theme.list.itemPrimaryTextColor' in themed_image
+    assert 'background = color.withAlphaComponent(0.10)' in themed_image
+    assert 'UIBezierPath(roundedRect:' in themed_image
+    folder_image = block(glyphs, 'static func transferFolderImage(')
+    assert 'let tip: CGFloat = export ? 31 : 14' in folder_image
+    assert 'let tail: CGFloat = export ? 27 : 18' in folder_image
+    assert 'CGPoint(x: tip, y: 16)' in folder_image
     assert 'import TelegramPresentationData' in settings.splitlines()
     apply_archive = block(controller, 'private func applyArchive(')
     assert 'Task { [self] in' in apply_archive

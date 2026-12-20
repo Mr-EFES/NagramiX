@@ -1322,6 +1322,19 @@ def apply(source):
             or pip_restore['outputs'].keys() != {pip_restore_path}):
         raise ValueError('Invalid completed PiP gallery restore checkpoint')
 
+    transfer_icons_patch = PORT / 'settings-transfer-icons.patch'
+    transfer_icons = json.loads(transfer_icons_patch.with_suffix('.json').read_text())
+    transfer_icons_paths = {
+        'submodules/SettingsUI/Sources/NagramiXSettingsGlyph.swift',
+        'submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift',
+    }
+    if (hashlib.sha256(transfer_icons_patch.read_bytes()).hexdigest() != transfer_icons['patch_sha256']
+            or transfer_icons['upstream_pin'] != plan['target_pin']
+            or transfer_icons['base_tree'] != pip_restore['native_tree']
+            or transfer_icons['inputs'].keys() != transfer_icons_paths
+            or transfer_icons['outputs'].keys() != transfer_icons_paths):
+        raise ValueError('Invalid settings transfer icons checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1977,6 +1990,14 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + pip_restore_path, env=env)).hexdigest() != pip_restore['outputs'][pip_restore_path]:
             raise ValueError(f'Completed PiP gallery restore output changed: {pip_restore_path}')
         verify_source_tree(pip_restore_patch, pip_restore, env)
+        for name, digest in transfer_icons['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Settings transfer icons input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(transfer_icons_patch), env=env)
+        for name, digest in transfer_icons['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Settings transfer icons output changed: {name}')
+        verify_source_tree(transfer_icons_patch, transfer_icons, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

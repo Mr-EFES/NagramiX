@@ -1,0 +1,156 @@
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsGlyph.swift b/submodules/SettingsUI/Sources/NagramiXSettingsGlyph.swift
+index b05fe43b6edf741d3444f6be29289324a888e0ad..2fffc9e72da91f70efe022fd1deedffeef7a8786 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsGlyph.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsGlyph.swift
+@@ -5,24 +5,30 @@ enum NagramiXSettingsGlyph {
+     case symbol(String, fallback: String)
+     case wideTabs
+     case channelPanel
++    case transferFolder(export: Bool)
+ 
+     private static let cache = NSCache<NSString, UIImage>()
+ 
+     func image(theme: PresentationTheme) -> UIImage {
+         let color = theme.list.itemPrimaryTextColor
+         let accent = theme.list.itemAccentColor
++        var size = CGSize(width: 27.0, height: 27.0)
++        var background = accent.withAlphaComponent(0.13)
+         let name: String
+         switch self {
+         case let .symbol(symbol, fallback): name = symbol + "/" + fallback
+         case .wideTabs: name = "wideTabs"
+         case .channelPanel: name = "channelPanel"
++        case let .transferFolder(export):
++            name = export ? "settingsExport" : "settingsImport"
++            size = CGSize(width: 36.0, height: 36.0)
++            background = color.withAlphaComponent(0.10)
+         }
+         let key = (name + "/" + color.description + "/" + accent.description) as NSString
+         if let cached = Self.cache.object(forKey: key) { return cached }
+ 
+-        let size = CGSize(width: 27.0, height: 27.0)
+         let image = UIGraphicsImageRenderer(size: size).image { _ in
+-            accent.withAlphaComponent(0.13).setFill()
++            background.setFill()
+             UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 8.0).fill()
+             let ink = color.withAlphaComponent(0.88)
+             ink.setStroke()
+@@ -52,9 +58,39 @@ enum NagramiXSettingsGlyph {
+                 outline.move(to: CGPoint(x: 5.5, y: 16.5))
+                 outline.addLine(to: CGPoint(x: 21.5, y: 16.5))
+                 outline.stroke()
++            case let .transferFolder(export):
++                let glyph = Self.transferFolderImage(export: export)
++                let width: CGFloat = 29.0
++                let height = width * glyph.size.height / glyph.size.width
++                glyph.withTintColor(ink, renderingMode: .alwaysOriginal).draw(
++                    in: CGRect(x: (size.width - width) * 0.5, y: (size.height - height) * 0.5, width: width, height: height)
++                )
+             }
+         }
+         Self.cache.setObject(image, forKey: key)
+         return image
+     }
++
++    static func transferFolderImage(export: Bool) -> UIImage {
++        return UIGraphicsImageRenderer(size: CGSize(width: 33.0, height: 28.0)).image { _ in
++            UIColor.black.setStroke()
++            let outline = UIBezierPath()
++            outline.move(to: CGPoint(x: 25, y: 12))
++            for point in [CGPoint(x: 25, y: 9), CGPoint(x: 14, y: 9), CGPoint(x: 10, y: 5),
++                          CGPoint(x: 3, y: 5), CGPoint(x: 3, y: 23), CGPoint(x: 25, y: 23), CGPoint(x: 25, y: 20)] {
++                outline.addLine(to: point)
++            }
++            outline.move(to: CGPoint(x: 14, y: 16))
++            outline.addLine(to: CGPoint(x: 31, y: 16))
++            let tip: CGFloat = export ? 31 : 14
++            let tail: CGFloat = export ? 27 : 18
++            outline.move(to: CGPoint(x: tail, y: 12))
++            outline.addLine(to: CGPoint(x: tip, y: 16))
++            outline.addLine(to: CGPoint(x: tail, y: 20))
++            outline.lineJoinStyle = .round
++            outline.lineCapStyle = .round
++            outline.lineWidth = 2
++            outline.stroke()
++        }.withRenderingMode(.alwaysTemplate)
++    }
+ }
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift b/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
+index 07f890f85e626619c007e748a12e52ccb554f5c1..fc7b378095767b7f22163b476e360ec7ee64a8ae 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
+@@ -106,12 +106,12 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+         case .home:
+             title = localized("Title")
+             let actions = card()
+-            actions.addArrangedSubview(row(localized("Export"), icon: folder(export: true), detail: chevron()) { [weak self] in
++            actions.addArrangedSubview(row(localized("Export"), icon: folderBadge(export: true), detail: chevron()) { [weak self] in
+                 guard let self else { return }
+                 self.push(NagramiXSettingsTransferController(context: self.context, page: .export))
+             })
+             separator(in: actions)
+-            actions.addArrangedSubview(row(localized("Import"), icon: folder(export: false), detail: chevron()) { [weak self] in
++            actions.addArrangedSubview(row(localized("Import"), icon: folderBadge(export: false), detail: chevron()) { [weak self] in
+                 self?.pickArchive()
+             })
+ 
+@@ -135,11 +135,11 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+         case .export:
+             title = localized("Export")
+             choices(available: Set(NagramiXTransferSection.allCases), descriptions: true)
+-            action(strings.Common_Save + " ZIP", icon: folder(export: true)) { [weak self] in self?.saveArchive() }
++            action(strings.Common_Save + " ZIP", icon: NagramiXSettingsGlyph.transferFolderImage(export: true)) { [weak self] in self?.saveArchive() }
+         case let .restore(archive):
+             title = localized("Import")
+             card().addArrangedSubview(row(archive.manifest.filename, subtitle: date(archive.manifest.created) + " · " + bytes(archive.size),
+-                                          icon: folder(export: false)))
++                                          icon: folderBadge(export: false)))
+             choices(available: archive.manifest.available, descriptions: false)
+             content.addArrangedSubview(label(localized("Replace"), secondary: true, small: true))
+             action(strings.WebApp_ImportData_Import) { [weak self] in self?.applyArchive(archive) }
+@@ -279,39 +279,18 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+         return view
+     }
+ 
+-    private func folder(export: Bool) -> UIImageView {
+-        let size = CGSize(width: 33, height: 28)
+-        let icon = UIGraphicsImageRenderer(size: size).image { _ in
+-            UIColor.black.setStroke()
+-            let outline = UIBezierPath()
+-            outline.move(to: CGPoint(x: 25, y: 12))
+-            for point in [CGPoint(x: 25, y: 9), CGPoint(x: 14, y: 9), CGPoint(x: 10, y: 5),
+-                          CGPoint(x: 3, y: 5), CGPoint(x: 3, y: 23), CGPoint(x: 25, y: 23), CGPoint(x: 25, y: 20)] {
+-                outline.addLine(to: point)
+-            }
+-            outline.move(to: CGPoint(x: 14, y: 16))
+-            outline.addLine(to: CGPoint(x: 31, y: 16))
+-            let tip: CGFloat = export ? 31 : 14
+-            let tail: CGFloat = export ? 27 : 18
+-            outline.move(to: CGPoint(x: tail, y: 12))
+-            outline.addLine(to: CGPoint(x: tip, y: 16))
+-            outline.addLine(to: CGPoint(x: tail, y: 20))
+-            outline.lineJoinStyle = .round
+-            outline.lineCapStyle = .round
+-            outline.lineWidth = 2
+-            outline.stroke()
+-        }.withRenderingMode(.alwaysTemplate)
++    private func folderBadge(export: Bool) -> UIImageView {
++        let icon = NagramiXSettingsGlyph.transferFolder(export: export).image(theme: presentation.theme)
+         let view = UIImageView(image: icon)
+-        view.tintColor = list.itemAccentColor
+-        view.widthAnchor.constraint(equalToConstant: size.width).isActive = true
+-        view.heightAnchor.constraint(equalToConstant: size.height).isActive = true
++        view.widthAnchor.constraint(equalToConstant: icon.size.width).isActive = true
++        view.heightAnchor.constraint(equalToConstant: icon.size.height).isActive = true
+         return view
+     }
+ 
+-    private func action(_ title: String, icon: UIImageView? = nil, run: @escaping () -> Void) {
++    private func action(_ title: String, icon: UIImage? = nil, run: @escaping () -> Void) {
+         var config = UIButton.Configuration.filled()
+         config.title = title
+-        config.image = icon?.image
++        config.image = icon
+         config.imagePadding = 8
+         config.baseBackgroundColor = list.itemAccentColor
+         config.baseForegroundColor = list.blocksBackgroundColor
