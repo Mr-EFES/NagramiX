@@ -128,7 +128,8 @@ def peel(source, env, paths):
 
 
 def previous_catalog(path, data):
-    for labels in (PORT / 'square-chat-avatars-localization.json',
+    for labels in (PORT / 'message-translucency-localization.json',
+                   PORT / 'square-chat-avatars-localization.json',
                    PORT / 'hidden-chat-search-submit-localization.json',
                    PORT / 'hidden-chat-form-localization.json', PORT / 'hidden-chats-localization.json',
                    PORT / 'settings-transfer-layout-localization.json',

@@ -35,11 +35,13 @@ struct NagramiXSettingsTransferTest {
         let tabs = "nagramix.tabs.order"
         let font = "nagramix.fonts.selection.v1"
         let squareAvatars = "nagramix.interface.squareAvatars"
+        let translucentMessages = "nagramix.interface.translucentMessages"
         let secret = "nagramix.transcription.credential.userEntry.v1.test"
         origin.set(false, forKey: hide)
         origin.set(["chats", "calls", "contacts", "news", "settings"], forKey: tabs)
         origin.set("serif", forKey: font)
         origin.set(true, forKey: squareAvatars)
+        origin.set(true, forKey: translucentMessages)
         origin.set(["online": true, "typing": false, "readMode": "local"], forKey: "nagramix.privacy.individual.v2")
         origin.set(2, forKey: "nagramix.downloads.accelerationMode")
         origin.set(Data(#"{"enabled":true,"provider":"apple"}"#.utf8), forKey: "nagramix.translation.configuration.v1")
@@ -47,6 +49,7 @@ struct NagramiXSettingsTransferTest {
         destination.set(true, forKey: hide)
         destination.set("system", forKey: font)
         destination.set(false, forKey: squareAvatars)
+        destination.set(false, forKey: translucentMessages)
         destination.set("existing credential", forKey: secret)
         destination.set(true, forKey: "nagramix.messages.antiCaps")
 
@@ -67,7 +70,7 @@ struct NagramiXSettingsTransferTest {
         try check(archive.manifest.available == Set(NagramiXTransferSection.allCases), "All seven sections must survive")
         try check(archive.manifest.created == date && archive.manifest.account == 123456789, "Archive metadata")
         try check(archiveURL.lastPathComponent == "NagramiX_123456789_161226.zip", "Archive name")
-        try check(archive.manifest.settingsCount == 9, "Last copy count")
+        try check(archive.manifest.settingsCount == 10, "Last copy count")
         for (name, url) in files {
             try check(archive.file(name) == Data(contentsOf: url), "Asset byte-for-byte match: \(name)")
         }
@@ -96,12 +99,14 @@ struct NagramiXSettingsTransferTest {
         try check(destination.object(forKey: "nagramix.messages.antiCaps") == nil, "Restore the source default")
         try check(destination.string(forKey: font) == "system", "Unselected appearance stays intact")
         try check(!destination.bool(forKey: squareAvatars), "Message-only import preserves avatar shape")
+        try check(!destination.bool(forKey: translucentMessages), "Message-only import preserves bubble translucency")
         for section in NagramiXTransferSection.allCases {
             let values = try NagramiXTransferPreferences.prepare(section, values: archive.manifest.sections[section.rawValue]!.preferences)
             NagramiXTransferPreferences.apply(values, defaults: destination)
         }
         try check(destination.string(forKey: font) == "serif", "Restore selected appearance")
         try check(destination.bool(forKey: squareAvatars), "Restore square avatars from appearance")
+        try check(destination.bool(forKey: translucentMessages), "Restore message translucency from appearance")
         try check(destination.stringArray(forKey: tabs) == origin.stringArray(forKey: tabs), "Restore tab order")
         try check(destination.string(forKey: secret) == "existing credential", "Credentials must stay intact")
         try check(destination.dictionary(forKey: "nagramix.privacy.individual.v2")?["online"] as? Bool == true, "Restore privacy preferences")

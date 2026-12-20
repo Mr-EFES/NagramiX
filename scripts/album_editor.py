@@ -21,7 +21,8 @@ def stages():
                  'motion-bake-cpu-clock', 'hidden-chats', 'hidden-chat-search-follow-up',
                  'preview-message-actions', 'hidden-chat-form', 'hidden-chat-restore-icon', 'hidden-chat-avatar',
                  'hidden-chat-search-submit', 'settings-transfer-ringtone-refresh', 'hidden-chat-search-capture',
-                 'hidden-chat-code-visibility'):
+                 'hidden-chat-code-visibility', 'rich-edit-acknowledgment', 'square-chat-avatars',
+                 'message-translucency'):
         patch = PORT / (name + '.patch')
         plan = json.loads(patch.with_suffix('.json').read_text())
         assert plan['upstream_pin'] == previous['upstream_pin']
@@ -31,6 +32,10 @@ def stages():
         result.insert(0, (plan, patch))
         previous = plan
     return tuple(result)
+
+
+def stage_plan(name):
+    return next(plan for plan, patch in stages() if patch.stem == name)
 
 
 def peel(source, env, paths):

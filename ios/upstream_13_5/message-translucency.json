@@ -1,0 +1,29 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "66ae680cc755fbe158f377e2a001743c5fd30719",
+  "patch_sha256": "b78bbc870bc5d3d6f914dc0258e14aa5d157374ff2890b86192b4f287064bc28",
+  "localization_sha256": "7e7664c0c0c7509f9ec50208c63141b7e673b4c83384778a1c52e92568260b03",
+  "inputs": {
+    "submodules/ChatMessageBackground/BUILD": "65919501c25612a6120638213a85b414cb2f9ecdce13bbf62f0d1fa5a71b4879",
+    "submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift": "56413026b41a29c805638975cff83718f210c73db7a6c86e6ce3b7459996be49",
+    "submodules/NagramiXCore/Sources/NagramiXTabSettings.swift": "706f8ae83571f3170e3a928c220c41bbfd2d378806237eabe3763dc2ff2948f6",
+    "submodules/SettingsUI/Sources/NagramiXSettingsController.swift": "ef3631d99ad71e13fde5ea08187d209f57580771b10b5a211191a766319d0c03",
+    "submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift": "f61e95aed87c994f80234b96b9fce10b40a7ae4cd5f715b2501387629a165cd0",
+    "submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift": "7a9ec0ded2c68e6cd82e9aa99fc563f6eed8607c4377271b7be42e6c42081bce",
+    "submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift": "acf42cde0020c671e0b264bf8c80e02f67245d97bf614bd555f1719148b2acd1",
+    "submodules/TelegramUI/Components/Chat/ChatMessageItemView/Sources/ChatMessageItemView.swift": "8cd1c836015b7735676948566ca00820ca26496ab611861586deae9c2eeba865",
+    "submodules/TelegramUI/Sources/ChatControllerNode.swift": "f01d6b72a7d8c1891ed15fbcd2c69e5d7e2a63759bdb3ca8dc673f801bf02b66"
+  },
+  "outputs": {
+    "submodules/ChatMessageBackground/BUILD": "48f2bd2d6724f394fc40c9879a65b23fb3967bd469eb23e4472d0152c9ce694b",
+    "submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift": "342457c9bf98f8a29a0699bf26913cd7bc759218fd8ff7f62408b487e449aab4",
+    "submodules/NagramiXCore/Sources/NagramiXTabSettings.swift": "45cfd13f11d2c37bd9ada0863b47ebda13ca3e8b3d41ef7290791425dc3a6a8f",
+    "submodules/SettingsUI/Sources/NagramiXSettingsController.swift": "9956ea2ba9fb13ade83335a1f4ffc4eaf3d5b78f03da36eaef4d0e1d25a04370",
+    "submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift": "a8f4ed1bdc5cda5f7a628077752d832ab706654035ea8bbb73edbe837210945c",
+    "submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift": "7cce3155015ecb857576924d466b2ba8b68aba88311f533a373b78365da540cc",
+    "submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift": "57773b1786bd7be0cbba35e791c2ae0edb827d832a1a8ed66a75ae17094b1e19",
+    "submodules/TelegramUI/Components/Chat/ChatMessageItemView/Sources/ChatMessageItemView.swift": "9c31c02fc411bd1e1d6d9f43ace6aa1de3a802c31c406dfa2fd9d24d87047c20",
+    "submodules/TelegramUI/Sources/ChatControllerNode.swift": "21f68f2c60962dc85fe2a0f40c535e870d209df81432aa8df7aa8ee713020f21"
+  },
+  "native_tree": "57cbe9572f3d9bc96f85bcb3cf11298ff151cd3c"
+}

@@ -1212,6 +1212,33 @@ def apply(source):
             ) for values in square_avatars_labels.values())):
         raise ValueError('Invalid square chat avatars checkpoint')
 
+    message_translucency_patch = PORT / 'message-translucency.patch'
+    message_translucency = json.loads(message_translucency_patch.with_suffix('.json').read_text())
+    message_translucency_catalog = PORT / 'message-translucency-localization.json'
+    message_translucency_labels = json.loads(message_translucency_catalog.read_text())
+    message_translucency_paths = {'submodules/' + name for name in (
+        'ChatMessageBackground/BUILD',
+        'ChatMessageBackground/Sources/ChatMessageBackground.swift',
+        'NagramiXCore/Sources/NagramiXTabSettings.swift',
+        'SettingsUI/Sources/NagramiXSettingsController.swift',
+        'SettingsUI/Sources/NagramiXSettingsTransferStore.swift',
+        'SettingsUI/Sources/NagramiXTransferPreferences.swift',
+        'TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift',
+        'TelegramUI/Components/Chat/ChatMessageItemView/Sources/ChatMessageItemView.swift',
+        'TelegramUI/Sources/ChatControllerNode.swift',
+    )}
+    if (hashlib.sha256(message_translucency_patch.read_bytes()).hexdigest() != message_translucency['patch_sha256']
+            or hashlib.sha256(message_translucency_catalog.read_bytes()).hexdigest() != message_translucency['localization_sha256']
+            or message_translucency['upstream_pin'] != plan['target_pin']
+            or message_translucency['base_tree'] != square_avatars['native_tree']
+            or message_translucency['inputs'].keys() != message_translucency_paths
+            or message_translucency['outputs'].keys() != message_translucency_paths
+            or message_translucency_labels.keys() != {'NagramiX.Settings.Chats.MessageTranslucency'}
+            or any(set(values) != language_codes or not all(
+                value.strip() and '%' not in value and len(value.splitlines()) == 1 for value in values.values()
+            ) for values in message_translucency_labels.values())):
+        raise ValueError('Invalid message translucency checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1819,6 +1846,15 @@ def apply(source):
                 raise ValueError(f'Square chat avatars output changed: {name}')
         append_catalog_labels(square_avatars_patch, square_avatars_labels, env)
         verify_source_tree(square_avatars_patch, square_avatars, env)
+        for name, digest in message_translucency['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Message translucency input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(message_translucency_patch), env=env)
+        for name, digest in message_translucency['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Message translucency output changed: {name}')
+        append_catalog_labels(message_translucency_patch, message_translucency_labels, env)
+        verify_source_tree(message_translucency_patch, message_translucency, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
