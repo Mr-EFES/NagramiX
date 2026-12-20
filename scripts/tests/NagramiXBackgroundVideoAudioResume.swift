@@ -1,6 +1,7 @@
 struct Parts { var duration: Double? = 3600 }
 struct Time { var seconds: Double }
 enum MediaPlayerSeek { case automatic, none, start, timecode(Double) }
+enum ActionAtEnd { case stop, action(() -> Void), loop((() -> Void)?), loopDisablingSound(() -> Void) }
 
 final class AVSampleBufferAudioRenderer {
     var isMuted = false
@@ -38,6 +39,7 @@ final class ChunkMediaPlayerV2 {
     var isPlaying = false, isSoundEnabled = true, hasSound = true, hasAudioSession = false
     var keepAudioSessionWhilePaused = false, continuePlayingWithoutSoundOnLostAudioSession = false
     var isAmbientMode = false, stoppedAtEnd = false, hasClockMovedSinceSeek = false
+    var didSeekOnce = true
     var audioSessionDisposable: Disposable?
     var nagramiXAudioSessionGeneration: UInt64 = 0
     var audioSessionGeneration = 0
@@ -48,6 +50,7 @@ final class ChunkMediaPlayerV2 {
     var needsRateReapply = false
     var renderSynchronizerRate = 0.0
     var seekId = 0
+    var actionAtEnd: ActionAtEnd = .stop
     var seeks: [(position: Double, notify: Bool, force: Bool)] = []
     var starvationReports = 0
     let baseRate = 1.0
@@ -166,6 +169,41 @@ func check(_ value: @autoclosure () -> Bool, _ why: String) {
         silentSession.settle()
         check(silent.renderSynchronizer.rate == 1 && silentSession.holders.isEmpty && silent.seeks.isEmpty,
               "a video without an audio track starts without audio recovery")
+
+        // BEGIN_END_RECOVERY_CASES
+        let session = Session()
+        let video = ChunkMediaPlayerV2(session)
+        var completions = 0
+        video.actionAtEnd = .action { completions += 1 }
+        video.play()
+        session.settle()
+        video.renderSynchronizer.position = 3599.96
+        video.pause()
+        session.settle()
+        check(!video.nagramiXCheckPlaybackEnd() && completions == 0, "a manual pause near the end is not completion")
+
+        video.play()
+        video.pendingSeekTimestamp = 1200
+        check(!video.nagramiXCheckPlaybackEnd() && completions == 0, "the previous clock position is ignored during a seek")
+        video.pendingSeekTimestamp = nil
+        video.renderSynchronizer.position = Double.nan
+        check(!video.nagramiXCheckPlaybackEnd() && completions == 0, "an invalid clock is not completion")
+        video.renderSynchronizer.position = 3599.5
+        check(!video.nagramiXCheckPlaybackEnd() && completions == 0, "a video with time left stays open")
+        video.renderSynchronizer.position = 3600
+        let previousSeeks = video.seeks.count
+        session.settle()
+        check(video.nagramiXCheckPlaybackEnd() && completions == 1 && video.seeks.count == previousSeeks && !video.isPlaying,
+              "unlock at the end runs the end action before restarting the audio renderer")
+        check(video.nagramiXCheckPlaybackEnd() && completions == 1, "another check does not repeat the end action")
+
+        let looping = ChunkMediaPlayerV2(Session())
+        looping.hasSound = false
+        looping.actionAtEnd = .loop(nil)
+        looping.play()
+        looping.renderSynchronizer.position = 3600
+        check(!looping.nagramiXCheckPlaybackEnd() && looping.seeks.last?.position == 0 && looping.isPlaying,
+              "a looping video still goes back to the start")
         print("Background video audio resume passed for both native Play paths")
     }
 }

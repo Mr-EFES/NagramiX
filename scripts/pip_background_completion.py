@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import tempfile
 
+from album_editor import stage_plan
 from retained_audio_on_device import PORT, peel_stages
 from system_web_picture_in_picture_runtime import GALLERY, WEB, script
 from validate_local_copy_delivery import execute, run
@@ -12,6 +13,7 @@ from validate_quick_format import block
 from youtube_background_continuity_js import harness
 
 PATCH = PORT / 'pip-background-completion.patch'
+RECOVERY_PATCH = PORT / 'pip-end-recovery.patch'
 TESTS = Path(__file__).with_name('tests')
 
 
@@ -23,12 +25,13 @@ def plan():
 
 
 def peel(source, env, paths):
-    return peel_stages(source, env, paths, [(plan(), PATCH)])
+    return peel_stages(source, env, paths, [(stage_plan(RECOVERY_PATCH.stem), RECOVERY_PATCH), (plan(), PATCH)])
 
 
 def previous_sources(source):
+    recovery = stage_plan(RECOVERY_PATCH.stem)
     selected = [path for path, digest in plan()['outputs'].items() if (source / path).is_file()
-                and hashlib.sha256((source / path).read_bytes()).hexdigest() == digest]
+                and hashlib.sha256((source / path).read_bytes()).hexdigest() in (digest, recovery['outputs'].get(path))]
     if not selected:
         return {}
     with tempfile.TemporaryDirectory(prefix='before-pip-background-completion-') as name:
@@ -46,7 +49,9 @@ def check_web(source, work):
 
 
 def validate(source, swiftc, work):
-    for path, digest in plan()['outputs'].items():
+    recovery = stage_plan(RECOVERY_PATCH.stem)
+    assert recovery['inputs'][GALLERY] == plan()['outputs'][GALLERY]
+    for path, digest in {**plan()['outputs'], **recovery['outputs']}.items():
         assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
         run([swiftc, '-frontend', '-parse', source / path])
 
@@ -54,14 +59,16 @@ def validate(source, swiftc, work):
     completion = block(gallery, '            videoNode.playbackCompleted = {')
     assert 'self.videoNode === videoNode' in completion
     assert 'self.nagramiXPlaybackCommandId.with({ $0 }) == command' in completion
-    assert 'self.nagramiXFinishPlayback(videoNode)' in completion
+    assert 'self.nagramiXConfirmPlaybackEnd(videoNode, command: command)' in completion
     assert 'NotificationCenter.default.removeObserver(observer)' in next(
         line for line in gallery.splitlines() if 'if let observer = self.nagramiXDidBecomeActiveObserver' in line)
     fixture = (TESTS / 'NagramiXPiPBackgroundCompletion.swift').read_text()
     fixture = fixture.replace('// FOREGROUND_OBSERVER', block(
         gallery, '        self.nagramiXDidBecomeActiveObserver = NotificationCenter.default.addObserver('))
-    for method in ('nagramiXFinishPlayback', 'nagramiXStopCompletedPiP'):
-        body = block(gallery, '    private func ' + method + '(').replace('private func', 'func', 1)
+    for method in ('nagramiXReconcilePlaybackEnd', 'nagramiXConfirmPlaybackEnd',
+                   'nagramiXFinishPendingPlayback', 'nagramiXStopCompletedPiP'):
+        marker = '    func ' if method == 'nagramiXReconcilePlaybackEnd' else '    private func '
+        body = block(gallery, marker + method + '(').replace('private func', 'func', 1)
         fixture = fixture.replace('// ' + method, body)
     for result in execute(swiftc, work, 'PiPBackgroundCompletion', fixture):
         print(result['mode'], result['output'], flush=True)

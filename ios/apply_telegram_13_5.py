@@ -1292,6 +1292,26 @@ def apply(source):
             ) for values in photo_metadata_labels.values())):
         raise ValueError('Invalid photo metadata checkpoint')
 
+    pip_end_recovery_patch = PORT / 'pip-end-recovery.patch'
+    pip_end_recovery = json.loads(pip_end_recovery_patch.with_suffix('.json').read_text())
+    pip_end_recovery_paths = {'submodules/' + name for name in (
+        'AccountContext/Sources/UniversalVideoNode.swift',
+        'GalleryUI/Sources/GalleryController.swift',
+        'GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift',
+        'MediaPlayer/Sources/ChunkMediaPlayer.swift',
+        'MediaPlayer/Sources/ChunkMediaPlayerV2.swift',
+        'MediaPlayer/Sources/MediaPlayer.swift',
+        'TelegramUniversalVideoContent/Sources/HLSVideoNativeContentNode.swift',
+        'TelegramUniversalVideoContent/Sources/NativeVideoContent.swift',
+        'TelegramUniversalVideoContent/Sources/SystemVideoContent.swift',
+    )}
+    if (hashlib.sha256(pip_end_recovery_patch.read_bytes()).hexdigest() != pip_end_recovery['patch_sha256']
+            or pip_end_recovery['upstream_pin'] != plan['target_pin']
+            or pip_end_recovery['base_tree'] != photo_metadata['native_tree']
+            or pip_end_recovery['inputs'].keys() != pip_end_recovery_paths
+            or pip_end_recovery['outputs'].keys() != pip_end_recovery_paths):
+        raise ValueError('Invalid PiP end recovery checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1935,6 +1955,14 @@ def apply(source):
                 raise ValueError(f'Photo metadata output changed: {name}')
         append_catalog_labels(photo_metadata_patch, photo_metadata_labels, env)
         verify_source_tree(photo_metadata_patch, photo_metadata, env)
+        for name, digest in pip_end_recovery['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'PiP end recovery input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(pip_end_recovery_patch), env=env)
+        for name, digest in pip_end_recovery['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'PiP end recovery output changed: {name}')
+        verify_source_tree(pip_end_recovery_patch, pip_end_recovery, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

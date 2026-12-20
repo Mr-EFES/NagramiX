@@ -1,0 +1,471 @@
+diff --git a/submodules/AccountContext/Sources/UniversalVideoNode.swift b/submodules/AccountContext/Sources/UniversalVideoNode.swift
+index 7ac0201eaa10bc87a81d86bbe5323533af14ebd1..0dfece1f56942cc497a4d91581a972c1258d685b 100644
+--- a/submodules/AccountContext/Sources/UniversalVideoNode.swift
++++ b/submodules/AccountContext/Sources/UniversalVideoNode.swift
+@@ -40,6 +40,7 @@ public protocol UniversalVideoContentNode: AnyObject {
+     func videoQualityStateSignal() -> Signal<(current: Int, preferred: UniversalVideoContentVideoQuality, available: [Int])?, NoError>
+     func addPlaybackCompleted(_ f: @escaping () -> Void) -> Int
+     func removePlaybackCompleted(_ index: Int)
++    func nagramiXCheckPlaybackEnd(_ completion: @escaping (Bool) -> Void)
+     func fetchControl(_ control: UniversalVideoNodeFetchControl)
+     func notifyPlaybackControlsHidden(_ hidden: Bool)
+     func setCanPlaybackWithoutHierarchy(_ canPlaybackWithoutHierarchy: Bool)
+@@ -51,6 +52,10 @@ public protocol UniversalVideoContentNode: AnyObject {
+ }
+ 
+ public extension UniversalVideoContentNode {
++    func nagramiXCheckPlaybackEnd(_ completion: @escaping (Bool) -> Void) {
++        completion(false)
++    }
++
+     // Content opts in explicitly; unsupported media keeps its stock path.
+     func setNagramiXNativePiPRestore(_ restore: ((@escaping (Bool) -> Void) -> Void)?) {
+     }
+@@ -295,6 +300,16 @@ public final class UniversalVideoNode: ASDisplayNode {
+         })
+     }
+     
++    public func nagramiXCheckPlaybackEnd(_ completion: @escaping (Bool) -> Void) {
++        self.manager.withUniversalVideoContent(id: self.content.id, { contentNode in
++            if let contentNode {
++                contentNode.nagramiXCheckPlaybackEnd(completion)
++            } else {
++                completion(false)
++            }
++        })
++    }
++
+     public func togglePlayPause() {
+         self.manager.withUniversalVideoContent(id: self.content.id, { contentNode in
+             if let contentNode = contentNode {
+diff --git a/submodules/GalleryUI/Sources/GalleryController.swift b/submodules/GalleryUI/Sources/GalleryController.swift
+index 432f7249e3b38e6be8a08d73ab4c4ca6d70c0df9..be246f1b1f4b10a88404bddd8a0ccd47ccb8c34c 100644
+--- a/submodules/GalleryUI/Sources/GalleryController.swift
++++ b/submodules/GalleryUI/Sources/GalleryController.swift
+@@ -1995,8 +1995,9 @@ public class GalleryController: ViewController, StandalonePresentableController,
+         self.accountInUseDisposable.set(self.context.sharedContext.setAccountUserInterfaceInUse(self.context.account.id))
+         
+         self.actionInteraction?.updateCanReadHistory(false)
++        (self.galleryNode.pager.centralItemNode() as? UniversalVideoGalleryItemNode)?.nagramiXReconcilePlaybackEnd()
+     }
+-    
++
+     override public func didAppearInContextPreview() {
+         if let centralItemNode = self.galleryNode.pager.centralItemNode() {
+             let message = self.entries[centralItemNode.index].entry.message
+@@ -2011,6 +2012,7 @@ public class GalleryController: ViewController, StandalonePresentableController,
+             if !mediaForMessage(message: message).isEmpty {
+                 centralItemNode.activateAsInitial()
+             }
++            (centralItemNode as? UniversalVideoGalleryItemNode)?.nagramiXReconcilePlaybackEnd()
+         }
+     }
+     
+diff --git a/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift b/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift
+index 87e697c279e2d8f3bd8152ab12f69b12432f3721..9fc79aaebc784ffb20a9c94deea267fb630b2298 100644
+--- a/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift
++++ b/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift
+@@ -1347,6 +1347,8 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
+     private var nagramiXHasPlayedCurrentVideo = false
+     private var nagramiXAwaitingPause = false
+     private var nagramiXPlaybackFinished = false
++    private var nagramiXPendingPlaybackFinish: UInt64?
++    private var nagramiXIsAnimatedVideo = false
+     private let nagramiXPlaybackCommandId = Atomic<UInt64>(value: 0)
+     private var nagramiXReplacingPausedVideo = false
+     private var nativePictureInPictureContent: AnyObject?
+@@ -1429,8 +1431,7 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
+         }
+         
+         self.nagramiXDidBecomeActiveObserver = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+-            // A stop requested while the device is locked may be deferred by the system.
+-            DispatchQueue.main.async { [weak self] in self?.nagramiXStopCompletedPiP() }
++            DispatchQueue.main.async { [weak self] in self?.nagramiXReconcilePlaybackEnd() }
+         }
+ 
+         self.footerContentNode.shareMediaParameters = { [weak self] in
+@@ -1986,6 +1987,9 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
+                     strongSelf.nagramiXTryFinishNativePiPRestore()
+                     strongSelf.nagramiXUpdateBackgroundVideoPlayback()
+                     
++                    if value {
++                        strongSelf.nagramiXFinishPendingPlayback()
++                    }
+                     if value && strongSelf.playOnContentOwnership {
+                         strongSelf.activateAsInitial()
+                     }
+@@ -1996,6 +2000,8 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
+             self.nagramiXObservedPlaying = false
+             self.nagramiXAwaitingPause = false
+             self.nagramiXPlaybackFinished = false
++            self.nagramiXPendingPlaybackFinish = nil
++            self.nagramiXIsAnimatedVideo = isAnimated
+             _ = self.nagramiXPlaybackCommandId.modify { $0 &+ 1 }
+             self.nagramiXHasPlayedCurrentVideo = false
+             self.playerStatusValue = nil
+@@ -2399,11 +2405,14 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
+             videoNode.playbackCompleted = { [weak self, weak videoNode] in
+                 let command = self?.nagramiXPlaybackCommandId.with { $0 }
+                 Queue.mainQueue().async {
+-                    guard let self, let videoNode, self.videoNode === videoNode,
++                    guard let self, let videoNode, let command, self.videoNode === videoNode,
+                           self.nagramiXPlaybackCommandId.with({ $0 }) == command else { return }
+-                    item.playbackCompleted()
+-                    guard !isAnimated else { return }
++                    if isAnimated {
++                        item.playbackCompleted()
++                        return
++                    }
+                     if self.isLivePhoto {
++                        item.playbackCompleted()
+                         if self.isLivePhotoPlaybackActive {
+                             videoNode.playOnceWithSound(playAndRecord: false, actionAtEnd: .loop)
+                         } else {
+@@ -2414,7 +2423,7 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
+                             }
+                         }
+                     } else {
+-                        self.nagramiXFinishPlayback(videoNode)
++                        self.nagramiXConfirmPlaybackEnd(videoNode, command: command)
+                     }
+                 }
+             }
+@@ -2915,6 +2924,9 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
+                     videoNode.canAttachContent = isVisible || self.isCentral == true || self.nagramiXPiPVisualState.phase != .idle
+                     self.updateDisplayPlaceholder()
+                 }
++                if isVisible {
++                    self.nagramiXFinishPendingPlayback()
++                }
+                 if self.isCentral != true && self.shouldAutoplayOnCentrality() {
+                     self.hideStatusNodeUntilCentrality = true
+                     self.statusButtonNode.isHidden = true
+@@ -2939,6 +2951,9 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
+     override func activateAsInitial() {
+         guard self.isCentral == true, let videoNode = self.videoNode, self.item != nil,
+               !self.isAnimatingOut, self.nagramiXPiPVisualState.phase == .idle else { return }
++        self.nagramiXFinishPendingPlayback()
++        guard !self.nagramiXPlaybackFinished,
++              self.nagramiXPendingPlaybackFinish != self.nagramiXPlaybackCommandId.with({ $0 }) else { return }
+         guard videoNode.ownsContentNode else {
+             self.playOnContentOwnership = true
+             return
+@@ -4198,14 +4213,46 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
+         }
+     }
+ 
+-    private func nagramiXFinishPlayback(_ node: UniversalVideoNode) {
+-        guard self.videoNode === node, !self.nagramiXPlaybackFinished, !self.isLivePhoto else { return }
++    func nagramiXReconcilePlaybackEnd() {
++        if self.nagramiXPlaybackFinished {
++            // A stop requested while the device is locked may be deferred by the system.
++            self.nagramiXStopCompletedPiP()
++            return
++        }
++        guard !self.nagramiXIsAnimatedVideo, !self.isLivePhoto, let node = self.videoNode else { return }
++        let command = self.nagramiXPlaybackCommandId.with { $0 }
++        if self.nagramiXPendingPlaybackFinish == command {
++            self.nagramiXFinishPendingPlayback()
++            return
++        }
++        guard (self.isCentral == true && node.ownsContentNode)
++                || self.context.sharedContext.mediaManager.currentPictureInPictureNode === self else { return }
++        node.nagramiXCheckPlaybackEnd { [weak self, weak node] ended in
++            guard ended, let node else { return }
++            self?.nagramiXConfirmPlaybackEnd(node, command: command)
++        }
++    }
++
++    private func nagramiXConfirmPlaybackEnd(_ node: UniversalVideoNode, command: UInt64) {
++        guard self.videoNode === node, !self.nagramiXPlaybackFinished, !self.isLivePhoto,
++              !self.nagramiXIsAnimatedVideo, self.nagramiXPlaybackCommandId.with({ $0 }) == command else { return }
++        if self.nagramiXPendingPlaybackFinish != command {
++            self.nagramiXPendingPlaybackFinish = command
++            self.item?.playbackCompleted()
++        }
++        self.nagramiXFinishPendingPlayback()
++    }
++
++    private func nagramiXFinishPendingPlayback() {
++        guard !self.nagramiXPlaybackFinished, let node = self.videoNode,
++              self.nagramiXPendingPlaybackFinish == self.nagramiXPlaybackCommandId.with({ $0 }) else { return }
+         let ownsPiP = self.context.sharedContext.mediaManager.currentPictureInPictureNode === self
+         let controller = self.galleryController()
+-        let visible = self.isCentral == true && controller?.view.window != nil
++        let visible = !self.isAnimatingOut && self.isCentral == true && controller?.view.window != nil
+             && controller?.nagramiXPiPGalleryNode?.pager.centralItemNode() === self
+         guard ownsPiP || (visible && node.ownsContentNode) else { return }
+         self.nagramiXPlaybackFinished = true
++        self.nagramiXPendingPlaybackFinish = nil
+         if let status = self.playerStatusValue { self.maybeStorePlaybackStatus(status: status) }
+         self.nagramiXAwaitingPause = true
+         self.nagramiXObservedPlaying = false
+diff --git a/submodules/MediaPlayer/Sources/ChunkMediaPlayer.swift b/submodules/MediaPlayer/Sources/ChunkMediaPlayer.swift
+index ec2abfce58ee8184a2cf45028a5b589e5ed6826b..70a2db544922042fef5d1430888baecbcda3a92f 100644
+--- a/submodules/MediaPlayer/Sources/ChunkMediaPlayer.swift
++++ b/submodules/MediaPlayer/Sources/ChunkMediaPlayer.swift
+@@ -155,6 +155,7 @@ public protocol ChunkMediaPlayer: AnyObject {
+     func setForceAudioToSpeaker(_ value: Bool)
+     func setKeepAudioSessionWhilePaused(_ value: Bool)
+     func pause()
++    func nagramiXCheckPlaybackEnd() -> Bool
+     func togglePlayPause(faded: Bool)
+     func seek(timestamp: Double, play: Bool?)
+     func setBaseRate(_ baseRate: Double)
+diff --git a/submodules/MediaPlayer/Sources/ChunkMediaPlayerV2.swift b/submodules/MediaPlayer/Sources/ChunkMediaPlayerV2.swift
+index bd01ab2525329c4b70e71360a180b5b00241f384..d6af35051080e4b55fcfbe49f25e4f4d614b5d8f 100644
+--- a/submodules/MediaPlayer/Sources/ChunkMediaPlayerV2.swift
++++ b/submodules/MediaPlayer/Sources/ChunkMediaPlayerV2.swift
+@@ -383,6 +383,10 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
+         // released. Treat that renderer like one left over from a system restart.
+         let shouldRestartAudio = self.hasAudioSession || self.audioRenderer != nil
+         self.hasAudioSession = true
++        // Check the outgoing clock before a renderer restart can replace its final position.
++        if self.isPlaying && self.nagramiXCheckPlaybackEnd() {
++            return
++        }
+         if shouldRestartAudio {
+             self.needsRateReapply = true
+             self.removeAudioRenderer()
+@@ -435,6 +439,9 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
+                                 return EmptyDisposable
+                             }
+ 
++                            if self.isPlaying {
++                                _ = self.nagramiXCheckPlaybackEnd()
++                            }
+                             self.hasAudioSession = false
+                             // Only a playing client may continue silently after an interruption.
+                             if self.isSoundEnabled, self.isPlaying {
+@@ -883,42 +890,55 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
+             self.onSeeked?()
+         }
+ 
+-        if self.isPlaying && self.pendingSeekTimestamp == nil && duration > 0.0 && timestampSeconds >= duration - ChunkMediaPlayerV2.endTolerance {
+-            if !self.stoppedAtEnd {
+-                switch self.actionAtEnd {
+-                case let .loop(f):
+-                    // Looping a video that is too short to play would seek to where its clock already is,
+-                    // and that no-op seek re-enters this check synchronously, without bound.
+-                    if isTooShortToPlay {
+-                        self.stoppedAtEnd = true
+-                        self.pause()
+-                    } else {
+-                        self.stoppedAtEnd = false
+-                        self.seek(timestamp: 0.0, play: true, notify: true)
+-                    }
+-                    f?()
+-                case .stop:
+-                    self.stoppedAtEnd = true
+-                    self.pause()
+-                case let .action(f):
+-                    self.stoppedAtEnd = true
+-                    self.pause()
+-                    f()
+-                case let .loopDisablingSound(f):
+-                    if isTooShortToPlay {
+-                        self.stoppedAtEnd = true
+-                        self.pause()
+-                    } else {
+-                        self.stoppedAtEnd = false
+-                        self.isSoundEnabled = false
+-                        self.seek(timestamp: 0.0, play: true, notify: true)
+-                    }
+-                    f()
+-                }
++        self.nagramiXHandlePlaybackEnd(timestamp: rawTimestampSeconds, duration: duration)
++    }
++
++    public func nagramiXCheckPlaybackEnd() -> Bool {
++        guard self.didSeekOnce else { return false }
++        self.nagramiXHandlePlaybackEnd(
++            timestamp: self.renderSynchronizer.currentTime().seconds,
++            duration: self.partsState.duration ?? 0.0
++        )
++        return self.stoppedAtEnd
++    }
++
++    private func nagramiXHandlePlaybackEnd(timestamp: Double, duration: Double) {
++        guard self.isPlaying, self.pendingSeekTimestamp == nil, !self.stoppedAtEnd,
++              timestamp.isFinite, duration.isFinite, duration > 0.0,
++              timestamp >= duration - ChunkMediaPlayerV2.endTolerance else { return }
++        let isTooShortToPlay = duration <= ChunkMediaPlayerV2.endTolerance
++        switch self.actionAtEnd {
++        case let .loop(f):
++            // Looping a video that is too short to play would seek to where its clock already is,
++            // and that no-op seek re-enters this check synchronously, without bound.
++            if isTooShortToPlay {
++                self.stoppedAtEnd = true
++                self.pause()
++            } else {
++                self.stoppedAtEnd = false
++                self.seek(timestamp: 0.0, play: true, notify: true)
+             }
++            f?()
++        case .stop:
++            self.stoppedAtEnd = true
++            self.pause()
++        case let .action(f):
++            self.stoppedAtEnd = true
++            self.pause()
++            f()
++        case let .loopDisablingSound(f):
++            if isTooShortToPlay {
++                self.stoppedAtEnd = true
++                self.pause()
++            } else {
++                self.stoppedAtEnd = false
++                self.isSoundEnabled = false
++                self.seek(timestamp: 0.0, play: true, notify: true)
++            }
++            f()
+         }
+     }
+-    
++
+     private func nagramiXRestartCompletedPlayback() -> Bool {
+         guard self.pendingSeekTimestamp == nil else { return false }
+         let duration = self.partsState.duration ?? 0.0
+diff --git a/submodules/MediaPlayer/Sources/MediaPlayer.swift b/submodules/MediaPlayer/Sources/MediaPlayer.swift
+index 9d0847c52d1b201d987c78804b0f729658be566a..a2ac75f18a1dc735a5009370d10153fc8ab432c5 100644
+--- a/submodules/MediaPlayer/Sources/MediaPlayer.swift
++++ b/submodules/MediaPlayer/Sources/MediaPlayer.swift
+@@ -565,6 +565,9 @@ private final class MediaPlayerContext {
+             default: break
+             }
+         }
++        if ordinaryVideo && self.nagramiXCheckPlaybackEnd() {
++            return
++        }
+         if self.enableSound {
+             if self.continuePlayingWithoutSoundOnLostAudioSession {
+                 self.continuePlayingWithoutSound(seek: ordinaryVideo ? .none : .start)
+@@ -854,6 +857,13 @@ private final class MediaPlayerContext {
+         return duration
+     }
+     
++    fileprivate func nagramiXCheckPlaybackEnd() -> Bool {
++        if case .playing = self.state {
++            self.tick()
++        }
++        return self.stoppedAtEnd
++    }
++
+     private func tick() {
+         self.tickTimer?.invalidate()
+         
+@@ -958,7 +968,11 @@ private final class MediaPlayerContext {
+             let nextTickDelay = max(0.0, finishedAt - timestamp) / self.baseRate
+             if nextTickDelay.isLessThanOrEqualTo(0.0) {
+                 rate = 0.0
+-                performActionAtEndNow = true
++                if !self.video || self.isAudioVideoMessage {
++                    performActionAtEndNow = true
++                } else if case .playing = self.state {
++                    performActionAtEndNow = true
++                }
+             } else {
+                 var playing = false
+                 if case .playing = self.state {
+@@ -1263,6 +1277,15 @@ public final class MediaPlayer {
+         }
+     }
+     
++    public func nagramiXCheckPlaybackEnd(_ completion: @escaping (Bool) -> Void) {
++        self.queue.async {
++            let ended = self.contextRef?.takeUnretainedValue().nagramiXCheckPlaybackEnd() ?? false
++            Queue.mainQueue().async {
++                completion(ended)
++            }
++        }
++    }
++
+     public func pause() {
+         self.queue.async {
+             if let context = self.contextRef?.takeUnretainedValue() {
+diff --git a/submodules/TelegramUniversalVideoContent/Sources/HLSVideoNativeContentNode.swift b/submodules/TelegramUniversalVideoContent/Sources/HLSVideoNativeContentNode.swift
+index b2333df1eed927ed075be4116c73fb599c718848..47bfdfc92a2f2b8b087bf08829e69177c7990c65 100644
+--- a/submodules/TelegramUniversalVideoContent/Sources/HLSVideoNativeContentNode.swift
++++ b/submodules/TelegramUniversalVideoContent/Sources/HLSVideoNativeContentNode.swift
+@@ -505,6 +505,10 @@ final class HLSVideoNativeContentNode: ASDisplayNode, UniversalVideoContentNode
+         self.player.pause()
+     }
+     
++    func nagramiXCheckPlaybackEnd(_ completion: @escaping (Bool) -> Void) {
++        completion(self.player.nagramiXCheckPlaybackEnd())
++    }
++
+     func togglePlayPause() {
+         assert(Queue.mainQueue().isCurrent())
+         _ = self.nagramiXPlaybackCommandId.modify { $0 &+ 1 }
+diff --git a/submodules/TelegramUniversalVideoContent/Sources/NativeVideoContent.swift b/submodules/TelegramUniversalVideoContent/Sources/NativeVideoContent.swift
+index ce9278dabb3e452247a749fcd538e965f105fcb6..e2d5d7824456a8cd9fa06df8882f4095267be828 100644
+--- a/submodules/TelegramUniversalVideoContent/Sources/NativeVideoContent.swift
++++ b/submodules/TelegramUniversalVideoContent/Sources/NativeVideoContent.swift
+@@ -208,6 +208,15 @@ private enum PlayerImpl {
+         }
+     }
+     
++    func nagramiXCheckPlaybackEnd(_ completion: @escaping (Bool) -> Void) {
++        switch self {
++        case let .legacy(player):
++            player.nagramiXCheckPlaybackEnd(completion)
++        case let .chunked(player):
++            completion(player.nagramiXCheckPlaybackEnd())
++        }
++    }
++
+     func togglePlayPause(faded: Bool = false) {
+         switch self {
+         case let .legacy(player):
+@@ -777,6 +786,14 @@ private final class NativeVideoContentNode: ASDisplayNode, UniversalVideoContent
+         self.thumbnailPlayer?.pause()
+     }
+     
++    func nagramiXCheckPlaybackEnd(_ completion: @escaping (Bool) -> Void) {
++        if let player = self.player {
++            player.nagramiXCheckPlaybackEnd(completion)
++        } else {
++            completion(false)
++        }
++    }
++
+     func togglePlayPause() {
+         assert(Queue.mainQueue().isCurrent())
+         _ = self.nagramiXPlaybackCommandId.modify { $0 &+ 1 }
+diff --git a/submodules/TelegramUniversalVideoContent/Sources/SystemVideoContent.swift b/submodules/TelegramUniversalVideoContent/Sources/SystemVideoContent.swift
+index 8f4798dba3d93b6555dbc49a94d671dffa69e057..32139279c2477a21491579c1b941a7fa464f4be9 100644
+--- a/submodules/TelegramUniversalVideoContent/Sources/SystemVideoContent.swift
++++ b/submodules/TelegramUniversalVideoContent/Sources/SystemVideoContent.swift
+@@ -238,12 +238,28 @@ private final class SystemVideoContentNode: ASDisplayNode, UniversalVideoContent
+         let command = self.nagramiXPlaybackCommandId
+         self.didPlayToEndTimeObserver = NotificationCenter.default.addObserver(forName: NSNotification.Name.AVPlayerItemDidPlayToEndTime, object: self.player.currentItem, queue: .main, using: { [weak self] _ in
+             guard let self, self.nagramiXPlaybackCommandId == command, !self.nagramiXReachedEnd else { return }
+-            self.nagramiXReachedEnd = true
+-            self.pause()
+-            for listener in self.playbackCompletedListeners.copyItems() { listener() }
++            self.nagramiXFinishPlaybackAtEnd()
+         })
+     }
+ 
++    private func nagramiXFinishPlaybackAtEnd() {
++        self.nagramiXReachedEnd = true
++        self.pause()
++        for listener in self.playbackCompletedListeners.copyItems() { listener() }
++    }
++
++    func nagramiXCheckPlaybackEnd(_ completion: @escaping (Bool) -> Void) {
++        if !self.nagramiXReachedEnd, self.startIntent == .play, self.pendingSeekTime == nil,
++           self.player.currentItem === self.playerItem {
++            let duration = self.playerItem.duration.seconds
++            let position = self.player.currentTime().seconds
++            if duration.isFinite, duration > 0.0, position.isFinite, position >= duration {
++                self.nagramiXFinishPlaybackAtEnd()
++            }
++        }
++        completion(self.nagramiXReachedEnd && self.pendingSeekTime == nil)
++    }
++
+     func play() {
+         assert(Queue.mainQueue().isCurrent())
+         self.nagramiXGalleryPreroll.cancel()

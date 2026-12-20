@@ -5,6 +5,8 @@ import os
 from pathlib import Path
 import tempfile
 
+from album_editor import stage_plan
+from pip_background_completion import RECOVERY_PATCH
 from retained_audio_on_device import PORT, peel_stages
 from validate_local_copy_delivery import execute, run
 from validate_quick_format import block
@@ -23,13 +25,16 @@ def plan():
 
 def previous_sources(source):
     checkpoint = plan()
+    recovery = stage_plan(RECOVERY_PATCH.stem)
+    assert recovery['inputs'][CHUNK] == checkpoint['outputs'][CHUNK]
     path = source / CHUNK
-    if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != checkpoint['outputs'][CHUNK]:
+    if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() not in (
+            checkpoint['outputs'][CHUNK], recovery['outputs'][CHUNK]):
         return {}
     with tempfile.TemporaryDirectory(prefix='before-video-audio-resume-') as name:
         env = dict(os.environ, GIT_INDEX_FILE=str(Path(name) / 'index'))
         run(['git', 'add', '--', CHUNK], cwd=source, env=env)
-        return peel_stages(source, env, [CHUNK], [(checkpoint, PATCH)])
+        return peel_stages(source, env, [CHUNK], [(recovery, RECOVERY_PATCH), (checkpoint, PATCH)])
 
 
 def fixture(player):
@@ -45,9 +50,16 @@ def fixture(player):
                 'public func pause()', 'public func setKeepAudioSessionWhilePaused(']
     if 'private func nagramiXAudioSessionActivated()' in player:
         commands.append('private func nagramiXAudioSessionActivated()')
+    has_end_recovery = 'public func nagramiXCheckPlaybackEnd()' in player
+    if has_end_recovery:
+        commands.extend(('public func nagramiXCheckPlaybackEnd()', 'private func nagramiXHandlePlaybackEnd('))
     session = (TESTS / 'NagramiXPiPAudioHandoff.swift').read_text().split('struct Parts', 1)[0]
     session = session.replace('    let manualActivate:', '    let restartsAudioOnActivation: Bool\n    let manualActivate:')
     probe = (TESTS / 'NagramiXBackgroundVideoAudioResume.swift').read_text()
+    if not has_end_recovery:
+        start = probe.index('        // BEGIN_END_RECOVERY_CASES')
+        end = probe.index('        print("Background video audio resume', start)
+        probe = probe[:start] + probe[end:]
     return session + (probe.replace('// SESSION_AND_RENDERER', request)
                       .replace('// CLOCK_GATE', rate)
                       .replace('// AUDIO_RENDERER_CALLBACK', starvation)
