@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 private let translucencySuite = CommandLine.arguments[2]
 private let translucencyDefaults = UserDefaults(suiteName: translucencySuite)!

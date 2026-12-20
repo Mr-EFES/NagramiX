@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 // Use a dedicated preference domain so the cold processes can share state without
 // touching the preferences of the machine running the test.
