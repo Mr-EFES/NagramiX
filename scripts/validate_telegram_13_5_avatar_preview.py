@@ -46,7 +46,12 @@ def bodies(source):
         assert block(item, marker) == block(before[ITEM].decode(), marker), marker
     assert 'guard NagramiXTabSettings.current.previewMessages, let item' in item
     assert 'self.nagramiXNativeAvatarInteractionEnabled = item.peerSelection == nil && (!item.useCommunityViewLayout && ((storyState != nil && !peerIsCommunity) || peerLinkedCommunityId != nil))' in item
-    assert 'nagramiXUpdateAvatarInteraction()' in block(item, 'self.nagramiXRevealSettingsObserver =')
+    observer = block(item, 'self.nagramiXRevealSettingsObserver =').split('using: ', 1)[1]
+    assert 'nagramiXUpdateAvatarInteraction()' in observer
+    mask_update = '            if self.nagramiXUsesAvatarMask, let item = self.item {'
+    if mask_update in observer:
+        # The square-avatars fixture runs the complete observer with its layer adapters.
+        observer = observer.replace(block(observer, mask_update) + '\n', '', 1)
     assert '"//submodules/NagramiXCore:NagramiXCore"' in (source / Path(ROW).parent.parent / 'BUILD').read_text()
     assert 'func clearRowHighlight()' in (source / Path(ROW).parent / 'ChatListV2Screen.swift').read_text()
     settings = (source / 'submodules/NagramiXCore/Sources/NagramiXTabSettings.swift').read_text()
@@ -67,7 +72,7 @@ def bodies(source):
         'ELIGIBILITY': block(item, 'var nagramiXCanOpenAvatarWithoutReadReceipts:'),
         'AVATAR_INTERACTION': block(item, 'func nagramiXUpdateAvatarInteraction('),
         'ACTIVATION': block(item, 'self.contextContainer.activated =').split('=', 1)[1].strip(),
-        'OBSERVER': block(item, 'self.nagramiXRevealSettingsObserver =').split('using: ', 1)[1],
+        'OBSERVER': observer,
         'COMMIT': '@discardableResult\n' + commit,
         'STAGE_REPLY': stage_reply,
     }

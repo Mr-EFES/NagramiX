@@ -1,0 +1,19 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "da177713d163b0d9c1ab68858f824594dfddf896",
+  "patch_sha256": "b0331030c96badcf2277c0a826106a901b6dec0c9c52f1073064cf933372fcf9",
+  "localization_sha256": "721dab3168e4faeed7543315e9cb753dc84236ee57a313e7a3d0c1faf7368421",
+  "inputs": {
+    "submodules/ChatListUI/Sources/Node/ChatListItem.swift": "1cb091ddd13589163d7188054d0405d6f5402844eabcfa5bb27b64350d267ee3",
+    "submodules/NagramiXCore/Sources/NagramiXTabSettings.swift": "a8beb3960ac399b352345e0e1e95faff8657b5d550c40fc92d1ae34c8978351f",
+    "submodules/SettingsUI/Sources/NagramiXSettingsController.swift": "fc235277c5879c2ea61832804bffd6b311065124f3648cb720c7be9616f537ea",
+    "submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift": "bf82a1e14574e1d5e92418b0f4bd2a391387c4610baffc97dc6c976769c9e8ed"
+  },
+  "outputs": {
+    "submodules/ChatListUI/Sources/Node/ChatListItem.swift": "ff5e8f1375e62d00ec7def1c3134d7f7a9609214773a1ab79abf59ff522380d5",
+    "submodules/NagramiXCore/Sources/NagramiXTabSettings.swift": "706f8ae83571f3170e3a928c220c41bbfd2d378806237eabe3763dc2ff2948f6",
+    "submodules/SettingsUI/Sources/NagramiXSettingsController.swift": "ef3631d99ad71e13fde5ea08187d209f57580771b10b5a211191a766319d0c03",
+    "submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift": "7a9ec0ded2c68e6cd82e9aa99fc563f6eed8607c4377271b7be42e6c42081bce"
+  },
+  "native_tree": "66ae680cc755fbe158f377e2a001743c5fd30719"
+}

@@ -1190,6 +1190,28 @@ def apply(source):
             or rich_edit['outputs'].keys() != {rich_edit_path}):
         raise ValueError('Invalid rich edit acknowledgment checkpoint')
 
+    square_avatars_patch = PORT / 'square-chat-avatars.patch'
+    square_avatars = json.loads(square_avatars_patch.with_suffix('.json').read_text())
+    square_avatars_catalog = PORT / 'square-chat-avatars-localization.json'
+    square_avatars_labels = json.loads(square_avatars_catalog.read_text())
+    square_avatars_paths = {'submodules/' + name for name in (
+        'ChatListUI/Sources/Node/ChatListItem.swift',
+        'NagramiXCore/Sources/NagramiXTabSettings.swift',
+        'SettingsUI/Sources/NagramiXSettingsController.swift',
+        'SettingsUI/Sources/NagramiXTransferPreferences.swift',
+    )}
+    if (hashlib.sha256(square_avatars_patch.read_bytes()).hexdigest() != square_avatars['patch_sha256']
+            or hashlib.sha256(square_avatars_catalog.read_bytes()).hexdigest() != square_avatars['localization_sha256']
+            or square_avatars['upstream_pin'] != plan['target_pin']
+            or square_avatars['base_tree'] != rich_edit['native_tree']
+            or square_avatars['inputs'].keys() != square_avatars_paths
+            or square_avatars['outputs'].keys() != square_avatars_paths
+            or square_avatars_labels.keys() != {'NagramiX.Settings.Chats.SquareAvatars'}
+            or any(set(values) != language_codes or not all(
+                value.strip() and '%' not in value and len(value.splitlines()) == 1 for value in values.values()
+            ) for values in square_avatars_labels.values())):
+        raise ValueError('Invalid square chat avatars checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -1788,6 +1810,15 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + rich_edit_path, env=env)).hexdigest() != rich_edit['outputs'][rich_edit_path]:
             raise ValueError('Rich edit acknowledgment output changed')
         verify_source_tree(rich_edit_patch, rich_edit, env)
+        for name, digest in square_avatars['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Square chat avatars input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(square_avatars_patch), env=env)
+        for name, digest in square_avatars['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Square chat avatars output changed: {name}')
+        append_catalog_labels(square_avatars_patch, square_avatars_labels, env)
+        verify_source_tree(square_avatars_patch, square_avatars, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

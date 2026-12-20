@@ -447,7 +447,7 @@ class CatalogTests(unittest.TestCase):
                          'album-inline-preview-localization.json', 'published-album-preview-localization.json',
                          'published-album-batch-localization.json', 'settings-transfer-layout-localization.json',
                          'hidden-chats-localization.json', 'hidden-chat-form-localization.json',
-                         'hidden-chat-search-submit-localization.json'):
+                         'hidden-chat-search-submit-localization.json', 'square-chat-avatars-localization.json'):
             for key, translations in json.loads((port / filename).read_text()).items():
                 for code, value in translations.items():
                     expected[code][key] = value
@@ -494,7 +494,8 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(expected['ru']['NagramiX.HiddenChat.SearchTelegram'], 'Искать в Telegram')
         self.assertEqual(expected['ru']['NagramiX.HiddenChat.SearchHint'],
                          'Чат исчезнет из списка чатов.\nЧтобы открыть его, введите кодовое слово в поиске и нажмите «Поиск».')
-        self.assertTrue(all(len(values) == 863 for values in expected.values()))
+        self.assertEqual(expected['ru']['NagramiX.Settings.Chats.SquareAvatars'], 'Квадратные аватарки')
+        self.assertTrue(all(len(values) == 864 for values in expected.values()))
         with self.archive(expected) as archive:
             self.assertEqual(validate_settings_localizations(archive, PREFIX, version, upstream_pin=PIN_135), 71)
         for missing_key in ('NagramiX.Tabs.HideNewsAction', 'NagramiX.Archive.SaveFile', 'NagramiX.TabOrder.Reset',
@@ -506,7 +507,8 @@ class CatalogTests(unittest.TestCase):
                             'NagramiX.AlbumEditor.SelectFrame', 'NagramiX.AlbumEditor.ReplaceFrame',
                             'NagramiX.AlbumEditor.SaveAll', 'NagramiX.AlbumEditor.SaveResult',
                             'NagramiX.SettingsTransfer.Caption.other', 'NagramiX.HiddenChat.Restore',
-                            'NagramiX.HiddenChat.ChangeCode', 'NagramiX.HiddenChat.SearchTelegram', 'NagramiX.HiddenChat.SearchHint'):
+                            'NagramiX.HiddenChat.ChangeCode', 'NagramiX.HiddenChat.SearchTelegram',
+                            'NagramiX.HiddenChat.SearchHint', 'NagramiX.Settings.Chats.SquareAvatars'):
             with self.subTest(missing_key=missing_key):
                 def omit_key(code, values):
                     if code == 'ru':

@@ -1,0 +1,321 @@
+diff --git a/submodules/ChatListUI/Sources/Node/ChatListItem.swift b/submodules/ChatListUI/Sources/Node/ChatListItem.swift
+index a21e515bf1dae7fc21f764e195116ce8696b5401..036a48620cb72e83193d2f89b4e1fe30f7bb847b 100644
+--- a/submodules/ChatListUI/Sources/Node/ChatListItem.swift
++++ b/submodules/ChatListUI/Sources/Node/ChatListItem.swift
+@@ -1619,6 +1619,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+     private var nagramiXRevealSettingsObserver: NSObjectProtocol?
+     private var nagramiXLastPreviewMessages = true
+     private var nagramiXNativeAvatarInteractionEnabled = false
++    private var nagramiXUsesAvatarMask = false
+     private var nagramiXStockRevealOptions: (left: [ItemListRevealOption], right: [ItemListRevealOption]) = ([], [])
+     private var nagramiXRevealAnimationsEnabled = true
+     private var nagramiXLastActionsOnHold = true
+@@ -1631,7 +1632,14 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+         self.nagramiXApplyRevealSettings()
+         self.nagramiXRevealSettingsObserver = NotificationCenter.default.addObserver(forName: NagramiXTabSettings.changedNotification, object: nil, queue: .main, using: { [weak self] _ in
+             guard let self else { return }
+-            let previewMessages = NagramiXTabSettings.current.previewMessages
++            let settings = NagramiXTabSettings.current
++            if self.nagramiXUsesAvatarMask, let item = self.item {
++                let transition: ComponentTransition = UIAccessibility.isReduceMotionEnabled
++                    ? .immediate : .easeInOut(duration: 0.22)
++                self.nagramiXUpdateAvatarMask(square: settings.squareAvatars, transition: transition)
++                self.nagramiXUpdateAvatarStories(self.avatarNode.storyStats, item: item, transition: transition)
++            }
++            let previewMessages = settings.previewMessages
+             if previewMessages != self.nagramiXLastPreviewMessages {
+                 self.nagramiXLastPreviewMessages = previewMessages
+                 self.contextContainer.cancelGesture()
+@@ -1639,7 +1647,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+                 self.avatarTapRecognizer?.isEnabled = true
+                 self.nagramiXUpdateAvatarInteraction()
+             }
+-            let actionsOnHold = NagramiXTabSettings.current.chatActionsOnHold
++            let actionsOnHold = settings.chatActionsOnHold
+             guard actionsOnHold != self.nagramiXLastActionsOnHold else { return }
+             self.nagramiXLastActionsOnHold = actionsOnHold
+             self.contextContainer.cancelGesture()
+@@ -2246,6 +2254,39 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+         return true
+     }
+ 
++    private func nagramiXSetAvatarMaskEnabled(_ enabled: Bool) {
++        guard self.nagramiXUsesAvatarMask != enabled else { return }
++        self.nagramiXUsesAvatarMask = enabled
++        let content = self.avatarNode.contentNode
++        content.clipsToBounds = enabled
++        if enabled {
++            self.nagramiXUpdateAvatarMask(square: NagramiXTabSettings.squareAvatarsEnabled, transition: .immediate)
++        } else {
++            content.layer.removeAnimation(forKey: "cornerRadius")
++            content.layer.cornerRadius = 0.0
++        }
++    }
++
++    private func nagramiXUpdateAvatarMask(square: Bool, transition: ComponentTransition) {
++        guard self.nagramiXUsesAvatarMask else { return }
++        let size = self.avatarNode.bounds.size
++        let radius = min(size.width, size.height) * (square ? 0.25 : 0.5)
++        let layer = self.avatarNode.contentNode.layer
++        if transition.animation.isImmediate && layer.cornerRadius != radius {
++            layer.removeAnimation(forKey: "cornerRadius")
++        }
++        transition.setCornerRadius(layer: layer, cornerRadius: radius)
++    }
++
++    private func nagramiXUpdateAvatarStories(_ stats: AvatarNode.StoryStats?, item: ChatListItem, transition: ComponentTransition) {
++        self.avatarNode.setStoryStats(storyStats: stats, presentationParams: AvatarNode.StoryPresentationParams(
++            colors: AvatarNode.Colors(theme: item.presentationData.theme),
++            lineWidth: 2.33,
++            inactiveLineWidth: 1.33,
++            forceRoundedRect: self.nagramiXUsesAvatarMask && NagramiXTabSettings.squareAvatarsEnabled
++        ), transition: transition)
++    }
++
+     func setupItem(item: ChatListItem, synchronousLoads: Bool) {
+         let previousItem = self.item
+         self.item = item
+@@ -2304,18 +2345,6 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+             enablePreview = false
+         }
+         
+-        self.avatarNode.setStoryStats(storyStats: storyState.flatMap { storyState in
+-            return AvatarNode.StoryStats(
+-                totalCount: storyState.stats.totalCount,
+-                unseenCount: storyState.stats.unseenCount,
+-                hasUnseenCloseFriendsItems: storyState.hasUnseenCloseFriends,
+-                hasLiveItems: storyState.stats.hasLiveItems
+-            )
+-        }, presentationParams: AvatarNode.StoryPresentationParams(
+-            colors: AvatarNode.Colors(theme: item.presentationData.theme),
+-            lineWidth: 2.33,
+-            inactiveLineWidth: 1.33
+-        ), transition: .immediate)
+         self.nagramiXNativeAvatarInteractionEnabled = item.peerSelection == nil && (!item.useCommunityViewLayout && ((storyState != nil && !peerIsCommunity) || peerLinkedCommunityId != nil))
+         self.nagramiXUpdateAvatarInteraction()
+         
+@@ -2466,8 +2495,13 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+                 }
+             }
+             self.nagramiXWasCompactAvatar = item.nagramiXCompactLayout
++            self.nagramiXSetAvatarMaskEnabled(!isForumAvatar && overrideImage == nil && !displayAsMessage
++                && item.peerSelection == nil && !item.useCommunityViewLayout)
+             let avatarClipStyle: AvatarNodeClipStyle
+-            if peerIsMonoforum {
++            if self.nagramiXUsesAvatarMask {
++                // Both shapes use the existing rectangular pixels, clipped by a live layer.
++                avatarClipStyle = .none
++            } else if peerIsMonoforum {
+                 avatarClipStyle = .bubble
+             } else if isForumAvatar {
+                 avatarClipStyle = .roundedRect
+@@ -2565,8 +2599,18 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+                 self.hierarchyTrackingLayer?.removeFromSuperlayer()
+                 self.hierarchyTrackingLayer = nil
+             }
++        } else {
++            self.nagramiXSetAvatarMaskEnabled(false)
+         }
+-        
++
++        self.nagramiXUpdateAvatarStories(storyState.map { storyState in
++            return AvatarNode.StoryStats(
++                totalCount: storyState.stats.totalCount,
++                unseenCount: storyState.stats.unseenCount,
++                hasUnseenCloseFriendsItems: storyState.hasUnseenCloseFriends,
++                hasLiveItems: storyState.stats.hasLiveItems
++            )
++        }, item: item, transition: .immediate)
+         self.contextContainer.isGestureEnabled = enablePreview && !item.editing
+     }
+     
+@@ -4942,6 +4986,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+                     transition.updateBounds(node: strongSelf.avatarNode, bounds: CGRect(origin: CGPoint(), size: avatarFrame.size))
+                     transition.updateTransformScale(node: strongSelf.avatarNode, scale: avatarScale)
+                     strongSelf.avatarNode.updateSize(size: avatarFrame.size)
++                    strongSelf.nagramiXUpdateAvatarMask(square: NagramiXTabSettings.squareAvatarsEnabled, transition: .immediate)
+                     strongSelf.updateVideoVisibility()
+                     
+                     var itemPeerId: EnginePeer.Id?
+@@ -6423,7 +6468,9 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+         self.avatarVideoNode?.updateVisibility(isVisible)
+       
+         if let videoNode = self.avatarVideoNode {
+-            videoNode.updateLayout(size: self.avatarNode.frame.size, cornerRadius: self.avatarNode.frame.size.width / 2.0, transition: .immediate)
++            let size = self.avatarNode.frame.size
++            let radius = self.nagramiXUsesAvatarMask ? 0.0 : size.width / 2.0
++            videoNode.updateLayout(size: size, cornerRadius: radius, transition: .immediate)
+             videoNode.frame = self.avatarNode.bounds
+         }
+     }
+diff --git a/submodules/NagramiXCore/Sources/NagramiXTabSettings.swift b/submodules/NagramiXCore/Sources/NagramiXTabSettings.swift
+index 0d8565411ca7fc905a848ef584482df3148e1ba1..f0205dfdc4a00edc6eb20701a8a71865de41d9c2 100644
+--- a/submodules/NagramiXCore/Sources/NagramiXTabSettings.swift
++++ b/submodules/NagramiXCore/Sources/NagramiXTabSettings.swift
+@@ -115,6 +115,7 @@ public struct NagramiXTabSettings: Equatable {
+         static let messageDrafts = "nagramix.interface.messageDrafts"
+         static let unreadChatsFirst = "nagramix.interface.unreadChatsFirst"
+         static let compactChatList = "nagramix.interface.compactChatList"
++        static let squareAvatars = "nagramix.interface.squareAvatars"
+         static let showChannelBottomPanel = "nagramix.interface.showChannelBottomPanel"
+         static let doubleTapEdit = "nagramix.features.doubleTapEdit"
+         static let hideReactions = "nagramix.interface.hideReactions"
+@@ -169,6 +170,7 @@ public struct NagramiXTabSettings: Equatable {
+     public var messageDrafts: Bool
+     public var unreadChatsFirst: Bool
+     public var compactChatList: Bool
++    public var squareAvatars: Bool
+     public var showChannelBottomPanel: Bool
+     public var doubleTapEdit: Bool
+     public var hideReactions: Bool
+@@ -248,6 +250,7 @@ public struct NagramiXTabSettings: Equatable {
+         chatActionsOnHold: Bool = true,
+         media: NagramiXMediaSettings = .default,
+         compactChatList: Bool = false,
++        squareAvatars: Bool = false,
+         videoPiPSwipe: Bool = true,
+         backgroundVideoPlayback: Bool = true,
+         showChannelBottomPanel: Bool = false,
+@@ -282,6 +285,7 @@ public struct NagramiXTabSettings: Equatable {
+         self.messageDrafts = messageDrafts
+         self.unreadChatsFirst = unreadChatsFirst
+         self.compactChatList = compactChatList
++        self.squareAvatars = squareAvatars
+         self.showChannelBottomPanel = showChannelBottomPanel
+         self.doubleTapEdit = doubleTapEdit
+         self.hideReactions = hideReactions
+@@ -366,6 +370,10 @@ public struct NagramiXTabSettings: Equatable {
+         return UserDefaults.standard.object(forKey: Key.unreadChatsFirst) as? Bool ?? true
+     }
+ 
++    public static var squareAvatarsEnabled: Bool {
++        return UserDefaults.standard.object(forKey: Key.squareAvatars) as? Bool ?? false
++    }
++
+     public static var compactChatListEnabled: Bool {
+         return UserDefaults.standard.object(forKey: Key.compactChatList) as? Bool ?? false
+     }
+@@ -436,6 +444,7 @@ public struct NagramiXTabSettings: Equatable {
+             chatActionsOnHold: defaults.object(forKey: Key.chatActionsOnHold) as? Bool ?? true,
+             media: .current,
+             compactChatList: self.compactChatListEnabled,
++            squareAvatars: self.squareAvatarsEnabled,
+             videoPiPSwipe: self.videoPiPSwipeEnabled,
+             backgroundVideoPlayback: self.backgroundVideoPlaybackEnabled,
+             showChannelBottomPanel: self.channelBottomPanelEnabled,
+@@ -497,6 +506,7 @@ public struct NagramiXTabSettings: Equatable {
+         defaults.set(value.messageDrafts, forKey: Key.messageDrafts)
+         defaults.set(value.unreadChatsFirst, forKey: Key.unreadChatsFirst)
+         defaults.set(value.compactChatList, forKey: Key.compactChatList)
++        defaults.set(value.squareAvatars, forKey: Key.squareAvatars)
+         defaults.set(value.showChannelBottomPanel, forKey: Key.showChannelBottomPanel)
+         defaults.set(value.doubleTapEdit, forKey: Key.doubleTapEdit)
+         defaults.set(value.hideReactions, forKey: Key.hideReactions)
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsController.swift b/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
+index 11be483444c168f6f85538fd126183a7d29eb32e..46cb583b0d2585d774f314dd73daeae17b4d70e1 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
+@@ -56,6 +56,7 @@ private struct NagramiXSettingsControllerArguments {
+     let updateMessageDrafts: (Bool) -> Void
+     let updateUnreadChatsFirst: (Bool) -> Void
+     let updateCompactChatList: (Bool) -> Void
++    let updateSquareAvatars: (Bool) -> Void
+     let updateNumberRounding: (Bool) -> Void
+     let updateDeletionEffect: (Bool) -> Void
+     let updateDisableNextSwipe: (Bool) -> Void
+@@ -236,6 +237,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+     case chatActionsOnHoldInfo
+     case messageDrafts(Bool)
+     case unreadChatsFirst(Bool)
++    case squareAvatars(Bool)
+     case compactChatList(Bool)
+     case numberRounding(Bool)
+     case compactChatListInfo
+@@ -351,7 +353,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case .privacyHeader, .privacyToggle, .readLocally: return .features
+         case .search, .noSearchResults, .searchHeader:
+             return .interface
+-        case .tabsHeader, .tabOrder, .wideTabBar, .hideContacts, .hideCalls, .hideNews, .showProxyButton, .showAdvertising, .chatsHeader, .animatedChatWallpaper, .wideChannelPosts, .deletionEffect, .disableNextSwipe, .showChannelBottomPanel, .channelBottomPanelInfo, .hideReactions, .hideReactionsInfo, .hideGreetingSticker, .hideGreetingStickerInfo, .hidePremiumOffers, .chatActionsOnHold, .chatActionsOnHoldInfo, .messageDrafts, .unreadChatsFirst, .compactChatList, .numberRounding, .compactChatListInfo,
++        case .tabsHeader, .tabOrder, .wideTabBar, .hideContacts, .hideCalls, .hideNews, .showProxyButton, .showAdvertising, .chatsHeader, .animatedChatWallpaper, .wideChannelPosts, .deletionEffect, .disableNextSwipe, .showChannelBottomPanel, .channelBottomPanelInfo, .hideReactions, .hideReactionsInfo, .hideGreetingSticker, .hideGreetingStickerInfo, .hidePremiumOffers, .chatActionsOnHold, .chatActionsOnHoldInfo, .messageDrafts, .unreadChatsFirst, .squareAvatars, .compactChatList, .numberRounding, .compactChatListInfo,
+                 .profilesHeader, .profileBackgroundEffect, .showExactLastSeen, .showExactLastSeenInfo, .showProfileIds, .showRegistrationDate, .showMutualContactIcon,
+                 .contextMenuHeader, .showForwardWithoutAuthor, .forwardWithoutAuthorInfo, .showBroadcastMessages, .broadcastMessagesInfo, .showSelectByAuthor, .selectByAuthorInfo, .contextTranscribe, .contextTranslate:
+             return .interface
+@@ -388,7 +390,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+             return sectionId
+         case .tabsHeader, .tabOrder, .wideTabBar, .hideContacts, .hideCalls, .hideNews, .showProxyButton, .showAdvertising:
+             return NagramiXSettingsSection.tabs.rawValue
+-        case .chatsHeader, .animatedChatWallpaper, .wideChannelPosts, .deletionEffect, .disableNextSwipe, .showChannelBottomPanel, .channelBottomPanelInfo, .hideReactions, .hideReactionsInfo, .hideGreetingSticker, .hideGreetingStickerInfo, .hidePremiumOffers, .chatActionsOnHold, .chatActionsOnHoldInfo, .messageDrafts, .unreadChatsFirst, .compactChatList, .numberRounding, .compactChatListInfo:
++        case .chatsHeader, .animatedChatWallpaper, .wideChannelPosts, .deletionEffect, .disableNextSwipe, .showChannelBottomPanel, .channelBottomPanelInfo, .hideReactions, .hideReactionsInfo, .hideGreetingSticker, .hideGreetingStickerInfo, .hidePremiumOffers, .chatActionsOnHold, .chatActionsOnHoldInfo, .messageDrafts, .unreadChatsFirst, .squareAvatars, .compactChatList, .numberRounding, .compactChatListInfo:
+             return NagramiXSettingsSection.chats.rawValue
+         case .contextMenuHeader, .showForwardWithoutAuthor, .forwardWithoutAuthorInfo, .showBroadcastMessages, .broadcastMessagesInfo, .showSelectByAuthor, .selectByAuthorInfo, .contextTranscribe, .contextTranslate:
+             return NagramiXSettingsSection.contextMenu.rawValue
+@@ -484,6 +486,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case .chatActionsOnHoldInfo: return 9
+         case .messageDrafts: return 172
+         case .unreadChatsFirst: return 139
++        case .squareAvatars: return 173
+         case .compactChatList: return 101
+         case .numberRounding: return 156
+         case .compactChatListInfo: return 102
+@@ -604,6 +607,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+             case .hideGreetingSticker: return 75
+             case .messageDrafts: return 1008
+             case .unreadChatsFirst: return 1009
++            case .squareAvatars: return 1007
+             case .numberRounding: return 1011
+             case .profileBackgroundEffect: return 301
+             case .showExactLastSeen: return 302
+@@ -689,6 +693,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case .deletionEffect: return .symbol("wand.and.stars", fallback: "sparkles")
+         case .messageDrafts: return .symbol("doc.text", fallback: "doc")
+         case .unreadChatsFirst: return .symbol("list.bullet.indent", fallback: "arrow.up")
++        case .squareAvatars: return .symbol("person", fallback: "person.crop.square")
+         case .compactChatList: return .symbol("list.bullet", fallback: "line.3.horizontal")
+         case .numberRounding: return .symbol("number", fallback: "number.circle")
+         case .showExactLastSeen: return .symbol("clock", fallback: "clock.fill")
+@@ -851,6 +856,8 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXLocalized("NagramiX.MessageDrafts.Settings"), value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateMessageDrafts)
+         case let .unreadChatsFirst(value):
+             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXUnreadChatsFirst, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateUnreadChatsFirst)
++        case let .squareAvatars(value):
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXLocalized("NagramiX.Settings.Chats.SquareAvatars"), value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateSquareAvatars)
+         case let .compactChatList(value):
+             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXCompactChatList, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateCompactChatList)
+         case let .numberRounding(value):
+@@ -1167,6 +1174,7 @@ private extension NagramiXSettingsEntry {
+         case .chatActionsOnHoldInfo: return strings.nagramiXChatActionsOnHoldInfo
+         case .messageDrafts: return strings.nagramiXLocalized("NagramiX.MessageDrafts.Settings")
+         case .unreadChatsFirst: return strings.nagramiXUnreadChatsFirst
++        case .squareAvatars: return strings.nagramiXLocalized("NagramiX.Settings.Chats.SquareAvatars")
+         case .compactChatList: return strings.nagramiXCompactChatList
+         case .numberRounding: return strings.nagramiXNumberRounding
+         case .compactChatListInfo: return strings.nagramiXCompactChatListInfo
+@@ -1445,6 +1453,7 @@ private func nagramiXAllSettingsEntries(settings: NagramiXTabSettings, privacy:
+         .chatActionsOnHold(settings.chatActionsOnHold),
+         .disableNextSwipe(NagramiXNextSwipeSettings.isDisabled()),
+         .deletionEffect(NagramiXDeletionEffectSettings.isEnabled()),
++        .squareAvatars(settings.squareAvatars),
+         .messageDrafts(settings.messageDrafts),
+         .unreadChatsFirst(settings.unreadChatsFirst),
+         .compactChatList(settings.compactChatList),
+@@ -1685,6 +1694,7 @@ public func nagramiXSettingsController(context: AccountContext) -> ViewControlle
+         updateMessageDrafts: { value in update { $0.messageDrafts = value } },
+         updateUnreadChatsFirst: { value in update { $0.unreadChatsFirst = value } },
+         updateCompactChatList: { value in update { $0.compactChatList = value } },
++        updateSquareAvatars: { value in update { $0.squareAvatars = value } },
+         updateNumberRounding: { value in
+             NagramiXNumberSettings.setRoundingEnabled(value)
+             settingsPromise.set(NagramiXTabSettings.current)
+diff --git a/submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift b/submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift
+index 1c02e33e3ca445860ff1732a6e70eb03c94c2adc..fd6f7d7f1c38a32d3555d199d980791ad325a993 100644
+--- a/submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift
++++ b/submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift
+@@ -23,7 +23,7 @@ enum NagramiXTransferPreferences {
+ 
+     private typealias Rule = (key: String, kind: Kind)
+     private static let rules: [NagramiXTransferSection: [Rule]] = [
+-        .appearance: rules("fonts.enabled interface.wideChannelPosts interface.unreadChatsFirst interface.compactChatList interface.showChannelBottomPanel interface.hideReactions interface.hideGreetingSticker interface.chatActionsOnHold interface.hidePremiumOffers interface.hideProxySponsorChannel interface.showProxySponsorChannel interface.showProxyButton interface.roundNumbers interface.messageDrafts chats.deletionEffectEnabled chats.disableNextChannelSwipe profiles.backgroundEffect", .bool)
++        .appearance: rules("fonts.enabled interface.wideChannelPosts interface.unreadChatsFirst interface.compactChatList interface.squareAvatars interface.showChannelBottomPanel interface.hideReactions interface.hideGreetingSticker interface.chatActionsOnHold interface.hidePremiumOffers interface.hideProxySponsorChannel interface.showProxySponsorChannel interface.showProxyButton interface.roundNumbers interface.messageDrafts chats.deletionEffectEnabled chats.disableNextChannelSwipe profiles.backgroundEffect", .bool)
+             + rules("fonts.selection.v1", .text) + rules("atmosphere.snowfall input.typingEffects", .dictionary),
+         .tabs: rules("tabs.wideBar tabs.hideContacts tabs.hideCalls tabs.hideNews", .bool) + rules("tabs.order", .array),
+         .messages: rules("features.doubleTapEdit messages.disableVoiceAutoplay messages.autoMuteNewChannels messages.hideBlocked messages.antiCaps messages.autoRevealSpoilers messages.quickFormatting messages.sendSilently messages.previewMessages messages.showDeletedMessages messages.editHistory messages.replayViewOnce messages.saveTemporaryMessages context.transcribe context.translate contextMenu.showForwardWithoutAuthor contextMenu.showBroadcastMessages contextMenu.showSelectByAuthor stickers.anonymous stickers.showTime", .bool)

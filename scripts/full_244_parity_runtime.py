@@ -443,6 +443,8 @@ func require(_ condition:Bool,_ message:String) { if !condition { print(message)
         'showDeletedMessages', 'saveTemporaryMessages', 'replayViewOnce', 'messageEditHistory',
     )
     expected = dict.fromkeys(enabled, True) | dict.fromkeys(disabled, False)
+    if 'squareAvatars' in properties:
+        expected['squareAvatars'] = False
     before_drafts = before_message_drafts(source, TAB, tab.encode())
     if before_drafts != tab.encode():
         expected['messageDrafts'] = True

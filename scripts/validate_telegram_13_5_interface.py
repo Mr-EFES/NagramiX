@@ -230,6 +230,8 @@ def settings_v2_entry_test(source):
 
 
 def validate(source, swiftc):
+    from validate_square_chat_avatars import validate as validate_square_avatars
+    validate_square_avatars(source, swiftc)
     from validate_hidden_chats import validate as validate_hidden
     validate_hidden(source, swiftc)
     with tempfile.TemporaryDirectory(prefix='nagramix-motion-bake-') as name:
