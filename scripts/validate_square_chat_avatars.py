@@ -15,19 +15,20 @@ from validate_quick_format import block
 
 def validate(source, swiftc):
     plan = stage_plan('square-chat-avatars')
-    follow_up = stage_plan('message-translucency')
+    follow_ups = [stage_plan(name) for name in ('message-translucency', 'glass-messages')]
     for path, digest in plan['outputs'].items():
-        if path in follow_up['inputs']:
-            assert follow_up['inputs'][path] == digest, path
-            digest = follow_up['outputs'][path]
+        for follow_up in follow_ups:
+            if path in follow_up['inputs']:
+                assert follow_up['inputs'][path] == digest, path
+                digest = follow_up['outputs'][path]
         assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
     row_path = source / 'submodules/ChatListUI/Sources/Node/ChatListItem.swift'
     row = row_path.read_text()
     ui_path = source / 'submodules/SettingsUI/Sources/NagramiXSettingsController.swift'
     ui = ui_path.read_text()
     assert 'case .squareAvatars: return 173' in ui
-    assert 'case .squareAvatars: return 1006' in ui
-    assert ui.count('.unreadChatsFirst, .squareAvatars, .translucentMessages, .compactChatList') == 2
+    assert 'case .squareAvatars: return 1005' in ui
+    assert ui.count('.unreadChatsFirst, .squareAvatars, .translucentMessages, .glassMessages, .compactChatList') == 2
     assert '.squareAvatars(settings.squareAvatars)' in ui
     assert 'updateSquareAvatars: { value in update { $0.squareAvatars = value } }' in ui
     switch_row = ui.split('case let .squareAvatars(value):', 1)[1].split('case let .translucentMessages(value):', 1)[0]

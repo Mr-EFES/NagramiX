@@ -1,0 +1,540 @@
+diff --git a/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift b/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
+index 1339a06b2f29ef3554b2c8a3f71dea5ddef45ad0..106c2121e5f39c47e767af2e36412374f4adb3f4 100644
+--- a/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
++++ b/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
+@@ -63,18 +63,25 @@ public class ChatMessageBackground: ASDisplayNode {
+     public weak var backdropNode: ChatMessageBubbleBackdrop? {
+         didSet {
+             self.backdropNode?.fillOpacity = self.nagramiXFillOpacity
++            self.backdropNode?.glassCorners = self.nagramiXGlassCorners
+         }
+     }
+ 
+     public private(set) var nagramiXFillOpacity: CGFloat = 1.0
+-
+-    public func updateNagramiXFillOpacity(isDark: Bool, hasBubbles: Bool = true) {
+-        let opacity: CGFloat = hasBubbles && NagramiXTabSettings.translucentMessagesEnabled
+-            ? (isDark ? 0.78 : 0.90) : 1.0
+-        guard self.nagramiXFillOpacity != opacity else { return }
++    private var nagramiXGlassCorners: PresentationChatBubbleCorners?
++
++    public func updateNagramiXAppearance(isDark: Bool, bubbleCorners: PresentationChatBubbleCorners, allowsGlass: Bool = true) {
++        let usesGlass = allowsGlass && bubbleCorners.bubbleMode && NagramiXTabSettings.glassMessagesEnabled
++            && self.backdropNode?.overrideMask == false
++        let usesTranslucency = bubbleCorners.bubbleMode && NagramiXTabSettings.translucentMessagesEnabled
++        let glassCorners = usesGlass ? bubbleCorners : nil
++        let opacity: CGFloat = usesGlass ? 0.0 : (usesTranslucency ? (isDark ? 0.78 : 0.90) : 1.0)
++        guard self.nagramiXFillOpacity != opacity || self.nagramiXGlassCorners != glassCorners else { return }
++        self.nagramiXGlassCorners = glassCorners
+         self.nagramiXFillOpacity = opacity
+         self.imageView?.alpha = opacity
+         self.backdropNode?.fillOpacity = opacity
++        self.backdropNode?.glassCorners = glassCorners
+     }
+         
+     public private(set) var type: ChatMessageBackgroundType?
+@@ -326,7 +333,7 @@ public class ChatMessageBackground: ASDisplayNode {
+         }
+         
+         let outlineImage: UIImage?
+-        if hasWallpaper {
++        if hasWallpaper && self.nagramiXGlassCorners == nil {
+             switch type {
+             case .none:
+                 outlineImage = nil
+@@ -591,13 +598,90 @@ private final class SolidBubbleBackgroundNode: ASDisplayNode, WallpaperBubbleBac
+     }
+ }
+ 
++private final class NagramiXGlassBubbleView: UIVisualEffectView {
++    private let edgeView = UIImageView()
++    private var type: ChatMessageBackgroundType?
++    private var corners: PresentationChatBubbleCorners?
++    private var theme: ChatPresentationThemeData?
++    private var solidFill: UIColor?
++    private var darkAppearance: Bool?
++
++    init(bounds: CGRect) {
++        super.init(effect: nil)
++        self.frame = bounds
++        self.isUserInteractionEnabled = false
++        self.contentView.addSubview(self.edgeView)
++    }
++
++    required init?(coder: NSCoder) {
++        fatalError("init(coder:) has not been implemented")
++    }
++
++    override func layoutSubviews() {
++        super.layoutSubviews()
++        self.edgeView.frame = self.contentView.bounds.insetBy(dx: -maskInset, dy: -maskInset)
++    }
++
++    func update(type: ChatMessageBackgroundType, corners: PresentationChatBubbleCorners, theme: ChatPresentationThemeData, solidFill: UIColor?) -> Bool {
++        guard self.type != type || self.corners != corners || self.theme != theme || self.solidFill != solidFill else { return false }
++        let incoming: Bool
++        let merge: ChatMessageBackgroundMergeType
++        switch type {
++        case .none:
++            return false
++        case let .incoming(value):
++            incoming = true
++            merge = value
++        case let .outgoing(value):
++            incoming = false
++            merge = value
++        }
++        self.type = type
++        self.corners = corners
++        self.theme = theme
++        self.solidFill = solidFill
++
++        let isDark = theme.theme.overallDarkAppearance
++        if self.darkAppearance != isDark {
++            self.darkAppearance = isDark
++            self.effect = UIBlurEffect(style: isDark ? .systemUltraThinMaterialDark : .systemUltraThinMaterialLight)
++        }
++        let message = theme.theme.chat.message
++        let bubble = incoming ? message.incoming.bubble : message.outgoing.bubble
++        let tint = solidFill ?? bubble.withWallpaper.fill.first
++        self.contentView.backgroundColor = tint?.withAlphaComponent(isDark ? 0.26 : 0.20)
++
++        let neighbors: MessageBubbleImageNeighbors
++        switch merge {
++        case .None: neighbors = .none
++        case let .Top(side): neighbors = .top(side: side)
++        case .Bottom: neighbors = .bottom
++        case .Both: neighbors = .both
++        case .Side: neighbors = .side
++        case .Extracted: neighbors = .extracted
++        }
++        let minRadius = corners.mergeBubbleCorners && corners.mainRadius >= 10.0 ? corners.auxiliaryRadius : corners.mainRadius
++        self.edgeView.image = messageBubbleImage(
++            maxCornerRadius: corners.mainRadius, minCornerRadius: minRadius, incoming: incoming,
++            fillColor: .clear, strokeColor: UIColor.white.withAlphaComponent(isDark ? 0.38 : 0.62),
++            neighbors: neighbors, shadow: nil, wallpaper: theme.wallpaper, knockout: false,
++            extendedEdges: true, onlyOutline: true, tail: corners.hasTails
++        )
++        return true
++    }
++}
++
+ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+     public private(set) var backgroundContent: WallpaperBubbleBackgroundNode? {
+         didSet {
+             self.backgroundContent?.alpha = self.fillOpacity
++            self.backgroundContent?.isHidden = self.glassView != nil
+         }
+     }
+ 
++    fileprivate var glassCorners: PresentationChatBubbleCorners?
++    private var glassView: NagramiXGlassBubbleView?
++
+     fileprivate var fillOpacity: CGFloat = 1.0 {
+         didSet {
+             self.backgroundContent?.alpha = self.fillOpacity
+@@ -638,7 +722,7 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+     }
+     
+     public var hasImage: Bool {
+-        return self.backgroundContent != nil
++        return self.backgroundContent != nil || self.glassView != nil
+     }
+     
+     public override var frame: CGRect {
+@@ -652,6 +736,7 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+             if let backgroundContent = self.backgroundContent {
+                 backgroundContent.frame = self.bounds
+             }
++            self.glassView?.frame = self.bounds
+         }
+     }
+     
+@@ -670,8 +755,12 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+     /// Cuts full-width bands out of the wallpaper backdrop. Bands are in this node's own
+     /// coordinate space and must already have been through `resolveBubbleTearBands`.
+     public func setTearBands(_ bands: [BubbleTearBand], animation: ListViewItemUpdateAnimation) {
++        let shapeChanged = self.tearBands != bands
+         self.tearBands = bands
+         self.updateTearBands(animation: animation)
++        if shapeChanged, let glassView = self.glassView, let maskView = self.maskView {
++            glassView.mask = maskView
++        }
+     }
+ 
+     private func updateTearBands(animation: ListViewItemUpdateAnimation) {
+@@ -703,21 +792,12 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+             if maskMode != self.currentMaskMode {
+                 self.currentMaskMode = maskMode
+                 
+-                if maskMode {
+-                    let maskView: BubbleBackdropMaskView
+-                    if let current = self.maskView {
+-                        maskView = current
+-                    } else {
+-                        maskView = BubbleBackdropMaskView()
+-                        maskView.frame = self.bounds.insetBy(dx: -maskInset, dy: -maskInset)
+-                        self.maskView = maskView
+-                        self.view.mask = maskView
+-                    }
+-                } else {
+-                    if let _ = self.maskView {
+-                        self.view.mask = nil
+-                        self.maskView = nil
+-                    }
++                if maskMode && self.maskView == nil {
++                    let maskView = BubbleBackdropMaskView()
++                    maskView.frame = self.bounds.insetBy(dx: -maskInset, dy: -maskInset)
++                    self.maskView = maskView
++                } else if !maskMode {
++                    self.maskView = nil
+                 }
+             }
+ 
+@@ -733,10 +813,45 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+             self.updateTearBands(animation: .None)
+         }
+ 
++        self.updateGlass(type: type, theme: theme)
+         // Outside the block above on purpose: see `updateContent`.
+         self.updateContent(type: type, backgroundNode: backgroundNode, typeUpdated: typeUpdated)
+     }
+ 
++    private func updateGlass(type: ChatMessageBackgroundType, theme: ChatPresentationThemeData) {
++        guard let glassCorners = self.glassCorners, let maskView = self.maskView, !self.overrideMask, type != .none else {
++            if let glassView = self.glassView {
++                glassView.mask = nil
++                glassView.removeFromSuperview()
++                self.glassView = nil
++                self.backgroundContent?.isHidden = false
++            }
++            if self.maskView != nil || self.isNodeLoaded {
++                if self.view.mask !== self.maskView {
++                    self.view.mask = self.maskView
++                }
++            }
++            return
++        }
++
++        let glassView: NagramiXGlassBubbleView
++        if let current = self.glassView {
++            glassView = current
++        } else {
++            glassView = NagramiXGlassBubbleView(bounds: self.bounds)
++            self.glassView = glassView
++            self.view.mask = nil
++            self.view.addSubview(glassView)
++            self.backgroundContent?.isHidden = true
++        }
++        let appearanceChanged = glassView.update(type: type, corners: glassCorners, theme: theme, solidFill: self.solidFill)
++        // UIKit applies the mask on the effect view itself. Reuse the native
++        // silhouette and its tear bands so both backdrops animate the same shape.
++        if glassView.mask !== maskView || appearanceChanged {
++            glassView.mask = maskView
++        }
++    }
++
+     /// Runs on every pass, not only when the type changes, because `ChatMessageBackground.setType`
+     /// re-asks `hasBubbleBackground` on every pass and drops its own image when the wallpaper says
+     /// yes. If the answer flips after a bubble's first layout and only one of the two follows it,
+@@ -802,6 +917,9 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+         if let backgroundContent = self.backgroundContent {
+             animator.updateFrame(layer: backgroundContent.layer, frame: CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: CGSize(width: value.size.width, height: value.size.height)), completion: nil)
+         }
++        if let glassView = self.glassView {
++            animator.updateFrame(layer: glassView.layer, frame: CGRect(origin: .zero, size: value.size), completion: nil)
++        }
+         animator.updateFrame(layer: self.layer, frame: value, completion: { _ in
+             completion()
+         })
+@@ -814,6 +932,9 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+         if let backgroundContent = self.backgroundContent {
+             transition.updateFrame(layer: backgroundContent.layer, frame: CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: CGSize(width: value.size.width, height: value.size.height)))
+         }
++        if let glassView = self.glassView {
++            transition.updateFrame(view: glassView, frame: CGRect(origin: .zero, size: value.size))
++        }
+         transition.updateFrame(node: self, frame: value, completion: { _ in
+             completion()
+         })
+@@ -826,6 +947,9 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+         if let backgroundContent = self.backgroundContent {
+             transition.updateFrame(layer: backgroundContent.layer, frame: CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: CGSize(width: value.size.width, height: value.size.height)))
+         }
++        if let glassView = self.glassView {
++            transition.updateFrame(layer: glassView.layer, frame: CGRect(origin: .zero, size: value.size))
++        }
+         transition.updateFrame(layer: self.layer, frame: value, completion: { _ in
+             completion()
+         })
+diff --git a/submodules/NagramiXCore/Sources/NagramiXTabSettings.swift b/submodules/NagramiXCore/Sources/NagramiXTabSettings.swift
+index 05aaba26ffedb8bac2a25b386d2c5368cb1fc357..dab16eda1f34dfc6a7bdcfc63d41855fa140c980 100644
+--- a/submodules/NagramiXCore/Sources/NagramiXTabSettings.swift
++++ b/submodules/NagramiXCore/Sources/NagramiXTabSettings.swift
+@@ -118,6 +118,7 @@ public struct NagramiXTabSettings: Equatable {
+         static let compactChatList = "nagramix.interface.compactChatList"
+         static let squareAvatars = "nagramix.interface.squareAvatars"
+         static let translucentMessages = "nagramix.interface.translucentMessages"
++        static let glassMessages = "nagramix.interface.glassMessages"
+         static let showChannelBottomPanel = "nagramix.interface.showChannelBottomPanel"
+         static let doubleTapEdit = "nagramix.features.doubleTapEdit"
+         static let hideReactions = "nagramix.interface.hideReactions"
+@@ -174,6 +175,7 @@ public struct NagramiXTabSettings: Equatable {
+     public var compactChatList: Bool
+     public var squareAvatars: Bool
+     public var translucentMessages: Bool
++    public var glassMessages: Bool
+     public var showChannelBottomPanel: Bool
+     public var doubleTapEdit: Bool
+     public var hideReactions: Bool
+@@ -255,6 +257,7 @@ public struct NagramiXTabSettings: Equatable {
+         compactChatList: Bool = false,
+         squareAvatars: Bool = false,
+         translucentMessages: Bool = false,
++        glassMessages: Bool = false,
+         videoPiPSwipe: Bool = true,
+         backgroundVideoPlayback: Bool = true,
+         showChannelBottomPanel: Bool = false,
+@@ -290,7 +293,8 @@ public struct NagramiXTabSettings: Equatable {
+         self.unreadChatsFirst = unreadChatsFirst
+         self.compactChatList = compactChatList
+         self.squareAvatars = squareAvatars
+-        self.translucentMessages = translucentMessages
++        self.translucentMessages = translucentMessages && !glassMessages
++        self.glassMessages = glassMessages
+         self.showChannelBottomPanel = showChannelBottomPanel
+         self.doubleTapEdit = doubleTapEdit
+         self.hideReactions = hideReactions
+@@ -380,7 +384,11 @@ public struct NagramiXTabSettings: Equatable {
+     }
+ 
+     public static var translucentMessagesEnabled: Bool {
+-        return UserDefaults.standard.object(forKey: Key.translucentMessages) as? Bool ?? false
++        return !self.glassMessagesEnabled && UserDefaults.standard.bool(forKey: Key.translucentMessages)
++    }
++
++    public static var glassMessagesEnabled: Bool {
++        return UserDefaults.standard.bool(forKey: Key.glassMessages)
+     }
+ 
+     public static var compactChatListEnabled: Bool {
+@@ -455,6 +463,7 @@ public struct NagramiXTabSettings: Equatable {
+             compactChatList: self.compactChatListEnabled,
+             squareAvatars: self.squareAvatarsEnabled,
+             translucentMessages: self.translucentMessagesEnabled,
++            glassMessages: self.glassMessagesEnabled,
+             videoPiPSwipe: self.videoPiPSwipeEnabled,
+             backgroundVideoPlayback: self.backgroundVideoPlaybackEnabled,
+             showChannelBottomPanel: self.channelBottomPanelEnabled,
+@@ -490,6 +499,7 @@ public struct NagramiXTabSettings: Equatable {
+         let previousUnreadChatsFirst = value.unreadChatsFirst
+         let previousCompactChatList = value.compactChatList
+         let previousTranslucentMessages = value.translucentMessages
++        let previousGlassMessages = value.glassMessages
+         let previousChannelBottomPanel = value.showChannelBottomPanel
+         let previousHideReactions = value.hideReactions
+         let previousShowAdvertising = value.showAdvertising
+@@ -518,7 +528,23 @@ public struct NagramiXTabSettings: Equatable {
+         defaults.set(value.unreadChatsFirst, forKey: Key.unreadChatsFirst)
+         defaults.set(value.compactChatList, forKey: Key.compactChatList)
+         defaults.set(value.squareAvatars, forKey: Key.squareAvatars)
+-        defaults.set(value.translucentMessages, forKey: Key.translucentMessages)
++        // If a caller enables the other effect, keep the newly selected one.
++        if value.glassMessages && value.translucentMessages {
++            if previousGlassMessages && !previousTranslucentMessages {
++                value.glassMessages = false
++            } else {
++                value.translucentMessages = false
++            }
++        }
++        // Turn off the old effect before enabling the new one. Both keys keep
++        // working with appearance backups made before the glass setting existed.
++        if value.glassMessages {
++            defaults.set(false, forKey: Key.translucentMessages)
++            defaults.set(true, forKey: Key.glassMessages)
++        } else {
++            defaults.set(false, forKey: Key.glassMessages)
++            defaults.set(value.translucentMessages, forKey: Key.translucentMessages)
++        }
+         defaults.set(value.showChannelBottomPanel, forKey: Key.showChannelBottomPanel)
+         defaults.set(value.doubleTapEdit, forKey: Key.doubleTapEdit)
+         defaults.set(value.hideReactions, forKey: Key.hideReactions)
+@@ -601,7 +627,7 @@ public struct NagramiXTabSettings: Equatable {
+         if previousCompactChatList != value.compactChatList {
+             NotificationCenter.default.post(name: self.compactChatListChangedNotification, object: nil)
+         }
+-        if previousTranslucentMessages != value.translucentMessages {
++        if previousTranslucentMessages != value.translucentMessages || previousGlassMessages != value.glassMessages {
+             NotificationCenter.default.post(name: self.translucentMessagesChangedNotification, object: nil)
+         }
+         if previousWideChannelPosts != value.wideChannelPosts {
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsController.swift b/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
+index e27bf642a0c0e0899cfb08d222acd2006d73e1a0..5576948825d469549681a99fab50b0239ae81e27 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
+@@ -58,6 +58,7 @@ private struct NagramiXSettingsControllerArguments {
+     let updateCompactChatList: (Bool) -> Void
+     let updateSquareAvatars: (Bool) -> Void
+     let updateTranslucentMessages: (Bool) -> Void
++    let updateGlassMessages: (Bool) -> Void
+     let updateNumberRounding: (Bool) -> Void
+     let updateDeletionEffect: (Bool) -> Void
+     let updateDisableNextSwipe: (Bool) -> Void
+@@ -240,6 +241,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+     case unreadChatsFirst(Bool)
+     case squareAvatars(Bool)
+     case translucentMessages(Bool)
++    case glassMessages(Bool)
+     case compactChatList(Bool)
+     case numberRounding(Bool)
+     case compactChatListInfo
+@@ -355,7 +357,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case .privacyHeader, .privacyToggle, .readLocally: return .features
+         case .search, .noSearchResults, .searchHeader:
+             return .interface
+-        case .tabsHeader, .tabOrder, .wideTabBar, .hideContacts, .hideCalls, .hideNews, .showProxyButton, .showAdvertising, .chatsHeader, .animatedChatWallpaper, .wideChannelPosts, .deletionEffect, .disableNextSwipe, .showChannelBottomPanel, .channelBottomPanelInfo, .hideReactions, .hideReactionsInfo, .hideGreetingSticker, .hideGreetingStickerInfo, .hidePremiumOffers, .chatActionsOnHold, .chatActionsOnHoldInfo, .messageDrafts, .unreadChatsFirst, .squareAvatars, .translucentMessages, .compactChatList, .numberRounding, .compactChatListInfo,
++        case .tabsHeader, .tabOrder, .wideTabBar, .hideContacts, .hideCalls, .hideNews, .showProxyButton, .showAdvertising, .chatsHeader, .animatedChatWallpaper, .wideChannelPosts, .deletionEffect, .disableNextSwipe, .showChannelBottomPanel, .channelBottomPanelInfo, .hideReactions, .hideReactionsInfo, .hideGreetingSticker, .hideGreetingStickerInfo, .hidePremiumOffers, .chatActionsOnHold, .chatActionsOnHoldInfo, .messageDrafts, .unreadChatsFirst, .squareAvatars, .translucentMessages, .glassMessages, .compactChatList, .numberRounding, .compactChatListInfo,
+                 .profilesHeader, .profileBackgroundEffect, .showExactLastSeen, .showExactLastSeenInfo, .showProfileIds, .showRegistrationDate, .showMutualContactIcon,
+                 .contextMenuHeader, .showForwardWithoutAuthor, .forwardWithoutAuthorInfo, .showBroadcastMessages, .broadcastMessagesInfo, .showSelectByAuthor, .selectByAuthorInfo, .contextTranscribe, .contextTranslate:
+             return .interface
+@@ -392,7 +394,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+             return sectionId
+         case .tabsHeader, .tabOrder, .wideTabBar, .hideContacts, .hideCalls, .hideNews, .showProxyButton, .showAdvertising:
+             return NagramiXSettingsSection.tabs.rawValue
+-        case .chatsHeader, .animatedChatWallpaper, .wideChannelPosts, .deletionEffect, .disableNextSwipe, .showChannelBottomPanel, .channelBottomPanelInfo, .hideReactions, .hideReactionsInfo, .hideGreetingSticker, .hideGreetingStickerInfo, .hidePremiumOffers, .chatActionsOnHold, .chatActionsOnHoldInfo, .messageDrafts, .unreadChatsFirst, .squareAvatars, .translucentMessages, .compactChatList, .numberRounding, .compactChatListInfo:
++        case .chatsHeader, .animatedChatWallpaper, .wideChannelPosts, .deletionEffect, .disableNextSwipe, .showChannelBottomPanel, .channelBottomPanelInfo, .hideReactions, .hideReactionsInfo, .hideGreetingSticker, .hideGreetingStickerInfo, .hidePremiumOffers, .chatActionsOnHold, .chatActionsOnHoldInfo, .messageDrafts, .unreadChatsFirst, .squareAvatars, .translucentMessages, .glassMessages, .compactChatList, .numberRounding, .compactChatListInfo:
+             return NagramiXSettingsSection.chats.rawValue
+         case .contextMenuHeader, .showForwardWithoutAuthor, .forwardWithoutAuthorInfo, .showBroadcastMessages, .broadcastMessagesInfo, .showSelectByAuthor, .selectByAuthorInfo, .contextTranscribe, .contextTranslate:
+             return NagramiXSettingsSection.contextMenu.rawValue
+@@ -490,6 +492,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case .unreadChatsFirst: return 139
+         case .squareAvatars: return 173
+         case .translucentMessages: return 174
++        case .glassMessages: return 175
+         case .compactChatList: return 101
+         case .numberRounding: return 156
+         case .compactChatListInfo: return 102
+@@ -610,8 +613,9 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+             case .hideGreetingSticker: return 75
+             case .messageDrafts: return 1008
+             case .unreadChatsFirst: return 1009
+-            case .squareAvatars: return 1006
+-            case .translucentMessages: return 1007
++            case .squareAvatars: return 1005
++            case .translucentMessages: return 1006
++            case .glassMessages: return 1007
+             case .numberRounding: return 1011
+             case .profileBackgroundEffect: return 301
+             case .showExactLastSeen: return 302
+@@ -699,6 +703,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case .unreadChatsFirst: return .symbol("list.bullet.indent", fallback: "arrow.up")
+         case .squareAvatars: return .symbol("person", fallback: "person.crop.square")
+         case .translucentMessages: return .symbol("bubble.left", fallback: "text.bubble")
++        case .glassMessages: return .symbol("square.on.square", fallback: "bubble.left")
+         case .compactChatList: return .symbol("list.bullet", fallback: "line.3.horizontal")
+         case .numberRounding: return .symbol("number", fallback: "number.circle")
+         case .showExactLastSeen: return .symbol("clock", fallback: "clock.fill")
+@@ -865,6 +870,8 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXLocalized("NagramiX.Settings.Chats.SquareAvatars"), value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateSquareAvatars)
+         case let .translucentMessages(value):
+             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXLocalized("NagramiX.Settings.Chats.MessageTranslucency"), value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateTranslucentMessages)
++        case let .glassMessages(value):
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXLocalized("NagramiX.Settings.Chats.GlassMessages"), value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateGlassMessages)
+         case let .compactChatList(value):
+             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXCompactChatList, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateCompactChatList)
+         case let .numberRounding(value):
+@@ -1183,6 +1190,7 @@ private extension NagramiXSettingsEntry {
+         case .unreadChatsFirst: return strings.nagramiXUnreadChatsFirst
+         case .squareAvatars: return strings.nagramiXLocalized("NagramiX.Settings.Chats.SquareAvatars")
+         case .translucentMessages: return strings.nagramiXLocalized("NagramiX.Settings.Chats.MessageTranslucency")
++        case .glassMessages: return strings.nagramiXLocalized("NagramiX.Settings.Chats.GlassMessages")
+         case .compactChatList: return strings.nagramiXCompactChatList
+         case .numberRounding: return strings.nagramiXNumberRounding
+         case .compactChatListInfo: return strings.nagramiXCompactChatListInfo
+@@ -1463,6 +1471,7 @@ private func nagramiXAllSettingsEntries(settings: NagramiXTabSettings, privacy:
+         .deletionEffect(NagramiXDeletionEffectSettings.isEnabled()),
+         .squareAvatars(settings.squareAvatars),
+         .translucentMessages(settings.translucentMessages),
++        .glassMessages(settings.glassMessages),
+         .messageDrafts(settings.messageDrafts),
+         .unreadChatsFirst(settings.unreadChatsFirst),
+         .compactChatList(settings.compactChatList),
+@@ -1705,6 +1714,7 @@ public func nagramiXSettingsController(context: AccountContext) -> ViewControlle
+         updateCompactChatList: { value in update { $0.compactChatList = value } },
+         updateSquareAvatars: { value in update { $0.squareAvatars = value } },
+         updateTranslucentMessages: { value in update { $0.translucentMessages = value } },
++        updateGlassMessages: { value in update { $0.glassMessages = value } },
+         updateNumberRounding: { value in
+             NagramiXNumberSettings.setRoundingEnabled(value)
+             settingsPromise.set(NagramiXTabSettings.current)
+diff --git a/submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift b/submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift
+index 9dedd53ce7b778c4717b66fee58388973c07f10b..6e498540de137a981cda5f058d5dd4e033c4eb71 100644
+--- a/submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift
++++ b/submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift
+@@ -23,7 +23,7 @@ enum NagramiXTransferPreferences {
+ 
+     private typealias Rule = (key: String, kind: Kind)
+     private static let rules: [NagramiXTransferSection: [Rule]] = [
+-        .appearance: rules("fonts.enabled interface.wideChannelPosts interface.unreadChatsFirst interface.compactChatList interface.squareAvatars interface.translucentMessages interface.showChannelBottomPanel interface.hideReactions interface.hideGreetingSticker interface.chatActionsOnHold interface.hidePremiumOffers interface.hideProxySponsorChannel interface.showProxySponsorChannel interface.showProxyButton interface.roundNumbers interface.messageDrafts chats.deletionEffectEnabled chats.disableNextChannelSwipe profiles.backgroundEffect", .bool)
++        .appearance: rules("fonts.enabled interface.wideChannelPosts interface.unreadChatsFirst interface.compactChatList interface.squareAvatars interface.translucentMessages interface.glassMessages interface.showChannelBottomPanel interface.hideReactions interface.hideGreetingSticker interface.chatActionsOnHold interface.hidePremiumOffers interface.hideProxySponsorChannel interface.showProxySponsorChannel interface.showProxyButton interface.roundNumbers interface.messageDrafts chats.deletionEffectEnabled chats.disableNextChannelSwipe profiles.backgroundEffect", .bool)
+             + rules("fonts.selection.v1", .text) + rules("atmosphere.snowfall input.typingEffects", .dictionary),
+         .tabs: rules("tabs.wideBar tabs.hideContacts tabs.hideCalls tabs.hideNews", .bool) + rules("tabs.order", .array),
+         .messages: rules("features.doubleTapEdit messages.disableVoiceAutoplay messages.autoMuteNewChannels messages.hideBlocked messages.antiCaps messages.autoRevealSpoilers messages.quickFormatting messages.sendSilently messages.previewMessages messages.showDeletedMessages messages.editHistory messages.replayViewOnce messages.saveTemporaryMessages context.transcribe context.translate contextMenu.showForwardWithoutAuthor contextMenu.showBroadcastMessages contextMenu.showSelectByAuthor stickers.anonymous stickers.showTime", .bool)
+@@ -68,10 +68,23 @@ enum NagramiXTransferPreferences {
+             }
+             result[rule.key] = wrapped[0]
+         }
++        // For a conflicting appearance backup, use the same glass precedence
++        // as a cold read. Missing keys still restore the defaults.
++        if result["nagramix.interface.glassMessages"] as? Bool == true,
++           result["nagramix.interface.translucentMessages"] as? Bool == true {
++            result["nagramix.interface.translucentMessages"] = false
++        }
+         return result
+     }
+ 
+     static func apply(_ values: [String: Any?], defaults: UserDefaults = .standard) {
++        let glassKey = "nagramix.interface.glassMessages"
++        let translucentKey = "nagramix.interface.translucentMessages"
++        if values[glassKey] as? Bool == true {
++            defaults.set(false, forKey: translucentKey)
++        } else if values[translucentKey] as? Bool == true {
++            defaults.set(false, forKey: glassKey)
++        }
+         for (key, value) in values {
+             defaults.set(value, forKey: key)
+         }
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift
+index e2142958d9d143d547aec354e4a70a7e839f1134..d23d1ba704183b9b9f6451c9882d62ae6d2ca44e 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift
+@@ -4703,9 +4703,11 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+         if item.presentationData.theme.theme.forceSync {
+             legacyTransition = .immediate
+         }
+-        strongSelf.backgroundNode.updateNagramiXFillOpacity(
++        let usesCircularMask = item.message.media.contains { ($0 as? TelegramMediaFile)?.isInstantVideo == true }
++        strongSelf.backgroundNode.updateNagramiXAppearance(
+             isDark: item.presentationData.theme.theme.overallDarkAppearance,
+-            hasBubbles: item.presentationData.chatBubbleCorners.bubbleMode
++            bubbleCorners: item.presentationData.chatBubbleCorners,
++            allowsGlass: !usesCircularMask
+         )
+         strongSelf.backgroundNode.setType(type: backgroundType, highlighted: false, graphics: graphics, maskMode: strongSelf.backgroundMaskMode, hasWallpaper: hasWallpaper, transition: legacyTransition, backgroundNode: presentationContext.backgroundNode)
+         strongSelf.backgroundWallpaperNode.solidFill = bubbleFill
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageItemView/Sources/ChatMessageItemView.swift b/submodules/TelegramUI/Components/Chat/ChatMessageItemView/Sources/ChatMessageItemView.swift
+index 454a83ca7a1ef1b601a24f5d262f2ec0414fb50a..930cebb1fabd53a1d984e949012c496b664c67b7 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageItemView/Sources/ChatMessageItemView.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageItemView/Sources/ChatMessageItemView.swift
+@@ -750,7 +750,10 @@ open class ChatMessageItemView: ListViewItemNode, ChatMessageItemNodeProtocol {
+         let merge: ChatMessageBackgroundMergeType = item.presentationData.chatBubbleCorners.hasTails ? .None : .Extracted
+         let type: ChatMessageBackgroundType = incoming ? .incoming(merge) : .outgoing(merge)
+         let wallpaper = item.controllerInteraction.presentationContext.backgroundNode
+-        background.updateNagramiXFillOpacity(isDark: item.presentationData.theme.theme.overallDarkAppearance)
++        background.updateNagramiXAppearance(
++            isDark: item.presentationData.theme.theme.overallDarkAppearance,
++            bubbleCorners: item.presentationData.chatBubbleCorners
++        )
+         let maskMode = background.nagramiXFillOpacity < 1.0
+         background.setType(type: type, highlighted: false, graphics: graphics, maskMode: maskMode, hasWallpaper: item.presentationData.theme.wallpaper.hasWallpaper, transition: .immediate, backgroundNode: wallpaper)
+         backdrop.setType(type: type, theme: item.presentationData.theme, essentialGraphics: graphics, maskMode: maskMode, backgroundNode: wallpaper)

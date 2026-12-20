@@ -1239,24 +1239,52 @@ def apply(source):
             ) for values in message_translucency_labels.values())):
         raise ValueError('Invalid message translucency checkpoint')
 
+    glass_messages_patch = PORT / 'glass-messages.patch'
+    glass_messages = json.loads(glass_messages_patch.with_suffix('.json').read_text())
+    glass_messages_catalog = PORT / 'glass-messages-localization.json'
+    glass_messages_labels = json.loads(glass_messages_catalog.read_text())
+    glass_messages_paths = message_translucency_paths - {
+        'submodules/ChatMessageBackground/BUILD',
+        'submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift',
+        'submodules/TelegramUI/Sources/ChatControllerNode.swift',
+    }
+    if (hashlib.sha256(glass_messages_patch.read_bytes()).hexdigest() != glass_messages['patch_sha256']
+            or hashlib.sha256(glass_messages_catalog.read_bytes()).hexdigest() != glass_messages['localization_sha256']
+            or glass_messages['upstream_pin'] != plan['target_pin']
+            or glass_messages['base_tree'] != message_translucency['native_tree']
+            or glass_messages['inputs'] != {path: message_translucency['outputs'][path] for path in glass_messages_paths}
+            or glass_messages['outputs'].keys() != glass_messages_paths
+            or glass_messages_labels.keys() != message_translucency_labels.keys() | {'NagramiX.Settings.Chats.GlassMessages'}
+            or any(set(values) != language_codes or not all(
+                value.strip() and '%' not in value and len(value.splitlines()) == 1 for value in values.values()
+            ) for values in glass_messages_labels.values())):
+        raise ValueError('Invalid glass messages checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
         return subprocess.run(['git', '-C', str(source), *args], input=data, env=env,
                               stdout=subprocess.PIPE, check=True).stdout
 
-    def append_catalog_labels(stage, labels, env):
+    def catalog_entries(labels, language):
+        return ''.join(
+            f'{json.dumps(key, ensure_ascii=False)} = {json.dumps(translations[language], ensure_ascii=False)};\n'
+            for key, translations in labels.items()
+        ).encode()
+
+    def append_catalog_labels(stage, labels, env, replaced_tail=None):
         entries = bytearray()
         for language in sorted(language_codes):
             name = f'submodules/NagramiXCore/Resources/{language}.lproj/Localizable.strings'
             data = git('show', ':' + name, env=env)
+            if replaced_tail is not None:
+                previous = catalog_entries(replaced_tail, language)
+                if not data.endswith(previous):
+                    raise ValueError(f'Unexpected {stage.stem} previous catalog: {name}')
+                data = data.removesuffix(previous)
             if any(key.encode() in data for key in labels) or not data.endswith(b'\n'):
                 raise ValueError(f'Unexpected {stage.stem} catalog: {name}')
-            new_labels = ''.join(
-                f'{json.dumps(key, ensure_ascii=False)} = {json.dumps(translations[language], ensure_ascii=False)};\n'
-                for key, translations in labels.items()
-            ).encode()
-            blob = git('hash-object', '-w', '--stdin', data=data + new_labels, env=env).decode().strip()
+            blob = git('hash-object', '-w', '--stdin', data=data + catalog_entries(labels, language), env=env).decode().strip()
             entries.extend(f'100644 {blob}\t{name}\0'.encode())
         git('update-index', '-z', '--index-info', data=entries, env=env)
 
@@ -1855,6 +1883,15 @@ def apply(source):
                 raise ValueError(f'Message translucency output changed: {name}')
         append_catalog_labels(message_translucency_patch, message_translucency_labels, env)
         verify_source_tree(message_translucency_patch, message_translucency, env)
+        for name, digest in glass_messages['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Glass messages input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(glass_messages_patch), env=env)
+        for name, digest in glass_messages['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Glass messages output changed: {name}')
+        append_catalog_labels(glass_messages_patch, glass_messages_labels, env, replaced_tail=message_translucency_labels)
+        verify_source_tree(glass_messages_patch, glass_messages, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

@@ -422,7 +422,8 @@ def expected_nagramix_catalogs(version: str | None = None, *, source_commit: str
                                  ('published-album-preview-localization.json', ''), ('published-album-batch-localization.json', ''),
                                  ('settings-transfer-layout-localization.json', ''), ('hidden-chats-localization.json', ''),
                                  ('hidden-chat-form-localization.json', ''), ('hidden-chat-search-submit-localization.json', ''),
-                                 ('square-chat-avatars-localization.json', ''), ('message-translucency-localization.json', '')]:
+                                 ('square-chat-avatars-localization.json', ''), ('message-translucency-localization.json', ''),
+                                 ('glass-messages-localization.json', '')]:
             path = 'ios/upstream_13_5/' + filename
             if source_commit is None:
                 labels = json.loads((ROOT / path).read_bytes())
@@ -438,7 +439,8 @@ def expected_nagramix_catalogs(version: str | None = None, *, source_commit: str
                 require(translations.keys() == codes and (not prefix or translations['en'] == label),
                         'Неполный перевод строки: ' + key)
                 for code, value in translations.items():
-                    require(key not in catalogs[code] and value.strip(), 'Некорректная строка: ' + key)
+                    rename = filename == 'glass-messages-localization.json' and key == 'NagramiX.Settings.Chats.MessageTranslucency'
+                    require((key in catalogs[code]) == rename and value.strip(), 'Некорректная строка: ' + key)
                     catalogs[code][key] = value
         retired_settings = set(json.loads((ROOT / 'ios/upstream_13_5/retired-settings.json').read_bytes())) if source_commit is None else set(json.loads(
             source_file(source_commit, 'ios/upstream_13_5/retired-settings.json')))

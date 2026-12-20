@@ -1,0 +1,23 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "57cbe9572f3d9bc96f85bcb3cf11298ff151cd3c",
+  "patch_sha256": "9de8084137ea4f591a0d88ad3ad3e15248be6cdaeff7b118d5ad1a70ce62cca6",
+  "localization_sha256": "2c34e991c33c5e5ecc67d6d529e83cd614b384ac3560ae5c4d48b3fefe4b3114",
+  "inputs": {
+    "submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift": "342457c9bf98f8a29a0699bf26913cd7bc759218fd8ff7f62408b487e449aab4",
+    "submodules/NagramiXCore/Sources/NagramiXTabSettings.swift": "45cfd13f11d2c37bd9ada0863b47ebda13ca3e8b3d41ef7290791425dc3a6a8f",
+    "submodules/SettingsUI/Sources/NagramiXSettingsController.swift": "9956ea2ba9fb13ade83335a1f4ffc4eaf3d5b78f03da36eaef4d0e1d25a04370",
+    "submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift": "7cce3155015ecb857576924d466b2ba8b68aba88311f533a373b78365da540cc",
+    "submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift": "57773b1786bd7be0cbba35e791c2ae0edb827d832a1a8ed66a75ae17094b1e19",
+    "submodules/TelegramUI/Components/Chat/ChatMessageItemView/Sources/ChatMessageItemView.swift": "9c31c02fc411bd1e1d6d9f43ace6aa1de3a802c31c406dfa2fd9d24d87047c20"
+  },
+  "outputs": {
+    "submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift": "21cfb9708dcae61dc8193a900022d1a0266007f8f2ecfdffa8c5e9eab81b3113",
+    "submodules/NagramiXCore/Sources/NagramiXTabSettings.swift": "1aec842b2d52b2a68b63ab71e0e789ea1ef1c3e19d653e262f7a53edb762608b",
+    "submodules/SettingsUI/Sources/NagramiXSettingsController.swift": "e68d518955fe710134c0ba114444ffef98c9c5bfdfd0d8885d0a0bc995dadb7f",
+    "submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift": "8a90ce731f6844016915d188a048a9f68d4910cddc709bf22708912d31aa989c",
+    "submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift": "5569f936dff827a332242da85e399297e66529881e6bb028bfc2af6f66b3d54d",
+    "submodules/TelegramUI/Components/Chat/ChatMessageItemView/Sources/ChatMessageItemView.swift": "239de5793df44bba580e921034cf8c51d3e4a22d6533fc56ab94ed3b7d8f45c5"
+  },
+  "native_tree": "43857895193ee0e041e4c00650a55e43edfb3ce6"
+}
