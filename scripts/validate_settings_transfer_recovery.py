@@ -94,6 +94,11 @@ def validate(source, swiftc):
     preview_store = block(settings, '    func preview(_ archive:')
     assert 'NagramiXTransferSection.allCases' in preview_store
     assert 'NagramiXTransferPreferences.differences(' in preview_store
+    assert 'if !(await matches(presentation.chatWallpaper, target.active))' in preview_store
+    assert '[target.originals, wallpaperOnly, withAppearance]' in preview_store
+    assert 'media.matchesPhoto(name, bytes: data)' in preview_store
+    assert 'archive.manifest.available.filter { sections[$0]?.hasChanges != false }' in init_controller
+    assert 'available.filter { sections[$0]?.hasChanges == false }' in preview
     assert all(call not in preview_store for call in ('archive.write', 'storeLocal(', '.restore(', '.apply(', '.fetch('))
     assert apply_archive.index('try await store.restore(') < apply_archive.index('present(alert, animated: true)')
     restore = block(settings, '    func restore(_ archive:')
@@ -146,8 +151,8 @@ def validate(source, swiftc):
 
     test = (Path(__file__).with_name('tests') / 'NagramiXSettingsTransferRecovery.swift').read_text()
     theme_index = block(theme, 'public func coloredThemeIndex(').replace('public func ', 'private func ', 1)
-    wallpaper_import = '\n'.join(block(settings, 'private func ' + name + '(') for name in (
-        'nagramiXTransferWallpaperKeys', 'nagramiXPlaceTransferredWallpaper', 'nagramiXPreserveWallpaperOnAppearanceImport',
+    wallpaper_import = '\n'.join(block(settings, 'private func ' + name) for name in (
+        'nagramiXTransferWallpaperKeys(', 'nagramiXPlaceTransferredWallpaper<', 'nagramiXPreserveWallpaperOnAppearanceImport(',
     ))
     test = test.replace('// WALLPAPER_NATIVE_INDEX', theme_index).replace('// WALLPAPER_IMPORT', wallpaper_import)
     server_test = (Path(__file__).with_name('tests') / 'NagramiXBackupRingtoneServer.swift').read_text()
@@ -261,11 +266,20 @@ def validate_wallpaper_grid(source, swiftc, work):
                    'private enum NagramiXTransferWallpaper:', 'private struct NagramiXTransferWallpapers:',
                )))
                .replace('// IMPORT_FILES', block(settings, 'private struct NagramiXTransferImportFiles'))
+               .replace('// IMPORT_COMPARISON', '\n\n'.join(block(settings, marker) for marker in (
+                   'private func nagramiXTransferWallpaperMatches(', 'private func nagramiXTransferWallpaperMapMatches(',
+               )))
                .replace('// IMPORT_PHOTO_BODY', restore_photo))
     fixture_path = work / 'wallpaper-grid-import.swift'
     fixture_path.write_text(fixture)
     run([swiftc, '-frontend', '-parse', source / WALLPAPER_GRID, source / WALLPAPER_GALLERY])
     archive_path = source / 'submodules/SettingsUI/Sources/NagramiXSettingsArchive.swift'
+    if sys.platform == 'darwin':
+        sdk = run(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path']).stdout.strip()
+        run([swiftc, '-swift-version', '5', '-parse-as-library', '-warnings-as-errors', '-typecheck',
+             '-sdk', sdk, '-target', 'arm64-apple-ios15.0', '-module-cache-path', work / 'module-cache',
+             archive_path, fixture_path])
+        print('Repeated settings ZIP import comparison type-checked with iPhoneOS SDK', flush=True)
     for mode, flags in [('debug', []), ('optimized', ['-O'])]:
         destination = work / ('wallpaper-grid-' + mode)
         destination.mkdir()
@@ -279,7 +293,10 @@ def validate_date_layout(source, swiftc, controller):
     plan = stage_plan('settings-transfer-typography')
     preview_plan = stage_plan('settings-import-preview')
     assert preview_plan['inputs'][CONTROLLER] == plan['outputs'][CONTROLLER]
-    assert hashlib.sha256((source / CONTROLLER).read_bytes()).hexdigest() == preview_plan['outputs'][CONTROLLER]
+    wallpaper_plan = stage_plan('settings-import-wallpaper-match')
+    assert wallpaper_plan['base_tree'] == preview_plan['native_tree']
+    assert wallpaper_plan['inputs'][CONTROLLER] == preview_plan['outputs'][CONTROLLER]
+    assert hashlib.sha256((source / CONTROLLER).read_bytes()).hexdigest() == wallpaper_plan['outputs'][CONTROLLER]
     catalog = Path(__file__).resolve().parents[1] / 'ios/upstream_13_5/settings-transfer-typography-localization.json'
     assert hashlib.sha256(catalog.read_bytes()).hexdigest() == plan['localization_sha256']
     labels = json.loads(catalog.read_text())

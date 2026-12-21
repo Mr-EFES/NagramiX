@@ -14,7 +14,11 @@ from validate_quick_format import block
 
 def validate(source, swiftc):
     plan = stage_plan('photo-metadata')
+    preview = stage_plan('settings-import-preview')
     for path, digest in plan['outputs'].items():
+        if path in preview['inputs']:
+            assert preview['inputs'][path] == digest, path
+            digest = preview['outputs'][path]
         assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
 
     subs = source / 'submodules'

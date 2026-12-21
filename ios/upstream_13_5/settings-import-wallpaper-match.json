@@ -1,0 +1,16 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "6895a0a6be48358e4dc8ad5bf0acce91a1ad741e",
+  "native_tree": "751b5f8c5c9b9c508aaa7714902b2b9181459bf3",
+  "patch_sha256": "11ecc5872b5bce2982fe6739dcabb36754e8f955e7aa0eb5fc81aa5fa1e72763",
+  "inputs": {
+    "submodules/SettingsUI/Sources/NagramiXSettingsArchive.swift": "d0230530ac21ba495f5f115c1eca61685f0b77506dfcdbf2fe0a0bf2f0ce9b64",
+    "submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift": "febdbb52995a75ac096871732c748c0dfbddc8d5b920b2a8b2fb1d249bad8514",
+    "submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift": "f7fe3ecd028a19e585d0e8e27b097914852a087a23a86eb6b0c92e41b0e4bfe2"
+  },
+  "outputs": {
+    "submodules/SettingsUI/Sources/NagramiXSettingsArchive.swift": "1bbdd6f9a1786c4dd3da137abdb3fe6123bab329fa993c27691c4eed2523fa15",
+    "submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift": "e5884b597dc080206d109ffbaa6857413a3ed50e0754fcc9ede01a77435331e0",
+    "submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift": "a6186047507dbe713a9ded79f16d9c57db4d2aa20fc4efe57ecb963d5c47053d"
+  }
+}

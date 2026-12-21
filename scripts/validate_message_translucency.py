@@ -20,7 +20,8 @@ def validate(source, swiftc):
     materials = stage_plan('message-background-materials')
     geometry = stage_plan('message-bubble-geometry')
     reaction_footer = stage_plan('message-reaction-footer-height')
-    follow_ups = (stage_plan('photo-metadata'), materials, stage_plan('message-glass-refinement'), geometry)
+    follow_ups = (stage_plan('photo-metadata'), materials, stage_plan('message-glass-refinement'), geometry,
+                  stage_plan('settings-import-preview'), stage_plan('settings-import-wallpaper-match'))
     assert plan['inputs'] == {path: prior['outputs'][path] for path in plan['outputs']}
     for path, digest in (prior['outputs'] | plan['outputs']).items():
         for follow_up in follow_ups:

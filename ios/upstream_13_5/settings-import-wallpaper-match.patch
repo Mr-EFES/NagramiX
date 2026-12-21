@@ -1,0 +1,186 @@
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsArchive.swift b/submodules/SettingsUI/Sources/NagramiXSettingsArchive.swift
+index 9f8f7624de5cd98fb8576c925d6f44df8a65848f..729320f00fb7b0c896f82bacaa17b632f8c11427 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsArchive.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsArchive.swift
+@@ -56,6 +56,11 @@ struct NagramiXSettingsArchive {
+         return bytes.subdata(in: range)
+     }
+ 
++    func matchesFile(_ name: String, bytes data: Data, limit: Int) throws -> Bool {
++        let range = try entry(name)
++        return !data.isEmpty && range.count <= limit && range.count == data.count && bytes[range] == data
++    }
++
+     func writeFile(_ name: String, to target: URL) throws {
+         let range = try entry(name)
+         guard FileManager.default.createFile(atPath: target.path, contents: nil) else {
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift b/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
+index e6be038d322cbaf833f0e70a1194366435507927..856e65788524c7d143da66a4cbe97964722df75a 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
+@@ -839,15 +839,6 @@ struct NagramiXTransferComparison {
+         case current
+         case inCopy
+ 
+-        func matches(_ other: Value) -> Bool {
+-            switch (self, other) {
+-            case (.defaultValue, .defaultValue): return true
+-            case let (.text(a), .text(b)): return a == b
+-            case let (.wallpaper(a, nil, colorsA), .wallpaper(b, nil, colorsB)):
+-                return !colorsA.isEmpty && a == b && colorsA == colorsB
+-            default: return false
+-            }
+-        }
+     }
+ 
+     let title: String
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift b/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift
+index 472be807eb697eec5799528c51753173f5c2262a..151f626182393286e5ca10a57febe8313c023f22 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift
+@@ -277,24 +277,41 @@ final class NagramiXSettingsTransferStore {
+                 case .messages, .privacy:
+                     break
+                 case .wallpapers:
++                    guard let shared else { throw NagramiXTransferError.restoreFailed }
+                     let target = try decode(NagramiXTransferWallpapers.self)
+                     let config = NagramiXChatWallpaperSettings.configuration()
+                     flag(strings.nagramiXLocalized("NagramiX.ChatWallpaper.Title"), config.enabled, target.enabled)
+                     let media = NagramiXTransferImportFiles(archive: archive)
+-                    let current = try await previewWallpaper(presentation.chatWallpaper, strings: strings)
+-                    let archived = try await Self.previewWallpaper(target.active, files: media, strings: strings)
+-                    if !current.matches(archived) || !Self.wallpaperSettingsMatch(presentation.chatWallpaper, target.active) {
++                    let theme = shared.entries[ApplicationSpecificSharedDataKeys.presentationThemeSettings]?.get(PresentationThemeSettings.self) ?? .defaultSettings
++                    let originals = theme.themeSpecificChatWallpapers
++                    let useNight = presentation.autoNightModeTriggered
++                    var checkedPhotos: [EngineMediaResource.Id: [String: Bool]] = [:]
++                    func matches(_ current: TelegramWallpaper, _ archived: NagramiXTransferWallpaper) async -> Bool {
++                        await nagramiXTransferWallpaperMatches(current, archived) { reference, name in
++                            let id = EngineMediaResource(reference.resource).id
++                            if let existing = checkedPhotos[id]?[name] { return existing }
++                            let same: Bool
++                            if let data = try? await cachedResource(reference, limit: 40 * 1024 * 1024, timeoutSeconds: 5) {
++                                same = await Task.detached(priority: .userInitiated) {
++                                    (try? media.matchesPhoto(name, bytes: data)) ?? false
++                                }.value
++                            } else {
++                                same = false
++                            }
++                            checkedPhotos[id, default: [:]][name] = same
++                            return same
++                        }
++                    }
++                    if !(await matches(presentation.chatWallpaper, target.active)) {
++                        let current = try await previewWallpaper(presentation.chatWallpaper, strings: strings)
++                        let archived = try await Self.previewWallpaper(target.active, files: media, strings: strings)
+                         differences.append(.init(title: strings.Wallpaper_Title, current: current, archived: archived))
+                     }
+-                    if let shared {
+-                        let theme = shared.entries[ApplicationSpecificSharedDataKeys.presentationThemeSettings]?.get(PresentationThemeSettings.self) ?? .defaultSettings
+-                        let originals = theme.themeSpecificChatWallpapers
+-                        if originals.count != target.originals.count || target.originals.contains(where: { key, wallpaper in
+-                            originals[key].map { !Self.wallpaperSettingsMatch($0, wallpaper) } ?? true
+-                        }) {
+-                            differences.append(.init(title: strings.Wallpaper_Title, current: .integer(originals.count),
+-                                                     archived: .integer(target.originals.count)))
+-                        }
++                    let wallpaperOnly = nagramiXPlaceTransferredWallpaper(target.originals, on: theme, useNight: useNight, wallpaperOnly: true) { target.active }
++                    let withAppearance = nagramiXPlaceTransferredWallpaper(target.originals, on: theme, useNight: useNight, wallpaperOnly: false) { target.active }
++                    if !(await nagramiXTransferWallpaperMapMatches(originals, [target.originals, wallpaperOnly, withAppearance], matches: matches)) {
++                        differences.append(.init(title: strings.Wallpaper_Title, current: .integer(originals.count),
++                                                 archived: .integer(target.originals.count)))
+                     }
+                     if config.video != nil || target.video != nil {
+                         let poster = config.video.map { $0.poster(in: NagramiXChatWallpaperSettings.directory(for: $0)) }
+@@ -375,18 +392,6 @@ final class NagramiXSettingsTransferStore {
+         return sections
+     }
+ 
+-    private static func wallpaperSettingsMatch(_ current: TelegramWallpaper, _ target: NagramiXTransferWallpaper) -> Bool {
+-        switch (current, target) {
+-        case let (.builtin(a), .builtin(b)): return a == b
+-        case let (.color(a), .color(b)): return a == b
+-        case let (.emoticon(a), .emoticon(b)): return a == b
+-        case let (.gradient(a), .gradient(_, colors, settings)): return a.colors == colors && a.settings == settings
+-        case let (.file(a), .stockPattern(id, slug, settings)):
+-            return a.isPattern && a.id == id && a.slug == slug && a.settings == settings
+-        default: return false
+-        }
+-    }
+-
+     private static func themeTitle(_ theme: PresentationThemeReference, _ strings: PresentationStrings) -> String {
+         switch theme {
+         case let .builtin(value): return themeTitle(value, strings)
+@@ -1048,6 +1053,45 @@ private func nagramiXSettingsTransferDownloadReference(_ reference: MediaResourc
+     return reference
+ }
+ 
++private func nagramiXTransferWallpaperMatches(
++    _ current: TelegramWallpaper, _ archived: NagramiXTransferWallpaper,
++    photoMatches: (MediaResourceReference, String) async -> Bool
++) async -> Bool {
++    switch (current, archived) {
++    case let (.builtin(a), .builtin(b)): return a == b
++    case let (.color(a), .color(b)): return a == b
++    case let (.emoticon(a), .emoticon(b)): return a == b
++    case let (.file(a), .emoticon(b)): return a.settings.emoticon == b
++    case let (.gradient(a), .gradient(_, colors, settings)): return a.colors == colors && a.settings == settings
++    case let (.file(a), .stockPattern(id, slug, settings)):
++        return a.isPattern && a.id == id && a.slug == slug && a.settings == settings
++    case let (.image(representations, settings), .photo(name, archivedSettings)):
++        guard settings == archivedSettings, let photo = largestImageRepresentation(representations) else { return false }
++        return await photoMatches(.standalone(resource: photo.resource), name)
++    case let (.file(file), .photo(name, settings)):
++        guard !file.isPattern, file.settings.emoticon == nil, file.settings == settings else { return false }
++        return await photoMatches(.wallpaper(wallpaper: file.slug.isEmpty ? nil : .slug(file.slug), resource: file.file.resource), name)
++    default: return false
++    }
++}
++
++private func nagramiXTransferWallpaperMapMatches(
++    _ current: [Int64: TelegramWallpaper], _ candidates: [[Int64: NagramiXTransferWallpaper]],
++    matches: (TelegramWallpaper, NagramiXTransferWallpaper) async -> Bool
++) async -> Bool {
++    for expected in candidates where expected.keys.count == current.keys.count {
++        var same = true
++        for (index, wallpaper) in expected {
++            guard let existing = current[index], await matches(existing, wallpaper) else {
++                same = false
++                break
++            }
++        }
++        if same { return true }
++    }
++    return false
++}
++
+ private func nagramiXTransferWallpaperKeys(in settings: PresentationThemeSettings, useNight: Bool) -> (theme: Int64, stored: Int64, live: Int64) {
+     let reference = useNight ? settings.automaticThemeSwitchSetting.theme : settings.theme
+     let storedAccent = settings.themeSpecificAccentColors[reference.index]
+@@ -1065,10 +1109,10 @@ private func nagramiXTransferWallpaperKeys(in settings: PresentationThemeSetting
+     )
+ }
+ 
+-private func nagramiXPlaceTransferredWallpaper(
+-    _ originals: [Int64: TelegramWallpaper], on settings: PresentationThemeSettings, useNight: Bool,
+-    wallpaperOnly: Bool, active: () throws -> TelegramWallpaper
+-) rethrows -> [Int64: TelegramWallpaper] {
++private func nagramiXPlaceTransferredWallpaper<Wallpaper>(
++    _ originals: [Int64: Wallpaper], on settings: PresentationThemeSettings, useNight: Bool,
++    wallpaperOnly: Bool, active: () throws -> Wallpaper
++) rethrows -> [Int64: Wallpaper] {
+     var result = originals
+     let keys = nagramiXTransferWallpaperKeys(in: settings, useNight: useNight)
+     if wallpaperOnly {
+@@ -1151,6 +1195,11 @@ private struct NagramiXTransferImportFiles {
+         return try archive.file(name, limit: limit)
+     }
+ 
++    func matchesPhoto(_ name: String, bytes: Data) throws -> Bool {
++        try validate(name, section: .wallpapers)
++        return try archive.matchesFile(name, bytes: bytes, limit: 40 * 1024 * 1024)
++    }
++
+     func write(_ name: String, section: NagramiXTransferSection, to target: URL) throws {
+         try validate(name, section: section)
+         try archive.writeFile(name, to: target)

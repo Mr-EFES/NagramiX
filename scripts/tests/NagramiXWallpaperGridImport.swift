@@ -24,6 +24,19 @@ struct LocalResource: Equatable {
     let id: EngineMediaResource.Id
 }
 
+enum MediaResourceReference {
+    enum WallpaperReference { case slug(String) }
+
+    case standalone(resource: LocalResource)
+    case wallpaper(wallpaper: WallpaperReference?, resource: LocalResource)
+
+    var resource: LocalResource {
+        switch self {
+        case let .standalone(resource), let .wallpaper(_, resource): return resource
+        }
+    }
+}
+
 struct PhotoRepresentation {
     let resource: LocalResource
 }
@@ -109,6 +122,7 @@ struct ThemeGridControllerEntry {
 // GRID_FUNCTIONS
 // IMPORT_PAYLOAD
 // IMPORT_FILES
+// IMPORT_COMPARISON
 
 private final class ImportStore {
     var contents: [EngineMediaResource.Id: Data] = [:]
@@ -144,7 +158,7 @@ private extension PhotoRepresentation {
 
 @main
 struct WallpaperGridImportTest {
-    static func main() throws {
+    static func main() async throws {
         let work = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
         let pixels = Data(repeating: 21, count: 160_000)
         let photo = work.appendingPathComponent("wallpaper.jpg")
@@ -187,6 +201,38 @@ struct WallpaperGridImportTest {
         let pattern = TelegramWallpaper.file(.init(id: 55, slug: "pattern", file: remote, settings: settings, isPattern: true))
         let otherBytes = Data(repeating: 24, count: pixels.count)
         let differentPhoto = TelegramWallpaper.image([PhotoRepresentation(resource: store.store(otherBytes, label: "other"))], settings)
+        func matches(_ current: TelegramWallpaper, _ archived: NagramiXTransferWallpaper) async -> Bool {
+            await nagramiXTransferWallpaperMatches(current, archived) { reference, name in
+                guard let data = store.contents[reference.resource.id] else { return false }
+                return (try? media.matchesPhoto(name, bytes: data)) ?? false
+            }
+        }
+
+        // Reopening the exact same ZIP must compare photo bytes and rendering settings,
+        // even though restoring it twice produced different local resource identifiers.
+        let reopened = try NagramiXSettingsArchive.read(backup)
+        let reopenedPayload = try JSONDecoder().decode(NagramiXTransferWallpapers.self, from: reopened.manifest.sections["wallpapers"]!.payload!)
+        let sameRestoredPhoto = await matches(selected, reopenedPayload.active)
+        let sameGalleryPhoto = await matches(originalWallpaper, reopenedPayload.active)
+        let sameCloudPhoto = await matches(cloudWallpaper, reopenedPayload.active)
+        let differentPhotoMatches = await matches(differentPhoto, reopenedPayload.active)
+        let patternMatches = await matches(pattern, reopenedPayload.active)
+        precondition(sameRestoredPhoto && sameGalleryPhoto && sameCloudPhoto)
+        precondition(!differentPhotoMatches && !patternMatches)
+        for variant in variants + [tinted] {
+            let same = await matches(variant, reopenedPayload.active)
+            precondition(!same)
+        }
+        let missing = TelegramWallpaper.image([PhotoRepresentation(resource: .init(id: .init(stringRepresentation: "missing")))], settings)
+        let missingMatches = await matches(missing, reopenedPayload.active)
+        precondition(!missingMatches)
+        let themeAliases: [Int64: NagramiXTransferWallpaper] = [1: reopenedPayload.active, 2: reopenedPayload.active]
+        let sameAliases = await nagramiXTransferWallpaperMapMatches([1: firstImport, 2: selected], [reopenedPayload.originals, themeAliases], matches: matches)
+        let changedAlias = await nagramiXTransferWallpaperMapMatches([1: firstImport, 2: variants[0]], [reopenedPayload.originals, themeAliases], matches: matches)
+        let extraWallpaper = await nagramiXTransferWallpaperMapMatches([1: firstImport, 2: selected, 3: differentPhoto], [reopenedPayload.originals, themeAliases], matches: matches)
+        precondition(sameAliases && !changedAlias && !extraWallpaper)
+        print("PASS: reopening the same ZIP leaves an identical photo unchanged after restore; different bytes, settings and extra theme wallpapers still differ")
+
         let library = [originalWallpaper, cloudWallpaper, firstImport, selected] + variants + [tinted, pattern, differentPhoto]
         let defaultWallpaper = cloudWallpaper
         let resources = themeGridUniqueWallpaperResources([selected, defaultWallpaper] + library)

@@ -1439,6 +1439,20 @@ def apply(source):
             ) for values in transfer_preview_labels.values())):
         raise ValueError('Invalid settings import preview checkpoint')
 
+    transfer_wallpaper_patch = PORT / 'settings-import-wallpaper-match.patch'
+    transfer_wallpaper = json.loads(transfer_wallpaper_patch.with_suffix('.json').read_text())
+    transfer_wallpaper_paths = {transfer_controller,
+        'submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift',
+        'submodules/SettingsUI/Sources/NagramiXSettingsArchive.swift'}
+    if (hashlib.sha256(transfer_wallpaper_patch.read_bytes()).hexdigest() != transfer_wallpaper['patch_sha256']
+            or transfer_wallpaper['upstream_pin'] != plan['target_pin']
+            or transfer_wallpaper['base_tree'] != transfer_preview['native_tree']
+            or transfer_wallpaper['inputs'].keys() != transfer_wallpaper_paths
+            or transfer_wallpaper['outputs'].keys() != transfer_wallpaper_paths
+            or any(transfer_wallpaper['inputs'][name] != digest
+                   for name, digest in transfer_preview['outputs'].items() if name in transfer_wallpaper_paths)):
+        raise ValueError('Invalid settings import wallpaper comparison checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2152,6 +2166,14 @@ def apply(source):
                 raise ValueError(f'Settings import preview output changed: {name}')
         append_catalog_labels(transfer_preview_patch, transfer_preview_labels, env)
         verify_source_tree(transfer_preview_patch, transfer_preview, env)
+        for name, digest in transfer_wallpaper['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Settings import wallpaper comparison input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(transfer_wallpaper_patch), env=env)
+        for name, digest in transfer_wallpaper['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Settings import wallpaper comparison output changed: {name}')
+        verify_source_tree(transfer_wallpaper_patch, transfer_wallpaper, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
