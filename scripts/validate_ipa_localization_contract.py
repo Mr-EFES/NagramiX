@@ -503,7 +503,10 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(expected['ru']['NagramiX.Settings.Chats.MessageTranslucency'], 'Полупрозрачные сообщения')
         self.assertEqual(expected['ru']['NagramiX.Settings.Chats.GlassMessages'], 'Стеклянные сообщения')
         self.assertEqual(expected['ru']['NagramiX.Settings.Photos.RemoveMetadata'], 'Очищать метаданные')
-        self.assertTrue(all(len(values) == 869 for values in expected.values()))
+        self.assertEqual(expected['ru']['NagramiX.SettingsTransfer.Preview.Title'], 'Предпросмотр импорта')
+        self.assertEqual(expected['ru']['NagramiX.SettingsTransfer.Preview.Unchanged'], 'Без изменений')
+        self.assertEqual(expected['ru']['NagramiX.SettingsTransfer.Preview.After'], 'После импорта')
+        self.assertTrue(all(len(values) == 875 for values in expected.values()))
         with self.archive(expected) as archive:
             self.assertEqual(validate_settings_localizations(archive, PREFIX, version, upstream_pin=PIN_135), 71)
         for missing_key in ('NagramiX.Tabs.HideNewsAction', 'NagramiX.Archive.SaveFile', 'NagramiX.TabOrder.Reset',
@@ -512,6 +515,7 @@ class CatalogTests(unittest.TestCase):
                             'NagramiX.Storage.Title', 'NagramiX.Storage.Free', 'NagramiX.Icon.Ceramic',
                             'NagramiX.SettingsTransfer.Import', 'NagramiX.SettingsTransfer.BackupsHeader',
                             'NagramiX.SettingsTransfer.BackupActions', 'NagramiX.SettingsTransfer.CopyDatePattern',
+                            'NagramiX.SettingsTransfer.Preview.Title', 'NagramiX.SettingsTransfer.Preview.Unchanged',
                             'NagramiX.AlbumEditor.ReorderHint', 'NagramiX.AlbumEditor.Shuffle',
                             'NagramiX.AlbumEditor.SelectFrame', 'NagramiX.AlbumEditor.ReplaceFrame',
                             'NagramiX.AlbumEditor.SaveAll', 'NagramiX.AlbumEditor.SaveResult',
