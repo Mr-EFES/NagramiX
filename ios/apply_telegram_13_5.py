@@ -1371,6 +1371,22 @@ def apply(source):
             or wallpaper_grid['outputs'].keys() != wallpaper_grid_paths):
         raise ValueError('Invalid wallpaper grid deduplication checkpoint')
 
+    message_geometry_patch = PORT / 'message-bubble-geometry.patch'
+    message_geometry = json.loads(message_geometry_patch.with_suffix('.json').read_text())
+    message_geometry_paths = {
+        message_glass_path,
+        'submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift',
+        'submodules/TelegramUI/Components/Chat/ChatMessageTextBubbleContentNode/Sources/ChatMessageTextBubbleContentNode.swift',
+        'submodules/WallpaperBackgroundNode/Sources/WallpaperBackgroundNode.swift',
+    }
+    if (hashlib.sha256(message_geometry_patch.read_bytes()).hexdigest() != message_geometry['patch_sha256']
+            or message_geometry['upstream_pin'] != plan['target_pin']
+            or message_geometry['base_tree'] != wallpaper_grid['native_tree']
+            or message_geometry['inputs'].keys() != message_geometry_paths
+            or message_geometry['outputs'].keys() != message_geometry_paths
+            or message_geometry['inputs'][message_glass_path] != message_glass['outputs'][message_glass_path]):
+        raise ValueError('Invalid message bubble geometry checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2054,6 +2070,14 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
                 raise ValueError(f'Wallpaper grid output changed: {name}')
         verify_source_tree(wallpaper_grid_patch, wallpaper_grid, env)
+        for name, digest in message_geometry['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Message bubble geometry input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(message_geometry_patch), env=env)
+        for name, digest in message_geometry['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Message bubble geometry output changed: {name}')
+        verify_source_tree(message_geometry_patch, message_geometry, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

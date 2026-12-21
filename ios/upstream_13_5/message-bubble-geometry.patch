@@ -1,0 +1,515 @@
+diff --git a/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift b/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
+index 065fe31f77075b17e563075b3b584e2ec5486b15..c262dac79d7e2b240a43f927a77483ee48b5bc00 100644
+--- a/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
++++ b/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
+@@ -77,22 +77,21 @@ public enum ChatMessageBackgroundType: Equatable {
+ public class ChatMessageBackground: ASDisplayNode {
+     public weak var backdropNode: ChatMessageBubbleBackdrop? {
+         didSet {
++            self.backdropNode?.usesGlass = self.nagramiXUsesGlass
+             self.backdropNode?.fillOpacity = self.nagramiXFillOpacity
+             self.backdropNode?.usesTranslucentFill = self.nagramiXUsesTranslucentFill
+-            self.backdropNode?.glassCorners = self.nagramiXGlassCorners
+         }
+     }
+ 
+     public private(set) var nagramiXFillOpacity: CGFloat = 1.0
+     private var nagramiXUsesTranslucentFill = false
+-    private var nagramiXGlassCorners: PresentationChatBubbleCorners?
++    private var nagramiXUsesGlass = false
+ 
+     public func updateNagramiXAppearance(isDark: Bool, bubbleCorners: PresentationChatBubbleCorners, allowsGlass: Bool = true) {
+         let usesNativeSilhouette = allowsGlass && self.backdropNode?.overrideMask == false
+         let usesGlass = usesNativeSilhouette && bubbleCorners.bubbleMode && NagramiXTabSettings.glassMessagesEnabled
+         let usesTranslucency = bubbleCorners.bubbleMode && NagramiXTabSettings.translucentMessagesEnabled
+         let usesTranslucentFill = usesNativeSilhouette && usesTranslucency
+-        let glassCorners = usesGlass ? bubbleCorners : nil
+         let opacity: CGFloat
+         if usesGlass {
+             opacity = 0.0
+@@ -103,16 +102,16 @@ public class ChatMessageBackground: ASDisplayNode {
+         } else {
+             opacity = 1.0
+         }
+-        guard self.nagramiXFillOpacity != opacity || self.nagramiXUsesTranslucentFill != usesTranslucentFill || self.nagramiXGlassCorners != glassCorners else {
++        guard self.nagramiXFillOpacity != opacity || self.nagramiXUsesTranslucentFill != usesTranslucentFill || self.nagramiXUsesGlass != usesGlass else {
+             return
+         }
+         self.nagramiXUsesTranslucentFill = usesTranslucentFill
+-        self.nagramiXGlassCorners = glassCorners
++        self.nagramiXUsesGlass = usesGlass
+         self.nagramiXFillOpacity = opacity
+         self.imageView?.alpha = opacity
++        self.backdropNode?.usesGlass = usesGlass
+         self.backdropNode?.fillOpacity = opacity
+         self.backdropNode?.usesTranslucentFill = usesTranslucentFill
+-        self.backdropNode?.glassCorners = glassCorners
+     }
+         
+     public private(set) var type: ChatMessageBackgroundType?
+@@ -316,7 +315,7 @@ public class ChatMessageBackground: ASDisplayNode {
+         case .none:
+             image = nil
+         case let .incoming(mergeType):
+-            if maskMode && !highlighted && (self.nagramiXUsesTranslucentFill || self.nagramiXGlassCorners != nil || backgroundNode?.hasBubbleBackground(for: .incoming) == true) {
++            if maskMode && !highlighted && (self.nagramiXUsesTranslucentFill || self.nagramiXUsesGlass || backgroundNode?.hasBubbleBackground(for: .incoming) == true) {
+                 image = nil
+             } else {
+                 switch mergeType {
+@@ -339,7 +338,7 @@ public class ChatMessageBackground: ASDisplayNode {
+                 }
+             }
+         case let .outgoing(mergeType):
+-            if maskMode && !highlighted && (self.nagramiXUsesTranslucentFill || self.nagramiXGlassCorners != nil || backgroundNode?.hasBubbleBackground(for: .outgoing) == true) {
++            if maskMode && !highlighted && (self.nagramiXUsesTranslucentFill || self.nagramiXUsesGlass || backgroundNode?.hasBubbleBackground(for: .outgoing) == true) {
+                 image = nil
+             } else {
+                 switch mergeType {
+@@ -364,7 +363,7 @@ public class ChatMessageBackground: ASDisplayNode {
+         }
+         
+         let outlineImage: UIImage?
+-        if hasWallpaper && !self.nagramiXUsesTranslucentFill && self.nagramiXGlassCorners == nil {
++        if hasWallpaper && !self.nagramiXUsesTranslucentFill && !self.nagramiXUsesGlass {
+             switch type {
+             case .none:
+                 outlineImage = nil
+@@ -629,156 +628,98 @@ private final class SolidBubbleBackgroundNode: ASDisplayNode, WallpaperBubbleBac
+     }
+ }
+ 
+-private final class NagramiXGlassBubbleView: UIVisualEffectView {
+-    private let edgeView = UIImageView()
+-    private let edgeGradient = CAGradientLayer()
+-    private var type: ChatMessageBackgroundType?
+-    private var corners: PresentationChatBubbleCorners?
+-    private var theme: ChatPresentationThemeData?
+-    private var solidFill: UIColor?
+-    private var darkAppearance: Bool?
+-    private var materialTint: UIColor?
+-
+-    init(bounds: CGRect) {
+-        super.init(effect: nil)
+-        self.frame = bounds
+-        self.isUserInteractionEnabled = false
+-        self.edgeGradient.colors = [
+-            UIColor.white.cgColor,
+-            UIColor.white.withAlphaComponent(0.48).cgColor,
+-            UIColor.white.withAlphaComponent(0.10).cgColor,
+-            UIColor.white.withAlphaComponent(0.20).cgColor,
+-        ]
+-        self.edgeGradient.locations = [0.0, 0.23, 0.72, 1.0]
+-        self.edgeView.layer.mask = self.edgeGradient
+-        self.contentView.addSubview(self.edgeView)
++private final class NagramiXGlassMaterialView: UIView {
++    override class var layerClass: AnyClass {
++        CAGradientLayer.self
+     }
+ 
+-    required init?(coder: NSCoder) {
+-        fatalError("init(coder:) has not been implemented")
++    var wallpaperView: UIView? {
++        didSet {
++            oldValue?.removeFromSuperview()
++            if let wallpaperView = self.wallpaperView {
++                wallpaperView.alpha = 0.58
++                wallpaperView.frame = self.bounds
++                self.addSubview(wallpaperView)
++            }
++        }
+     }
+ 
+     override func layoutSubviews() {
+         super.layoutSubviews()
+-        self.edgeView.frame = self.contentView.bounds.insetBy(dx: -maskInset, dy: -maskInset)
+-        self.edgeGradient.frame = self.edgeView.bounds
++        if let wallpaperView = self.wallpaperView, wallpaperView.frame != self.bounds {
++            wallpaperView.frame = self.bounds
++        }
+     }
++}
+ 
+-    private func updateMaterial(tint: UIColor?, isDark: Bool) {
+-        guard self.darkAppearance != isDark || self.materialTint != tint else { return }
+-        let appearanceChanged = self.darkAppearance != isDark
+-        self.darkAppearance = isDark
+-        self.materialTint = tint
++private final class NagramiXGlassBubbleBackgroundNode: ASDisplayNode, WallpaperBubbleBackgroundNode {
++    var implicitContentUpdate = true
+ 
+-        UIView.performWithoutAnimation {
+-            if appearanceChanged {
+-                self.overrideUserInterfaceStyle = isDark ? .dark : .light
+-            }
+-            if #available(iOS 26.0, *) {
+-                let effect = UIGlassEffect(style: .clear)
+-                effect.tintColor = tint?.withAlphaComponent(isDark ? 0.23 : 0.16)
+-                effect.isInteractive = false
+-                self.effect = effect
+-            } else {
+-                if appearanceChanged {
+-                    self.effect = UIBlurEffect(style: isDark ? .systemUltraThinMaterialDark : .systemUltraThinMaterialLight)
+-                }
+-                self.contentView.backgroundColor = tint?.withAlphaComponent(isDark ? 0.06 : 0.08)
+-            }
+-        }
++    private weak var wallpaperSource: WallpaperBackgroundNode?
++    private var wallpaperPortal: PortalView?
++    private var tint: UIColor?
++    private var isDark: Bool?
++    private var hasWallpaperTexture = false
++
++    override init() {
++        super.init()
++        self.setViewBlock { NagramiXGlassMaterialView(frame: .zero) }
++        self.isUserInteractionEnabled = false
+     }
+ 
+-    func update(type: ChatMessageBackgroundType, corners: PresentationChatBubbleCorners, theme: ChatPresentationThemeData, solidFill: UIColor?) -> Bool {
+-        guard self.type != type || self.corners != corners || self.theme != theme || self.solidFill != solidFill else { return false }
+-        let incoming: Bool
+-        let merge: ChatMessageBackgroundMergeType
+-        switch type {
+-        case .none:
+-            return false
+-        case let .incoming(value):
+-            incoming = true
+-            merge = value
+-        case let .outgoing(value):
+-            incoming = false
+-            merge = value
+-        }
+-        let shapeChanged = self.type != type || self.corners != corners
+-        let isDark = theme.theme.overallDarkAppearance
+-        let edgeChanged = shapeChanged || self.darkAppearance != isDark
+-        self.type = type
+-        self.corners = corners
+-        self.theme = theme
+-        self.solidFill = solidFill
++    func reloadBindings() {
++        self.wallpaperPortal?.reloadPortal()
++    }
+ 
+-        self.updateMaterial(tint: solidFill ?? type.nagramiXMaterialTint(theme: theme), isDark: isDark)
+-        guard edgeChanged else { return true }
++    func update(tint: UIColor, isDark: Bool, wallpaper: WallpaperBackgroundNode?) {
++        if self.wallpaperSource !== wallpaper {
++            self.wallpaperSource = wallpaper
++            // All glass bubbles share the wallpaper's softened source. The portal
++            // follows the wallpaper as the row scrolls without a live blur per row.
++            self.wallpaperPortal = wallpaper?.makeFreeBackground()
++            (self.view as! NagramiXGlassMaterialView).wallpaperView = self.wallpaperPortal?.view
++        }
+ 
+-        let neighbors: MessageBubbleImageNeighbors
+-        switch merge {
+-        case .None: neighbors = .none
+-        case let .Top(side): neighbors = .top(side: side)
+-        case .Bottom: neighbors = .bottom
+-        case .Both: neighbors = .both
+-        case .Side: neighbors = .side
+-        case .Extracted: neighbors = .extracted
++        let hasWallpaperTexture = self.wallpaperPortal != nil
++        guard self.tint != tint || self.isDark != isDark || self.hasWallpaperTexture != hasWallpaperTexture else {
++            return
+         }
+-        let maxRadius = corners.mainRadius
+-        let minRadius = corners.mergeBubbleCorners && maxRadius >= 10.0 ? corners.auxiliaryRadius : maxRadius
+-        let edgeAlpha: CGFloat
+-        if #available(iOS 26.0, *) {
+-            if shapeChanged {
+-                // Match the native bubble's corner merges. The backdrop mask still clips its tail and any tear bands.
+-                let topRight: CGFloat
+-                let bottomLeft: CGFloat
+-                let bottomRight: CGFloat
+-                switch neighbors {
+-                case .none, .extracted:
+-                    (topRight, bottomLeft, bottomRight) = (maxRadius, maxRadius, maxRadius)
+-                case .both:
+-                    (topRight, bottomLeft, bottomRight) = (minRadius, maxRadius, minRadius)
+-                case .bottom:
+-                    (topRight, bottomLeft, bottomRight) = (minRadius, maxRadius, maxRadius)
+-                case .side:
+-                    (topRight, bottomLeft, bottomRight) = (maxRadius, minRadius, minRadius)
+-                case let .top(side):
+-                    (topRight, bottomLeft, bottomRight) = (maxRadius, side ? minRadius : maxRadius, minRadius)
+-                }
+-                self.cornerConfiguration = .corners(
+-                    topLeftRadius: .fixed(incoming ? topRight : maxRadius),
+-                    topRightRadius: .fixed(incoming ? maxRadius : topRight),
+-                    bottomLeftRadius: .fixed(incoming ? bottomRight : bottomLeft),
+-                    bottomRightRadius: .fixed(incoming ? bottomLeft : bottomRight)
+-                )
+-            }
+-            // Liquid Glass already draws an optical edge along the body. Keep the masked outline subtle.
+-            edgeAlpha = isDark ? 0.24 : 0.28
++        self.tint = tint
++        self.isDark = isDark
++        self.hasWallpaperTexture = hasWallpaperTexture
++
++        let opacity: CGFloat
++        if hasWallpaperTexture {
++            opacity = isDark ? 0.56 : 0.50
+         } else {
+-            edgeAlpha = isDark ? 0.58 : 0.48
+-        }
+-        self.edgeView.image = messageBubbleImage(
+-            maxCornerRadius: maxRadius, minCornerRadius: minRadius, incoming: incoming,
+-            fillColor: .clear, strokeColor: UIColor.white.withAlphaComponent(edgeAlpha),
+-            neighbors: neighbors, shadow: nil, wallpaper: theme.wallpaper, knockout: false,
+-            extendedEdges: true, onlyOutline: true, tail: corners.hasTails
+-        )
+-        return true
++            opacity = isDark ? 0.64 : 0.72
++        }
++        let gradient = self.layer as! CAGradientLayer
++        CATransaction.begin()
++        CATransaction.setDisableActions(true)
++        gradient.colors = [
++            tint.mixedWith(.white, alpha: isDark ? 0.22 : 0.30).withAlphaComponent(opacity).cgColor,
++            tint.withAlphaComponent(opacity).cgColor,
++            tint.mixedWith(.white, alpha: 0.06).withAlphaComponent(opacity).cgColor,
++        ]
++        gradient.locations = [0.0, 0.23, 1.0]
++        CATransaction.commit()
+     }
+ }
+ 
+ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+     public private(set) var backgroundContent: WallpaperBubbleBackgroundNode? {
+         didSet {
+-            self.backgroundContent?.alpha = self.fillOpacity
++            self.backgroundContent?.alpha = self.usesGlass ? 1.0 : self.fillOpacity
+         }
+     }
+ 
+     fileprivate var usesTranslucentFill = false
+-    fileprivate var glassCorners: PresentationChatBubbleCorners?
+-    private var glassView: NagramiXGlassBubbleView?
++    fileprivate var usesGlass = false
+ 
+     fileprivate var fillOpacity: CGFloat = 1.0 {
+         didSet {
+-            self.backgroundContent?.alpha = self.fillOpacity
++            self.backgroundContent?.alpha = self.usesGlass ? 1.0 : self.fillOpacity
+         }
+     }
+ 
+@@ -816,7 +757,7 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+     }
+     
+     public var hasImage: Bool {
+-        return self.backgroundContent != nil || self.glassView != nil
++        return self.backgroundContent != nil
+     }
+     
+     public override var frame: CGRect {
+@@ -830,7 +771,6 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+             if let backgroundContent = self.backgroundContent {
+                 backgroundContent.frame = self.bounds
+             }
+-            self.glassView?.frame = self.bounds
+         }
+     }
+     
+@@ -849,12 +789,8 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+     /// Cuts full-width bands out of the wallpaper backdrop. Bands are in this node's own
+     /// coordinate space and must already have been through `resolveBubbleTearBands`.
+     public func setTearBands(_ bands: [BubbleTearBand], animation: ListViewItemUpdateAnimation) {
+-        let shapeChanged = self.tearBands != bands
+         self.tearBands = bands
+         self.updateTearBands(animation: animation)
+-        if shapeChanged, let glassView = self.glassView, let maskView = self.maskView {
+-            glassView.mask = maskView
+-        }
+     }
+ 
+     private func updateTearBands(animation: ListViewItemUpdateAnimation) {
+@@ -907,41 +843,14 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+             self.updateTearBands(animation: .None)
+         }
+ 
+-        self.updateGlass(type: type, theme: theme)
+-        // Outside the block above on purpose: see `updateContent`.
+-        self.updateContent(type: type, backgroundNode: backgroundNode, typeUpdated: typeUpdated)
+-    }
+-
+-    private func updateGlass(type: ChatMessageBackgroundType, theme: ChatPresentationThemeData) {
+-        guard let glassCorners = self.glassCorners, let maskView = self.maskView, !self.overrideMask, type != .none else {
+-            if let glassView = self.glassView {
+-                glassView.mask = nil
+-                glassView.removeFromSuperview()
+-                self.glassView = nil
++        // Both materials use the bubble's existing mask, including merges, its tail
++        // and tear bands. Keep it attached to the backdrop throughout resizing.
++        if self.maskView != nil || self.isNodeLoaded {
++            if self.view.mask !== self.maskView {
++                self.view.mask = self.maskView
+             }
+-            if self.maskView != nil || self.isNodeLoaded {
+-                if self.view.mask !== self.maskView {
+-                    self.view.mask = self.maskView
+-                }
+-            }
+-            return
+-        }
+-
+-        let glassView: NagramiXGlassBubbleView
+-        if let current = self.glassView {
+-            glassView = current
+-        } else {
+-            glassView = NagramiXGlassBubbleView(bounds: self.bounds)
+-            self.glassView = glassView
+-            self.view.mask = nil
+-            self.view.addSubview(glassView)
+-        }
+-        let appearanceChanged = glassView.update(type: type, corners: glassCorners, theme: theme, solidFill: self.solidFill)
+-        // UIKit applies the mask on the effect view itself. Reuse the native
+-        // silhouette and its tear bands so both backdrops animate the same shape.
+-        if glassView.mask !== maskView || appearanceChanged {
+-            glassView.mask = maskView
+         }
++        self.updateContent(type: type, backgroundNode: backgroundNode, typeUpdated: typeUpdated)
+     }
+ 
+     /// Runs on every pass, not only when the type changes, because `ChatMessageBackground.setType`
+@@ -951,14 +860,30 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+     ///
+     /// Internal for the tests; everything else goes through `setType`.
+     func updateContent(type: ChatMessageBackgroundType, backgroundNode: WallpaperBackgroundNode?, typeUpdated: Bool) {
+-        if self.glassView != nil {
+-            // Glass samples the live backdrop. A hidden wallpaper portal would still follow scrolling and wallpaper updates.
+-            if let backgroundContent = self.backgroundContent {
+-                self.backgroundContent = nil
+-                backgroundContent.removeFromSupernode()
++        if self.usesGlass, type != .none, self.maskView != nil, !self.overrideMask, let theme = self.theme,
++           let tint = self.solidFill ?? type.nagramiXMaterialTint(theme: theme) {
++            let wallpaper: WallpaperBackgroundNode?
++            if (backgroundNode as? WallpaperBackgroundNodeImpl)?.nagramiXHasVideoWallpaper == true {
++                // Let the moving wallpaper show through the tint. The shared photo
++                // portal would show the wallpaper behind the video in each bubble.
++                wallpaper = nil
++            } else {
++                wallpaper = backgroundNode?.hasBubbleBackground(for: .free) == true ? backgroundNode : nil
+             }
+-            self.contentDrawsBubble = nil
+-            self.contentSolidFill = nil
++
++            let glass: NagramiXGlassBubbleBackgroundNode
++            if let current = self.backgroundContent as? NagramiXGlassBubbleBackgroundNode {
++                glass = current
++            } else {
++                self.backgroundContent?.removeFromSupernode()
++                glass = NagramiXGlassBubbleBackgroundNode()
++                glass.frame = self.bounds
++                self.backgroundContent = glass
++                self.insertSubnode(glass, at: 0)
++                self.contentDrawsBubble = nil
++                self.contentSolidFill = nil
++            }
++            glass.update(tint: tint, isDark: theme.theme.overallDarkAppearance, wallpaper: wallpaper)
+             return
+         }
+         let drawsBubble: Bool
+@@ -1020,9 +945,6 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+         if let backgroundContent = self.backgroundContent {
+             animator.updateFrame(layer: backgroundContent.layer, frame: CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: CGSize(width: value.size.width, height: value.size.height)), completion: nil)
+         }
+-        if let glassView = self.glassView {
+-            animator.updateFrame(layer: glassView.layer, frame: CGRect(origin: .zero, size: value.size), completion: nil)
+-        }
+         animator.updateFrame(layer: self.layer, frame: value, completion: { _ in
+             completion()
+         })
+@@ -1035,9 +957,6 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+         if let backgroundContent = self.backgroundContent {
+             transition.updateFrame(layer: backgroundContent.layer, frame: CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: CGSize(width: value.size.width, height: value.size.height)))
+         }
+-        if let glassView = self.glassView {
+-            transition.updateFrame(view: glassView, frame: CGRect(origin: .zero, size: value.size))
+-        }
+         transition.updateFrame(node: self, frame: value, completion: { _ in
+             completion()
+         })
+@@ -1050,9 +969,6 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+         if let backgroundContent = self.backgroundContent {
+             transition.updateFrame(layer: backgroundContent.layer, frame: CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: CGSize(width: value.size.width, height: value.size.height)))
+         }
+-        if let glassView = self.glassView {
+-            transition.updateFrame(layer: glassView.layer, frame: CGRect(origin: .zero, size: value.size))
+-        }
+         transition.updateFrame(layer: self.layer, frame: value, completion: { _ in
+             completion()
+         })
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift
+index d23d1ba704183b9b9f6451c9882d62ae6d2ca44e..bc7a5cce5c2a2ecf69760a7ea4144ffd0e91198b 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift
+@@ -4217,6 +4217,11 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+                 } else {
+                     size = intrinsicSize
+                 }
++                if bubbleStyle == .bubble && !properties.isDetached {
++                    // Finalized content can be wider than its proposal after text and
++                    // status layout. Use the actual width for the bubble as well.
++                    contentSize.width = max(contentSize.width, size.width)
++                }
+                 let containerFrame = CGRect(origin: CGPoint(x: 0.0, y: contentNodeOriginY), size: size)
+                 contentNodeFramesPropertiesAndApply.append((containerFrame, properties, contentGroupId == nil, apply))
+                 
+@@ -4254,6 +4259,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+             }
+         }
+         
++        maxContentWidth = contentSize.width
+         contentSize.height += totalContentNodesHeight
+         if nagramiXArchivedMessage {
+             // Keep the complete marker on its own measured footer row instead
+@@ -4518,7 +4524,9 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+                 contentNodeMessagesAndClasses: contentNodeMessagesAndClasses,
+                 contentNodeFramesPropertiesAndApply: contentNodeFramesPropertiesAndApply,
+                 contentContainerNodeFrames: contentContainerNodeFrames.map { containerGroupId, containerFrame, currentItemSelection, currentContainerGroupOverlap in
+-                    return (containerGroupId, containerFrame.offsetBy(dx: 0.0, dy: layoutInsets.top), currentItemSelection, currentContainerGroupOverlap)
++                    var frame = containerFrame.offsetBy(dx: 0.0, dy: layoutInsets.top)
++                    frame.size.width = maxContentWidth
++                    return (containerGroupId, frame, currentItemSelection, currentContainerGroupOverlap)
+                 },
+                 mosaicStatusOrigin: mosaicStatusOrigin,
+                 mosaicStatusSizeAndApply: mosaicStatusSizeAndApply,
+@@ -6553,7 +6561,6 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+                 })
+ 
+                 strongSelf.backgroundNode.updateLayout(size: backgroundFrame.size, transition: animation)
+-                animation.animator.updateFrame(layer: strongSelf.backgroundWallpaperNode.layer, frame: backgroundFrame, completion: nil)
+                 strongSelf.shadowNode.updateLayout(backgroundFrame: backgroundFrame, animator: animation.animator)
+                 strongSelf.backgroundWallpaperNode.updateFrame(backgroundFrame, animator: animation.animator)
+                 
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageTextBubbleContentNode/Sources/ChatMessageTextBubbleContentNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageTextBubbleContentNode/Sources/ChatMessageTextBubbleContentNode.swift
+index 7f1e29e4f6ee749c1ff9c32052e13792383cbb44..75abcb0335a1254ef0a038d5e2b54761bd854f05 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageTextBubbleContentNode/Sources/ChatMessageTextBubbleContentNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageTextBubbleContentNode/Sources/ChatMessageTextBubbleContentNode.swift
+@@ -794,6 +794,9 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
+                     
+                     boundingSize = textFrameWithoutInsets.size
+                     if let statusSizeAndApply = statusSizeAndApply, !hasDraft {
++                        // The footer is right-aligned within its finalized width, which
++                        // can exceed the text's own width in a reply or composite post.
++                        boundingSize.width = max(boundingSize.width, statusSizeAndApply.0.width)
+                         boundingSize.height += statusSizeAndApply.0.height
+                     }
+ 
+diff --git a/submodules/WallpaperBackgroundNode/Sources/WallpaperBackgroundNode.swift b/submodules/WallpaperBackgroundNode/Sources/WallpaperBackgroundNode.swift
+index 6b0565f54a1b1ee27d7f16f3c512d42d38eb0435..4ab16c8e31fb1c507ee28b446121df6e07d6877a 100644
+--- a/submodules/WallpaperBackgroundNode/Sources/WallpaperBackgroundNode.swift
++++ b/submodules/WallpaperBackgroundNode/Sources/WallpaperBackgroundNode.swift
+@@ -1305,6 +1305,10 @@ public final class WallpaperBackgroundNodeImpl: ASDisplayNode, WallpaperBackgrou
+         self.dimLayer.opacity = dimAlpha
+     }
+ 
++    public var nagramiXHasVideoWallpaper: Bool {
++        self.nagramiXChatWallpaperView?.isHidden == false
++    }
++
+     public func setNagramiXChatWallpaperVisible(_ visible: Bool, eligible: Bool) {
+         if self.nagramiXChatWallpaperView == nil && visible && eligible {
+             let frame = self.validLayout.map { CGRect(origin: .zero, size: $0.0) } ?? self.bounds
