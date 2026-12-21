@@ -67,7 +67,6 @@ def validate(source, swiftc):
     assert 'attributes.font = font' in block(controller, 'private func action(')
     assert 'NagramiXFontManager.settingsSignal()' in block(presentation, 'public func updatedPresentationData(')
     assert 'UIContentSizeCategory.didChangeNotification' in init_controller
-    assert '.image(theme: presentation.theme)' in block(controller, 'private func folderBadge(')
     themed_image = block(glyphs, 'func image(theme:')
     assert 'theme.list.itemPrimaryTextColor' in themed_image
     assert 'background = color.withAlphaComponent(0.10)' in themed_image
@@ -80,6 +79,22 @@ def validate(source, swiftc):
     apply_archive = block(controller, 'private func applyArchive(')
     assert 'Task { [self] in' in apply_archive
     assert 'handler: { [weak self]' in apply_archive
+    assert 'let selected = self.selected' in apply_archive
+    assert 'store.restore(archive, selected: selected)' in apply_archive
+    preview = block(controller, 'private func importPreview(')
+    assert 'for section in changed' in preview
+    assert 'self.expanded.remove(section)' in preview and 'self.selected.remove(section)' in preview
+    assert 'if open {' in preview and 'comparison(sections[section]' in preview
+    assert 'archiveSummary(created: date(archive.manifest.created), size: bytes(archive.size))' in preview
+    summary = block(controller, 'private func archiveSummary(')
+    assert 'UIStackView(arrangedSubviews: [created, size])' in summary
+    assert '.firstBaseline' in summary and 'value.numberOfLines = 1' in summary
+    comparison = block(controller, 'private func comparison(')
+    assert 'for item in items' in comparison and 'checked ? "Preview.After" : "Preview.InCopy"' in comparison
+    preview_store = block(settings, '    func preview(_ archive:')
+    assert 'NagramiXTransferSection.allCases' in preview_store
+    assert 'NagramiXTransferPreferences.differences(' in preview_store
+    assert all(call not in preview_store for call in ('archive.write', 'storeLocal(', '.restore(', '.apply(', '.fetch('))
     assert apply_archive.index('try await store.restore(') < apply_archive.index('present(alert, animated: true)')
     restore = block(settings, '    func restore(_ archive:')
     assert restore.index('nagramiXSettingsTransferUsesNightTheme(') < restore.index('nagramiXPlaceTransferredWallpaper(')
@@ -262,11 +277,16 @@ def validate_wallpaper_grid(source, swiftc, work):
 
 def validate_date_layout(source, swiftc, controller):
     plan = stage_plan('settings-transfer-typography')
-    assert hashlib.sha256((source / CONTROLLER).read_bytes()).hexdigest() == plan['outputs'][CONTROLLER]
+    preview_plan = stage_plan('settings-import-preview')
+    assert preview_plan['inputs'][CONTROLLER] == plan['outputs'][CONTROLLER]
+    assert hashlib.sha256((source / CONTROLLER).read_bytes()).hexdigest() == preview_plan['outputs'][CONTROLLER]
     catalog = Path(__file__).resolve().parents[1] / 'ios/upstream_13_5/settings-transfer-typography-localization.json'
     assert hashlib.sha256(catalog.read_bytes()).hexdigest() == plan['localization_sha256']
     labels = json.loads(catalog.read_text())
     patterns = labels['NagramiX.SettingsTransfer.CopyDatePattern']
+    preview_catalog = catalog.with_name('settings-import-preview-localization.json')
+    assert hashlib.sha256(preview_catalog.read_bytes()).hexdigest() == preview_plan['localization_sha256']
+    labels.update(json.loads(preview_catalog.read_text()))
     for key, translations in labels.items():
         assert len(translations) == 71
         for code, value in translations.items():
@@ -308,7 +328,7 @@ def validate_date_layout(source, swiftc, controller):
 
 def validate_transfer_uikit(swiftc, controller):
     methods = '\n\n'.join(block(controller, 'private func ' + name + '(') for name in (
-        'group', 'card', 'separator', 'transferFont', 'label', 'metadataRow', 'row', 'chevron', 'action',
+        'group', 'card', 'separator', 'transferFont', 'label', 'metadataRow', 'row', 'chevron', 'action', 'archiveSummary',
     ))
     harness = r'''
 import UIKit

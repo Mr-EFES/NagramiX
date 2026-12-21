@@ -276,6 +276,7 @@ private final class ResourceBox {
     struct Entry {
         let bytes: Data?
         var isComplete: Bool { return bytes != nil }
+        var availableSize: Int64 { return Int64(bytes?.count ?? 0) }
         func read() -> Data? { return bytes }
     }
 
@@ -322,7 +323,7 @@ private struct TransferResourceProbe {
     struct SharedContext { let accountManager: MediaAccess }
     let context: (sharedContext: SharedContext, engine: MediaAccess)
 
-    static func first<T>(_ source: Signal<T, NoError>) async throws -> T {
+    static func first<T>(_ source: Signal<T, NoError>, timeoutSeconds: Double? = nil) async throws -> T {
         var value: T?
         let disposable = (source |> take(1)).start(next: { value = $0 })
         disposable.dispose()

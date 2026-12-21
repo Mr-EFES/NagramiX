@@ -97,7 +97,27 @@ struct NagramiXSettingsTransferTest {
         try NagramiXChatWallpaperSettings.restoreBackup(enabled: true, video: nil, staging: nil, in: destination)
         try check(!fm.fileExists(atPath: restoredDirectory.path), "Replaced video must be removed")
 
-        let messages = try NagramiXTransferPreferences.prepare(.messages, values: archive.manifest.sections["messages"]!.preferences)
+        let messageDifferences = try NagramiXTransferPreferences.differences(
+            .messages, values: archive.manifest.sections["messages"]!.preferences, defaults: destination
+        )
+        try check(messageDifferences.contains {
+            $0.key == "messages.hideBlocked" && ($0.current as? Bool) == true && ($0.archived as? Bool) == false
+        }, "Preview shows both sides of an explicit toggle change")
+        try check(messageDifferences.contains {
+            $0.key == "messages.antiCaps" && ($0.current as? Bool) == true && $0.archived == nil
+        }, "Preview distinguishes the backup default from an explicit value")
+        try check(destination.bool(forKey: hide), "Reading a preview leaves existing preferences intact")
+        let privacy = try NagramiXTransferPreferences.differences(
+            .privacy, values: archive.manifest.sections["privacy"]!.preferences, defaults: destination
+        )
+        try check(privacy.contains { $0.key == "privacy.individual.v2.online" && ($0.archived as? Bool) == true },
+                  "Preview expands individual preferences from a compound setting")
+        var messageOnly = archive.manifest
+        messageOnly.sections["appearance"]?.preferences = [font: Data([0])]
+        let messages = try NagramiXTransferPreferences.prepareSelection([.messages], manifest: messageOnly)
+        try check(messages[font] == nil, "An excluded section is neither decoded nor applied")
+        try mustFail { _ = try NagramiXTransferPreferences.prepareSelection([], manifest: messageOnly) }
+        try mustFail { _ = try NagramiXTransferPreferences.prepareSelection([.messages, .appearance], manifest: messageOnly) }
         NagramiXTransferPreferences.apply(messages, defaults: destination)
         try check(destination.object(forKey: hide) as? Bool == false, "Restore explicit off")
         try check(destination.object(forKey: "nagramix.messages.antiCaps") == nil, "Restore the source default")

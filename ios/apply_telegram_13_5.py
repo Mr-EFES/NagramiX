@@ -1416,6 +1416,29 @@ def apply(source):
             ) for values in transfer_typography_labels.values())):
         raise ValueError('Invalid settings transfer typography checkpoint')
 
+    transfer_preview_patch = PORT / 'settings-import-preview.patch'
+    transfer_preview = json.loads(transfer_preview_patch.with_suffix('.json').read_text())
+    transfer_preview_catalog = PORT / 'settings-import-preview-localization.json'
+    transfer_preview_labels = json.loads(transfer_preview_catalog.read_text())
+    transfer_preview_paths = {transfer_controller,
+        'submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift',
+        'submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift'}
+    if (hashlib.sha256(transfer_preview_patch.read_bytes()).hexdigest() != transfer_preview['patch_sha256']
+            or hashlib.sha256(transfer_preview_catalog.read_bytes()).hexdigest() != transfer_preview['localization_sha256']
+            or transfer_preview['upstream_pin'] != plan['target_pin']
+            or transfer_preview['base_tree'] != transfer_typography['native_tree']
+            or transfer_preview['inputs'].keys() != transfer_preview_paths
+            or transfer_preview['outputs'].keys() != transfer_preview_paths
+            or transfer_preview['inputs'][transfer_controller] != transfer_typography['outputs'][transfer_controller]
+            or transfer_preview_labels.keys() != {
+                'NagramiX.SettingsTransfer.Preview.' + key
+                for key in ('Title', 'Changes', 'Unchanged', 'Now', 'After', 'InCopy')
+            }
+            or any(set(values) != language_codes or not all(
+                value.strip() and '%' not in value and len(value.splitlines()) == 1 for value in values.values()
+            ) for values in transfer_preview_labels.values())):
+        raise ValueError('Invalid settings import preview checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2120,6 +2143,15 @@ def apply(source):
             raise ValueError(f'Settings transfer typography output changed: {transfer_controller}')
         append_catalog_labels(transfer_typography_patch, transfer_typography_labels, env)
         verify_source_tree(transfer_typography_patch, transfer_typography, env)
+        for name, digest in transfer_preview['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Settings import preview input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(transfer_preview_patch), env=env)
+        for name, digest in transfer_preview['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Settings import preview output changed: {name}')
+        append_catalog_labels(transfer_preview_patch, transfer_preview_labels, env)
+        verify_source_tree(transfer_preview_patch, transfer_preview, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

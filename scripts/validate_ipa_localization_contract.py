@@ -449,7 +449,8 @@ class CatalogTests(unittest.TestCase):
                          'hidden-chats-localization.json', 'hidden-chat-form-localization.json',
                          'hidden-chat-search-submit-localization.json', 'square-chat-avatars-localization.json',
                          'message-translucency-localization.json', 'glass-messages-localization.json',
-                         'photo-metadata-localization.json', 'settings-transfer-typography-localization.json'):
+                         'photo-metadata-localization.json', 'settings-transfer-typography-localization.json',
+                         'settings-import-preview-localization.json'):
             for key, translations in json.loads((port / filename).read_text()).items():
                 for code, value in translations.items():
                     expected[code][key] = value
