@@ -1,0 +1,14 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "dacacf808a413f9a6ab98344b8977653f7d2da69",
+  "native_tree": "0a9976da54ac2460534d7bcb8f32b3339ab12a53",
+  "patch_sha256": "1c8f0b1102ce22ed6fd303d3fd7ac98200dd580c7a1ca763a829aeac64c960e8",
+  "inputs": {
+    "submodules/TelegramUI/Components/Settings/WallpaperGalleryScreen/Sources/WallpaperGalleryController.swift": "ec0723ba7fffe57619a69e0ce342a2077cd9361fe23844899b828519f3b511bd",
+    "submodules/TelegramUI/Components/Settings/WallpaperGridScreen/Sources/ThemeGridControllerNode.swift": "5168aa4a3bbe612b73e06d7f37f4569a8f993bb7dd28da172a32c3e7dc37a801"
+  },
+  "outputs": {
+    "submodules/TelegramUI/Components/Settings/WallpaperGalleryScreen/Sources/WallpaperGalleryController.swift": "1d327c382a5bbcc53223094062fe3dc2bab5b76cd65b0a06e8a0b722c4189c6e",
+    "submodules/TelegramUI/Components/Settings/WallpaperGridScreen/Sources/ThemeGridControllerNode.swift": "e5b88130b14960d6469fcf947167bc18dd495a094bc4dc01482cc19edd0347c6"
+  }
+}

@@ -1,0 +1,346 @@
+diff --git a/submodules/TelegramUI/Components/Settings/WallpaperGalleryScreen/Sources/WallpaperGalleryController.swift b/submodules/TelegramUI/Components/Settings/WallpaperGalleryScreen/Sources/WallpaperGalleryController.swift
+index 72cee0d9360d65c23527759d597d0ba661a3c138..0f360796a9262ac0df917f2ceb4b32ee2bbe7013 100644
+--- a/submodules/TelegramUI/Components/Settings/WallpaperGalleryScreen/Sources/WallpaperGalleryController.swift
++++ b/submodules/TelegramUI/Components/Settings/WallpaperGalleryScreen/Sources/WallpaperGalleryController.swift
+@@ -560,7 +560,9 @@ public class WallpaperGalleryController: ViewController {
+                             let autoNightModeTriggered = strongSelf.presentationData.autoNightModeTriggered
+                             let _ = (updatePresentationThemeSettingsInteractively(accountManager: strongSelf.context.sharedContext.accountManager, { current in
+                                 var themeSpecificChatWallpapers = current.themeSpecificChatWallpapers
+-                                let wallpaper = wallpaper.isBasicallyEqual(to: strongSelf.presentationData.theme.chat.defaultWallpaper) ? nil : wallpaper
++                                let defaultWallpaper = strongSelf.presentationData.theme.chat.defaultWallpaper
++                                let usesDefault = wallpaper.isBasicallyEqual(to: defaultWallpaper) && wallpaper.settings == defaultWallpaper.settings
++                                let wallpaper = usesDefault ? nil : wallpaper
+                                 let themeReference: PresentationThemeReference
+                                 if autoNightModeTriggered {
+                                     themeReference = current.automaticThemeSwitchSetting.theme
+@@ -591,7 +593,7 @@ public class WallpaperGalleryController: ViewController {
+                                 WallpapersState.update(transaction: transaction, { state in
+                                     var state = state
+                                     if let index = state.wallpapers.firstIndex(where: {
+-                                        $0.isBasicallyEqual(to: wallpaper)
++                                        $0.isBasicallyEqual(to: wallpaper) && $0.settings == wallpaper.settings
+                                     }) {
+                                         state.wallpapers.remove(at: index)
+                                     }
+diff --git a/submodules/TelegramUI/Components/Settings/WallpaperGridScreen/Sources/ThemeGridControllerNode.swift b/submodules/TelegramUI/Components/Settings/WallpaperGridScreen/Sources/ThemeGridControllerNode.swift
+index c637c884b7e2db88e1a1ed7713397d08af99f515..2d1d4bd13076c9c52ec3fe478bd5a7b95b0a4f1e 100644
+--- a/submodules/TelegramUI/Components/Settings/WallpaperGridScreen/Sources/ThemeGridControllerNode.swift
++++ b/submodules/TelegramUI/Components/Settings/WallpaperGridScreen/Sources/ThemeGridControllerNode.swift
+@@ -1,4 +1,5 @@
+ import Foundation
++import CryptoKit
+ import UIKit
+ import Display
+ import AsyncDisplayKit
+@@ -43,13 +44,26 @@ final class ThemeGridControllerInteraction {
+     }
+ }
+ 
++struct ThemeGridWallpaperSettingsKey: Hashable {
++    let value: WallpaperSettings
++
++    func hash(into hasher: inout Hasher) {
++        hasher.combine(self.value.blur)
++        hasher.combine(self.value.motion)
++        hasher.combine(self.value.colors)
++        hasher.combine(self.value.intensity)
++        hasher.combine(self.value.rotation)
++        hasher.combine(self.value.emoticon)
++    }
++}
++
+ struct ThemeGridControllerEntry: Comparable, Identifiable {
+     enum StableId: Hashable {
+-        case builtin
++        case builtin(ThemeGridWallpaperSettingsKey)
+         case color(UInt32)
+-        case gradient([UInt32])
+-        case file(Int64, [UInt32], Int32)
+-        case image(String)
++        case gradient([UInt32], ThemeGridWallpaperSettingsKey)
++        case file(Int64, String, String, ThemeGridWallpaperSettingsKey)
++        case image(String, ThemeGridWallpaperSettingsKey)
+         case emoticon(String)
+     }
+ 
+@@ -67,21 +81,22 @@ struct ThemeGridControllerEntry: Comparable, Identifiable {
+     }
+     
+     var stableId: StableId {
+-        switch self.wallpaper {
+-        case .builtin:
+-            return .builtin
++        return Self.stableId(for: self.wallpaper)
++    }
++
++    static func stableId(for wallpaper: TelegramWallpaper) -> StableId {
++        switch wallpaper {
++        case let .builtin(settings):
++            return .builtin(ThemeGridWallpaperSettingsKey(value: settings))
+         case let .color(color):
+             return .color(color)
+         case let .gradient(gradient):
+-            return .gradient(gradient.colors)
++            return .gradient(gradient.colors, ThemeGridWallpaperSettingsKey(value: gradient.settings))
+         case let .file(file):
+-            return .file(file.id, file.settings.colors, file.settings.intensity ?? 0)
+-        case let .image(representations, _):
+-            if let largest = largestImageRepresentation(representations) {
+-                return .image(largest.resource.id.stringRepresentation)
+-            } else {
+-                return .image("")
+-            }
++            return .file(file.id, file.slug, file.file.resource.id.stringRepresentation, ThemeGridWallpaperSettingsKey(value: file.settings))
++        case let .image(representations, settings):
++            let resourceId = largestImageRepresentation(representations)?.resource.id.stringRepresentation ?? ""
++            return .image(resourceId, ThemeGridWallpaperSettingsKey(value: settings))
+         case let .emoticon(emoticon):
+             return .emoticon(emoticon)
+         }
+@@ -92,6 +107,85 @@ struct ThemeGridControllerEntry: Comparable, Identifiable {
+     }
+ }
+ 
++private func themeGridWallpaperResource(_ wallpaper: TelegramWallpaper) -> EngineMediaResource? {
++    switch wallpaper {
++    case let .image(representations, _):
++        return largestImageRepresentation(representations).map { EngineMediaResource($0.resource) }
++    case let .file(file):
++        return EngineMediaResource(file.file.resource)
++    default:
++        return nil
++    }
++}
++
++private func themeGridUniqueWallpaperResources(_ wallpapers: [TelegramWallpaper]) -> [EngineMediaResource] {
++    var seenIds = Set<EngineMediaResource.Id>()
++    return wallpapers.compactMap { wallpaper in
++        guard let resource = themeGridWallpaperResource(wallpaper), seenIds.insert(resource.id).inserted else { return nil }
++        return resource
++    }
++}
++
++private func themeGridWallpaperDigest(_ data: EngineMediaResource.ResourceData) -> Data? {
++    guard data.isComplete, let reader = data.reader(), reader.contentSize > 0 else { return nil }
++    var hash = SHA256()
++    var offset: Int64 = 0
++    while offset < reader.contentSize {
++        let length = Int(min(128 * 1024, reader.contentSize - offset))
++        var chunk = Data(count: length)
++        let count = chunk.withUnsafeMutableBytes { bytes in
++            reader.read(bytes.baseAddress!, count: length, at: offset)
++        }
++        guard count == length else { return nil }
++        hash.update(data: chunk)
++        offset += Int64(count)
++    }
++    return Data(hash.finalize())
++}
++
++private struct ThemeGridWallpaperContentKey: Hashable {
++    let digest: Data
++    let settings: ThemeGridWallpaperSettingsKey
++    let isPattern: Bool
++}
++
++private func themeGridWallpaperEntries(
++    selected: TelegramWallpaper,
++    defaultWallpaper: TelegramWallpaper,
++    wallpapers: [TelegramWallpaper],
++    deletedIds: Set<ThemeGridControllerEntry.StableId>,
++    digests: [EngineMediaResource.Id: Data]
++) -> [ThemeGridControllerEntry] {
++    var entries: [ThemeGridControllerEntry] = []
++    var ids = Set<ThemeGridControllerEntry.StableId>()
++    var contents = Set<ThemeGridWallpaperContentKey>()
++
++    func append(_ wallpaper: TelegramWallpaper, selected: Bool, editable: Bool) {
++        let id = ThemeGridControllerEntry.stableId(for: wallpaper)
++        guard !ids.contains(id) && (!editable || !deletedIds.contains(id)) else { return }
++        if let resource = themeGridWallpaperResource(wallpaper), let digest = digests[resource.id], let settings = wallpaper.settings {
++            let content = ThemeGridWallpaperContentKey(digest: digest, settings: ThemeGridWallpaperSettingsKey(value: settings), isPattern: wallpaper.isPattern)
++            guard contents.insert(content).inserted else { return }
++        }
++        ids.insert(id)
++        entries.append(ThemeGridControllerEntry(index: entries.count, wallpaper: wallpaper, isEditable: editable, isSelected: selected))
++    }
++
++    append(selected, selected: true, editable: false)
++    append(defaultWallpaper, selected: false, editable: false)
++    for wallpaper in wallpapers {
++        if wallpaper.isPattern && wallpaper.settings?.colors.isEmpty == true {
++            continue
++        }
++        if case .builtin = wallpaper {
++            append(wallpaper, selected: false, editable: false)
++        } else {
++            append(wallpaper, selected: false, editable: true)
++        }
++    }
++    return entries
++}
++
+ private struct ThemeGridEntryTransition {
+     let deletions: [Int]
+     let insertions: [GridNodeInsertItem]
+@@ -335,7 +429,7 @@ final class ThemeGridControllerNode: ASDisplayNode {
+                     }
+                     
+                     var options = WallpaperPresentationOptions()
+-                    if wallpaper == strongSelf.presentationData.chatWallpaper, let settings = wallpaper.settings {
++                    if let settings = wallpaper.settings {
+                         if settings.blur {
+                             options.insert(.blur)
+                         }
+@@ -381,7 +475,7 @@ final class ThemeGridControllerNode: ASDisplayNode {
+                                 var state = state
+                                 for wallpaper in wallpapers {
+                                     if let index = state.wallpapers.firstIndex(where: {
+-                                        $0.isBasicallyEqual(to: wallpaper)
++                                        ThemeGridControllerEntry.stableId(for: $0) == ThemeGridControllerEntry.stableId(for: wallpaper)
+                                     }) {
+                                         state.wallpapers.remove(at: index)
+                                     }
+@@ -404,8 +498,53 @@ final class ThemeGridControllerNode: ASDisplayNode {
+         })
+         self.controllerInteraction = interaction
+         
+-        let transition = combineLatest(self.wallpapersPromise.get(), self.themesPromise.get(), deletedWallpaperIdsPromise.get(), context.sharedContext.presentationData)
+-        |> map { wallpapers, themes, deletedWallpaperIds, presentationData -> (ThemeGridEntryTransition, Bool) in
++        let wallpapersSignal = self.wallpapersPromise.get()
++        let presentationSignal = context.sharedContext.presentationData
++        let digests: Signal<[EngineMediaResource.Id: Data], NoError>
++        if case .generic = mode {
++            let digestQueue = Queue(name: "ThemeGridWallpaperDigest", qos: .utility)
++            let sharedResources = context.sharedContext.accountManager.resources
++            let accountResources = context.engine.resources
++            digests = combineLatest(wallpapersSignal, presentationSignal)
++            |> map { wallpapers, presentation in
++                themeGridUniqueWallpaperResources([presentation.chatWallpaper, presentation.theme.chat.defaultWallpaper] + wallpapers.map(\.wallpaper))
++            }
++            |> distinctUntilChanged
++            |> mapToSignal { resources -> Signal<[EngineMediaResource.Id: Data], NoError> in
++                let lookups = resources.map { resource in
++                    combineLatest(
++                        sharedResources.data(resource: resource, attemptSynchronously: true),
++                        accountResources.data(resource: resource, attemptSynchronously: true)
++                    )
++                    |> map { shared, account -> EngineMediaResource.ResourceData? in
++                        if shared.isComplete && (!account.isComplete || shared.availableSize >= account.availableSize) {
++                            return shared
++                        }
++                        return account.isComplete ? account : nil
++                    }
++                    |> distinctUntilChanged(isEqual: { lhs, rhs in
++                        lhs?.storagePath == rhs?.storagePath && lhs?.availableSize == rhs?.availableSize
++                    })
++                    |> deliverOn(digestQueue)
++                    |> map { data in (resource.id, data.flatMap(themeGridWallpaperDigest)) }
++                }
++                return combineLatest(lookups)
++                |> runOn(digestQueue)
++                |> map { values in
++                    var result: [EngineMediaResource.Id: Data] = [:]
++                    for (id, digest) in values {
++                        result[id] = digest
++                    }
++                    return result
++                }
++                |> distinctUntilChanged
++            }
++        } else {
++            digests = .single([:])
++        }
++
++        let transition = combineLatest(queue: .mainQueue(), wallpapersSignal, self.themesPromise.get(), deletedWallpaperIdsPromise.get(), presentationSignal, digests)
++        |> map { wallpapers, themes, deletedWallpaperIds, presentationData, digests -> (ThemeGridEntryTransition, Bool) in
+             var entries: [ThemeGridControllerEntry] = []
+             var index: Int = 0
+             
+@@ -445,19 +584,6 @@ final class ThemeGridControllerNode: ASDisplayNode {
+                     index += 1
+                 }
+             } else {
+-                entries.insert(ThemeGridControllerEntry(index: 0, wallpaper: presentationData.chatWallpaper, emoji: nil, isEditable: false, isSelected: true), at: 0)
+-                index += 1
+-                
+-                var defaultWallpaper: TelegramWallpaper?
+-                if !presentationData.chatWallpaper.isBasicallyEqual(to: presentationData.theme.chat.defaultWallpaper) {
+-                    let entry = ThemeGridControllerEntry(index: 1, wallpaper: presentationData.theme.chat.defaultWallpaper, emoji: nil, isEditable: false, isSelected: false)
+-                    if !entries.contains(where: { $0.stableId == entry.stableId }) {
+-                        defaultWallpaper = presentationData.theme.chat.defaultWallpaper
+-                        entries.insert(entry, at: index)
+-                        index += 1
+-                    }
+-                }
+-                
+                 var sortedWallpapers: [TelegramWallpaper] = []
+                 if presentationData.theme.overallDarkAppearance {
+                     var localWallpapers: [TelegramWallpaper] = []
+@@ -488,33 +614,13 @@ final class ThemeGridControllerNode: ASDisplayNode {
+                     sortedWallpapers[builtinIndex] = defaultBuiltinWallpaper(data: .legacy, colors: legacyBuiltinWallpaperGradientColors.map(\.rgb))
+                 }
+                 
+-                for wallpaper in sortedWallpapers {
+-                    if case let .file(file) = wallpaper, (wallpaper.isPattern && file.settings.colors.isEmpty) {
+-                        continue
+-                    }
+-                    let selected = presentationData.chatWallpaper.isBasicallyEqual(to: wallpaper)
+-                    var isDefault = false
+-                    if let defaultWallpaper = defaultWallpaper, defaultWallpaper.isBasicallyEqual(to: wallpaper) {
+-                        isDefault = true
+-                    }
+-                    var isEditable = true
+-                    if case .builtin = wallpaper {
+-                        isEditable = false
+-                    }
+-                    if isDefault || presentationData.chatWallpaper.isBasicallyEqual(to: wallpaper) {
+-                        isEditable = false
+-                    }
+-                    if !selected && !isDefault {
+-                        let entry = ThemeGridControllerEntry(index: index, wallpaper: wallpaper, isEditable: isEditable, isSelected: false)
+-                        if deletedWallpaperIds.contains(entry.stableId) {
+-                            continue
+-                        }
+-                        if !entries.contains(where: { $0.stableId == entry.stableId }) {
+-                            entries.append(entry)
+-                            index += 1
+-                        }
+-                    }
+-                }
++                entries = themeGridWallpaperEntries(
++                    selected: presentationData.chatWallpaper,
++                    defaultWallpaper: presentationData.theme.chat.defaultWallpaper,
++                    wallpapers: sortedWallpapers,
++                    deletedIds: deletedWallpaperIds,
++                    digests: digests
++                )
+             }
+ 
+             let previous = previousEntries.swap(entries)
+@@ -641,23 +747,8 @@ final class ThemeGridControllerNode: ASDisplayNode {
+             |> map { remoteWallpapers, sharedData -> [Wallpaper] in
+                 let localState = sharedData.entries[SharedDataKeys.wallapersState]?.get(WallpapersState.self) ?? WallpapersState.default
+ 
+-                var wallpapers: [Wallpaper] = []
+-                for wallpaper in localState.wallpapers {
+-                    if !wallpapers.contains(where: {
+-                        $0.wallpaper.isBasicallyEqual(to: wallpaper)
+-                    }) {
+-                        wallpapers.append(Wallpaper(wallpaper: wallpaper, isLocal: true))
+-                    }
+-                }
+-                for wallpaper in remoteWallpapers {
+-                    if !wallpapers.contains(where: {
+-                        $0.wallpaper.isBasicallyEqual(to: wallpaper)
+-                    }) {
+-                        wallpapers.append(Wallpaper(wallpaper: wallpaper, isLocal: false))
+-                    }
+-                }
+-
+-                return wallpapers
++                return localState.wallpapers.map { Wallpaper(wallpaper: $0, isLocal: true) }
++                    + remoteWallpapers.map { Wallpaper(wallpaper: $0, isLocal: false) }
+             })
+             self.themesPromise.set(.single([]))
+         case let .peer(_, themes, _, _, _):

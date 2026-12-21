@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Check wallpaper retention and durable ringtone undo on the composed 13.5 sources."""
 import argparse
+import hashlib
 from pathlib import Path
 import tempfile
 
 from original_video_mode_runtime import SIGNALS, signal_library
+from album_editor import stage_plan
 from settings_header_contract import SETTINGS as SETTINGS_LIST, check as check_headers
 from validate_local_copy_delivery import run
 from validate_quick_format import block
@@ -15,6 +17,9 @@ GLYPHS = 'submodules/SettingsUI/Sources/NagramiXSettingsGlyph.swift'
 THEME = 'submodules/TelegramUIPreferences/Sources/PresentationThemeSettings.swift'
 PEERS = 'submodules/TelegramCore/Sources/TelegramEngine/Peers/'
 JOURNAL = PEERS + 'NagramiXBackupRingtoneJournal.swift'
+WALLPAPER_CORE = 'submodules/TelegramCore/Sources/SyncCore/SyncCore_TelegramWallpaper.swift'
+WALLPAPER_GRID = 'submodules/TelegramUI/Components/Settings/WallpaperGridScreen/Sources/ThemeGridControllerNode.swift'
+WALLPAPER_GALLERY = 'submodules/TelegramUI/Components/Settings/WallpaperGalleryScreen/Sources/WallpaperGalleryController.swift'
 
 
 def validate(source, swiftc):
@@ -145,6 +150,7 @@ def validate(source, swiftc):
                 result = run([output])
                 print(f"{mode}: {result.stdout.strip()}", flush=True)
         validate_archive(source, swiftc, work)
+        validate_wallpaper_grid(source, swiftc, work)
 
 
 def validate_archive(source, swiftc, work, media=None):
@@ -174,6 +180,58 @@ def validate_archive(source, swiftc, work, media=None):
              settings / 'NagramiXTransferPreferences.swift', wallpaper, test, '-o', output])
         result = run([output, *media, destination])
         print(f"{mode}: {result.stdout.strip()}", flush=True)
+
+
+def validate_wallpaper_grid(source, swiftc, work):
+    plan = stage_plan('wallpaper-grid-deduplication')
+    assert plan['outputs'].keys() == {WALLPAPER_GRID, WALLPAPER_GALLERY}
+    for path, digest in plan['outputs'].items():
+        assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
+    settings = (source / SETTINGS).read_text()
+    grid = (source / WALLPAPER_GRID).read_text()
+    gallery = (source / WALLPAPER_GALLERY).read_text()
+    assert 'presentationSignal, digests)' in grid
+    assert 'themeGridUniqueWallpaperResources([presentation.chatWallpaper, presentation.theme.chat.defaultWallpaper]' in grid
+    assert 'selected: presentationData.chatWallpaper' in grid
+    assert 'digests: digests' in grid
+    assert 'sharedResources.data(resource: resource, attemptSynchronously: true)' in grid
+    assert 'accountResources.data(resource: resource, attemptSynchronously: true)' in grid
+    assert 'return combineLatest(lookups)\n                |> runOn(digestQueue)' in grid
+    assert grid.index('|> deliverOn(digestQueue)') < grid.index('data.flatMap(themeGridWallpaperDigest)')
+    assert 'if let settings = wallpaper.settings' in grid
+    assert 'wallpaper.isBasicallyEqual(to: defaultWallpaper) && wallpaper.settings == defaultWallpaper.settings' in gallery
+    assert '$0.isBasicallyEqual(to: wallpaper) && $0.settings == wallpaper.settings' in gallery
+
+    entry = block(grid, 'struct ThemeGridControllerEntry:')
+    restore = block(settings, 'private func restoreWallpaper(')
+    restore_photo = restore.split('case let .photo(file, settings):\n', 1)[1].split('case let .pattern(', 1)[0].rstrip()
+    fixture = (Path(__file__).with_name('tests') / 'NagramiXWallpaperGridImport.swift').read_text()
+    fixture = (fixture.replace('// WALLPAPER_SETTINGS', block((source / WALLPAPER_CORE).read_text(), 'public struct WallpaperSettings:'))
+               .replace('// SETTINGS_KEY', block(grid, 'struct ThemeGridWallpaperSettingsKey:'))
+               .replace('// ENTRY_ID', block(entry, 'enum StableId:'))
+               .replace('// ID_GETTER', block(entry, 'var stableId: StableId'))
+               .replace('// ID_FUNCTION', block(entry, 'static func stableId(for '))
+               .replace('// GRID_FUNCTIONS', '\n\n'.join(block(grid, marker) for marker in (
+                   'private func themeGridWallpaperResource(', 'private func themeGridUniqueWallpaperResources(',
+                   'private func themeGridWallpaperDigest(', 'private struct ThemeGridWallpaperContentKey:',
+                   'private func themeGridWallpaperEntries(',
+               )))
+               .replace('// IMPORT_PAYLOAD', '\n\n'.join(block(settings, marker) for marker in (
+                   'private enum NagramiXTransferWallpaper:', 'private struct NagramiXTransferWallpapers:',
+               )))
+               .replace('// IMPORT_FILES', block(settings, 'private struct NagramiXTransferImportFiles'))
+               .replace('// IMPORT_PHOTO_BODY', restore_photo))
+    fixture_path = work / 'wallpaper-grid-import.swift'
+    fixture_path.write_text(fixture)
+    run([swiftc, '-frontend', '-parse', source / WALLPAPER_GRID, source / WALLPAPER_GALLERY])
+    archive_path = source / 'submodules/SettingsUI/Sources/NagramiXSettingsArchive.swift'
+    for mode, flags in [('debug', []), ('optimized', ['-O'])]:
+        destination = work / ('wallpaper-grid-' + mode)
+        destination.mkdir()
+        binary = work / ('wallpaper-grid-test-' + mode)
+        run([swiftc, '-swift-version', '5', '-parse-as-library', '-warnings-as-errors',
+             '-module-cache-path', work / 'module-cache', *flags, archive_path, fixture_path, '-o', binary])
+        print(f'{mode}: {run([binary, destination]).stdout.strip()}', flush=True)
 
 
 if __name__ == '__main__':

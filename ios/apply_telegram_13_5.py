@@ -1358,6 +1358,19 @@ def apply(source):
             or message_glass['outputs'].keys() != {message_glass_path}):
         raise ValueError('Invalid refined message glass checkpoint')
 
+    wallpaper_grid_patch = PORT / 'wallpaper-grid-deduplication.patch'
+    wallpaper_grid = json.loads(wallpaper_grid_patch.with_suffix('.json').read_text())
+    wallpaper_grid_paths = {
+        'submodules/TelegramUI/Components/Settings/WallpaperGridScreen/Sources/ThemeGridControllerNode.swift',
+        'submodules/TelegramUI/Components/Settings/WallpaperGalleryScreen/Sources/WallpaperGalleryController.swift',
+    }
+    if (hashlib.sha256(wallpaper_grid_patch.read_bytes()).hexdigest() != wallpaper_grid['patch_sha256']
+            or wallpaper_grid['upstream_pin'] != plan['target_pin']
+            or wallpaper_grid['base_tree'] != message_glass['native_tree']
+            or wallpaper_grid['inputs'].keys() != wallpaper_grid_paths
+            or wallpaper_grid['outputs'].keys() != wallpaper_grid_paths):
+        raise ValueError('Invalid wallpaper grid deduplication checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2033,6 +2046,14 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + message_glass_path, env=env)).hexdigest() != message_glass['outputs'][message_glass_path]:
             raise ValueError(f'Message glass output changed: {message_glass_path}')
         verify_source_tree(message_glass_patch, message_glass, env)
+        for name, digest in wallpaper_grid['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Wallpaper grid input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(wallpaper_grid_patch), env=env)
+        for name, digest in wallpaper_grid['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Wallpaper grid output changed: {name}')
+        verify_source_tree(wallpaper_grid_patch, wallpaper_grid, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

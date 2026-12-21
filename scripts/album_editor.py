@@ -24,7 +24,7 @@ def stages():
                  'hidden-chat-code-visibility', 'rich-edit-acknowledgment', 'square-chat-avatars',
                  'message-translucency', 'glass-messages', 'photo-metadata', 'pip-end-recovery',
                  'pip-completed-gallery-restore', 'settings-transfer-icons', 'message-background-materials',
-                 'message-glass-refinement'):
+                 'message-glass-refinement', 'wallpaper-grid-deduplication'):
         patch = PORT / (name + '.patch')
         plan = json.loads(patch.with_suffix('.json').read_text())
         assert plan['upstream_pin'] == previous['upstream_pin']
