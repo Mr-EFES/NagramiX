@@ -364,7 +364,63 @@ private func measuredBubbleContent(proposed: CGFloat, finalized: CGSize, hasBubb
     return contentSize.width
 }
 
+// FOOTER_TYPES
+
+private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGSize, stackedContent: Bool, additionalInset: Bool) -> DateAndStatusVerticalLayout {
+    let hasReactionButtons = !itemSizes.isEmpty
+    let contentWidth: CGFloat? = stackedContent ? 90 : nil
+    let verticalReactionsInset: CGFloat = additionalInset ? 8 : 3
+    let additionalVerticalInset: CGFloat = additionalInset ? 1 : 0
+    let verticalLayoutForWidth: (CGFloat) -> DateAndStatusVerticalLayout
+    // FOOTER_LAYOUT
+    return verticalLayoutForWidth(width)
+}
+
 @main struct MessageTranslucencyTests {
+    static func checkReactionResize(_ row: ChatMessageItemView) {
+        let backdrop = row.backdrop
+        let material = backdrop.backgroundContent
+        let mask = backdrop.maskView
+        let requests = backdrop.wallpaper.requests
+        let date = CGSize(width: 42, height: 15)
+        let text = CGSize(width: 92, height: 48)
+        let one = [CGSize(width: 62, height: 28)]
+        let wrapped = [CGSize(width: 70, height: 28), CGSize(width: 75, height: 28)]
+        let cases: [(CGFloat, [CGSize], Bool)] = [
+            (180, [], false), (180, one, false), (100, wrapped, false),
+            (180, one, true), (180, [], false), (180, one, false), (180, [], false),
+        ]
+        var emptyHeight: CGFloat?
+        for (width, buttons, additionalInset) in cases {
+            let footer = reactionFooter(width: width, itemSizes: buttons, layoutSize: date,
+                                        stackedContent: true, additionalInset: additionalInset)
+            precondition(footer.reactionPositions.count == buttons.count)
+            for (position, button) in zip(footer.reactionPositions, buttons) {
+                precondition(position.y + button.height <= footer.resultingHeight)
+            }
+            if !buttons.isEmpty {
+                for scale: CGFloat in [2, 3] {
+                    // The native date frame adds 1pt minus one device pixel.
+                    precondition(footer.verticalInset + date.height + 1.0 - 1.0 / scale <= footer.resultingHeight,
+                                 "Date must stay inside the reserved reaction footer")
+                }
+            }
+            let finalSize = finalizedTextSize(text: text, footer: CGSize(width: width, height: footer.resultingHeight), hasDraft: false)
+            let frame = CGRect(x: 8, y: 12, width: finalSize.width + 12, height: finalSize.height + 10)
+            if buttons.isEmpty {
+                precondition(emptyHeight == nil || emptyHeight == frame.height)
+                emptyHeight = frame.height
+            }
+            row.render()
+            let animator = ControlledTransitionAnimator()
+            backdrop.updateFrame(frame, animator: animator)
+            precondition(animator.writes.count == 3 && animator.writes.values.allSatisfy { $0 == 1 })
+            precondition(backdrop.frame == frame && backdrop.view.mask === mask)
+            precondition(material?.frame.size == frame.size && mask?.frame.size == frame.insetBy(dx: -1, dy: -1).size)
+            precondition(backdrop.backgroundContent === material && backdrop.wallpaper.requests == requests)
+        }
+    }
+
     static func checkMasks(_ row: ChatMessageItemView) {
         let variants: [(ChatMessageBackgroundMergeType, String)] = [
             (.None, ""), (.Top(side: false), "MergedTop"), (.Top(side: true), "MergedTopSide"),
@@ -430,6 +486,7 @@ private func measuredBubbleContent(proposed: CGFloat, finalized: CGSize, hasBubb
             roundVideo.checkOpacity(0.78)
             let rows = [chat, outgoing, narrowPost, widePost]
             rows.forEach(checkMasks)
+            rows.forEach(checkReactionResize)
 
             NagramiXTabSettings.update { $0.glassMessages = true }
             checkPreferences(translucent: false, glass: true)
@@ -441,6 +498,7 @@ private func measuredBubbleContent(proposed: CGFloat, finalized: CGSize, hasBubb
             bubbleless.checkOpacity(1.0)
             roundVideo.checkOpacity(1.0)
             rows.forEach(checkMasks)
+            rows.forEach(checkReactionResize)
             for row in rows {
                 let backdrop = row.backdrop
                 let glass = backdrop.currentGlass()!

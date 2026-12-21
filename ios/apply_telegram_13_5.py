@@ -1387,6 +1387,16 @@ def apply(source):
             or message_geometry['inputs'][message_glass_path] != message_glass['outputs'][message_glass_path]):
         raise ValueError('Invalid message bubble geometry checkpoint')
 
+    reaction_footer_patch = PORT / 'message-reaction-footer-height.patch'
+    reaction_footer = json.loads(reaction_footer_patch.with_suffix('.json').read_text())
+    reaction_footer_path = 'submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/ChatMessageDateAndStatusNode.swift'
+    if (hashlib.sha256(reaction_footer_patch.read_bytes()).hexdigest() != reaction_footer['patch_sha256']
+            or reaction_footer['upstream_pin'] != plan['target_pin']
+            or reaction_footer['base_tree'] != message_geometry['native_tree']
+            or reaction_footer['inputs'].keys() != {reaction_footer_path}
+            or reaction_footer['outputs'].keys() != {reaction_footer_path}):
+        raise ValueError('Invalid reaction footer height checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2078,6 +2088,12 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
                 raise ValueError(f'Message bubble geometry output changed: {name}')
         verify_source_tree(message_geometry_patch, message_geometry, env)
+        if hashlib.sha256(git('show', ':' + reaction_footer_path, env=env)).hexdigest() != reaction_footer['inputs'][reaction_footer_path]:
+            raise ValueError(f'Reaction footer height input changed: {reaction_footer_path}')
+        git('apply', '--cached', '--whitespace=nowarn', str(reaction_footer_patch), env=env)
+        if hashlib.sha256(git('show', ':' + reaction_footer_path, env=env)).hexdigest() != reaction_footer['outputs'][reaction_footer_path]:
+            raise ValueError(f'Reaction footer height output changed: {reaction_footer_path}')
+        verify_source_tree(reaction_footer_patch, reaction_footer, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

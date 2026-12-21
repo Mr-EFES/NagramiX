@@ -1,0 +1,28 @@
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/ChatMessageDateAndStatusNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/ChatMessageDateAndStatusNode.swift
+index ab1fe6ab3fa7ddb25a381fb491c8c4045054156d..3025af410bb067f19d52c3d1d73305242bb90766 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/ChatMessageDateAndStatusNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/ChatMessageDateAndStatusNode.swift
+@@ -1048,18 +1048,18 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
+                     }
+ 
+                     let pack = packReactionRows(itemSizes, width: width, topInset: verticalReactionsInset)
++                    let reactionsBottom = verticalReactionsInset + pack.size.height
+                     let verticalInset: CGFloat
+-                    let resultingHeight: CGFloat
+                     if pack.lastRowWidth + layoutSize.width > width {
+                         // The date does not fit beside the final reaction row, so it takes its own
+                         // line underneath.
+-                        resultingHeight = verticalReactionsInset + pack.size.height + 1.0 + layoutSize.height
+-                        verticalInset = verticalReactionsInset + pack.size.height + 3.0
++                        verticalInset = reactionsBottom + 3.0
+                     } else {
+                         // The date shares the final reaction row, bottom-aligned against it.
+-                        verticalInset = verticalReactionsInset + pack.size.height - layoutSize.height + additionalVerticalInset
+-                        resultingHeight = verticalReactionsInset + pack.size.height + 1.0
++                        verticalInset = reactionsBottom - layoutSize.height + additionalVerticalInset
+                     }
++                    // Reserve the rendered footer's full height, including its optical offset.
++                    let resultingHeight = max(reactionsBottom, verticalInset + layoutSize.height) + 1.0
+                     return DateAndStatusVerticalLayout(verticalInset: verticalInset, resultingHeight: resultingHeight, reactionPositions: pack.positions)
+                 }
+             }

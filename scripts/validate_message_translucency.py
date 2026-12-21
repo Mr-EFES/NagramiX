@@ -19,6 +19,7 @@ def validate(source, swiftc):
     plan = stage_plan('glass-messages')
     materials = stage_plan('message-background-materials')
     geometry = stage_plan('message-bubble-geometry')
+    reaction_footer = stage_plan('message-reaction-footer-height')
     follow_ups = (stage_plan('photo-metadata'), materials, stage_plan('message-glass-refinement'), geometry)
     assert plan['inputs'] == {path: prior['outputs'][path] for path in plan['outputs']}
     for path, digest in (prior['outputs'] | plan['outputs']).items():
@@ -27,7 +28,7 @@ def validate(source, swiftc):
                 assert follow_up['inputs'][path] == digest, path
                 digest = follow_up['outputs'][path]
         assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
-    for path, digest in geometry['outputs'].items():
+    for path, digest in (geometry['outputs'] | reaction_footer['outputs']).items():
         assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
     background_module = source / 'submodules/ChatMessageBackground'
     background = (background_module / 'Sources/ChatMessageBackground.swift').read_text()
@@ -65,6 +66,15 @@ def validate(source, swiftc):
                          'if bubbleStyle == .bubble && !properties.isDetached {')
     assert 'let statusFrame = CGRect(origin: CGPoint(x: textFrameWithoutInsets.minX,' in text_node
     assert 'size: statusSizeAndApply.0)' in text_node
+    status_node = (chat / 'ChatMessageDateAndStatusNode/Sources/ChatMessageDateAndStatusNode.swift').read_text()
+    assert 'let offset: CGFloat = -UIScreenPixel' in status_node
+    assert 'backgroundInsets.top + 1.0 + offset + verticalInset), size: date.size)' in status_node
+    footer_types = '\n'.join((
+        block(status_node, 'private struct DateAndStatusVerticalLayout {'),
+        *(line for line in status_node.splitlines() if line.startswith(('let reactionButtonLeadingBleed:', 'let reactionButtonSpacing:'))),
+        block(status_node, 'func packReactionRows('),
+    ))
+    footer_layout = block(status_node, 'verticalLayoutForWidth = { width in').replace('arguments.constrainedSize.width', 'width')
     item_view = (chat / 'ChatMessageItemView/Sources/ChatMessageItemView.swift').read_text()
     wide_post = block(item_view, 'public func updateNagramiXWidePostContainer(')
     assert wide_post.index('background.updateNagramiXAppearance(') < wide_post.index('background.setType(')
@@ -128,10 +138,12 @@ def validate(source, swiftc):
                .replace('// UPDATE_CONTENT', block(backdrop, 'func updateContent('))
                .replace('// UPDATE_FRAME', update_frame.replace('public func', 'func', 1))
                .replace('// TEXT_FOOTER_MEASUREMENT', text_footer_measurement)
+               .replace('// FOOTER_TYPES', footer_types)
+               .replace('// FOOTER_LAYOUT', footer_layout)
                .replace('// BUBBLE_WIDTH', bubble_width)
                .replace('// HISTORY_OBSERVER', observer))
 
-    run([swiftc, '-frontend', '-parse', *(source / path for path in plan['outputs'] | geometry['outputs'])])
+    run([swiftc, '-frontend', '-parse', *(source / path for path in plan['outputs'] | geometry['outputs'] | reaction_footer['outputs'])])
     with tempfile.TemporaryDirectory(prefix='nagramix-message-translucency-') as name:
         work = Path(name)
         path = work / 'MessageTranslucency.swift'
@@ -144,7 +156,7 @@ def validate(source, swiftc):
             suite = 'NagramiXMessageTranslucency-' + uuid.uuid4().hex
             for scenario in ('fresh', 'read-glass', 'read-translucent', 'read-off'):
                 run([binary, scenario, suite], env=env, timeout=30)
-            print(f'{mode}: chat and channel masks, geometry, shared glass, theme updates and cold settings passed', flush=True)
+            print(f'{mode}: chat and channel masks, reaction resize, shared glass, theme updates and cold settings passed', flush=True)
 
 
 if __name__ == '__main__':
