@@ -449,7 +449,7 @@ class CatalogTests(unittest.TestCase):
                          'hidden-chats-localization.json', 'hidden-chat-form-localization.json',
                          'hidden-chat-search-submit-localization.json', 'square-chat-avatars-localization.json',
                          'message-translucency-localization.json', 'glass-messages-localization.json',
-                         'photo-metadata-localization.json'):
+                         'photo-metadata-localization.json', 'settings-transfer-typography-localization.json'):
             for key, translations in json.loads((port / filename).read_text()).items():
                 for code, value in translations.items():
                     expected[code][key] = value
@@ -475,6 +475,8 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(expected['ru']['NagramiX.Icon.Ceramic'], 'Керамика')
         self.assertEqual(expected['ru']['NagramiX.SettingsTransfer.Title'], 'Перенос настроек')
         self.assertEqual(expected['ru']['NagramiX.SettingsTransfer.BackupsHeader'], 'Резервные копии')
+        self.assertEqual(expected['ru']['NagramiX.SettingsTransfer.BackupActions'], 'Резервное копирование')
+        self.assertEqual(expected['ru']['NagramiX.SettingsTransfer.CopyDatePattern'], "d MMMM y 'года в' HH:mm")
         self.assertEqual(expected['ru']['NagramiX.SettingsTransfer.Export'], 'Экспортировать настройки')
         self.assertEqual(expected['ru']['NagramiX.SettingsTransfer.Import'], 'Импортировать настройки')
         self.assertEqual(expected['ru']['NagramiX.AlbumEditor.Edit'], 'Редактировать альбом')
@@ -500,7 +502,7 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(expected['ru']['NagramiX.Settings.Chats.MessageTranslucency'], 'Полупрозрачные сообщения')
         self.assertEqual(expected['ru']['NagramiX.Settings.Chats.GlassMessages'], 'Стеклянные сообщения')
         self.assertEqual(expected['ru']['NagramiX.Settings.Photos.RemoveMetadata'], 'Очищать метаданные')
-        self.assertTrue(all(len(values) == 867 for values in expected.values()))
+        self.assertTrue(all(len(values) == 869 for values in expected.values()))
         with self.archive(expected) as archive:
             self.assertEqual(validate_settings_localizations(archive, PREFIX, version, upstream_pin=PIN_135), 71)
         for missing_key in ('NagramiX.Tabs.HideNewsAction', 'NagramiX.Archive.SaveFile', 'NagramiX.TabOrder.Reset',
@@ -508,6 +510,7 @@ class CatalogTests(unittest.TestCase):
                             'NagramiX.MessageDrafts.Tab', 'NagramiX.MessageDrafts.Settings',
                             'NagramiX.Storage.Title', 'NagramiX.Storage.Free', 'NagramiX.Icon.Ceramic',
                             'NagramiX.SettingsTransfer.Import', 'NagramiX.SettingsTransfer.BackupsHeader',
+                            'NagramiX.SettingsTransfer.BackupActions', 'NagramiX.SettingsTransfer.CopyDatePattern',
                             'NagramiX.AlbumEditor.ReorderHint', 'NagramiX.AlbumEditor.Shuffle',
                             'NagramiX.AlbumEditor.SelectFrame', 'NagramiX.AlbumEditor.ReplaceFrame',
                             'NagramiX.AlbumEditor.SaveAll', 'NagramiX.AlbumEditor.SaveResult',

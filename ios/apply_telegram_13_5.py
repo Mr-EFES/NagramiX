@@ -1397,6 +1397,25 @@ def apply(source):
             or reaction_footer['outputs'].keys() != {reaction_footer_path}):
         raise ValueError('Invalid reaction footer height checkpoint')
 
+    transfer_typography_patch = PORT / 'settings-transfer-typography.patch'
+    transfer_typography = json.loads(transfer_typography_patch.with_suffix('.json').read_text())
+    transfer_typography_catalog = PORT / 'settings-transfer-typography-localization.json'
+    transfer_typography_labels = json.loads(transfer_typography_catalog.read_text())
+    transfer_controller = 'submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift'
+    if (hashlib.sha256(transfer_typography_patch.read_bytes()).hexdigest() != transfer_typography['patch_sha256']
+            or hashlib.sha256(transfer_typography_catalog.read_bytes()).hexdigest() != transfer_typography['localization_sha256']
+            or transfer_typography['upstream_pin'] != plan['target_pin']
+            or transfer_typography['base_tree'] != reaction_footer['native_tree']
+            or transfer_typography['inputs'] != {transfer_controller: transfer_icons['outputs'][transfer_controller]}
+            or transfer_typography['outputs'].keys() != {transfer_controller}
+            or transfer_typography_labels.keys() != {
+                'NagramiX.SettingsTransfer.BackupActions', 'NagramiX.SettingsTransfer.CopyDatePattern',
+            }
+            or any(set(values) != language_codes or not all(
+                value.strip() and '%' not in value and len(value.splitlines()) == 1 for value in values.values()
+            ) for values in transfer_typography_labels.values())):
+        raise ValueError('Invalid settings transfer typography checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2094,6 +2113,13 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + reaction_footer_path, env=env)).hexdigest() != reaction_footer['outputs'][reaction_footer_path]:
             raise ValueError(f'Reaction footer height output changed: {reaction_footer_path}')
         verify_source_tree(reaction_footer_patch, reaction_footer, env)
+        if hashlib.sha256(git('show', ':' + transfer_controller, env=env)).hexdigest() != transfer_typography['inputs'][transfer_controller]:
+            raise ValueError(f'Settings transfer typography input changed: {transfer_controller}')
+        git('apply', '--cached', '--whitespace=nowarn', str(transfer_typography_patch), env=env)
+        if hashlib.sha256(git('show', ':' + transfer_controller, env=env)).hexdigest() != transfer_typography['outputs'][transfer_controller]:
+            raise ValueError(f'Settings transfer typography output changed: {transfer_controller}')
+        append_catalog_labels(transfer_typography_patch, transfer_typography_labels, env)
+        verify_source_tree(transfer_typography_patch, transfer_typography, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

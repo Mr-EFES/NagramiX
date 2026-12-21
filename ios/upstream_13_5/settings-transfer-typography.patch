@@ -1,0 +1,218 @@
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift b/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
+index fc7b378095767b7f22163b476e360ec7ee64a8ae..227da37f5702184b1b757fd51a30656d3b46bcd3 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
+@@ -21,6 +21,7 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+     private var exportDirectory: URL?
+     private var lastCopy: NagramiXLastSettingsCopy?
+     private let presentationDisposable = MetaDisposable()
++    private var contentSizeObserver: NSObjectProtocol?
+     private let scroll = UIScrollView()
+     private let content = UIStackView()
+ 
+@@ -47,12 +48,19 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+             self.navigationBar?.updatePresentationData(NavigationBarPresentationData(presentationData: value), transition: .immediate)
+             if self.isNodeLoaded { self.rebuild() }
+         }))
++        self.contentSizeObserver = NotificationCenter.default.addObserver(forName: UIContentSizeCategory.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
++            guard let self, self.isNodeLoaded else { return }
++            self.rebuild()
++        }
+     }
+ 
+     required init(coder: NSCoder) { preconditionFailure() }
+ 
+     deinit {
+         presentationDisposable.dispose()
++        if let contentSizeObserver {
++            NotificationCenter.default.removeObserver(contentSizeObserver)
++        }
+         if let exportDirectory { try? FileManager.default.removeItem(at: exportDirectory) }
+     }
+ 
+@@ -105,30 +113,23 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+         switch page {
+         case .home:
+             title = localized("Title")
+-            let actions = card()
+-            actions.addArrangedSubview(row(localized("Export"), icon: folderBadge(export: true), detail: chevron()) { [weak self] in
++            let actions = group("BackupActions")
++            actions.addArrangedSubview(row(localized("Export"), detail: chevron()) { [weak self] in
+                 guard let self else { return }
+                 self.push(NagramiXSettingsTransferController(context: self.context, page: .export))
+             })
+             separator(in: actions)
+-            actions.addArrangedSubview(row(localized("Import"), icon: folderBadge(export: false), detail: chevron()) { [weak self] in
++            actions.addArrangedSubview(row(localized("Import"), detail: chevron()) { [weak self] in
+                 self?.pickArchive()
+             })
+ 
+-            let metadata = UIStackView()
+-            metadata.axis = .vertical
+-            metadata.spacing = 8
+-            content.addArrangedSubview(metadata)
+-            let heading = label(localized("Latest").uppercased(), secondary: true, small: true)
+-            heading.accessibilityTraits.insert(.header)
+-            metadata.addArrangedSubview(heading)
+-            let info = card(in: metadata)
++            let info = group("Latest")
+             if let lastCopy {
+-                info.addArrangedSubview(row(localized("Created"), detail: label(date(lastCopy.created), secondary: true)))
++                info.addArrangedSubview(metadataRow("Created", value: date(lastCopy.created)))
+                 separator(in: info)
+-                info.addArrangedSubview(row(localized("Count"), detail: label(number(lastCopy.count), secondary: true)))
++                info.addArrangedSubview(metadataRow("Count", value: number(lastCopy.count)))
+                 separator(in: info)
+-                info.addArrangedSubview(row(localized("Size"), detail: label(bytes(lastCopy.size), secondary: true)))
++                info.addArrangedSubview(metadataRow("Size", value: bytes(lastCopy.size)))
+             } else {
+                 info.addArrangedSubview(row(localized("None")))
+             }
+@@ -141,7 +142,7 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+             card().addArrangedSubview(row(archive.manifest.filename, subtitle: date(archive.manifest.created) + " · " + bytes(archive.size),
+                                           icon: folderBadge(export: false)))
+             choices(available: archive.manifest.available, descriptions: false)
+-            content.addArrangedSubview(label(localized("Replace"), secondary: true, small: true))
++            content.addArrangedSubview(label(localized("Replace"), secondary: true, style: .footnote))
+             action(strings.WebApp_ImportData_Import) { [weak self] in self?.applyArchive(archive) }
+         }
+         if busy {
+@@ -184,6 +185,17 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+         }
+     }
+ 
++    private func group(_ title: String) -> UIStackView {
++        let section = UIStackView()
++        section.axis = .vertical
++        section.spacing = 8
++        content.addArrangedSubview(section)
++        let heading = label(localized(title).uppercased(with: locale), secondary: true, style: .footnote)
++        heading.accessibilityTraits.insert(.header)
++        section.addArrangedSubview(heading)
++        return card(in: section)
++    }
++
+     private func card(in parent: UIStackView? = nil) -> UIStackView {
+         let card = UIStackView()
+         card.axis = .vertical
+@@ -201,18 +213,34 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+         card.addArrangedSubview(line)
+     }
+ 
+-    private func label(_ value: String, secondary: Bool = false, small: Bool = false) -> UILabel {
++    private func transferFont(_ style: UIFont.TextStyle) -> UIFont {
++        let base = presentation.listsFontSize.itemListBaseFontSize
++        let font: UIFont
++        switch style {
++        case .footnote: font = Font.regular(base * 13.0 / 17.0)
++        case .subheadline: font = Font.regular(base * 15.0 / 17.0)
++        case .headline: font = Font.semibold(base)
++        default: font = Font.regular(base)
++        }
++        return UIFontMetrics(forTextStyle: style).scaledFont(for: font, compatibleWith: traitCollection)
++    }
++
++    private func label(_ value: String, secondary: Bool = false, style: UIFont.TextStyle = .body) -> UILabel {
+         let label = UILabel()
+         label.text = value
+         label.textColor = secondary ? list.itemSecondaryTextColor : list.itemPrimaryTextColor
+-        label.font = small ? .preferredFont(forTextStyle: .footnote) : .preferredFont(forTextStyle: .body)
++        label.font = transferFont(style)
+         label.adjustsFontForContentSizeCategory = true
+         label.numberOfLines = 0
+         return label
+     }
+ 
++    private func metadataRow(_ name: String, value: String) -> UIView {
++        return row(localized(name), detail: label(value, secondary: true, style: .subheadline), metadata: true)
++    }
++
+     private func row(_ value: String, subtitle: String? = nil, icon: UIView? = nil, detail: UIView? = nil,
+-                     selected: Bool = false, compactSubtitle: Bool = false, tap: (() -> Void)? = nil) -> UIView {
++                     selected: Bool = false, compactSubtitle: Bool = false, metadata: Bool = false, tap: (() -> Void)? = nil) -> UIView {
+         let row: UIView
+         if let tap {
+             let control = UIControl()
+@@ -227,8 +255,10 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+         }
+         let line = UIStackView()
+         line.isUserInteractionEnabled = false
+-        line.spacing = 12
+-        line.alignment = .center
++        let stacksMetadata = metadata && traitCollection.preferredContentSizeCategory.isAccessibilityCategory
++        line.axis = stacksMetadata ? .vertical : .horizontal
++        line.spacing = stacksMetadata ? 4 : 12
++        line.alignment = stacksMetadata ? .fill : .center
+         line.translatesAutoresizingMaskIntoConstraints = false
+         if let icon { line.addArrangedSubview(icon) }
+         let text = UIStackView()
+@@ -236,7 +266,7 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+         text.spacing = 3
+         text.addArrangedSubview(label(value))
+         if let subtitle {
+-            let caption = label(subtitle, secondary: true, small: true)
++            let caption = label(subtitle, secondary: true, style: .footnote)
+             if compactSubtitle {
+                 caption.numberOfLines = 1
+                 caption.adjustsFontSizeToFitWidth = true
+@@ -248,8 +278,16 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+         }
+         line.addArrangedSubview(text)
+         if let detail {
+-            if let label = detail as? UILabel { label.textAlignment = .natural }
+-            detail.setContentCompressionResistancePriority(.required, for: .horizontal)
++            if metadata, let label = detail as? UILabel, !stacksMetadata {
++                label.textAlignment = view.effectiveUserInterfaceLayoutDirection == .rightToLeft ? .left : .right
++                label.numberOfLines = 1
++                label.adjustsFontSizeToFitWidth = true
++                label.minimumScaleFactor = 0.65
++                label.baselineAdjustment = .alignCenters
++                label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
++            } else {
++                detail.setContentCompressionResistancePriority(.required, for: .horizontal)
++            }
+             detail.setContentHuggingPriority(.required, for: .horizontal)
+             line.addArrangedSubview(detail)
+         }
+@@ -290,6 +328,12 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+     private func action(_ title: String, icon: UIImage? = nil, run: @escaping () -> Void) {
+         var config = UIButton.Configuration.filled()
+         config.title = title
++        let font = transferFont(.headline)
++        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
++            var attributes = attributes
++            attributes.font = font
++            return attributes
++        }
+         config.image = icon
+         config.imagePadding = 8
+         config.baseBackgroundColor = list.itemAccentColor
+@@ -316,12 +360,7 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+     }
+ 
+     private func date(_ value: Date) -> String {
+-        let formatter = DateFormatter()
+-        formatter.locale = locale
+-        formatter.setLocalizedDateFormatFromTemplate("d MMMM y")
+-        let day = formatter.string(from: value)
+-        formatter.setLocalizedDateFormatFromTemplate("EEEE jmm")
+-        return day + "\n" + formatter.string(from: value)
++        return nagramiXSettingsTransferDate(value, locale: locale, pattern: localized("CopyDatePattern"))
+     }
+ 
+     private func pickArchive() {
+@@ -446,6 +485,14 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+     }
+ }
+ 
++private func nagramiXSettingsTransferDate(_ date: Date, locale: Locale, pattern: String, timeZone: TimeZone = .current) -> String {
++    let formatter = DateFormatter()
++    formatter.locale = locale
++    formatter.timeZone = timeZone
++    formatter.dateFormat = pattern
++    return formatter.string(from: date)
++}
++
+ private func nagramiXSettingsTransferErrorParagraphs(_ message: String) -> String {
+     return message.replacingOccurrences(of: #"([.!?؟][\"»”’)]*)[^\S\r\n]+(?=\S)|([。！？][」』）]*)[^\S\r\n]*(?=\S)"#,
+                                         with: "$1$2\n", options: .regularExpression)

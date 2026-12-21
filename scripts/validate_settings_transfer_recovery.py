@@ -2,7 +2,9 @@
 """Check wallpaper retention and durable ringtone undo on the composed 13.5 sources."""
 import argparse
 import hashlib
+import json
 from pathlib import Path
+import sys
 import tempfile
 
 from original_video_mode_runtime import SIGNALS, signal_library
@@ -46,8 +48,25 @@ def validate(source, swiftc):
     assert '\n            self.statusBar.statusBarStyle = value.theme.rootController.statusBarStyle.style' in init_controller
     assert 'if self.isNodeLoaded { self.rebuild() }' in init_controller
     home = block(controller, 'private func rebuild()').split('case .export:', 1)[0]
-    assert 'row(localized("Export"), icon: folderBadge(export: true)' in home
-    assert 'row(localized("Import"), icon: folderBadge(export: false)' in home
+    assert 'let actions = group("BackupActions")' in home
+    assert 'let info = group("Latest")' in home
+    assert 'row(localized("Export"), detail: chevron())' in home
+    assert 'row(localized("Import"), detail: chevron())' in home
+    assert 'folderBadge(' not in home
+    assert 'metadataRow("Created", value: date(lastCopy.created))' in home
+    assert 'metadataRow("Count", value: number(lastCopy.count))' in home
+    assert 'metadataRow("Size", value: bytes(lastCopy.size))' in home
+    assert '.uppercased(with: locale)' in block(controller, 'private func group(')
+    assert 'accessibilityTraits.insert(.header)' in block(controller, 'private func group(')
+    assert 'Font.regular(' in block(controller, 'private func transferFont(')
+    assert 'Font.semibold(' in block(controller, 'private func transferFont(')
+    assert 'UIFontMetrics(forTextStyle: style).scaledFont' in block(controller, 'private func transferFont(')
+    assert 'label.font = transferFont(style)' in block(controller, 'private func label(')
+    assert 'adjustsFontForContentSizeCategory = true' in block(controller, 'private func label(')
+    assert 'let font = transferFont(.headline)' in block(controller, 'private func action(')
+    assert 'attributes.font = font' in block(controller, 'private func action(')
+    assert 'NagramiXFontManager.settingsSignal()' in block(presentation, 'public func updatedPresentationData(')
+    assert 'UIContentSizeCategory.didChangeNotification' in init_controller
     assert '.image(theme: presentation.theme)' in block(controller, 'private func folderBadge(')
     themed_image = block(glyphs, 'func image(theme:')
     assert 'theme.list.itemPrimaryTextColor' in themed_image
@@ -101,7 +120,14 @@ def validate(source, swiftc):
     row = block(controller, 'private func row(')
     assert all(line in row for line in ('if compactSubtitle {', 'caption.numberOfLines = 1',
                                        'caption.adjustsFontSizeToFitWidth = true', 'caption.minimumScaleFactor = 0.15'))
+    assert 'traitCollection.preferredContentSizeCategory.isAccessibilityCategory' in row
+    assert 'label.numberOfLines = 1' in row and 'label.adjustsFontSizeToFitWidth = true' in row
+    assert 'effectiveUserInterfaceLayoutDirection == .rightToLeft ? .left : .right' in row
+    assert 'pattern: localized("CopyDatePattern")' in block(controller, 'private func date(')
     assert 'nagramiXSettingsTransferStockWallpaper(id: id, slug: slug, settings: settings)' in block(settings, 'private func restoreWallpaper(')
+    validate_date_layout(source, swiftc, controller)
+    if sys.platform == 'darwin':
+        validate_transfer_uikit(swiftc, controller)
 
     test = (Path(__file__).with_name('tests') / 'NagramiXSettingsTransferRecovery.swift').read_text()
     theme_index = block(theme, 'public func coloredThemeIndex(').replace('public func ', 'private func ', 1)
@@ -232,6 +258,96 @@ def validate_wallpaper_grid(source, swiftc, work):
         run([swiftc, '-swift-version', '5', '-parse-as-library', '-warnings-as-errors',
              '-module-cache-path', work / 'module-cache', *flags, archive_path, fixture_path, '-o', binary])
         print(f'{mode}: {run([binary, destination]).stdout.strip()}', flush=True)
+
+
+def validate_date_layout(source, swiftc, controller):
+    plan = stage_plan('settings-transfer-typography')
+    assert hashlib.sha256((source / CONTROLLER).read_bytes()).hexdigest() == plan['outputs'][CONTROLLER]
+    catalog = Path(__file__).resolve().parents[1] / 'ios/upstream_13_5/settings-transfer-typography-localization.json'
+    assert hashlib.sha256(catalog.read_bytes()).hexdigest() == plan['localization_sha256']
+    labels = json.loads(catalog.read_text())
+    patterns = labels['NagramiX.SettingsTransfer.CopyDatePattern']
+    for key, translations in labels.items():
+        assert len(translations) == 71
+        for code, value in translations.items():
+            path = source / f'submodules/NagramiXCore/Resources/{code}.lproj/Localizable.strings'
+            line = f'{json.dumps(key, ensure_ascii=False)} = {json.dumps(value, ensure_ascii=False)};'
+            assert path.read_text().splitlines().count(line) == 1, (code, key)
+    fixture = r'''
+@main struct SettingsTransferDateTests {
+    static func main() throws {
+        let patterns = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])))
+        let date = Date(timeIntervalSince1970: 1797660840)
+        let utc = TimeZone(secondsFromGMT: 0)!
+        for (code, pattern) in patterns {
+            let value = nagramiXSettingsTransferDate(date, locale: Locale(identifier: code), pattern: pattern, timeZone: utc)
+            precondition(!value.isEmpty && !value.contains(where: \.isNewline), code)
+            precondition(value.filter(\.isNumber).count >= 8, code)
+        }
+        let locale = Locale(identifier: "ru")
+        let pattern = patterns["ru"]!
+        precondition(nagramiXSettingsTransferDate(date, locale: locale, pattern: pattern, timeZone: utc) == "19 декабря 2026 года в 06:14")
+        let moscow = TimeZone(identifier: "Europe/Moscow")!
+        precondition(nagramiXSettingsTransferDate(date, locale: locale, pattern: pattern, timeZone: moscow) == "19 декабря 2026 года в 09:14")
+        print("Settings transfer date: all 71 locales, Russian full month and time, and time zone conversion passed")
+    }
+}
+'''
+    with tempfile.TemporaryDirectory(prefix='nagramix-transfer-date-') as name:
+        work = Path(name)
+        path = work / 'TransferDate.swift'
+        path.write_text('import Foundation\n' + block(controller, 'private func nagramiXSettingsTransferDate(') + '\n' + fixture)
+        data = work / 'patterns.json'
+        data.write_text(json.dumps(patterns))
+        for mode, flags in [('debug', []), ('optimized', ['-O'])]:
+            binary = work / mode
+            run([swiftc, '-swift-version', '5', '-parse-as-library', '-warnings-as-errors',
+                 '-module-cache-path', work / 'module-cache', *flags, path, '-o', binary])
+            print(f'{mode}: {run([binary, data]).stdout.strip()}', flush=True)
+
+
+def validate_transfer_uikit(swiftc, controller):
+    methods = '\n\n'.join(block(controller, 'private func ' + name + '(') for name in (
+        'group', 'card', 'separator', 'transferFont', 'label', 'metadataRow', 'row', 'chevron', 'action',
+    ))
+    harness = r'''
+import UIKit
+
+private let UIScreenPixel: CGFloat = 1.0 / 3.0
+private enum Font {
+    static func regular(_ size: CGFloat) -> UIFont { .systemFont(ofSize: size) }
+    static func semibold(_ size: CGFloat) -> UIFont { .systemFont(ofSize: size, weight: .semibold) }
+}
+
+private final class SettingsTransferTypographyProbe: UIViewController {
+    struct List {
+        let itemBlocksBackgroundColor = UIColor.secondarySystemBackground
+        let itemBlocksSeparatorColor = UIColor.separator
+        let itemPrimaryTextColor = UIColor.label
+        let itemSecondaryTextColor = UIColor.secondaryLabel
+        let itemAccentColor = UIColor.systemBlue
+        let blocksBackgroundColor = UIColor.systemBackground
+    }
+
+    struct ListFontSize { let itemListBaseFontSize: CGFloat = 17 }
+    struct Presentation { let listsFontSize = ListFontSize() }
+
+    let list = List()
+    let presentation = Presentation()
+    let locale = Locale(identifier: "ru")
+    let content = UIStackView()
+    let selected: Set<Int> = [0]
+    let busy = false
+    func localized(_ key: String) -> String { key }
+'''
+    sdk = run(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path']).stdout.strip()
+    with tempfile.TemporaryDirectory(prefix='nagramix-transfer-uikit-') as name:
+        work = Path(name)
+        path = work / 'TransferTypography.swift'
+        path.write_text(harness + methods + '\n}\n')
+        run([swiftc, '-swift-version', '5', '-parse-as-library', '-warnings-as-errors', '-typecheck',
+             '-sdk', sdk, '-target', 'arm64-apple-ios15.0', '-module-cache-path', work / 'module-cache', path])
+        print('Settings transfer typography and layout type-checked with iPhoneOS UIKit', flush=True)
 
 
 if __name__ == '__main__':
