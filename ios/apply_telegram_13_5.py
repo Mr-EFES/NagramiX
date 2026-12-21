@@ -1348,6 +1348,16 @@ def apply(source):
             or message_materials['outputs'].keys() != message_material_paths):
         raise ValueError('Invalid message background materials checkpoint')
 
+    message_glass_patch = PORT / 'message-glass-refinement.patch'
+    message_glass = json.loads(message_glass_patch.with_suffix('.json').read_text())
+    message_glass_path = 'submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift'
+    if (hashlib.sha256(message_glass_patch.read_bytes()).hexdigest() != message_glass['patch_sha256']
+            or message_glass['upstream_pin'] != plan['target_pin']
+            or message_glass['base_tree'] != message_materials['native_tree']
+            or message_glass['inputs'] != {message_glass_path: message_materials['outputs'][message_glass_path]}
+            or message_glass['outputs'].keys() != {message_glass_path}):
+        raise ValueError('Invalid refined message glass checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2019,6 +2029,10 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
                 raise ValueError(f'Message background materials output changed: {name}')
         verify_source_tree(message_materials_patch, message_materials, env)
+        git('apply', '--cached', '--whitespace=nowarn', str(message_glass_patch), env=env)
+        if hashlib.sha256(git('show', ':' + message_glass_path, env=env)).hexdigest() != message_glass['outputs'][message_glass_path]:
+            raise ValueError(f'Message glass output changed: {message_glass_path}')
+        verify_source_tree(message_glass_patch, message_glass, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

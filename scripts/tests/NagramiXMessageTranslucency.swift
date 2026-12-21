@@ -5,6 +5,7 @@ import CoreGraphics
 
 private let translucencySuite = CommandLine.arguments[2]
 private let translucencyDefaults = UserDefaults(suiteName: translucencySuite)!
+private let supportsNativeGlass = CommandLine.arguments[3] == "native"
 
 // SETTINGS_MODEL
 
@@ -17,30 +18,42 @@ struct PresentationChatBubbleCorners: Equatable {
 }
 
 class UIView {
+    enum Appearance { case unspecified, dark, light }
     var frame = CGRect.zero
     var bounds: CGRect { CGRect(origin: .zero, size: self.frame.size) }
     var mask: UIView?
     var backgroundColor: UIColor?
     var isUserInteractionEnabled = true
+    var overrideUserInterfaceStyle: Appearance = .unspecified
+    var cornerConfiguration: CornerConfiguration?
     let layer = CALayer()
     private(set) var superview: UIView?
-    var window: UIView? { self.superview }
     private(set) var subviews: [UIView] = []
     init() {}
+    static func performWithoutAnimation(_ body: () -> Void) { body() }
     func layoutSubviews() {}
-    func didMoveToWindow() {}
     func addSubview(_ view: UIView) {
         if view is UIVisualEffectView {
             precondition(self.mask == nil)
         }
         view.superview = self
         self.subviews.append(view)
-        view.didMoveToWindow()
     }
     func removeFromSuperview() {
         self.superview?.subviews.removeAll(where: { $0 === self })
         self.superview = nil
-        self.didMoveToWindow()
+    }
+}
+
+struct CornerConfiguration: Equatable {
+    struct Radius {
+        let value: CGFloat
+
+        static func fixed(_ value: CGFloat) -> Radius { Radius(value: value) }
+    }
+    let radii: [CGFloat]
+    static func corners(topLeftRadius: Radius, topRightRadius: Radius, bottomLeftRadius: Radius, bottomRightRadius: Radius) -> Self {
+        Self(radii: [topLeftRadius.value, topRightRadius.value, bottomLeftRadius.value, bottomRightRadius.value])
     }
 }
 
@@ -68,31 +81,24 @@ final class UIImage {
     init(stroke: UIColor) { self.stroke = stroke }
 }
 final class UIImageView: UIView { var image: UIImage? }
-struct UIBlurEffect {
+class UIVisualEffect {}
+final class UIBlurEffect: UIVisualEffect {
     enum Style { case systemUltraThinMaterialDark, systemUltraThinMaterialLight }
     let style: Style
+    init(style: Style) { self.style = style }
+}
+final class UIGlassEffect: UIVisualEffect {
+    enum Style { case clear }
+    let style: Style
+    var tintColor: UIColor?
+    var isInteractive = true
+    init(style: Style) { self.style = style }
 }
 class UIVisualEffectView: UIView {
-    var effect: UIBlurEffect?
+    var effect: UIVisualEffect?
     let contentView = UIView()
-    init(effect: UIBlurEffect?) { self.effect = effect; super.init() }
+    init(effect: UIVisualEffect?) { self.effect = effect; super.init() }
     required init?(coder: NSCoder) { super.init() }
-}
-
-final class UIViewPropertyAnimator {
-    enum Curve { case linear }
-    private let animations: () -> Void
-    private var paused = false
-    var pausesOnCompletion = false
-    var fractionComplete: CGFloat = 0 {
-        didSet { precondition(self.paused && self.pausesOnCompletion && (0.25...0.5).contains(self.fractionComplete)) }
-    }
-    init(duration: TimeInterval, curve: Curve, animations: @escaping () -> Void) {
-        self.animations = animations
-    }
-    func startAnimation() { self.animations() }
-    func pauseAnimation() { self.paused = true }
-    func stopAnimation(_ withoutFinishing: Bool) { self.paused = false }
 }
 
 struct PresentationThemeBubbleColor: Equatable {
@@ -197,13 +203,23 @@ final class ChatMessageBubbleBackdrop {
         if active {
             guard let glassView = self.glassView else { preconditionFailure("Missing glass") }
             precondition(glassView.mask === self.maskView && self.view.mask == nil)
-            precondition(glassView.superview === self.view && self.backgroundContent?.isHidden == true)
-            precondition(glassView.effect?.style == (isDark ? .systemUltraThinMaterialDark : .systemUltraThinMaterialLight))
-            precondition(glassView.contentView.backgroundColor == UIColor(alpha: isDark ? 0.22 : 0.28, palette: palette))
+            precondition(glassView.superview === self.view && self.backgroundContent == nil)
+            precondition(glassView.overrideUserInterfaceStyle == (isDark ? .dark : .light))
             let edgeView = glassView.contentView.subviews.first as? UIImageView
             let edgeGradient = edgeView?.layer.mask as? CAGradientLayer
-            precondition(edgeView?.image?.stroke.alpha == (isDark ? 0.28 : 0.38))
-            precondition(edgeGradient?.colors?.map(\.alpha) == [1, 0.35, 0.08])
+            if supportsNativeGlass {
+                let effect = glassView.effect as? UIGlassEffect
+                precondition(effect?.style == .clear && effect?.isInteractive == false)
+                precondition(effect?.tintColor == UIColor(alpha: isDark ? 0.23 : 0.16, palette: palette))
+                precondition(glassView.contentView.backgroundColor == nil)
+                precondition(edgeView?.image?.stroke.alpha == (isDark ? 0.24 : 0.28))
+            } else {
+                let effect = glassView.effect as? UIBlurEffect
+                precondition(effect?.style == (isDark ? .systemUltraThinMaterialDark : .systemUltraThinMaterialLight))
+                precondition(glassView.contentView.backgroundColor == UIColor(alpha: isDark ? 0.06 : 0.08, palette: palette))
+                precondition(edgeView?.image?.stroke.alpha == (isDark ? 0.58 : 0.48))
+            }
+            precondition(edgeGradient?.colors?.map(\.alpha) == [1, 0.48, 0.10, 0.20])
         } else {
             precondition(self.glassView == nil && self.view.mask === self.maskView)
             precondition(self.backgroundContent?.isHidden == false)
@@ -261,7 +277,9 @@ final class ChatMessageItemView {
     func checkOpacity(_ opacity: CGFloat, translucent: Bool = false, glass: Bool = false) {
         precondition(self.background.nagramiXFillOpacity == opacity)
         precondition(self.background.imageView?.alpha == opacity)
-        precondition(self.backdrop.backgroundContent?.alpha == opacity)
+        if !glass {
+            precondition(self.backdrop.backgroundContent?.alpha == opacity)
+        }
         let palette = self.outgoing ? 2 : 1
         if translucent {
             precondition((self.backdrop.backgroundContent as? SolidBubbleBackgroundNode)?.color == UIColor(alpha: 1, palette: palette))
@@ -345,9 +363,27 @@ final class ChatControllerProbe {
             widePost.checkOpacity(0.0, glass: true)
             bubbleless.checkOpacity(1.0)
             roundVideo.checkOpacity(1.0)
-            widePost.backdrop.maskView = UIView()
-            widePost.render()
+            let glass = widePost.backdrop.currentGlass()!
+            let effect = glass.effect
+            let heights: [CGFloat] = [104.0, 144.0, 200.0]
+            for height in heights {
+                glass.frame.size.height = height
+                glass.layoutSubviews()
+                widePost.backdrop.maskView = UIView()
+                widePost.render()
+                precondition(widePost.backdrop.currentGlass() === glass && glass.effect === effect)
+            }
             widePost.checkOpacity(0.0, glass: true)
+            chat.backdrop.render(type: .incoming(.Top(side: true)), theme: ChatPresentationThemeData(isDark: true))
+            if supportsNativeGlass {
+                precondition(chat.backdrop.currentGlass()?.cornerConfiguration?.radii == [17, 17, 6, 6])
+            }
+            chat.backdrop.render(type: .incoming(.Bottom), theme: ChatPresentationThemeData(isDark: false))
+            chat.backdrop.checkGlass(true, isDark: false, palette: 1)
+            if supportsNativeGlass {
+                precondition(chat.backdrop.currentGlass()?.cornerConfiguration?.radii == [6, 17, 17, 17])
+            }
+            chat.render()
             ChatMessageItemView(ids: [8], isDark: true).checkOpacity(0.0, glass: true)
 
             NagramiXTabSettings.update { $0.glassMessages = false }
@@ -361,7 +397,7 @@ final class ChatControllerProbe {
             checkPreferences(translucent: true, glass: false)
             chat.checkOpacity(0.44, translucent: true)
             widePost.checkOpacity(0.57, translucent: true)
-            precondition(previousGlass.mask == nil && previousGlass.superview == nil && previousGlass.effect == nil)
+            precondition(previousGlass.mask == nil && previousGlass.superview == nil)
 
             NagramiXTabSettings.update { $0.translucentMessages = false }
             checkPreferences(translucent: false, glass: false)

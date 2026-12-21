@@ -17,7 +17,7 @@ def validate(source, swiftc):
     prior = stage_plan('message-translucency')
     plan = stage_plan('glass-messages')
     materials = stage_plan('message-background-materials')
-    follow_ups = (stage_plan('photo-metadata'), materials)
+    follow_ups = (stage_plan('photo-metadata'), materials, stage_plan('message-glass-refinement'))
     assert plan['inputs'] == {path: prior['outputs'][path] for path in plan['outputs']}
     for path, digest in (prior['outputs'] | plan['outputs']).items():
         for follow_up in follow_ups:
@@ -92,6 +92,9 @@ def validate(source, swiftc):
         'public enum ChatMessageBackgroundMergeType:', 'public enum ChatMessageBackgroundType:',
         'private final class NagramiXGlassBubbleView:',
     ))
+    assert 'UIViewPropertyAnimator' not in glass_view and 'didMoveToWindow' not in glass_view
+    assert 'UIGlassEffect(style: .clear)' in glass_view and 'if #available(iOS 26.0, *)' in glass_view
+    glass_view = glass_view.replace('if #available(iOS 26.0, *)', 'if supportsNativeGlass')
     initial_opacity = next(line.strip() for line in background.splitlines() if 'imageView.alpha = self.nagramiXFillOpacity' in line)
     fixture = (fixture.replace('// SETTINGS_MODEL', model)
                .replace('// BACKGROUND_PROPERTIES', background_properties)
@@ -112,10 +115,11 @@ def validate(source, swiftc):
             binary = work / mode
             run([swiftc, '-swift-version', '5', '-parse-as-library', '-warnings-as-errors',
                  '-module-cache-path', work / 'cache', *flags, path, '-o', binary])
-            suite = 'NagramiXMessageTranslucency-' + uuid.uuid4().hex
-            for scenario in ('fresh', 'read-glass', 'read-translucent', 'read-off'):
-                run([binary, scenario, suite], env=env, timeout=30)
-            print(f'{mode}: fresh translucency, chat and wide-post materials, immediate switching, native fallbacks and cold reloads passed', flush=True)
+            for renderer in ('native', 'legacy'):
+                suite = 'NagramiXMessageTranslucency-' + uuid.uuid4().hex
+                for scenario in ('fresh', 'read-glass', 'read-translucent', 'read-off'):
+                    run([binary, scenario, suite, renderer], env=env, timeout=30)
+                print(f'{mode}/{renderer}: chats, wide posts, material reuse, corner merges, theme updates and cold settings passed', flush=True)
 
 
 if __name__ == '__main__':

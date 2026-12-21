@@ -23,7 +23,8 @@ def stages():
                  'hidden-chat-search-submit', 'settings-transfer-ringtone-refresh', 'hidden-chat-search-capture',
                  'hidden-chat-code-visibility', 'rich-edit-acknowledgment', 'square-chat-avatars',
                  'message-translucency', 'glass-messages', 'photo-metadata', 'pip-end-recovery',
-                 'pip-completed-gallery-restore', 'settings-transfer-icons', 'message-background-materials'):
+                 'pip-completed-gallery-restore', 'settings-transfer-icons', 'message-background-materials',
+                 'message-glass-refinement'):
         patch = PORT / (name + '.patch')
         plan = json.loads(patch.with_suffix('.json').read_text())
         assert plan['upstream_pin'] == previous['upstream_pin']

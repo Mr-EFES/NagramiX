@@ -1,0 +1,219 @@
+diff --git a/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift b/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
+index c0a1022325dac7ddade919920f1e5b1632690966..065fe31f77075b17e563075b3b584e2ec5486b15 100644
+--- a/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
++++ b/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
+@@ -316,7 +316,7 @@ public class ChatMessageBackground: ASDisplayNode {
+         case .none:
+             image = nil
+         case let .incoming(mergeType):
+-            if maskMode && !highlighted && (self.nagramiXUsesTranslucentFill || backgroundNode?.hasBubbleBackground(for: .incoming) == true) {
++            if maskMode && !highlighted && (self.nagramiXUsesTranslucentFill || self.nagramiXGlassCorners != nil || backgroundNode?.hasBubbleBackground(for: .incoming) == true) {
+                 image = nil
+             } else {
+                 switch mergeType {
+@@ -339,7 +339,7 @@ public class ChatMessageBackground: ASDisplayNode {
+                 }
+             }
+         case let .outgoing(mergeType):
+-            if maskMode && !highlighted && (self.nagramiXUsesTranslucentFill || backgroundNode?.hasBubbleBackground(for: .outgoing) == true) {
++            if maskMode && !highlighted && (self.nagramiXUsesTranslucentFill || self.nagramiXGlassCorners != nil || backgroundNode?.hasBubbleBackground(for: .outgoing) == true) {
+                 image = nil
+             } else {
+                 switch mergeType {
+@@ -632,12 +632,12 @@ private final class SolidBubbleBackgroundNode: ASDisplayNode, WallpaperBubbleBac
+ private final class NagramiXGlassBubbleView: UIVisualEffectView {
+     private let edgeView = UIImageView()
+     private let edgeGradient = CAGradientLayer()
+-    private var blurAnimator: UIViewPropertyAnimator?
+     private var type: ChatMessageBackgroundType?
+     private var corners: PresentationChatBubbleCorners?
+     private var theme: ChatPresentationThemeData?
+     private var solidFill: UIColor?
+     private var darkAppearance: Bool?
++    private var materialTint: UIColor?
+ 
+     init(bounds: CGRect) {
+         super.init(effect: nil)
+@@ -645,10 +645,11 @@ private final class NagramiXGlassBubbleView: UIVisualEffectView {
+         self.isUserInteractionEnabled = false
+         self.edgeGradient.colors = [
+             UIColor.white.cgColor,
+-            UIColor.white.withAlphaComponent(0.35).cgColor,
+-            UIColor.white.withAlphaComponent(0.08).cgColor,
++            UIColor.white.withAlphaComponent(0.48).cgColor,
++            UIColor.white.withAlphaComponent(0.10).cgColor,
++            UIColor.white.withAlphaComponent(0.20).cgColor,
+         ]
+-        self.edgeGradient.locations = [0.0, 0.45, 1.0]
++        self.edgeGradient.locations = [0.0, 0.23, 0.72, 1.0]
+         self.edgeView.layer.mask = self.edgeGradient
+         self.contentView.addSubview(self.edgeView)
+     }
+@@ -657,36 +658,34 @@ private final class NagramiXGlassBubbleView: UIVisualEffectView {
+         fatalError("init(coder:) has not been implemented")
+     }
+ 
+-    deinit {
+-        self.blurAnimator?.stopAnimation(true)
+-    }
+-
+     override func layoutSubviews() {
+         super.layoutSubviews()
+         self.edgeView.frame = self.contentView.bounds.insetBy(dx: -maskInset, dy: -maskInset)
+         self.edgeGradient.frame = self.edgeView.bounds
+     }
+ 
+-    override func didMoveToWindow() {
+-        super.didMoveToWindow()
+-        self.updateBlur()
+-    }
++    private func updateMaterial(tint: UIColor?, isDark: Bool) {
++        guard self.darkAppearance != isDark || self.materialTint != tint else { return }
++        let appearanceChanged = self.darkAppearance != isDark
++        self.darkAppearance = isDark
++        self.materialTint = tint
+ 
+-    private func updateBlur() {
+-        self.blurAnimator?.stopAnimation(true)
+-        self.blurAnimator = nil
+-        self.effect = nil
+-        guard self.window != nil, let isDark = self.darkAppearance else { return }
+-        let blur = UIBlurEffect(style: isDark ? .systemUltraThinMaterialDark : .systemUltraThinMaterialLight)
+-        // A paused effect transition softens the wallpaper without the full material tint.
+-        let animator = UIViewPropertyAnimator(duration: 1.0, curve: .linear) { [weak self] in
+-            self?.effect = blur
++        UIView.performWithoutAnimation {
++            if appearanceChanged {
++                self.overrideUserInterfaceStyle = isDark ? .dark : .light
++            }
++            if #available(iOS 26.0, *) {
++                let effect = UIGlassEffect(style: .clear)
++                effect.tintColor = tint?.withAlphaComponent(isDark ? 0.23 : 0.16)
++                effect.isInteractive = false
++                self.effect = effect
++            } else {
++                if appearanceChanged {
++                    self.effect = UIBlurEffect(style: isDark ? .systemUltraThinMaterialDark : .systemUltraThinMaterialLight)
++                }
++                self.contentView.backgroundColor = tint?.withAlphaComponent(isDark ? 0.06 : 0.08)
++            }
+         }
+-        animator.pausesOnCompletion = true
+-        animator.startAnimation()
+-        animator.pauseAnimation()
+-        animator.fractionComplete = 0.38
+-        self.blurAnimator = animator
+     }
+ 
+     func update(type: ChatMessageBackgroundType, corners: PresentationChatBubbleCorners, theme: ChatPresentationThemeData, solidFill: UIColor?) -> Bool {
+@@ -703,18 +702,16 @@ private final class NagramiXGlassBubbleView: UIVisualEffectView {
+             incoming = false
+             merge = value
+         }
++        let shapeChanged = self.type != type || self.corners != corners
++        let isDark = theme.theme.overallDarkAppearance
++        let edgeChanged = shapeChanged || self.darkAppearance != isDark
+         self.type = type
+         self.corners = corners
+         self.theme = theme
+         self.solidFill = solidFill
+ 
+-        let isDark = theme.theme.overallDarkAppearance
+-        if self.darkAppearance != isDark {
+-            self.darkAppearance = isDark
+-            self.updateBlur()
+-        }
+-        let tint = solidFill ?? type.nagramiXMaterialTint(theme: theme)
+-        self.contentView.backgroundColor = tint?.withAlphaComponent(isDark ? 0.22 : 0.28)
++        self.updateMaterial(tint: solidFill ?? type.nagramiXMaterialTint(theme: theme), isDark: isDark)
++        guard edgeChanged else { return true }
+ 
+         let neighbors: MessageBubbleImageNeighbors
+         switch merge {
+@@ -725,10 +722,42 @@ private final class NagramiXGlassBubbleView: UIVisualEffectView {
+         case .Side: neighbors = .side
+         case .Extracted: neighbors = .extracted
+         }
+-        let minRadius = corners.mergeBubbleCorners && corners.mainRadius >= 10.0 ? corners.auxiliaryRadius : corners.mainRadius
++        let maxRadius = corners.mainRadius
++        let minRadius = corners.mergeBubbleCorners && maxRadius >= 10.0 ? corners.auxiliaryRadius : maxRadius
++        let edgeAlpha: CGFloat
++        if #available(iOS 26.0, *) {
++            if shapeChanged {
++                // Match the native bubble's corner merges. The backdrop mask still clips its tail and any tear bands.
++                let topRight: CGFloat
++                let bottomLeft: CGFloat
++                let bottomRight: CGFloat
++                switch neighbors {
++                case .none, .extracted:
++                    (topRight, bottomLeft, bottomRight) = (maxRadius, maxRadius, maxRadius)
++                case .both:
++                    (topRight, bottomLeft, bottomRight) = (minRadius, maxRadius, minRadius)
++                case .bottom:
++                    (topRight, bottomLeft, bottomRight) = (minRadius, maxRadius, maxRadius)
++                case .side:
++                    (topRight, bottomLeft, bottomRight) = (maxRadius, minRadius, minRadius)
++                case let .top(side):
++                    (topRight, bottomLeft, bottomRight) = (maxRadius, side ? minRadius : maxRadius, minRadius)
++                }
++                self.cornerConfiguration = .corners(
++                    topLeftRadius: .fixed(incoming ? topRight : maxRadius),
++                    topRightRadius: .fixed(incoming ? maxRadius : topRight),
++                    bottomLeftRadius: .fixed(incoming ? bottomRight : bottomLeft),
++                    bottomRightRadius: .fixed(incoming ? bottomLeft : bottomRight)
++                )
++            }
++            // Liquid Glass already draws an optical edge along the body. Keep the masked outline subtle.
++            edgeAlpha = isDark ? 0.24 : 0.28
++        } else {
++            edgeAlpha = isDark ? 0.58 : 0.48
++        }
+         self.edgeView.image = messageBubbleImage(
+-            maxCornerRadius: corners.mainRadius, minCornerRadius: minRadius, incoming: incoming,
+-            fillColor: .clear, strokeColor: UIColor.white.withAlphaComponent(isDark ? 0.28 : 0.38),
++            maxCornerRadius: maxRadius, minCornerRadius: minRadius, incoming: incoming,
++            fillColor: .clear, strokeColor: UIColor.white.withAlphaComponent(edgeAlpha),
+             neighbors: neighbors, shadow: nil, wallpaper: theme.wallpaper, knockout: false,
+             extendedEdges: true, onlyOutline: true, tail: corners.hasTails
+         )
+@@ -740,7 +769,6 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+     public private(set) var backgroundContent: WallpaperBubbleBackgroundNode? {
+         didSet {
+             self.backgroundContent?.alpha = self.fillOpacity
+-            self.backgroundContent?.isHidden = self.glassView != nil
+         }
+     }
+ 
+@@ -890,7 +918,6 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+                 glassView.mask = nil
+                 glassView.removeFromSuperview()
+                 self.glassView = nil
+-                self.backgroundContent?.isHidden = false
+             }
+             if self.maskView != nil || self.isNodeLoaded {
+                 if self.view.mask !== self.maskView {
+@@ -908,7 +935,6 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+             self.glassView = glassView
+             self.view.mask = nil
+             self.view.addSubview(glassView)
+-            self.backgroundContent?.isHidden = true
+         }
+         let appearanceChanged = glassView.update(type: type, corners: glassCorners, theme: theme, solidFill: self.solidFill)
+         // UIKit applies the mask on the effect view itself. Reuse the native
+@@ -925,6 +951,16 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+     ///
+     /// Internal for the tests; everything else goes through `setType`.
+     func updateContent(type: ChatMessageBackgroundType, backgroundNode: WallpaperBackgroundNode?, typeUpdated: Bool) {
++        if self.glassView != nil {
++            // Glass samples the live backdrop. A hidden wallpaper portal would still follow scrolling and wallpaper updates.
++            if let backgroundContent = self.backgroundContent {
++                self.backgroundContent = nil
++                backgroundContent.removeFromSupernode()
++            }
++            self.contentDrawsBubble = nil
++            self.contentSolidFill = nil
++            return
++        }
+         let drawsBubble: Bool
+         switch type {
+         case .none:
