@@ -1453,6 +1453,16 @@ def apply(source):
                    for name, digest in transfer_preview['outputs'].items() if name in transfer_wallpaper_paths)):
         raise ValueError('Invalid settings import wallpaper comparison checkpoint')
 
+    web_proxy_delegate_patch = PORT / 'web-proxy-delegate-lifecycle.patch'
+    web_proxy_delegate = json.loads(web_proxy_delegate_patch.with_suffix('.json').read_text())
+    web_proxy_delegate_path = 'submodules/WebProxyTransport/Sources/WebProxyTransport.swift'
+    if (hashlib.sha256(web_proxy_delegate_patch.read_bytes()).hexdigest() != web_proxy_delegate['patch_sha256']
+            or web_proxy_delegate['upstream_pin'] != plan['target_pin']
+            or web_proxy_delegate['base_tree'] != transfer_wallpaper['native_tree']
+            or web_proxy_delegate['inputs'].keys() != {web_proxy_delegate_path}
+            or web_proxy_delegate['outputs'].keys() != {web_proxy_delegate_path}):
+        raise ValueError('Invalid WebProxy delegate lifecycle checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2174,6 +2184,12 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
                 raise ValueError(f'Settings import wallpaper comparison output changed: {name}')
         verify_source_tree(transfer_wallpaper_patch, transfer_wallpaper, env)
+        if hashlib.sha256(git('show', ':' + web_proxy_delegate_path, env=env)).hexdigest() != web_proxy_delegate['inputs'][web_proxy_delegate_path]:
+            raise ValueError(f'WebProxy delegate lifecycle input changed: {web_proxy_delegate_path}')
+        git('apply', '--cached', '--whitespace=nowarn', str(web_proxy_delegate_patch), env=env)
+        if hashlib.sha256(git('show', ':' + web_proxy_delegate_path, env=env)).hexdigest() != web_proxy_delegate['outputs'][web_proxy_delegate_path]:
+            raise ValueError(f'WebProxy delegate lifecycle output changed: {web_proxy_delegate_path}')
+        verify_source_tree(web_proxy_delegate_patch, web_proxy_delegate, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

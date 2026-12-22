@@ -1,0 +1,73 @@
+diff --git a/submodules/WebProxyTransport/Sources/WebProxyTransport.swift b/submodules/WebProxyTransport/Sources/WebProxyTransport.swift
+index 0085ab42344626c33f0ae607142f9dc54685690c..159623eee75166cee2ed0a14be9e3349a0b42376 100644
+--- a/submodules/WebProxyTransport/Sources/WebProxyTransport.swift
++++ b/submodules/WebProxyTransport/Sources/WebProxyTransport.swift
+@@ -657,6 +657,8 @@ public final class WebProxyConnectionInterface: NSObject, MTTcpConnectionInterfa
+         let tag: Int
+     }
+ 
++    // Transport events and resetDelegate() can arrive from different queues.
++    private let delegateLock = NSLock()
+     private weak var delegate: MTTcpConnectionInterfaceDelegate?
+     private let delegateQueue: DispatchQueue
+     private unowned let transport: WebProxyTransport
+@@ -705,7 +707,21 @@ public final class WebProxyConnectionInterface: NSObject, MTTcpConnectionInterfa
+     }
+ 
+     public func resetDelegate() {
++        self.delegateLock.lock()
+         self.delegate = nil
++        self.delegateLock.unlock()
++    }
++
++    private func notifyDelegate(_ notify: @escaping (MTTcpConnectionInterfaceDelegate) -> Void) {
++        self.delegateQueue.async {
++            // Read after enqueueing so a reset also invalidates pending callbacks.
++            self.delegateLock.lock()
++            let delegate = self.delegate
++            self.delegateLock.unlock()
++            if let delegate {
++                notify(delegate)
++            }
++        }
+     }
+ 
+     fileprivate func assign(streamId: UInt32) {
+@@ -717,9 +733,8 @@ public final class WebProxyConnectionInterface: NSObject, MTTcpConnectionInterfa
+ 
+     fileprivate func transportDidOpen() {
+         guard !self.closed else { return }
+-        let delegate = self.delegate
+-        self.delegateQueue.async { [weak delegate] in
+-            delegate?.connectionInterfaceDidConnect()
++        self.notifyDelegate { delegate in
++            delegate.connectionInterfaceDidConnect()
+         }
+     }
+ 
+@@ -746,10 +761,9 @@ public final class WebProxyConnectionInterface: NSObject, MTTcpConnectionInterfa
+             let data = self.incoming.prefix(request.length)
+             self.incoming.removeFirst(request.length)
+             consumed += request.length
+-            let delegate = self.delegate
+-            self.delegateQueue.async { [weak delegate] in
+-                delegate?.connectionInterfaceDidReadPartialData(ofLength: UInt(request.length), tag: request.tag)
+-                delegate?.connectionInterfaceDidRead(Data(data), withTag: request.tag, networkType: 0)
++            self.notifyDelegate { delegate in
++                delegate.connectionInterfaceDidReadPartialData(ofLength: UInt(request.length), tag: request.tag)
++                delegate.connectionInterfaceDidRead(Data(data), withTag: request.tag, networkType: 0)
+             }
+         }
+         return consumed
+@@ -760,9 +774,8 @@ public final class WebProxyConnectionInterface: NSObject, MTTcpConnectionInterfa
+         self.closed = true
+         self.incoming.removeAll()
+         self.reads.removeAll()
+-        let delegate = self.delegate
+-        self.delegateQueue.async { [weak delegate] in
+-            delegate?.connectionInterfaceDidDisconnectWithError(error)
++        self.notifyDelegate { delegate in
++            delegate.connectionInterfaceDidDisconnectWithError(error)
+         }
+     }
+ }
