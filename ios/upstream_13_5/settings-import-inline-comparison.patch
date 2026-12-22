@@ -1,0 +1,1011 @@
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift b/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
+index 856e65788524c7d143da66a4cbe97964722df75a..832c3689158c3556102bd8c522119b29b2c7df59 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
+@@ -6,4 +6,5 @@ import AccountContext
+ import AppBundle
+ import Display
++import GlassBackgroundComponent
+ import NagramiXCore
+ import NagramiXMediaSettings
+@@ -20,6 +21,9 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+     private let page: Page
+     private var presentation: PresentationData
+-    private var selected: Set<NagramiXTransferSection>
+-    private var expanded = Set<NagramiXTransferSection>()
++    private var exportSelection = Set(NagramiXTransferSection.allCases)
++    private var review: NagramiXTransferReview?
++    private var selected: Set<NagramiXTransferSection> { review?.selected ?? exportSelection }
++    private var disclosures: [NagramiXTransferSection: Disclosure] = [:]
++    private var validLayout: ContainerViewLayout?
+     private var busy = false
+     private var exportDirectory: URL?
+@@ -31,4 +35,11 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+     private let footer = UIStackView()
+ 
++    private struct Disclosure {
++        let header: UIView
++        let arrow: UIImageView
++        let container: UIView
++        let height: NSLayoutConstraint
++    }
++
+     convenience init(context: AccountContext) { self.init(context: context, page: .home) }
+ 
+@@ -39,7 +50,5 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+         self.presentation = context.sharedContext.currentPresentationData.with { $0 }
+         if case let .restore(archive, sections) = page {
+-            self.selected = archive.manifest.available.filter { sections[$0]?.hasChanges != false }
+-        } else {
+-            self.selected = Set(NagramiXTransferSection.allCases)
++            self.review = NagramiXTransferReview(available: archive.manifest.available, sections: sections)
+         }
+         super.init(navigationBarPresentationData: NavigationBarPresentationData(presentationData: presentation))
+@@ -93,4 +102,9 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+     override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
+         super.containerLayoutUpdated(layout, transition: transition)
++        validLayout = layout
++        updateContentLayout(layout, transition: transition)
++    }
++
++    private func updateContentLayout(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
+         let top = navigationLayout(layout: layout).navigationFrame.maxY
+         let bottom = max(layout.intrinsicInsets.bottom, layout.safeInsets.bottom)
+@@ -108,4 +122,7 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+             height: max(0, layout.size.height - top - bottom - footerHeight - (footerHeight > 0 ? 20 : 0))
+         ))
++        if let section = review?.expanded, let disclosure = disclosures[section] {
++            resizeComparison(disclosure)
++        }
+     }
+ 
+@@ -125,4 +142,5 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+     private func rebuild() {
+         for view in content.arrangedSubviews + footer.arrangedSubviews { view.removeFromSuperview() }
++        disclosures.removeAll()
+         displayNode.backgroundColor = list.blocksBackgroundColor
+         switch page {
+@@ -152,5 +170,5 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+             title = localized("Export")
+             choices(available: Set(NagramiXTransferSection.allCases), descriptions: true)
+-            action(strings.Common_Save + " ZIP", icon: NagramiXSettingsGlyph.transferFolderImage(export: true)) { [weak self] in self?.saveArchive() }
++            action(strings.Common_Save + " ZIP") { [weak self] in self?.saveArchive() }
+         case let .restore(archive, sections):
+             importPreview(archive, sections: sections)
+@@ -162,4 +180,5 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+             content.addArrangedSubview(progress)
+         }
++        if let validLayout { updateContentLayout(validLayout, transition: .immediate) }
+     }
+ 
+@@ -167,26 +186,22 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+                                sections: [NagramiXTransferSection: NagramiXTransferSectionPreview]) {
+         title = localized("Preview.Title")
+-        content.addArrangedSubview(archiveSummary(created: date(archive.manifest.created), size: bytes(archive.size)))
+-        let available = NagramiXTransferSection.allCases.filter { archive.manifest.available.contains($0) }
+-        let changed = available.filter { sections[$0]?.hasChanges != false }
+-        let unchanged = available.filter { sections[$0]?.hasChanges == false }
+-        if !changed.isEmpty {
++        card().addArrangedSubview(archiveSummary(created: date(archive.manifest.created), size: bytes(archive.size)))
++        guard let review else { return }
++        if !review.changed.isEmpty {
+             let rows = group("Preview.Changes")
+-            for section in changed {
++            for section in review.changed {
+                 if !rows.arrangedSubviews.isEmpty { separator(in: rows) }
+-                let open = expanded.contains(section)
+-                let checked = selected.contains(section)
++                let open = review.expanded == section
++                let checked = review.selected.contains(section)
+                 let item = UIStackView()
+-                item.alignment = .center
+-                let arrow = UIImageView(image: UIImage(systemName: open ? "chevron.up" : "chevron.down"))
++                item.alignment = .fill
++                let arrow = UIImageView()
+                 arrow.tintColor = list.itemSecondaryTextColor
++                arrow.contentMode = .scaleAspectFit
++                arrow.widthAnchor.constraint(equalToConstant: 16).isActive = true
+                 let disclosure = row(sectionTitle(section), subtitle: localized("Caption." + section.rawValue),
+-                                     detail: arrow, compactSubtitle: true) { [weak self] in
+-                    guard let self, !self.busy else { return }
+-                    if self.expanded.remove(section) == nil { self.expanded.insert(section) }
+-                    self.rebuild()
++                                     detail: arrow, compactSubtitle: true, leadingInset: 6) { [weak self] in
++                    self?.toggleComparison(section, sections: sections)
+                 }
+-                disclosure.accessibilityHint = open ? strings.VoiceOver_Common_Collapse : strings.VoiceOver_Common_Expand
+-                item.addArrangedSubview(disclosure)
+ 
+                 let toggle = UIButton(type: .custom)
+@@ -197,7 +212,7 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+                 toggle.addSubview(mark)
+                 NSLayoutConstraint.activate([
+-                    toggle.widthAnchor.constraint(equalToConstant: 52),
++                    toggle.widthAnchor.constraint(equalToConstant: 48),
+                     toggle.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+-                    mark.centerXAnchor.constraint(equalTo: toggle.centerXAnchor, constant: -3),
++                    mark.centerXAnchor.constraint(equalTo: toggle.centerXAnchor),
+                     mark.centerYAnchor.constraint(equalTo: toggle.centerYAnchor)
+                 ])
+@@ -208,24 +223,92 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+                 toggle.addAction(UIAction { [weak self] _ in
+                     guard let self, !self.busy else { return }
+-                    if self.selected.remove(section) == nil { self.selected.insert(section) }
++                    self.review?.toggleSelection(section)
+                     self.rebuild()
+                 }, for: .touchUpInside)
+                 item.addArrangedSubview(toggle)
++                item.addArrangedSubview(disclosure)
+                 rows.addArrangedSubview(item)
++                let container = UIView()
++                container.clipsToBounds = true
++                let height = container.heightAnchor.constraint(equalToConstant: 0)
++                height.isActive = true
++                rows.addArrangedSubview(container)
++                let views = Disclosure(header: disclosure, arrow: arrow, container: container, height: height)
++                disclosures[section] = views
++                setComparisonExpanded(open, views: views)
+                 if open {
+-                    separator(in: rows)
+-                    rows.addArrangedSubview(comparison(sections[section] ?? .unavailable, section: section, checked: checked))
++                    installComparison(sections[section] ?? .unavailable, section: section, views: views)
+                 }
+             }
+         }
+-        if !unchanged.isEmpty {
++        if !review.unchanged.isEmpty {
+             let rows = group("Preview.Unchanged")
+-            for section in unchanged {
++            for section in review.unchanged {
+                 if !rows.arrangedSubviews.isEmpty { separator(in: rows) }
+                 rows.addArrangedSubview(row(sectionTitle(section)))
+             }
+         }
+-        action(strings.Theme_Context_Apply + (selected.isEmpty ? "" : " (" + number(selected.count) + ")"),
+-               in: footer) { [weak self] in self?.applyArchive(archive) }
++        action(strings.Theme_Context_Apply + (selected.isEmpty ? "" : " (" + number(selected.count) + ")")) { [weak self] in
++            self?.applyArchive(archive)
++        }
++    }
++
++    private func setComparisonExpanded(_ expanded: Bool, views: Disclosure) {
++        views.arrow.image = UIImage(systemName: expanded ? "chevron.up" : "chevron.down")
++        views.header.accessibilityHint = expanded ? strings.VoiceOver_Common_Collapse : strings.VoiceOver_Common_Expand
++        views.container.accessibilityElementsHidden = !expanded
++    }
++
++    private func installComparison(_ preview: NagramiXTransferSectionPreview, section: NagramiXTransferSection, views: Disclosure) {
++        if views.container.subviews.isEmpty {
++            let body = comparison(preview, section: section, checked: selected.contains(section))
++            body.translatesAutoresizingMaskIntoConstraints = false
++            views.container.addSubview(body)
++            NSLayoutConstraint.activate([
++                body.topAnchor.constraint(equalTo: views.container.topAnchor),
++                body.leadingAnchor.constraint(equalTo: views.container.leadingAnchor),
++                body.trailingAnchor.constraint(equalTo: views.container.trailingAnchor)
++            ])
++        }
++        resizeComparison(views)
++    }
++
++    private func resizeComparison(_ views: Disclosure) {
++        guard let body = views.container.subviews.first else { return }
++        let width = scroll.bounds.width - 32
++        guard width > 0 else { return }
++        views.height.constant = ceil(body.systemLayoutSizeFitting(CGSize(width: width, height: 0),
++            withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height)
++    }
++
++    private func toggleComparison(_ section: NagramiXTransferSection, sections: [NagramiXTransferSection: NagramiXTransferSectionPreview]) {
++        guard !busy, let current = review, let views = disclosures[section] else { return }
++        view.layoutIfNeeded()
++        review?.toggleExpanded(section)
++        let open = review?.expanded == section
++        if let previous = current.expanded, let old = disclosures[previous] {
++            old.height.constant = 0
++            setComparisonExpanded(false, views: old)
++        }
++        if open {
++            installComparison(sections[section] ?? .unavailable, section: section, views: views)
++            setComparisonExpanded(true, views: views)
++        }
++        let layout = {
++            self.view.layoutIfNeeded()
++            if open {
++                let header = views.header.convert(views.header.bounds, to: self.scroll)
++                let body = views.container.convert(views.container.bounds, to: self.scroll)
++                var target = header.union(body)
++                target.size.height = min(target.height, max(1, self.scroll.bounds.height - 8))
++                target.origin.y -= 4
++                self.scroll.scrollRectToVisible(target, animated: false)
++            }
++        }
++        if UIAccessibility.isReduceMotionEnabled {
++            layout()
++        } else {
++            UIView.animate(withDuration: 0.26, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction], animations: layout)
++        }
+     }
+ 
+@@ -244,4 +327,6 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+         line.spacing = 12
+         line.alignment = .firstBaseline
++        line.isLayoutMarginsRelativeArrangement = true
++        line.directionalLayoutMargins = .init(top: 10, leading: 14, bottom: 10, trailing: 14)
+         return line
+     }
+@@ -253,5 +338,5 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+         let panel = UIStackView()
+         panel.axis = .vertical
+-        panel.spacing = 9
++        panel.spacing = 8
+         panel.isLayoutMarginsRelativeArrangement = true
+         panel.directionalLayoutMargins = .init(top: 12, leading: 16, bottom: 14, trailing: 16)
+@@ -264,7 +349,9 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+             heading.accessibilityTraits.insert(.header)
+         }
++        separator(in: panel)
+         panel.addArrangedSubview(headings)
+-        for item in items {
++        for (index, item) in items.enumerated() {
+             let name = item.isPreference ? preferenceTitle(item.title, section: section) : item.title
++            if index != 0 { separator(in: panel) }
+             panel.addArrangedSubview(label(name, style: .footnote))
+             panel.addArrangedSubview(twoColumns(comparisonValue(item.current, heading: current, sampleHeight: item.sampleHeight),
+@@ -401,9 +488,8 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+         case let .flag(enabled): title = enabled ? strings.VoiceOver_Common_On : strings.VoiceOver_Common_Off
+         case let .integer(value): title = number(value)
++        case let .decimal(value): title = value.formatted(.number.precision(.fractionLength(0...2)).locale(locale))
+         case let .text(value): title = value
+         case let .localized(key): title = strings.nagramiXLocalized(key)
+         case .defaultValue: title = strings.Appearance_TextSize_FontDefault
+-        case .current: title = localized("Preview.Now")
+-        case .inCopy: title = localized("Preview.InCopy")
+         case let .font(id):
+             let entry = NagramiXFontEntry.entry(id)
+@@ -414,5 +500,5 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+                          "chats": strings.DialogList_Title, "news": strings.News_Title, "settings": strings.Settings_Title]
+             let tabs = ids.compactMap { names[$0] }
+-            title = tabs.isEmpty ? strings.Appearance_TextSize_FontDefault : tabs.joined(separator: " → ")
++            title = tabs.isEmpty ? strings.Appearance_TextSize_FontDefault : tabs.joined(separator: "\n")
+         case let .icon(name):
+             let icons = context.sharedContext.applicationBindings.getAvailableAlternateIcons()
+@@ -460,7 +546,4 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+         }
+         let caption = label(title, style: .subheadline)
+-        if let font {
+-            caption.font = NagramiXFontManager.previewFont(font, size: caption.font.pointSize)
+-        }
+         caption.textAlignment = .center
+         caption.accessibilityLabel = heading + ", " + title
+@@ -474,4 +557,10 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+         }
+         stack.addArrangedSubview(caption)
++        if let font {
++            let example = label(strings.nagramiXLocalized("NagramiX.Fonts.Sample"), secondary: true, style: .subheadline)
++            example.font = NagramiXFontManager.previewFont(font, size: example.font.pointSize)
++            example.textAlignment = .center
++            stack.addArrangedSubview(example)
++        }
+         return stack
+     }
+@@ -480,5 +569,5 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+         let allSelected = selected == available
+         card().addArrangedSubview(row(localized("All"), detail: check(allSelected), selected: allSelected) { [weak self] in
+-            self?.selected = allSelected ? [] : available
++            self?.exportSelection = allSelected ? [] : available
+             self?.rebuild()
+         })
+@@ -488,8 +577,8 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+             let checked = selected.contains(section)
+             rows.addArrangedSubview(row(sectionTitle(section),
+-                subtitle: descriptions ? localized("Caption." + section.rawValue) : nil, detail: check(checked),
++                subtitle: descriptions ? localized("Caption." + section.rawValue) : nil, icon: check(checked),
+                 selected: checked, compactSubtitle: descriptions) { [weak self] in
+                 guard let self else { return }
+-                if self.selected.remove(section) == nil { self.selected.insert(section) }
++                if self.exportSelection.remove(section) == nil { self.exportSelection.insert(section) }
+                 self.rebuild()
+             })
+@@ -564,5 +653,6 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+ 
+     private func row(_ value: String, subtitle: String? = nil, icon: UIView? = nil, detail: UIView? = nil,
+-                     selected: Bool = false, compactSubtitle: Bool = false, metadata: Bool = false, tap: (() -> Void)? = nil) -> UIView {
++                     selected: Bool = false, compactSubtitle: Bool = false, metadata: Bool = false, leadingInset: CGFloat = 16,
++                     tap: (() -> Void)? = nil) -> UIView {
+         let row: UIView
+         if let tap {
+@@ -591,5 +681,5 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+         if let subtitle {
+             let caption = label(subtitle, secondary: true, style: .footnote)
+-            if compactSubtitle {
++            if compactSubtitle && !traitCollection.preferredContentSizeCategory.isAccessibilityCategory {
+                 caption.numberOfLines = 1
+                 caption.adjustsFontSizeToFitWidth = true
+@@ -618,5 +708,5 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+         NSLayoutConstraint.activate([
+             row.heightAnchor.constraint(greaterThanOrEqualToConstant: 52),
+-            line.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 16),
++            line.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: leadingInset),
+             line.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -16),
+             line.topAnchor.constraint(equalTo: row.topAnchor, constant: 11),
+@@ -641,6 +731,6 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+     }
+ 
+-    private func action(_ title: String, icon: UIImage? = nil, in parent: UIStackView? = nil, run: @escaping () -> Void) {
+-        var config = UIButton.Configuration.filled()
++    private func action(_ title: String, run: @escaping () -> Void) {
++        var config = UIButton.Configuration.plain()
+         config.title = title
+         let font = transferFont(.headline)
+@@ -650,14 +740,12 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+             return attributes
+         }
+-        config.image = icon
+-        config.imagePadding = 8
+-        config.baseBackgroundColor = list.itemAccentColor
+-        config.baseForegroundColor = list.blocksBackgroundColor
+-        config.cornerStyle = .large
+-        config.contentInsets = .init(top: 14, leading: 14, bottom: 14, trailing: 14)
+-        let button = UIButton(configuration: config)
++        config.baseForegroundColor = list.itemPrimaryTextColor
++        config.contentInsets = .init(top: 12, leading: 16, bottom: 12, trailing: 16)
++        let button = NagramiXTransferActionButton(isDark: presentation.theme.overallDarkAppearance, accent: list.itemAccentColor)
++        button.configuration = config
++        button.heightAnchor.constraint(greaterThanOrEqualToConstant: 52).isActive = true
+         button.isEnabled = !busy && !selected.isEmpty
+         button.addAction(UIAction { _ in run() }, for: .touchUpInside)
+-        (parent ?? content).addArrangedSubview(button)
++        footer.addArrangedSubview(button)
+     }
+ 
+@@ -765,8 +853,7 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+ 
+     private func applyArchive(_ archive: NagramiXSettingsArchive) {
+-        guard !busy, !selected.isEmpty else { return }
++        guard !busy, let selected = review?.selected, !selected.isEmpty else { return }
+         busy = true
+         rebuild()
+-        let selected = self.selected
+         Task { [self] in
+             defer { busy = false; rebuild() }
+@@ -803,4 +890,29 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+ }
+ 
++private final class NagramiXTransferActionButton: UIButton {
++    private let glass = GlassBackgroundView(frame: .zero)
++    private let isDark: Bool
++    private let accent: UIColor
++
++    init(isDark: Bool, accent: UIColor) {
++        self.isDark = isDark
++        self.accent = accent
++        super.init(frame: .zero)
++        glass.isUserInteractionEnabled = false
++        insertSubview(glass, at: 0)
++    }
++
++    required init?(coder: NSCoder) { preconditionFailure() }
++
++    override func layoutSubviews() {
++        super.layoutSubviews()
++        guard bounds.width > 0, bounds.height > 0 else { return }
++        glass.frame = bounds
++        glass.update(size: bounds.size, cornerRadius: bounds.height / 2, isDark: isDark,
++                     tintColor: .init(kind: .custom(style: .default, color: accent.withAlphaComponent(isEnabled ? 0.22 : 0.08))),
++                     transition: .immediate)
++    }
++}
++
+ private func nagramiXSettingsTransferDate(_ date: Date, locale: Locale, pattern: String, timeZone: TimeZone = .current) -> String {
+     let formatter = DateFormatter()
+@@ -826,8 +938,36 @@ enum NagramiXTransferSectionPreview {
+ }
+ 
++struct NagramiXTransferReview {
++    let changed: [NagramiXTransferSection]
++    let unchanged: [NagramiXTransferSection]
++    private(set) var selected: Set<NagramiXTransferSection>
++    private(set) var expanded: NagramiXTransferSection?
++
++    init(available: Set<NagramiXTransferSection>, sections: [NagramiXTransferSection: NagramiXTransferSectionPreview]) {
++        let ordered = NagramiXTransferSection.allCases.filter { available.contains($0) }
++        self.changed = ordered.filter { sections[$0]?.hasChanges != false }
++        self.unchanged = ordered.filter { sections[$0]?.hasChanges == false }
++        self.selected = Set(changed.filter {
++            if case .comparison? = sections[$0] { return true }
++            return false
++        })
++    }
++
++    mutating func toggleSelection(_ section: NagramiXTransferSection) {
++        guard changed.contains(section) else { return }
++        if selected.remove(section) == nil { selected.insert(section) }
++    }
++
++    mutating func toggleExpanded(_ section: NagramiXTransferSection) {
++        guard changed.contains(section) else { return }
++        expanded = expanded == section ? nil : section
++    }
++}
++
+ struct NagramiXTransferComparison {
+     enum Value {
+         case flag(Bool)
+         case integer(Int)
++        case decimal(Double)
+         case text(String)
+         case localized(String)
+@@ -837,6 +977,4 @@ struct NagramiXTransferComparison {
+         case wallpaper(String, CGImage?, [UInt32])
+         case defaultValue
+-        case current
+-        case inCopy
+ 
+     }
+@@ -849,5 +987,5 @@ struct NagramiXTransferComparison {
+     var sampleHeight: CGFloat? {
+         for value in [current, archived] {
+-            if case .wallpaper = value { return 96 }
++            if case .wallpaper = value { return 144 }
+             if case .icon = value { return 60 }
+         }
+@@ -863,5 +1001,5 @@ struct NagramiXTransferComparison {
+ 
+     init(preference: NagramiXTransferPreferences.Difference) {
+-        func display(_ value: Any?, existing: Bool) -> Value {
++        func display(_ value: Any?) -> Value {
+             switch preference.key {
+             case "fonts.selection.v1":
+@@ -887,10 +1025,10 @@ struct NagramiXTransferComparison {
+             case let value as NSNumber:
+                 if CFGetTypeID(value) == CFBooleanGetTypeID() { return .flag(value.boolValue) }
+-                return .integer(value.intValue)
+-            default: return existing ? .current : .inCopy
++                if let exact = Int(exactly: value.doubleValue) { return .integer(exact) }
++                return .decimal(value.doubleValue)
++            default: return .defaultValue
+             }
+         }
+-        self.init(title: preference.key, current: display(preference.current, existing: true),
+-                  archived: display(preference.archived, existing: false), isPreference: true)
++        self.init(title: preference.key, current: display(preference.current), archived: display(preference.archived), isPreference: true)
+     }
+ }
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift b/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift
+index 151f626182393286e5ca10a57febe8313c023f22..39d595d5b84fe25b0b38fd244cfab99658f3a62d 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift
+@@ -12,4 +12,5 @@ import TelegramPresentationData
+ import TelegramStringFormatting
+ import TelegramUIPreferences
++import TextFormat
+ import TranslateUI
+ 
+@@ -61,4 +62,13 @@ private enum NagramiXTransferWallpaper: Codable {
+     case stockPattern(Int64, String, WallpaperSettings)
+ 
++    var settings: WallpaperSettings? {
++        switch self {
++        case let .builtin(settings), let .gradient(_, _, settings), let .photo(_, settings), let .stockPattern(_, _, settings):
++            return settings
++        case let .pattern(pattern): return pattern.settings
++        case .color, .emoticon: return nil
++        }
++    }
++
+     struct Pattern: Codable {
+         let file: String
+@@ -217,6 +227,6 @@ final class NagramiXSettingsTransferStore {
+             guard let backup = archive.manifest.sections[section.rawValue] else { continue }
+             do {
+-                var differences = try NagramiXTransferPreferences.differences(section, values: backup.preferences).map {
+-                    NagramiXTransferComparison(preference: $0)
++                var differences = try NagramiXTransferPreferences.differences(section, values: backup.preferences).flatMap {
++                    try Self.previewPreference($0, strings: strings)
+                 }
+                 func compare<T: Equatable>(_ title: String, _ current: T, _ target: T,
+@@ -237,34 +247,64 @@ final class NagramiXSettingsTransferStore {
+                     let theme = shared.entries[ApplicationSpecificSharedDataKeys.presentationThemeSettings]?.get(PresentationThemeSettings.self) ?? .defaultSettings
+                     let bubbles = theme.chatBubbleSettings
+-                    compare(strings.Settings_Appearance, Self.themeTitle(theme.theme, strings), Self.themeTitle(target.primary, strings),
+-                            value: NagramiXTransferComparison.Value.text)
+-                    compare(strings.Appearance_AutoNightTheme, Self.themeTitle(theme.automaticThemeSwitchSetting.theme, strings),
+-                            Self.themeTitle(target.automatic, strings), value: NagramiXTransferComparison.Value.text)
+-                    flag(strings.Appearance_AutoNightTheme, theme.automaticThemeSwitchSetting.trigger != .explicitNone, target.automaticTrigger != .explicitNone)
++                    let media = NagramiXTransferImportFiles(archive: archive)
++                    let automatic = theme.automaticThemeSwitchSetting
++                    var matchedIndices: [Int64: Int64] = [:]
++                    func compareTheme(_ title: String, _ current: PresentationThemeReference?, _ archived: NagramiXTransferTheme?) async throws {
++                        if try await matchesTheme(current, archived, media: media) {
++                            if let current, let archived { matchedIndices[archived.index] = current.index }
++                        } else {
++                            differences.append(.init(title: title, current: current.map { .text(Self.themeTitle($0, strings)) } ?? .defaultValue,
++                                                     archived: archived.map { .text(Self.themeTitle($0, strings)) } ?? .defaultValue))
++                        }
++                    }
++                    try await compareTheme(strings.Settings_Appearance, theme.theme, target.primary)
++                    try await compareTheme(strings.AutoNightTheme_PreferredTheme, automatic.theme, target.automatic)
++                    try await compareTheme(strings.Appearance_BubbleMode, bubbles.bubblelessTheme, target.bubbleless)
++                    try await compareTheme(strings.Appearance_BubbleMode + " · " + strings.Appearance_AutoNightTheme,
++                                           bubbles.bubblelessAutomaticTheme, target.bubblelessAutomatic)
++                    compare(strings.Appearance_AutoNightTheme, automatic.trigger, target.automaticTrigger,
++                            value: { .text(Self.automaticThemeTitle($0, strings: strings, dateTimeFormat: presentation.dateTimeFormat)) })
++                    flag(strings.Appearance_NightTheme, automatic.force, target.automaticForce)
+                     flag(strings.Appearance_BubbleMode, bubbles.bubbleMode, target.bubbles)
+                     compare(strings.Appearance_BubbleCorners_Title, bubbles.mainRadius, target.mainRadius,
+                             value: { .integer(Int($0)) })
++                    compare(strings.Appearance_BubbleCorners_AdjustAdjacent, bubbles.auxiliaryRadius, target.auxiliaryRadius,
++                            value: { .integer(Int($0)) })
+                     flag(strings.Appearance_BubbleCorners_AdjustAdjacent, bubbles.mergeBubbleCorners, target.mergeCorners)
+                     flag(strings.Appearance_TextSize_UseSystem, theme.useSystemFont, target.systemFont)
+                     compare(strings.Appearance_TextSize_Title, theme.fontSize.rawValue, target.font,
+                             value: { .integer(Int(PresentationFontSize(rawValue: $0)?.baseDisplaySize ?? PresentationFontSize.regular.baseDisplaySize)) })
++                    compare(strings.Appearance_TextSize_Title + " · " + strings.DialogList_Title, theme.listsFontSize.rawValue, target.listFont,
++                            value: { .integer(Int(PresentationFontSize(rawValue: $0)?.itemListBaseFontSize ?? PresentationFontSize.regular.itemListBaseFontSize)) })
+                     flag(strings.Appearance_TextSize_FontSerif, bubbles.serifMessageFont, target.serif)
+                     flag(strings.Appearance_LargeEmoji, theme.largeEmoji, target.largeEmoji)
+                     flag(strings.Appearance_ReduceMotion, theme.reduceMotion, target.reduceMotion)
+-                    compare(strings.Appearance_AppIcon, context.sharedContext.applicationBindings.getAlternateIconName(), target.icon,
++                    let bindings = context.sharedContext.applicationBindings
++                    let defaultIcon = bindings.getAvailableAlternateIcons().first(where: \.isDefault)?.name
++                    compare(strings.Appearance_AppIcon, bindings.getAlternateIconName() ?? defaultIcon, target.icon ?? defaultIcon,
+                             value: NagramiXTransferComparison.Value.icon)
+-                    let automatic = theme.automaticThemeSwitchSetting
+                     let accents = theme.themeSpecificAccentColors.mapValues {
+                         NagramiXTransferAccent(index: $0.index, base: $0.baseColor.rawValue, accent: $0.accentColor,
+                                                bubbles: $0.bubbleColors, theme: $0.themeIndex)
+                     }
+-                    if theme.theme.index != target.primary.index && Self.themeTitle(theme.theme, strings) == Self.themeTitle(target.primary, strings)
+-                        || automatic.force != target.automaticForce || automatic.trigger != target.automaticTrigger
+-                        || bubbles.auxiliaryRadius != target.auxiliaryRadius
+-                        || bubbles.bubblelessTheme?.index != target.bubbleless?.index
+-                        || bubbles.bubblelessAutomaticTheme?.index != target.bubblelessAutomatic?.index
+-                        || theme.listsFontSize.rawValue != target.listFont
+-                        || theme.themePreferredBaseTheme.mapValues(\.rawValue) != target.bases || accents != target.accents {
+-                        differences.append(.init(title: strings.Settings_Appearance, current: .current, archived: .inCopy))
++                    var targetAccents: [Int64: NagramiXTransferAccent] = [:]
++                    for (index, accent) in target.accents {
++                        targetAccents[matchedIndices[index] ?? index] = .init(index: accent.index, base: accent.base,
++                            accent: accent.accent, bubbles: accent.bubbles, theme: accent.theme.map { matchedIndices[$0] ?? $0 })
++                    }
++                    for index in Set(accents.keys).union(targetAccents.keys).sorted() {
++                        compare(strings.Appearance_AccentColor, accents[index], targetAccents[index], value: { accent in
++                            guard let accent else { return .defaultValue }
++                            let color = accent.accent ?? PresentationThemeBaseColor(rawValue: accent.base)?.color.rgb
++                            return .wallpaper(strings.Appearance_AccentColor, nil, [color].compactMap { $0 } + accent.bubbles)
++                        })
++                    }
++                    let bases = theme.themePreferredBaseTheme.mapValues(\.rawValue)
++                    var targetBases: [Int64: Int32] = [:]
++                    for (index, base) in target.bases { targetBases[matchedIndices[index] ?? index] = base }
++                    for index in Set(bases.keys).union(targetBases.keys).sorted() {
++                        compare(strings.Settings_Appearance, bases[index], targetBases[index], value: {
++                            $0.map { .text(Self.baseThemeTitle($0, strings: strings)) } ?? .defaultValue
++                        })
+                     }
+                 case .tabs:
+@@ -307,25 +347,52 @@ final class NagramiXSettingsTransferStore {
+                         let archived = try await Self.previewWallpaper(target.active, files: media, strings: strings)
+                         differences.append(.init(title: strings.Wallpaper_Title, current: current, archived: archived))
++                        let before = presentation.chatWallpaper.settings ?? WallpaperSettings()
++                        let after = target.active.settings ?? WallpaperSettings()
++                        flag(strings.WallpaperPreview_Blurred, before.blur, after.blur)
++                        flag(strings.WallpaperPreview_Motion, before.motion, after.motion)
++                        compare(strings.WallpaperPreview_PatternIntensity, before.intensity, after.intensity,
++                                value: { $0.map { .integer(Int($0)) } ?? .defaultValue })
+                     }
+                     let wallpaperOnly = nagramiXPlaceTransferredWallpaper(target.originals, on: theme, useNight: useNight, wallpaperOnly: true) { target.active }
+                     let withAppearance = nagramiXPlaceTransferredWallpaper(target.originals, on: theme, useNight: useNight, wallpaperOnly: false) { target.active }
+                     if !(await nagramiXTransferWallpaperMapMatches(originals, [target.originals, wallpaperOnly, withAppearance], matches: matches)) {
+-                        differences.append(.init(title: strings.Wallpaper_Title, current: .integer(originals.count),
+-                                                 archived: .integer(target.originals.count)))
++                        for index in Set(originals.keys).union(wallpaperOnly.keys).sorted() {
++                            let before = originals[index]
++                            let after = wallpaperOnly[index]
++                            if let before, let after, await matches(before, after) { continue }
++                            let current: NagramiXTransferComparison.Value
++                            let archived: NagramiXTransferComparison.Value
++                            if let before { current = try await previewWallpaper(before, strings: strings) } else { current = .defaultValue }
++                            if let after { archived = try await Self.previewWallpaper(after, files: media, strings: strings) } else { archived = .defaultValue }
++                            differences.append(.init(title: strings.Wallpaper_Title, current: current, archived: archived))
++                        }
+                     }
+                     if config.video != nil || target.video != nil {
+-                        let poster = config.video.map { $0.poster(in: NagramiXChatWallpaperSettings.directory(for: $0)) }
+                         let title = strings.nagramiXLocalized("NagramiX.ChatWallpaper.Video")
++                        let video = config.video
+                         let targetVideo = target.video
+-                        let images = await Task.detached(priority: .userInitiated) {
+-                            let old = poster.flatMap { CGImageSourceCreateWithURL($0 as CFURL, nil) }.flatMap { Self.wallpaperThumbnail($0) }
+-                            let new = targetVideo.flatMap {
+-                                try? media.data($0.poster, section: .wallpapers, limit: 8 * 1024 * 1024)
+-                            }.flatMap(Self.wallpaperThumbnail)
+-                            return (old, new)
++                        let poster = video.map { $0.poster(in: NagramiXChatWallpaperSettings.directory(for: $0)) }
++                        let movie = video.map { $0.file(in: NagramiXChatWallpaperSettings.directory(for: $0)) }
++                        let same = await Task.detached(priority: .userInitiated) {
++                            guard let movie, let poster, let targetVideo else { return false }
++                            return nagramiXTransferVideoMatches(movie: movie, poster: poster,
++                                copiedMovie: targetVideo.movie, copiedPoster: targetVideo.poster, media: media)
+                         }.value
+-                        differences.append(.init(title: title,
+-                                                current: config.video == nil ? .defaultValue : .wallpaper(title, images.0, []),
+-                                                archived: targetVideo == nil ? .defaultValue : .wallpaper(title, images.1, [])))
++                        if !same {
++                            let images = await Task.detached(priority: .userInitiated) {
++                                let old = poster.flatMap { CGImageSourceCreateWithURL($0 as CFURL, nil) }.flatMap { Self.wallpaperThumbnail($0) }
++                                let new = targetVideo.flatMap {
++                                    try? media.data($0.poster, section: .wallpapers, limit: 8 * 1024 * 1024)
++                                }.flatMap(Self.wallpaperThumbnail)
++                                return (old, new)
++                            }.value
++                            differences.append(.init(title: title, current: video == nil ? .defaultValue : .wallpaper(title, images.0, []),
++                                                     archived: targetVideo == nil ? .defaultValue : .wallpaper(title, images.1, [])))
++                        }
++                        if let video, let targetVideo {
++                            flag(title + " · " + strings.WallpaperPreview_Blurred, video.blurred, targetVideo.blurred)
++                            compare(strings.nagramiXLocalized("NagramiX.ChatWallpaper.Dimming"), video.dimming, targetVideo.dimming,
++                                    value: { .text(Self.percent($0, strings: strings)) })
++                        }
+                     }
+                 case .notifications:
+@@ -335,23 +402,91 @@ final class NagramiXSettingsTransferStore {
+                     let global = entry?.get(GlobalNotificationSettings.self)?.effective ?? .defaultSettings
+                     let inApp = shared.entries[ApplicationSpecificSharedDataKeys.inAppNotificationSettings]?.get(InAppNotificationSettings.self) ?? .defaultSettings
+-                    let library = try? await Self.first(context.engine.peers.notificationSoundList(), timeoutSeconds: 5)
++                    let library = try await Self.first(context.engine.peers.notificationSoundList(), timeoutSeconds: 5)
++                    let currentLibrary = library?.sounds.filter { builtinNotificationSoundFileName(id: $0.file.fileId.id) == nil } ?? []
++                    let currentIDs = Set(currentLibrary.map { $0.file.fileId.id })
++                    let media = NagramiXTransferImportFiles(archive: archive)
++                    var matchingIDs: [Int64: Int64] = [:]
++                    for sound in target.library {
++                        if currentIDs.contains(sound.id) {
++                            matchingIDs[sound.id] = sound.id
++                            continue
++                        }
++                        for candidate in currentLibrary where candidate.file.fileName == sound.title {
++                            let reference = MediaResourceReference.soundList(resource: candidate.file.resource)
++                            guard let bytes = try? await cachedResource(reference, limit: 2 * 1024 * 1024, timeoutSeconds: 5) else { continue }
++                            if try media.matches(sound.file, bytes: bytes, section: .notifications, limit: 2 * 1024 * 1024) {
++                                matchingIDs[sound.id] = candidate.file.fileId.id
++                                break
++                            }
++                        }
++                    }
+                     let categories = [(strings.Notifications_PrivateChats, global.privateChats, target.global.privateChats),
+                                       (strings.Notifications_GroupChats, global.groupChats, target.global.groupChats),
+                                       (strings.Notifications_Channels, global.channels, target.global.channels)]
+                     func soundTitle(_ sound: PeerMessageSound, inCopy: Bool) -> String {
+-                        if inCopy, case let .cloud(id) = sound, let name = target.library.first(where: { $0.id == id })?.title {
+-                            return name
++                        if case let .cloud(id) = sound, builtinNotificationSoundFileName(id: id) == nil {
++                            let name = inCopy ? target.library.first(where: { $0.id == id })?.title
++                                : currentLibrary.first(where: { $0.file.fileId.id == id })?.file.fileName
++                            return name ?? strings.Notifications_MessageNotificationsSound
++                        }
++                        return localizedPeerNotificationSoundString(strings: strings, notificationSoundList: library, sound: sound)
++                    }
++                    func compareSound(_ title: String, _ current: PeerMessageSound, _ archived: PeerMessageSound) {
++                        let currentSound = nagramiXTransferComparableSound(current)
++                        let archivedSound = nagramiXTransferComparableSound(archived, remap: matchingIDs)
++                        guard currentSound != archivedSound else { return }
++                        let before = soundTitle(currentSound, inCopy: false)
++                        let after = soundTitle(nagramiXTransferComparableSound(archived), inCopy: true)
++                        // Custom tones can share a name while containing different audio.
++                        func distinctTitle(_ title: String, sound: PeerMessageSound) -> String {
++                            if before == after, case let .cloud(id) = sound { return title + " · " + String(id) }
++                            return title
++                        }
++                        differences.append(.init(title: title, current: .text(distinctTitle(before, sound: currentSound)),
++                                                 archived: .text(distinctTitle(after, sound: archivedSound))))
++                    }
++                    func defaultableFlag(_ flag: Bool?) -> NagramiXTransferComparison.Value {
++                        flag.map(NagramiXTransferComparison.Value.flag) ?? .defaultValue
++                    }
++                    func storyMute(_ mute: PeerStoryNotificationSettings.Mute) -> Bool? {
++                        switch mute {
++                        case .default: return nil
++                        case .muted: return false
++                        case .unmuted: return true
++                        }
++                    }
++                    func storyNames(_ names: PeerStoryNotificationSettings.HideSender) -> Bool? {
++                        switch names {
++                        case .default: return nil
++                        case .hide: return false
++                        case .show: return true
++                        }
++                    }
++                    func reactionAudience(_ audience: PeerReactionNotificationSettings.Sources) -> NagramiXTransferComparison.Value {
++                        switch audience {
++                        case .nobody: return .text(strings.PrivacySettings_LastSeenNobody)
++                        case .contacts: return .text(strings.Notifications_Reactions_SheetValueContacts)
++                        case .everyone: return .text(strings.Notifications_Reactions_SheetValueEveryone)
+                         }
+-                        return localizedPeerNotificationSoundString(strings: strings, notificationSoundList: inCopy ? nil : library, sound: sound)
+                     }
+                     for (category, current, archived) in categories {
+                         flag(category, current.enabled, archived.enabled)
+                         flag(category + " · " + strings.Notifications_MessageNotificationsPreview, current.displayPreviews, archived.displayPreviews)
+-                        if current.sound != archived.sound {
+-                            differences.append(.init(title: category + " · " + strings.Notifications_MessageNotificationsSound,
+-                                                     current: .text(soundTitle(current.sound, inCopy: false)),
+-                                                     archived: .text(soundTitle(archived.sound, inCopy: true))))
+-                        }
++                        compareSound(category + " · " + strings.Notifications_MessageNotificationsSound, current.sound, archived.sound)
++                        let stories = category + " · " + strings.Notifications_Stories
++                        compare(stories, storyMute(current.storySettings.mute), storyMute(archived.storySettings.mute), value: defaultableFlag)
++                        compare(stories + " · " + strings.Notifications_Stories_DisplayName,
++                                storyNames(current.storySettings.hideSender), storyNames(archived.storySettings.hideSender), value: defaultableFlag)
++                        compareSound(stories + " · " + strings.Notifications_MessageNotificationsSound, current.storySettings.sound, archived.storySettings.sound)
+                     }
++                    let reactions = global.reactionSettings
++                    let targetReactions = target.global.reactionSettings
++                    compare(strings.Notifications_Reactions_ItemMessages, reactions.messages, targetReactions.messages, value: reactionAudience)
++                    compare(strings.Notifications_Reactions_ItemStories, reactions.stories, targetReactions.stories, value: reactionAudience)
++                    flag(strings.Notifications_Reactions_Title + " · " + strings.Notifications_Stories_DisplayName,
++                         reactions.hideSender == .show, targetReactions.hideSender == .show)
++                    compareSound(strings.Notifications_Reactions_Title + " · " + strings.Notifications_MessageNotificationsSound,
++                                 reactions.sound, targetReactions.sound)
++                    flag(strings.NotificationSettings_ContactJoined, global.contactsJoined, target.global.contactsJoined)
+                     flag(strings.Notifications_InAppNotificationsSounds, inApp.playSounds, target.inApp.playSounds)
+                     flag(strings.Notifications_InAppNotificationsVibrate, inApp.vibrate, target.inApp.vibrate)
+@@ -359,21 +494,23 @@ final class NagramiXSettingsTransferStore {
+                     flag(strings.Notifications_DisplayNamesOnLockScreen, inApp.displayNameOnLockscreen, target.inApp.displayNameOnLockscreen)
+                     flag(strings.Notifications_Badge_CountUnreadMessages, inApp.totalUnreadCountDisplayCategory == .messages, target.inApp.totalUnreadCountDisplayCategory == .messages)
+-                    let currentLibrary = library?.sounds.filter { builtinNotificationSoundFileName(id: $0.file.fileId.id) == nil } ?? []
+-                    let currentIDs = Set(currentLibrary.map { $0.file.fileId.id })
+-                    let newSounds = target.library.filter { !currentIDs.contains($0.id) }
++                    flag(strings.NotificationSettings_ShowNotificationsAllAccounts, inApp.displayNotificationsFromAllAccounts, target.inApp.displayNotificationsFromAllAccounts)
++                    compare(strings.Notifications_InAppNotificationsSounds, inApp.customSound, target.inApp.customSound,
++                            value: { $0.map(NagramiXTransferComparison.Value.text) ?? .defaultValue })
++                    flag(strings.Notifications_Badge_IncludeChannels, inApp.totalUnreadCountIncludeTags.contains(.channel),
++                         target.inApp.totalUnreadCountIncludeTags.contains(.channel))
++                    let countedChats = inApp.totalUnreadCountIncludeTags.subtracting(.channel)
++                    let archivedChats = target.inApp.totalUnreadCountIncludeTags.subtracting(.channel)
++                    compare(strings.Notifications_Badge, countedChats, archivedChats, value: { tags in
++                        let names: [(EnginePeerSummaryCounterTags, String)] = [(.contact, strings.Contacts_Title),
++                            (.nonContact, strings.DialogList_Title), (.bot, strings.Bot_GenericBotStatus), (.group, strings.Notifications_GroupChats)]
++                        let visible = names.compactMap { tags.contains($0.0) ? $0.1 : nil }
++                        return visible.isEmpty ? .text(strings.NotificationsSound_None) : .text(visible.joined(separator: ", "))
++                    })
++                    let newSounds = target.library.filter { matchingIDs[$0.id] == nil }
+                     if !newSounds.isEmpty {
+-                        let title = strings.Notifications_MessageNotificationsSound
+-                        let current = currentLibrary.compactMap { $0.file.fileName }.joined(separator: ", ")
+-                        let combined = [current] + newSounds.map(\.title)
+-                        differences.append(.init(title: title, current: current.isEmpty ? .defaultValue : .text(current),
+-                                                 archived: .text(combined.filter { !$0.isEmpty }.joined(separator: ", "))))
+-                    }
+-                    if global.reactionSettings != target.global.reactionSettings || global.contactsJoined != target.global.contactsJoined
+-                        || categories.contains(where: { $0.1.storySettings != $0.2.storySettings })
+-                        || inApp.totalUnreadCountIncludeTags != target.inApp.totalUnreadCountIncludeTags
+-                        || inApp.totalUnreadCountDisplayStyle != target.inApp.totalUnreadCountDisplayStyle
+-                        || inApp.displayNotificationsFromAllAccounts != target.inApp.displayNotificationsFromAllAccounts
+-                        || inApp.customSound != target.inApp.customSound {
+-                        differences.append(.init(title: strings.Settings_NotificationsAndSounds, current: .current, archived: .inCopy))
++                        let current = currentLibrary.compactMap { $0.file.fileName }
++                        differences.append(.init(title: strings.Notifications_AlertTones,
++                                                 current: current.isEmpty ? .text(strings.NotificationsSound_None) : .text(current.joined(separator: ", ")),
++                                                 archived: .text((current + newSounds.map(\.title)).joined(separator: ", "))))
+                     }
+                 case .other:
+@@ -408,4 +545,141 @@ final class NagramiXSettingsTransferStore {
+     }
+ 
++    private static func previewPreference(_ preference: NagramiXTransferPreferences.Difference,
++                                          strings: PresentationStrings) throws -> [NagramiXTransferComparison] {
++        if preference.key == "tabs.order" {
++            let current = nagramiXTransferTabOrder(preference.current)
++            let archived = nagramiXTransferTabOrder(preference.archived)
++            guard current != archived else { return [] }
++            return [.init(title: preference.key, current: .tabs(current), archived: .tabs(archived), isPreference: true)]
++        }
++        var result: [NagramiXTransferComparison] = []
++        let decoder = JSONDecoder()
++        func decode<T: Decodable>(_ type: T.Type, _ data: Any?, defaultValue: T) throws -> T {
++            guard let data = data as? Data else { return defaultValue }
++            return try decoder.decode(type, from: data)
++        }
++        func compare<T: Equatable>(_ title: String, _ now: T, _ after: T, value: (T) -> NagramiXTransferComparison.Value) {
++            if now != after { result.append(.init(title: title, current: value(now), archived: value(after))) }
++        }
++        func flag(_ title: String, _ now: Bool, _ after: Bool) {
++            compare(title, now, after, value: NagramiXTransferComparison.Value.flag)
++        }
++        func text(_ title: String, _ now: String, _ after: String) {
++            compare(title, now, after, value: { $0.isEmpty ? .defaultValue : .text($0) })
++        }
++        switch preference.key {
++        case "fonts.selection.v1":
++            let now = NagramiXFontEntry.entry(preference.current as? String ?? NagramiXFontSettings().fontId).id
++            let after = NagramiXFontEntry.entry(preference.archived as? String ?? NagramiXFontSettings().fontId).id
++            if now != after { result.append(.init(title: preference.key, current: .font(now), archived: .font(after), isPreference: true)) }
++        case "fonts.enabled", "messages.autoRevealSpoilers", "photos.removeMetadata", "interface.squareAvatars", "interface.glassMessages":
++            let enabledByDefault = ["fonts.enabled", "messages.autoRevealSpoilers", "photos.removeMetadata"].contains(preference.key)
++            let now = preference.current as? Bool ?? enabledByDefault
++            let after = preference.archived as? Bool ?? enabledByDefault
++            if now != after { result.append(.init(title: preference.key, current: .flag(now), archived: .flag(after), isPreference: true)) }
++        case "translation.configuration.v1":
++            let now = try decode(NagramiXTranslationConfiguration.self, preference.current, defaultValue: .init())
++            let after = try decode(NagramiXTranslationConfiguration.self, preference.archived, defaultValue: .init())
++            let title = strings.nagramiXLocalized("NagramiX.UI.c581c83538fbccbd")
++            flag(title, now.enabled, after.enabled)
++            flag(strings.nagramiXLocalized("NagramiX.UI.b654f18481876f7e"), now.showsTranslateButton, after.showsTranslateButton)
++            flag(strings.nagramiXLocalized("NagramiX.UI.a02ed87b286f42e7"), now.automatic, after.automatic)
++            text(title, now.usesAccountDefaultProvider == true ? "" : now.provider.settingsTitle,
++                 after.usesAccountDefaultProvider == true ? "" : after.provider.settingsTitle)
++            text(strings.nagramiXLocalized("NagramiX.UI.16b43a4ab6ac89a6"), now.target, after.target)
++            text(strings.nagramiXLocalized("NagramiX.UI.47a879cbc0c59cfc"), now.model, after.model)
++            // Revisions only invalidate caches. They do not change a transferred setting.
++            text(strings.nagramiXLocalized("NagramiX.UI.16b43a4ab6ac89a6"), now.ignored.sorted().joined(separator: ", "),
++                 after.ignored.sorted().joined(separator: ", "))
++            for provider in NagramiXTranslationProvider.allCases where provider.isLanguageModel {
++                let modelTitle = strings.nagramiXLocalized("NagramiX.UI.47a879cbc0c59cfc") + " · " + provider.settingsTitle
++                text(modelTitle, now.models[provider.rawValue] ?? provider.defaultModel, after.models[provider.rawValue] ?? provider.defaultModel)
++                let nowTemperature = now.temperatures?[provider.rawValue] ?? 0.2
++                let afterTemperature = after.temperatures?[provider.rawValue] ?? 0.2
++                compare(strings.nagramiXLocalized("NagramiX.UI.8aa1d054af3f0ca7") + " · " + provider.settingsTitle,
++                        nowTemperature, afterTemperature, value: { .text(percent($0, strings: strings)) })
++            }
++        case "transcription.configuration.v1":
++            let now = try decode(NagramiXTranscriptionConfiguration.self, preference.current, defaultValue: .init())
++            let after = try decode(NagramiXTranscriptionConfiguration.self, preference.archived, defaultValue: .init())
++            let title = strings.nagramiXLocalized("NagramiX.UI.95d0741f4a27797e")
++            flag(title, now.enabled, after.enabled)
++            flag(strings.nagramiXLocalized("NagramiX.UI.c34a3f81dd7d417f"), now.automatic, after.automatic)
++            text(title, now.usesAccountDefaultProvider == true ? "" : now.provider.title,
++                 after.usesAccountDefaultProvider == true ? "" : after.provider.title)
++            text(strings.nagramiXLocalized("NagramiX.UI.31fd8a3f63e87926"), now.model, after.model)
++            text(strings.Settings_AppLanguage, now.language, after.language)
++            text(strings.Settings_AppLanguage + " · Whisper", now.whisperLanguage ?? "", after.whisperLanguage ?? "")
++            flag(strings.nagramiXLocalized("NagramiX.UI.fc3ed0ee6796f2d3"), now.localFallback == true, after.localFallback == true)
++            flag("Wi-Fi", now.wifiOnly, after.wifiOnly)
++            text("Vosk", now.voskModelID ?? "", after.voskModelID ?? "")
++            text("Whisper", now.whisper.rawValue, after.whisper.rawValue)
++            for provider in NagramiXTranscriptionProvider.allCases where provider.cloud {
++                flag(provider.title, now.cloudAllowed[provider.rawValue] == true, after.cloudAllowed[provider.rawValue] == true)
++                text(strings.nagramiXLocalized("NagramiX.UI.31fd8a3f63e87926") + " · " + provider.title,
++                     now.models[provider.rawValue] ?? provider.defaultModel, after.models[provider.rawValue] ?? provider.defaultModel)
++                compare(strings.nagramiXLocalized("NagramiX.UI.8aa1d054af3f0ca7") + " · " + provider.title,
++                        now.temperatures?[provider.rawValue], after.temperatures?[provider.rawValue],
++                        value: { $0.map { .text(percent($0, strings: strings)) } ?? .defaultValue })
++            }
++        default:
++            result.append(.init(preference: preference))
++        }
++        return result
++    }
++
++    private func matchesTheme(_ current: PresentationThemeReference?, _ archived: NagramiXTransferTheme?,
++                              media: NagramiXTransferImportFiles) async throws -> Bool {
++        guard let current, let archived else { return current == nil && archived == nil }
++        switch current {
++        case let .builtin(value):
++            return archived.builtin == value.rawValue
++        case let .cloud(value):
++            return archived.slug == value.theme.slug
++        case let .local(value):
++            guard archived.localTitle == value.title, let file = archived.file else { return false }
++            guard let data = try await cachedResource(.standalone(resource: value.resource), limit: 4 * 1024 * 1024, timeoutSeconds: 5) else {
++                throw NagramiXTransferError.missingMedia
++            }
++            return try media.matches(file, bytes: data, section: .appearance, limit: 4 * 1024 * 1024)
++        }
++    }
++
++    private static func automaticThemeTitle(_ trigger: AutomaticThemeSwitchTrigger, strings: PresentationStrings,
++                                            dateTimeFormat: PresentationDateTimeFormat) -> String {
++        switch trigger {
++        case .system: return strings.AutoNightTheme_System
++        case .explicitNone: return strings.AutoNightTheme_Disabled
++        case let .brightness(threshold): return strings.AutoNightTheme_Automatic + " · " + percent(threshold, strings: strings)
++        case let .timeBased(setting):
++            switch setting {
++            case let .manual(fromSeconds, toSeconds):
++                let from = stringForMessageTimestamp(timestamp: fromSeconds, dateTimeFormat: dateTimeFormat, local: false)
++                let to = stringForMessageTimestamp(timestamp: toSeconds, dateTimeFormat: dateTimeFormat, local: false)
++                return strings.AutoNightTheme_Scheduled + " · " + from + " – " + to
++            case let .automatic(_, _, localizedName):
++                return [strings.AutoNightTheme_UseSunsetSunrise, localizedName].filter { !$0.isEmpty }.joined(separator: " · ")
++            }
++        }
++    }
++
++    private static func percent(_ value: Double, strings: PresentationStrings) -> String {
++        let formatter = NumberFormatter()
++        formatter.locale = Locale(identifier: strings.primaryComponent.languageCode)
++        formatter.numberStyle = .percent
++        formatter.maximumFractionDigits = 1
++        return formatter.string(from: NSNumber(value: value)) ?? String(value)
++    }
++
++    private static func baseThemeTitle(_ raw: Int32, strings: PresentationStrings) -> String {
++        switch TelegramBaseTheme(rawValue: raw) {
++        case .classic: return strings.Appearance_ThemeDayClassic
++        case .day: return strings.Appearance_ThemeDay
++        case .night: return strings.Appearance_ThemeNight
++        case .tinted: return strings.Appearance_ThemeCarouselTintedNight
++        case nil: return String(raw)
++        }
++    }
++
+     private static func themeTitle(_ theme: PresentationBuiltinThemeReference, _ strings: PresentationStrings) -> String {
+         switch theme {
+@@ -1066,4 +1340,8 @@ private func nagramiXTransferWallpaperMatches(
+     case let (.file(a), .stockPattern(id, slug, settings)):
+         return a.isPattern && a.id == id && a.slug == slug && a.settings == settings
++    case let (.file(a), .pattern(pattern)):
++        guard a.isPattern, a.slug == pattern.slug, a.id == pattern.id, a.isDark == pattern.dark,
++              a.settings == pattern.settings else { return false }
++        return await photoMatches(.wallpaper(wallpaper: a.slug.isEmpty ? nil : .slug(a.slug), resource: a.file.resource), pattern.file)
+     case let (.image(representations, settings), .photo(name, archivedSettings)):
+         guard settings == archivedSettings, let photo = largestImageRepresentation(representations) else { return false }
+@@ -1076,4 +1354,19 @@ private func nagramiXTransferWallpaperMatches(
+ }
+ 
++private func nagramiXTransferTabOrder(_ value: Any?) -> [String] {
++    let order = (value as? [String] ?? []).compactMap(NagramiXRootTab.init(rawValue:))
++    return NagramiXTabOrderDraft(order: order).order.map(\.rawValue)
++}
++
++private func nagramiXTransferVideoMatches(movie: URL, poster: URL, copiedMovie: String, copiedPoster: String,
++                                          media: NagramiXTransferImportFiles) -> Bool {
++    func matches(_ url: URL, _ name: String, limit: Int) -> Bool {
++        guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 0, size <= limit,
++              let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return false }
++        return (try? media.matches(name, bytes: data, section: .wallpapers, limit: limit)) ?? false
++    }
++    return matches(poster, copiedPoster, limit: 8 * 1024 * 1024) && matches(movie, copiedMovie, limit: NagramiXSettingsArchive.maximum)
++}
++
+ private func nagramiXTransferWallpaperMapMatches(
+     _ current: [Int64: TelegramWallpaper], _ candidates: [[Int64: NagramiXTransferWallpaper]],
+@@ -1197,6 +1490,10 @@ private struct NagramiXTransferImportFiles {
+ 
+     func matchesPhoto(_ name: String, bytes: Data) throws -> Bool {
+-        try validate(name, section: .wallpapers)
+-        return try archive.matchesFile(name, bytes: bytes, limit: 40 * 1024 * 1024)
++        try matches(name, bytes: bytes, section: .wallpapers, limit: 40 * 1024 * 1024)
++    }
++
++    func matches(_ name: String, bytes: Data, section: NagramiXTransferSection, limit: Int) throws -> Bool {
++        try validate(name, section: section)
++        return try archive.matchesFile(name, bytes: bytes, limit: limit)
+     }
+ 
+@@ -1212,2 +1509,19 @@ private struct NagramiXTransferImportFiles {
+     }
+ }
++
++private func nagramiXTransferComparableSound(_ sound: PeerMessageSound, remap: [Int64: Int64] = [:]) -> PeerMessageSound {
++    switch sound {
++    case .none:
++        return .none
++    case .default:
++        return defaultCloudPeerNotificationSound
++    case let .cloud(id):
++        return .cloud(fileId: remap[id] ?? id)
++    case let .bundledModern(id), let .bundledClassic(id):
++        return builtinNotificationSounds.first { builtin in
++            guard case let .cloud(fileID) = builtin, let legacy = getCloudLegacySound(id: fileID), legacy.id == id else { return false }
++            if case .bundledModern = sound { return legacy.category == .modern }
++            return legacy.category == .classic
++        } ?? defaultCloudPeerNotificationSound
++    }
++}
+diff --git a/submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift b/submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift
+index 7972a5285677955e82fbae77fb4e2fc1858e776e..529d8182d585b93e46f50facbbfc03b7f126086b 100644
+--- a/submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift
++++ b/submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift
+@@ -79,6 +79,7 @@ enum NagramiXTransferPreferences {
+         let before = current as? [String: Any] ?? [:]
+         let after = archived as? [String: Any] ?? [:]
+-        let fieldsChanged = fields.flatMap { compare(key + "." + $0, current: before[$0], archived: after[$0]) }
+-        if !fieldsChanged.isEmpty { return fieldsChanged }
++        if !fields.isEmpty {
++            return fields.flatMap { compare(key + "." + $0, current: before[$0], archived: after[$0]) }
++        }
+         return [Difference(key: key, current: current, archived: archived)]
+     }

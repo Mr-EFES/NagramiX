@@ -2,6 +2,13 @@ import Foundation
 
 private enum TestError: Error { case expectedFailure, failed(String) }
 
+// Archive review uses the production state and matching functions. UIKit values
+// and the Telegram notification enum's persistence are outside this fixture.
+struct NagramiXTransferComparison {}
+enum PeerMessageSound: Equatable {
+    case none, `default`, bundledModern(id: Int32), bundledClassic(id: Int32), cloud(fileId: Int64)
+}
+
 private func check(_ condition: @autoclosure () throws -> Bool, _ message: String) throws {
     guard try condition() else { throw TestError.failed(message) }
 }
@@ -91,6 +98,22 @@ struct NagramiXSettingsTransferTest {
         try check(!restored.enabled && restored.video == video, "Disabled wallpaper must retain its file and settings")
         try check(Data(contentsOf: video.file(in: restoredDirectory)) == Data(contentsOf: movie), "Restored movie")
         try check(Data(contentsOf: video.poster(in: restoredDirectory)) == Data(contentsOf: poster), "Restored poster")
+        let media = NagramiXTransferImportFiles(archive: archive)
+        try check(nagramiXTransferVideoMatches(movie: video.file(in: restoredDirectory), poster: video.poster(in: restoredDirectory),
+                                               copiedMovie: "asset-1", copiedPoster: "asset-2", media: media),
+                  "Reopening the same ZIP recognises the restored video even with a new storage directory")
+        try check(!nagramiXTransferVideoMatches(movie: video.file(in: restoredDirectory), poster: photo,
+                                                copiedMovie: "asset-1", copiedPoster: "asset-2", media: media),
+                  "Different poster stays a change")
+        try check(nagramiXTransferComparableSound(.default) == defaultCloudPeerNotificationSound,
+                  "Default and concrete built-in sound compare equal")
+        try check(nagramiXTransferComparableSound(.bundledModern(id: 0)) == .cloud(fileId: 5078299559046677208),
+                  "Legacy and cloud representations of one built-in sound compare equal")
+        let sameRingtone = try media.matches("asset-3", bytes: Data(contentsOf: ringtone), section: .notifications, limit: 2 * 1024 * 1024)
+        let differentRingtone = try media.matches("asset-3", bytes: Data(contentsOf: photo), section: .notifications, limit: 2 * 1024 * 1024)
+        let mappedRingtone = nagramiXTransferComparableSound(.cloud(fileId: 81), remap: sameRingtone ? [81: 91] : [:])
+        try check(mappedRingtone == .cloud(fileId: 91) && !differentRingtone,
+                  "A re-uploaded ringtone matches by audio bytes. Different contents stay different")
         let missing = NagramiXChatVideoWallpaper()
         try mustFail { try NagramiXChatWallpaperSettings.restoreBackup(enabled: true, video: missing, staging: staging, in: destination) }
         try check(NagramiXChatWallpaperSettings.configuration(in: destination) == restored, "Missing movie cannot change settings")
@@ -112,9 +135,33 @@ struct NagramiXSettingsTransferTest {
         )
         try check(privacy.contains { $0.key == "privacy.individual.v2.online" && ($0.archived as? Bool) == true },
                   "Preview expands individual preferences from a compound setting")
+
+        var previews: [NagramiXTransferSection: NagramiXTransferSectionPreview] = [:]
+        for section in NagramiXTransferSection.allCases {
+            let preferences = archive.manifest.sections[section.rawValue]!.preferences
+            let values = try NagramiXTransferPreferences.differences(section, values: preferences, defaults: destination)
+            previews[section] = .comparison(values.map { _ in NagramiXTransferComparison() })
+        }
+        previews[.wallpapers] = .comparison([NagramiXTransferComparison()])
+        previews[.notifications] = .comparison([NagramiXTransferComparison()])
+        var review = NagramiXTransferReview(available: archive.manifest.available, sections: previews)
+        let allSections = Set(NagramiXTransferSection.allCases)
+        try check(Set(review.changed) == allSections && review.unchanged.isEmpty && review.selected == allSections,
+                  "Each changed section has its own initially selected comparison")
+        for section in NagramiXTransferSection.allCases {
+            review.toggleExpanded(section)
+            try check(review.expanded == section && review.selected == allSections,
+                      "Opening another section replaces the single expanded comparison without changing selection")
+        }
+        review.toggleExpanded(.other)
+        try check(review.expanded == nil, "Tapping the open row closes it")
+        for section in NagramiXTransferSection.allCases where section != .messages {
+            review.toggleSelection(section)
+        }
+        try check(review.selected == [.messages] && review.expanded == nil, "Checks select sections independently of expansion")
         var messageOnly = archive.manifest
         messageOnly.sections["appearance"]?.preferences = [font: Data([0])]
-        let messages = try NagramiXTransferPreferences.prepareSelection([.messages], manifest: messageOnly)
+        let messages = try NagramiXTransferPreferences.prepareSelection(review.selected, manifest: messageOnly)
         try check(messages[font] == nil, "An excluded section is neither decoded nor applied")
         try mustFail { _ = try NagramiXTransferPreferences.prepareSelection([], manifest: messageOnly) }
         try mustFail { _ = try NagramiXTransferPreferences.prepareSelection([.messages, .appearance], manifest: messageOnly) }
@@ -129,7 +176,20 @@ struct NagramiXSettingsTransferTest {
         for section in NagramiXTransferSection.allCases {
             let values = try NagramiXTransferPreferences.prepare(section, values: archive.manifest.sections[section.rawValue]!.preferences)
             NagramiXTransferPreferences.apply(values, defaults: destination)
+            let preferences = archive.manifest.sections[section.rawValue]!.preferences
+            let changes = try NagramiXTransferPreferences.differences(section, values: preferences, defaults: destination)
+            try check(changes.isEmpty, "Reopening the same ZIP shows matching preferences in \(section.rawValue)")
+            previews[section] = .comparison([])
         }
+        var repeated = NagramiXTransferReview(available: archive.manifest.available, sections: previews)
+        repeated.toggleSelection(.messages)
+        repeated.toggleExpanded(.wallpapers)
+        try check(Set(repeated.unchanged) == allSections && repeated.changed.isEmpty && repeated.selected.isEmpty && repeated.expanded == nil,
+                  "Matching sections cannot be opened, selected or imported")
+        previews[.notifications] = .unavailable
+        let partial = NagramiXTransferReview(available: archive.manifest.available, sections: previews)
+        try check(partial.changed == [.notifications] && partial.selected.isEmpty,
+                  "A section with an unavailable comparison is never marked for import automatically")
         try check(destination.string(forKey: font) == "serif", "Restore selected appearance")
         try check(destination.bool(forKey: squareAvatars), "Restore square avatars from appearance")
         try check(destination.bool(forKey: glassMessages) && !destination.bool(forKey: translucentMessages), "Restore only glass from appearance")

@@ -26,7 +26,7 @@ def stages():
                  'pip-completed-gallery-restore', 'settings-transfer-icons', 'message-background-materials',
                  'message-glass-refinement', 'wallpaper-grid-deduplication', 'message-bubble-geometry',
                  'message-reaction-footer-height', 'settings-transfer-typography', 'settings-import-preview',
-                 'settings-import-wallpaper-match'):
+                 'settings-import-wallpaper-match', 'web-proxy-delegate-lifecycle', 'settings-import-inline-comparison'):
         patch = PORT / (name + '.patch')
         plan = json.loads(patch.with_suffix('.json').read_text())
         assert plan['upstream_pin'] == previous['upstream_pin']

@@ -55,6 +55,7 @@ enum TelegramWallpaper {
         let file: PhotoRepresentation
         let settings: WallpaperSettings
         var isPattern = false
+        var isDark = false
     }
 
     case builtin(WallpaperSettings)
@@ -217,8 +218,12 @@ struct WallpaperGridImportTest {
         let sameCloudPhoto = await matches(cloudWallpaper, reopenedPayload.active)
         let differentPhotoMatches = await matches(differentPhoto, reopenedPayload.active)
         let patternMatches = await matches(pattern, reopenedPayload.active)
+        let patternBackup = NagramiXTransferWallpaper.pattern(.init(file: "asset-0", mime: "image/png", id: 55, slug: "pattern", dark: false, settings: settings))
+        let samePattern = await matches(pattern, patternBackup)
+        let changedPattern = await matches(pattern, .pattern(.init(file: "asset-0", mime: "image/png", id: 55,
+            slug: "pattern", dark: true, settings: settings)))
         precondition(sameRestoredPhoto && sameGalleryPhoto && sameCloudPhoto)
-        precondition(!differentPhotoMatches && !patternMatches)
+        precondition(!differentPhotoMatches && !patternMatches && samePattern && !changedPattern)
         for variant in variants + [tinted] {
             let same = await matches(variant, reopenedPayload.active)
             precondition(!same)

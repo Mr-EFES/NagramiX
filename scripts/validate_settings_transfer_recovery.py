@@ -79,26 +79,35 @@ def validate(source, swiftc):
     apply_archive = block(controller, 'private func applyArchive(')
     assert 'Task { [self] in' in apply_archive
     assert 'handler: { [weak self]' in apply_archive
-    assert 'let selected = self.selected' in apply_archive
+    assert 'let selected = review?.selected, !selected.isEmpty' in apply_archive
     assert 'store.restore(archive, selected: selected)' in apply_archive
     preview = block(controller, 'private func importPreview(')
-    assert 'for section in changed' in preview
-    assert 'self.expanded.remove(section)' in preview and 'self.selected.remove(section)' in preview
-    assert 'if open {' in preview and 'comparison(sections[section]' in preview
+    assert 'for section in review.changed' in preview
+    assert 'self.review?.toggleSelection(section)' in preview and 'self?.toggleComparison(section, sections: sections)' in preview
+    assert 'if open {' in preview and 'installComparison(sections[section]' in preview
+    assert preview.index('item.addArrangedSubview(toggle)') < preview.index('item.addArrangedSubview(disclosure)')
+    assert preview.index('rows.addArrangedSubview(item)') < preview.index('rows.addArrangedSubview(container)')
+    disclosure = block(controller, 'private func toggleComparison(')
+    assert 'review?.toggleExpanded(section)' in disclosure and 'old.height.constant = 0' in disclosure
+    assert 'scrollRectToVisible(target, animated: false)' in disclosure and 'UIAccessibility.isReduceMotionEnabled' in disclosure
+    assert 'body.systemLayoutSizeFitting' in block(controller, 'private func resizeComparison(')
+    assert 'GlassBackgroundView(frame: .zero)' in block(controller, 'private final class NagramiXTransferActionButton:')
+    assert 'footer.addArrangedSubview(button)' in block(controller, 'private func action(')
     assert 'archiveSummary(created: date(archive.manifest.created), size: bytes(archive.size))' in preview
     summary = block(controller, 'private func archiveSummary(')
     assert 'UIStackView(arrangedSubviews: [created, size])' in summary
     assert '.firstBaseline' in summary and 'value.numberOfLines = 1' in summary
     comparison = block(controller, 'private func comparison(')
-    assert 'for item in items' in comparison and 'checked ? "Preview.After" : "Preview.InCopy"' in comparison
+    assert 'items.enumerated()' in comparison and 'checked ? "Preview.After" : "Preview.InCopy"' in comparison
+    assert 'comparisonValue(item.current' in comparison and 'comparisonValue(item.archived' in comparison
     preview_store = block(settings, '    func preview(_ archive:')
     assert 'NagramiXTransferSection.allCases' in preview_store
     assert 'NagramiXTransferPreferences.differences(' in preview_store
     assert 'if !(await matches(presentation.chatWallpaper, target.active))' in preview_store
     assert '[target.originals, wallpaperOnly, withAppearance]' in preview_store
     assert 'media.matchesPhoto(name, bytes: data)' in preview_store
-    assert 'archive.manifest.available.filter { sections[$0]?.hasChanges != false }' in init_controller
-    assert 'available.filter { sections[$0]?.hasChanges == false }' in preview
+    assert 'NagramiXTransferReview(available: archive.manifest.available, sections: sections)' in init_controller
+    assert 'for section in review.unchanged' in preview
     assert all(call not in preview_store for call in ('archive.write', 'storeLocal(', '.restore(', '.apply(', '.fetch('))
     assert apply_archive.index('try await store.restore(') < apply_archive.index('present(alert, animated: true)')
     restore = block(settings, '    func restore(_ archive:')
@@ -138,7 +147,7 @@ def validate(source, swiftc):
     choices = block(controller, 'private func choices(')
     assert 'localized("Caption." + section.rawValue)' in choices and 'compactSubtitle: descriptions' in choices
     row = block(controller, 'private func row(')
-    assert all(line in row for line in ('if compactSubtitle {', 'caption.numberOfLines = 1',
+    assert all(line in row for line in ('if compactSubtitle && !traitCollection.preferredContentSizeCategory.isAccessibilityCategory {', 'caption.numberOfLines = 1',
                                        'caption.adjustsFontSizeToFitWidth = true', 'caption.minimumScaleFactor = 0.15'))
     assert 'traitCollection.preferredContentSizeCategory.isAccessibilityCategory' in row
     assert 'label.numberOfLines = 1' in row and 'label.adjustsFontSizeToFitWidth = true' in row
@@ -216,7 +225,22 @@ def validate_archive(source, swiftc, work, media=None):
             .appendingPathComponent("WallpaperStorage", isDirectory: true)
     }'''
     wallpaper.write_text(storage.replace(native_root, test_root, 1))
-    test = Path(__file__).with_name('tests') / 'NagramiXSettingsTransfer.swift'
+    controller = (source / CONTROLLER).read_text()
+    store = (source / SETTINGS).read_text()
+    engine_sounds = (source / 'submodules/TelegramCore/Sources/SyncCore/SyncCore_TelegramPeerNotificationSettings.swift').read_text()
+    sound_catalog = engine_sounds.split('private let cloudSoundMapping:', 1)[1].split('public enum CloudSoundBuiltinCategory', 1)[0]
+    sound_catalog = ('private let cloudSoundMapping:' + sound_catalog).replace('public ', '')
+    test = work / 'TransferArchiveReview.swift'
+    test.write_text((Path(__file__).with_name('tests') / 'NagramiXSettingsTransfer.swift').read_text() + '\n' + '\n'.join([
+        block(controller, 'enum NagramiXTransferSectionPreview {'),
+        block(controller, 'struct NagramiXTransferReview {'),
+        block(store, 'private struct NagramiXTransferImportFiles {'),
+        block(store, 'private func nagramiXTransferVideoMatches('),
+        block(store, 'private func nagramiXTransferComparableSound('),
+        sound_catalog,
+        block(engine_sounds, 'public enum CloudSoundBuiltinCategory').replace('public ', ''),
+        block(engine_sounds, 'public func getCloudLegacySound(').replace('public ', ''),
+    ]))
     for mode, flags in [('debug', []), ('optimized', ['-O'])]:
         destination = work / ('archive-' + mode)
         destination.mkdir()
@@ -296,7 +320,9 @@ def validate_date_layout(source, swiftc, controller):
     wallpaper_plan = stage_plan('settings-import-wallpaper-match')
     assert wallpaper_plan['base_tree'] == preview_plan['native_tree']
     assert wallpaper_plan['inputs'][CONTROLLER] == preview_plan['outputs'][CONTROLLER]
-    assert hashlib.sha256((source / CONTROLLER).read_bytes()).hexdigest() == wallpaper_plan['outputs'][CONTROLLER]
+    review_plan = stage_plan('settings-import-inline-comparison')
+    assert review_plan['inputs'][CONTROLLER] == wallpaper_plan['outputs'][CONTROLLER]
+    assert hashlib.sha256((source / CONTROLLER).read_bytes()).hexdigest() == review_plan['outputs'][CONTROLLER]
     catalog = Path(__file__).resolve().parents[1] / 'ios/upstream_13_5/settings-transfer-typography-localization.json'
     assert hashlib.sha256(catalog.read_bytes()).hexdigest() == plan['localization_sha256']
     labels = json.loads(catalog.read_text())
@@ -345,7 +371,7 @@ def validate_date_layout(source, swiftc, controller):
 
 def validate_transfer_uikit(swiftc, controller):
     methods = '\n\n'.join(block(controller, 'private func ' + name + '(') for name in (
-        'group', 'card', 'separator', 'transferFont', 'label', 'metadataRow', 'row', 'chevron', 'action', 'archiveSummary',
+        'group', 'card', 'separator', 'transferFont', 'label', 'metadataRow', 'row', 'chevron', 'action', 'archiveSummary', 'resizeComparison',
     ))
     harness = r'''
 import UIKit
@@ -354,6 +380,16 @@ private let UIScreenPixel: CGFloat = 1.0 / 3.0
 private enum Font {
     static func regular(_ size: CGFloat) -> UIFont { .systemFont(ofSize: size) }
     static func semibold(_ size: CGFloat) -> UIFont { .systemFont(ofSize: size, weight: .semibold) }
+}
+
+private final class GlassBackgroundView: UIView {
+    struct Tint {
+        enum Style { case `default` }
+        enum Kind { case custom(style: Style, color: UIColor) }
+        let kind: Kind
+    }
+    enum Transition { case immediate }
+    func update(size: CGSize, cornerRadius: CGFloat, isDark: Bool, tintColor: Tint, transition: Transition) {}
 }
 
 private final class SettingsTransferTypographyProbe: UIViewController {
@@ -367,12 +403,22 @@ private final class SettingsTransferTypographyProbe: UIViewController {
     }
 
     struct ListFontSize { let itemListBaseFontSize: CGFloat = 17 }
-    struct Presentation { let listsFontSize = ListFontSize() }
+    struct Theme { let overallDarkAppearance = true }
+    struct Presentation {
+        let listsFontSize = ListFontSize()
+        let theme = Theme()
+    }
+    struct Disclosure {
+        let container: UIView
+        let height: NSLayoutConstraint
+    }
 
     let list = List()
     let presentation = Presentation()
     let locale = Locale(identifier: "ru")
     let content = UIStackView()
+    let footer = UIStackView()
+    let scroll = UIScrollView()
     let selected: Set<Int> = [0]
     let busy = false
     func localized(_ key: String) -> String { key }
@@ -381,7 +427,7 @@ private final class SettingsTransferTypographyProbe: UIViewController {
     with tempfile.TemporaryDirectory(prefix='nagramix-transfer-uikit-') as name:
         work = Path(name)
         path = work / 'TransferTypography.swift'
-        path.write_text(harness + methods + '\n}\n')
+        path.write_text(harness + methods + '\n}\n' + block(controller, 'private final class NagramiXTransferActionButton:'))
         run([swiftc, '-swift-version', '5', '-parse-as-library', '-warnings-as-errors', '-typecheck',
              '-sdk', sdk, '-target', 'arm64-apple-ios15.0', '-module-cache-path', work / 'module-cache', path])
         print('Settings transfer typography and layout type-checked with iPhoneOS UIKit', flush=True)

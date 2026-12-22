@@ -1463,6 +1463,19 @@ def apply(source):
             or web_proxy_delegate['outputs'].keys() != {web_proxy_delegate_path}):
         raise ValueError('Invalid WebProxy delegate lifecycle checkpoint')
 
+    transfer_inline_patch = PORT / 'settings-import-inline-comparison.patch'
+    transfer_inline = json.loads(transfer_inline_patch.with_suffix('.json').read_text())
+    transfer_inline_paths = {transfer_controller,
+        'submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift',
+        'submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift'}
+    transfer_previous = {**transfer_preview['outputs'], **transfer_wallpaper['outputs']}
+    if (hashlib.sha256(transfer_inline_patch.read_bytes()).hexdigest() != transfer_inline['patch_sha256']
+            or transfer_inline['upstream_pin'] != plan['target_pin']
+            or transfer_inline['base_tree'] != web_proxy_delegate['native_tree']
+            or transfer_inline['inputs'] != {name: transfer_previous[name] for name in transfer_inline_paths}
+            or transfer_inline['outputs'].keys() != transfer_inline_paths):
+        raise ValueError('Invalid inline settings import comparison checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2190,6 +2203,14 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + web_proxy_delegate_path, env=env)).hexdigest() != web_proxy_delegate['outputs'][web_proxy_delegate_path]:
             raise ValueError(f'WebProxy delegate lifecycle output changed: {web_proxy_delegate_path}')
         verify_source_tree(web_proxy_delegate_patch, web_proxy_delegate, env)
+        for name, digest in transfer_inline['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Inline import comparison input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(transfer_inline_patch), env=env)
+        for name, digest in transfer_inline['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Inline import comparison output changed: {name}')
+        verify_source_tree(transfer_inline_patch, transfer_inline, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
