@@ -18,6 +18,7 @@ def validate(source, swiftc):
     plan = verify_stage_outputs(source, 'glass-messages')
     geometry = verify_stage_outputs(source, 'message-bubble-geometry')
     reaction_footer = verify_stage_outputs(source, 'message-reaction-footer-height')
+    rim = verify_stage_outputs(source, 'message-glass-rim')
     assert plan['inputs'] == {path: prior['outputs'][path] for path in plan['outputs']}
     background_module = source / 'submodules/ChatMessageBackground'
     background = (background_module / 'Sources/ChatMessageBackground.swift').read_text()
@@ -98,18 +99,29 @@ def validate(source, swiftc):
     ))
     backdrop = block(background, 'public final class ChatMessageBubbleBackdrop: ASDisplayNode')
     render_backdrop = block(backdrop, 'public func setType(')
-    animated_frame = 'public func updateFrame(_ value: CGRect, animator:'
-    update_frame = animated_frame + backdrop.split(animated_frame, 1)[1].split('public func updateFrame(', 1)[0].rstrip()
+    update_frames = '\n'.join((
+        block(backdrop, 'public override var frame:'),
+        block(backdrop, 'private func updateGlassFrames('),
+        backdrop[backdrop.index('public func updateFrame('):backdrop.index('public func animateFrom(')],
+    )).replace('public ', '')
     assert render_backdrop.count('self.view.mask = self.maskView') == 1
     assert 'self.updateContent(type: type, backgroundNode: backgroundNode, typeUpdated: typeUpdated)' in render_backdrop
     glass_node = '\n'.join(block(background, marker) for marker in (
         'public enum ChatMessageBackgroundMergeType:', 'public enum ChatMessageBackgroundType:',
+        'private final class NagramiXGlassTintView:',
         'private final class NagramiXGlassMaterialView:', 'private final class NagramiXGlassBubbleBackgroundNode:',
     ))
     assert 'makeFreeBackground()' in glass_node
     assert all(symbol not in glass_node for symbol in (
         'UIViewPropertyAnimator', 'UIVisualEffectView', 'UIGlassEffect', 'didMoveToWindow', 'messageBubbleImage',
     ))
+    rim_renderer = block(background, 'private static func render(mask: UIImage, isDark: Bool)')
+    assert 'mask.draw(in: bounds.offsetBy(dx: dx, dy: dy), blendMode: .destinationOut' in rim_renderer
+    assert 'format.scale = mask.scale' in rim_renderer
+    assert 'stretchableImage(withLeftCapWidth: mask.leftCapWidth, topCapHeight: mask.topCapHeight)' in rim_renderer
+    rim_cache = block(background, 'private enum NagramiXGlassRim').replace(rim_renderer, '''private static func render(mask: UIImage, isDark: Bool) -> UIImage {
+        UIImage(name: mask.name, sourceMask: mask, isDark: isDark)
+    }''')
     mask_selector = block(background, 'public func bubbleMaskForType(')
     mask_images = '\n'.join(
         f'let {name} = UIImage(name: "{name}")'
@@ -121,18 +133,20 @@ def validate(source, swiftc):
                .replace('// BACKDROP_PROPERTIES', backdrop_properties)
                .replace('// INITIAL_IMAGE_OPACITY', initial_opacity)
                .replace('// GLASS_NODE', glass_node)
+               .replace('// RIM_CACHE', rim_cache)
+               .replace('// UPDATE_RIM', block(backdrop, 'private func updateGlassRim('))
                .replace('// MASK_IMAGES', mask_images)
                .replace('// MASK_SELECTOR', mask_selector.replace('public func', 'func', 1))
                .replace('// SET_TYPE', render_backdrop.replace('public func', 'func', 1))
                .replace('// UPDATE_CONTENT', block(backdrop, 'func updateContent('))
-               .replace('// UPDATE_FRAME', update_frame.replace('public func', 'func', 1))
+               .replace('// UPDATE_FRAMES', update_frames)
                .replace('// TEXT_FOOTER_MEASUREMENT', text_footer_measurement)
                .replace('// FOOTER_TYPES', footer_types)
                .replace('// FOOTER_LAYOUT', footer_layout)
                .replace('// BUBBLE_WIDTH', bubble_width)
                .replace('// HISTORY_OBSERVER', observer))
 
-    run([swiftc, '-frontend', '-parse', *(source / path for path in plan['outputs'] | geometry['outputs'] | reaction_footer['outputs'])])
+    run([swiftc, '-frontend', '-parse', *(source / path for path in plan['outputs'] | geometry['outputs'] | reaction_footer['outputs'] | rim['outputs'])])
     with tempfile.TemporaryDirectory(prefix='nagramix-message-translucency-') as name:
         work = Path(name)
         path = work / 'MessageTranslucency.swift'

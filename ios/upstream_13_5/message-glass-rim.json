@@ -1,0 +1,12 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "df73c84e23e03f1e203228185bdf7388e05e111e",
+  "native_tree": "116b37a4b8a852efe1621e1a5e1d5f501289c9ce",
+  "patch_sha256": "1712f694a53fa4b9b5fa81cb21b74f0191754661476ac103c6cf0fddd6403af8",
+  "inputs": {
+    "submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift": "c0701d60c698fa1614a1b0ce7c08ad2193fc532768e28f7a5840677ae03ac3aa"
+  },
+  "outputs": {
+    "submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift": "f79c522c086c7cb4e74562e7c45a44366a9554c25f99abb7231e0b3bc2f3758b"
+  }
+}

@@ -1,0 +1,261 @@
+diff --git a/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift b/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
+index c262dac79d7e2b240a43f927a77483ee48b5bc00..2c360898e2848c88d1aa593437ac2f18b018ab56 100644
+--- a/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
++++ b/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
+@@ -629,8 +629,61 @@ private final class SolidBubbleBackgroundNode: ASDisplayNode, WallpaperBubbleBac
+ }
+ 
+-private final class NagramiXGlassMaterialView: UIView {
++private enum NagramiXGlassRim {
++    private static let darkImages = makeCache()
++    private static let lightImages = makeCache()
++
++    private static func makeCache() -> NSCache<UIImage, UIImage> {
++        let cache = NSCache<UIImage, UIImage>()
++        cache.countLimit = 32
++        return cache
++    }
++
++    static func image(mask: UIImage, isDark: Bool) -> UIImage {
++        let cache = isDark ? self.darkImages : self.lightImages
++        if let image = cache.object(forKey: mask) {
++            return image
++        }
++        let image = self.render(mask: mask, isDark: isDark)
++        cache.setObject(image, forKey: mask)
++        return image
++    }
++
++    private static func render(mask: UIImage, isDark: Bool) -> UIImage {
++        let format = UIGraphicsImageRendererFormat()
++        format.scale = mask.scale
++        format.preferredRange = .standard
++        let bounds = CGRect(origin: .zero, size: mask.size)
++        let image = UIGraphicsImageRenderer(size: bounds.size, format: format).image { renderer in
++            let context = renderer.cgContext
++            // Subtract a shifted copy to light the inside of the actual silhouette,
++            // including its tail and merge corners. No second outline path is needed.
++            func drawEdge(dx: CGFloat, dy: CGFloat, color: UIColor) {
++                context.beginTransparencyLayer(auxiliaryInfo: nil)
++                mask.draw(in: bounds)
++                mask.draw(in: bounds.offsetBy(dx: dx, dy: dy), blendMode: .destinationOut, alpha: 1.0)
++                context.setBlendMode(.sourceIn)
++                context.setFillColor(color.cgColor)
++                context.fill(bounds)
++                context.setBlendMode(.normal)
++                context.endTransparencyLayer()
++            }
++
++            drawEdge(dx: 0.0, dy: -1.0, color: UIColor.black.withAlphaComponent(isDark ? 0.20 : 0.18))
++            drawEdge(dx: -0.65, dy: 0.0, color: UIColor.white.withAlphaComponent(isDark ? 0.22 : 0.30))
++            drawEdge(dx: 0.65, dy: 0.0, color: UIColor.white.withAlphaComponent(isDark ? 0.31 : 0.43))
++            drawEdge(dx: 0.0, dy: 1.25, color: UIColor.white.withAlphaComponent(isDark ? 0.50 : 0.65))
++        }
++        return image.stretchableImage(withLeftCapWidth: mask.leftCapWidth, topCapHeight: mask.topCapHeight)
++    }
++}
++
++private final class NagramiXGlassTintView: UIView {
+     override class var layerClass: AnyClass {
+         CAGradientLayer.self
+     }
++}
++
++private final class NagramiXGlassMaterialView: UIView {
++    let tintView = NagramiXGlassTintView()
+ 
+     var wallpaperView: UIView? {
+@@ -638,13 +691,25 @@ private final class NagramiXGlassMaterialView: UIView {
+             oldValue?.removeFromSuperview()
+             if let wallpaperView = self.wallpaperView {
+-                wallpaperView.alpha = 0.58
++                wallpaperView.alpha = 0.86
+                 wallpaperView.frame = self.bounds
+-                self.addSubview(wallpaperView)
++                self.insertSubview(wallpaperView, belowSubview: self.tintView)
+             }
+         }
+     }
+ 
++    override init(frame: CGRect) {
++        super.init(frame: frame)
++        self.addSubview(self.tintView)
++    }
++
++    required init?(coder: NSCoder) {
++        fatalError("init(coder:) has not been implemented")
++    }
++
+     override func layoutSubviews() {
+         super.layoutSubviews()
++        if self.tintView.frame != self.bounds {
++            self.tintView.frame = self.bounds
++        }
+         if let wallpaperView = self.wallpaperView, wallpaperView.frame != self.bounds {
+             wallpaperView.frame = self.bounds
+@@ -661,4 +726,7 @@ private final class NagramiXGlassBubbleBackgroundNode: ASDisplayNode, WallpaperB
+     private var isDark: Bool?
+     private var hasWallpaperTexture = false
++    var materialView: NagramiXGlassMaterialView {
++        self.view as! NagramiXGlassMaterialView
++    }
+ 
+     override init() {
+@@ -678,5 +746,5 @@ private final class NagramiXGlassBubbleBackgroundNode: ASDisplayNode, WallpaperB
+             // follows the wallpaper as the row scrolls without a live blur per row.
+             self.wallpaperPortal = wallpaper?.makeFreeBackground()
+-            (self.view as! NagramiXGlassMaterialView).wallpaperView = self.wallpaperPortal?.view
++            self.materialView.wallpaperView = self.wallpaperPortal?.view
+         }
+ 
+@@ -689,19 +757,15 @@ private final class NagramiXGlassBubbleBackgroundNode: ASDisplayNode, WallpaperB
+         self.hasWallpaperTexture = hasWallpaperTexture
+ 
+-        let opacity: CGFloat
+-        if hasWallpaperTexture {
+-            opacity = isDark ? 0.56 : 0.50
+-        } else {
+-            opacity = isDark ? 0.64 : 0.72
+-        }
+-        let gradient = self.layer as! CAGradientLayer
++        let opacity: CGFloat = hasWallpaperTexture ? (isDark ? 0.35 : 0.32) : (isDark ? 0.54 : 0.58)
++        let gradient = self.materialView.tintView.layer as! CAGradientLayer
+         CATransaction.begin()
+         CATransaction.setDisableActions(true)
+         gradient.colors = [
+-            tint.mixedWith(.white, alpha: isDark ? 0.22 : 0.30).withAlphaComponent(opacity).cgColor,
++            tint.mixedWith(.white, alpha: isDark ? 0.48 : 0.60).withAlphaComponent(opacity + 0.24).cgColor,
++            tint.mixedWith(.white, alpha: 0.18).withAlphaComponent(opacity + 0.08).cgColor,
+             tint.withAlphaComponent(opacity).cgColor,
+-            tint.mixedWith(.white, alpha: 0.06).withAlphaComponent(opacity).cgColor,
++            tint.mixedWith(.white, alpha: 0.10).withAlphaComponent(opacity + 0.10).cgColor,
+         ]
+-        gradient.locations = [0.0, 0.23, 1.0]
++        gradient.locations = [0.0, 0.08, 0.60, 1.0]
+         CATransaction.commit()
+     }
+@@ -749,4 +813,7 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+     private var fixedMaskMode: Bool?
+     private var tearBands: [BubbleTearBand] = []
++    private var glassRimView: UIImageView?
++    private var glassRimMask: UIImage?
++    private var glassRimIsDark: Bool?
+ 
+     
+@@ -769,6 +836,9 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+                 }
+             }
+-            if let backgroundContent = self.backgroundContent {
+-                backgroundContent.frame = self.bounds
++            self.backgroundContent?.frame = self.bounds
++            self.updateGlassFrames(in: self.bounds) { layer, frame in
++                if layer.frame != frame {
++                    layer.frame = frame
++                }
+             }
+         }
+@@ -861,5 +931,5 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+     /// Internal for the tests; everything else goes through `setType`.
+     func updateContent(type: ChatMessageBackgroundType, backgroundNode: WallpaperBackgroundNode?, typeUpdated: Bool) {
+-        if self.usesGlass, type != .none, self.maskView != nil, !self.overrideMask, let theme = self.theme,
++        if self.usesGlass, type != .none, let maskView = self.maskView, let mask = maskView.image, !self.overrideMask, let theme = self.theme,
+            let tint = self.solidFill ?? type.nagramiXMaterialTint(theme: theme) {
+             let wallpaper: WallpaperBackgroundNode?
+@@ -885,6 +955,13 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+             }
+             glass.update(tint: tint, isDark: theme.theme.overallDarkAppearance, wallpaper: wallpaper)
++            self.updateGlassRim(mask: mask, isDark: theme.theme.overallDarkAppearance)
+             return
+         }
++        if let glassRimView = self.glassRimView {
++            glassRimView.removeFromSuperview()
++            self.glassRimView = nil
++            self.glassRimMask = nil
++            self.glassRimIsDark = nil
++        }
+         let drawsBubble: Bool
+         switch type {
+@@ -937,12 +1014,47 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+         }
+     }
+-        
+-    
++
++    private func updateGlassRim(mask: UIImage, isDark: Bool) {
++        guard self.glassRimMask !== mask || self.glassRimIsDark != isDark else {
++            return
++        }
++        let rimView: UIImageView
++        if let current = self.glassRimView {
++            rimView = current
++        } else {
++            rimView = UIImageView()
++            rimView.isUserInteractionEnabled = false
++            rimView.frame = self.bounds.insetBy(dx: -maskInset, dy: -maskInset)
++            self.view.addSubview(rimView)
++            self.glassRimView = rimView
++        }
++        rimView.image = NagramiXGlassRim.image(mask: mask, isDark: isDark)
++        self.glassRimMask = mask
++        self.glassRimIsDark = isDark
++    }
++
++    private func updateGlassFrames(in bounds: CGRect, apply: (CALayer, CGRect) -> Void) {
++        if let glass = self.backgroundContent as? NagramiXGlassBubbleBackgroundNode {
++            let material = glass.materialView
++            apply(material.tintView.layer, bounds)
++            if let wallpaperView = material.wallpaperView {
++                apply(wallpaperView.layer, bounds)
++            }
++        }
++        if let rimView = self.glassRimView {
++            apply(rimView.layer, bounds.insetBy(dx: -maskInset, dy: -maskInset))
++        }
++    }
++
+     public func updateFrame(_ value: CGRect, animator: ControlledTransitionAnimator, completion: @escaping () -> Void = {}) {
++        let bounds = CGRect(origin: .zero, size: value.size)
+         if let maskView = self.maskView {
+-            maskView.updateFrame(CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: CGSize(width: value.size.width, height: value.size.height)).insetBy(dx: -maskInset, dy: -maskInset), animator: animator)
++            maskView.updateFrame(bounds.insetBy(dx: -maskInset, dy: -maskInset), animator: animator)
+         }
+         if let backgroundContent = self.backgroundContent {
+-            animator.updateFrame(layer: backgroundContent.layer, frame: CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: CGSize(width: value.size.width, height: value.size.height)), completion: nil)
++            animator.updateFrame(layer: backgroundContent.layer, frame: bounds, completion: nil)
++        }
++        self.updateGlassFrames(in: bounds) { layer, frame in
++            animator.updateFrame(layer: layer, frame: frame, completion: nil)
+         }
+         animator.updateFrame(layer: self.layer, frame: value, completion: { _ in
+@@ -952,9 +1064,13 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+     
+     public func updateFrame(_ value: CGRect, transition: ContainedViewLayoutTransition, completion: @escaping () -> Void = {}) {
++        let bounds = CGRect(origin: .zero, size: value.size)
+         if let maskView = self.maskView {
+-            maskView.updateFrame(CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: CGSize(width: value.size.width, height: value.size.height)).insetBy(dx: -maskInset, dy: -maskInset), transition: transition)
++            maskView.updateFrame(bounds.insetBy(dx: -maskInset, dy: -maskInset), transition: transition)
+         }
+         if let backgroundContent = self.backgroundContent {
+-            transition.updateFrame(layer: backgroundContent.layer, frame: CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: CGSize(width: value.size.width, height: value.size.height)))
++            transition.updateFrame(layer: backgroundContent.layer, frame: bounds)
++        }
++        self.updateGlassFrames(in: bounds) { layer, frame in
++            transition.updateFrame(layer: layer, frame: frame)
+         }
+         transition.updateFrame(node: self, frame: value, completion: { _ in
+@@ -964,9 +1080,13 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+ 
+     public func updateFrame(_ value: CGRect, transition: CombinedTransition, completion: @escaping () -> Void = {}) {
++        let bounds = CGRect(origin: .zero, size: value.size)
+         if let maskView = self.maskView {
+-            maskView.updateFrame(CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: CGSize(width: value.size.width, height: value.size.height)).insetBy(dx: -maskInset, dy: -maskInset), transition: transition)
++            maskView.updateFrame(bounds.insetBy(dx: -maskInset, dy: -maskInset), transition: transition)
+         }
+         if let backgroundContent = self.backgroundContent {
+-            transition.updateFrame(layer: backgroundContent.layer, frame: CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: CGSize(width: value.size.width, height: value.size.height)))
++            transition.updateFrame(layer: backgroundContent.layer, frame: bounds)
++        }
++        self.updateGlassFrames(in: bounds) { layer, frame in
++            transition.updateFrame(layer: layer, frame: frame)
+         }
+         transition.updateFrame(layer: self.layer, frame: value, completion: { _ in

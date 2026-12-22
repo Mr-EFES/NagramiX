@@ -1476,6 +1476,15 @@ def apply(source):
             or transfer_inline['outputs'].keys() != transfer_inline_paths):
         raise ValueError('Invalid inline settings import comparison checkpoint')
 
+    glass_rim_patch = PORT / 'message-glass-rim.patch'
+    glass_rim = json.loads(glass_rim_patch.with_suffix('.json').read_text())
+    if (hashlib.sha256(glass_rim_patch.read_bytes()).hexdigest() != glass_rim['patch_sha256']
+            or glass_rim['upstream_pin'] != plan['target_pin']
+            or glass_rim['base_tree'] != transfer_inline['native_tree']
+            or glass_rim['inputs'] != {message_glass_path: message_geometry['outputs'][message_glass_path]}
+            or glass_rim['outputs'].keys() != {message_glass_path}):
+        raise ValueError('Invalid message glass rim checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2211,6 +2220,12 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
                 raise ValueError(f'Inline import comparison output changed: {name}')
         verify_source_tree(transfer_inline_patch, transfer_inline, env)
+        if hashlib.sha256(git('show', ':' + message_glass_path, env=env)).hexdigest() != glass_rim['inputs'][message_glass_path]:
+            raise ValueError(f'Message glass rim input changed: {message_glass_path}')
+        git('apply', '--cached', '--whitespace=nowarn', str(glass_rim_patch), env=env)
+        if hashlib.sha256(git('show', ':' + message_glass_path, env=env)).hexdigest() != glass_rim['outputs'][message_glass_path]:
+            raise ValueError(f'Message glass rim output changed: {message_glass_path}')
+        verify_source_tree(glass_rim_patch, glass_rim, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
