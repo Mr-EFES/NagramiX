@@ -1,25 +1,18 @@
 #!/usr/bin/env python3
 """Check outgoing JPEG metadata, settings persistence, and enqueue snapshots."""
 import argparse
-import hashlib
 import os
 from pathlib import Path
 import tempfile
 import uuid
 
-from album_editor import stage_plan
+from album_editor import verify_stage_outputs
 from validate_local_copy_delivery import run
 from validate_quick_format import block
 
 
 def validate(source, swiftc):
-    plan = stage_plan('photo-metadata')
-    preview = stage_plan('settings-import-preview')
-    for path, digest in plan['outputs'].items():
-        if path in preview['inputs']:
-            assert preview['inputs'][path] == digest, path
-            digest = preview['outputs'][path]
-        assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
+    plan = verify_stage_outputs(source, 'photo-metadata')
 
     subs = source / 'submodules'
     media_settings = (subs / 'NagramiXMediaSettings/Sources/NagramiXMediaSettings.swift').read_text()

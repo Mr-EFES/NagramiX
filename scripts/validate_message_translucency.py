@@ -1,36 +1,24 @@
 #!/usr/bin/env python3
 """Verify both message effects, their shared mask, and live and cold transitions."""
 import argparse
-import hashlib
 import os
 from pathlib import Path
 import re
 import tempfile
 import uuid
 
-from album_editor import stage_plan
+from album_editor import verify_stage_outputs
 from full_244_parity_runtime import preferences_fixture
 from validate_local_copy_delivery import run
 from validate_quick_format import block
 
 
 def validate(source, swiftc):
-    prior = stage_plan('message-translucency')
-    plan = stage_plan('glass-messages')
-    materials = stage_plan('message-background-materials')
-    geometry = stage_plan('message-bubble-geometry')
-    reaction_footer = stage_plan('message-reaction-footer-height')
-    follow_ups = (stage_plan('photo-metadata'), materials, stage_plan('message-glass-refinement'), geometry,
-                  stage_plan('settings-import-preview'), stage_plan('settings-import-wallpaper-match'))
+    prior = verify_stage_outputs(source, 'message-translucency')
+    plan = verify_stage_outputs(source, 'glass-messages')
+    geometry = verify_stage_outputs(source, 'message-bubble-geometry')
+    reaction_footer = verify_stage_outputs(source, 'message-reaction-footer-height')
     assert plan['inputs'] == {path: prior['outputs'][path] for path in plan['outputs']}
-    for path, digest in (prior['outputs'] | plan['outputs']).items():
-        for follow_up in follow_ups:
-            if path in follow_up['inputs']:
-                assert follow_up['inputs'][path] == digest, path
-                digest = follow_up['outputs'][path]
-        assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
-    for path, digest in (geometry['outputs'] | reaction_footer['outputs']).items():
-        assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
     background_module = source / 'submodules/ChatMessageBackground'
     background = (background_module / 'Sources/ChatMessageBackground.swift').read_text()
     assert 'import NagramiXCore' in background.splitlines()

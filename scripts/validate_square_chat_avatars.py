@@ -1,29 +1,19 @@
 #!/usr/bin/env python3
 """Verify the settings row, live mask updates, and cold preference reloads."""
 import argparse
-import hashlib
 import os
 from pathlib import Path
 import tempfile
 import uuid
 
-from album_editor import stage_plan
+from album_editor import verify_stage_outputs
 from full_244_parity_runtime import preferences_fixture
 from validate_local_copy_delivery import run
 from validate_quick_format import block
 
 
 def validate(source, swiftc):
-    plan = stage_plan('square-chat-avatars')
-    follow_ups = [stage_plan(name) for name in (
-        'message-translucency', 'glass-messages', 'photo-metadata', 'message-background-materials', 'settings-import-preview',
-    )]
-    for path, digest in plan['outputs'].items():
-        for follow_up in follow_ups:
-            if path in follow_up['inputs']:
-                assert follow_up['inputs'][path] == digest, path
-                digest = follow_up['outputs'][path]
-        assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
+    verify_stage_outputs(source, 'square-chat-avatars')
     row_path = source / 'submodules/ChatListUI/Sources/Node/ChatListItem.swift'
     row = row_path.read_text()
     ui_path = source / 'submodules/SettingsUI/Sources/NagramiXSettingsController.swift'

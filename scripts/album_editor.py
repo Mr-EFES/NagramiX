@@ -42,6 +42,20 @@ def stage_plan(name):
     return next(plan for plan, patch in stages() if patch.stem == name)
 
 
+def verify_stage_outputs(source, name):
+    ordered = list(reversed(stages()))
+    start = next(index for index, (_, patch) in enumerate(ordered) if patch.stem == name)
+    plan = ordered[start][0]
+    expected = dict(plan['outputs'])
+    for successor, _ in ordered[start + 1:]:
+        for path in expected.keys() & successor['inputs'].keys():
+            assert expected[path] == successor['inputs'][path], path
+            expected[path] = successor['outputs'][path]
+    for path, digest in expected.items():
+        assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
+    return plan
+
+
 def peel(source, env, paths):
     from retained_audio_on_device import peel_stages
     result = {}
