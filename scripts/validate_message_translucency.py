@@ -8,6 +8,7 @@ import tempfile
 import uuid
 
 from album_editor import verify_stage_outputs
+from swift_member_code import code_view
 from full_244_parity_runtime import preferences_fixture
 from validate_local_copy_delivery import run
 from validate_quick_format import block
@@ -18,7 +19,8 @@ def validate(source, swiftc):
     plan = verify_stage_outputs(source, 'glass-messages')
     geometry = verify_stage_outputs(source, 'message-bubble-geometry')
     reaction_footer = verify_stage_outputs(source, 'message-reaction-footer-height')
-    rim = verify_stage_outputs(source, 'message-glass-rim')
+    verify_stage_outputs(source, 'message-glass-rim')
+    panel = verify_stage_outputs(source, 'message-panel-glass')
     assert plan['inputs'] == {path: prior['outputs'][path] for path in plan['outputs']}
     background_module = source / 'submodules/ChatMessageBackground'
     background = (background_module / 'Sources/ChatMessageBackground.swift').read_text()
@@ -83,7 +85,7 @@ def validate(source, swiftc):
     assert render_background.count('if maskMode && !highlighted && (self.nagramiXUsesTranslucentFill ||') == 2
     properties = (
         'public private(set) var nagramiXFillOpacity:', 'private var nagramiXUsesTranslucentFill',
-        'private var nagramiXUsesGlass',
+        'private var nagramiXGlassCorners:', 'private var nagramiXUsesGlass:',
     )
     background_properties = '\n'.join((
         block(background, 'public weak var backdropNode: ChatMessageBubbleBackdrop?'),
@@ -93,7 +95,7 @@ def validate(source, swiftc):
     backdrop_properties = '\n'.join((
         block(background, 'public private(set) var backgroundContent: WallpaperBubbleBackgroundNode?'),
         *(next(line.strip() for line in background.splitlines() if line.strip().startswith(marker)) for marker in (
-            'fileprivate var usesTranslucentFill', 'fileprivate var usesGlass',
+            'fileprivate var usesTranslucentFill', 'fileprivate var glassCorners:', 'private var usesGlass:',
         )),
         block(background, 'fileprivate var fillOpacity: CGFloat'),
     ))
@@ -101,27 +103,54 @@ def validate(source, swiftc):
     render_backdrop = block(backdrop, 'public func setType(')
     update_frames = '\n'.join((
         block(backdrop, 'public override var frame:'),
+        block(backdrop, 'private func maskFrame('),
         block(backdrop, 'private func updateGlassFrames('),
         backdrop[backdrop.index('public func updateFrame('):backdrop.index('public func animateFrom(')],
     )).replace('public ', '')
-    assert render_backdrop.count('self.view.mask = self.maskView') == 1
+    assert backdrop.count('self.view.mask = self.maskView') == 1
     assert 'self.updateContent(type: type, backgroundNode: backgroundNode, typeUpdated: typeUpdated)' in render_backdrop
     glass_node = '\n'.join(block(background, marker) for marker in (
         'public enum ChatMessageBackgroundMergeType:', 'public enum ChatMessageBackgroundType:',
-        'private final class NagramiXGlassTintView:',
-        'private final class NagramiXGlassMaterialView:', 'private final class NagramiXGlassBubbleBackgroundNode:',
+        'struct NagramiXGlassShape:', 'final class NagramiXGlassBubbleBackgroundNode:',
     ))
-    assert 'makeFreeBackground()' in glass_node
-    assert all(symbol not in glass_node for symbol in (
+    build = (background_module / 'BUILD').read_text().split('testonly', 1)[0]
+    assert 'import GlassBackgroundComponent' in background.splitlines()
+    assert '"//submodules/TelegramUI/Components/GlassBackgroundComponent:GlassBackgroundComponent"' in build
+    components = source / 'submodules/TelegramUI/Components'
+    tab_bar = (components / 'TabBarComponent/Sources/TabBarComponent.swift').read_text()
+    material = (components / 'GlassBackgroundComponent/Sources/GlassBackgroundComponent.swift').read_text()
+    assert 'LiquidLensView(kind: .externalContainer, backgroundTintColor: GlassBackgroundView.TintColor(kind: .untinted))' in tab_bar
+    assert 'public func update(size: CGSize, cornerRadii: CornerRadii, isDark: Bool, tintColor: TintColor, isInteractive: Bool = false, isVisible: Bool = true, transition: ComponentTransition)' in material
+    assert 'UIGlassEffect(style: nativeTint.isClear ? .clear : .regular)' in material
+    assert 'let panel = GlassBackgroundView()' in glass_node
+    assert 'tintColor: .init(kind: .untinted), isInteractive: false' in glass_node
+    # Check the iOS comparison on synthetic scanlines even on hosts without UIKit.
+    pixel_test = (background_module / 'Tests/NagramiXMessagePanelGlassTests.swift').read_text()
+    measurement = '\n'.join(next(line.strip() for line in pixel_test.splitlines()
+                                 if line.strip().startswith(prefix)) for prefix in (
+        'let difference = zip(body, control)', 'let jump = zip(difference, difference.dropFirst())',
+    ))
+    assert 'if jump > 3.0 {' in pixel_test
+    glass_code = code_view(glass_node + '\n' + backdrop)
+    assert all(symbol not in glass_code for symbol in (
         'UIViewPropertyAnimator', 'UIVisualEffectView', 'UIGlassEffect', 'didMoveToWindow', 'messageBubbleImage',
+        'makeFreeBackground', 'CAGradientLayer', 'NagramiXGlassRim', 'UIGraphicsImageRenderer', 'stretchableImage',
     ))
-    rim_renderer = block(background, 'private static func render(mask: UIImage, isDark: Bool)')
-    assert 'mask.draw(in: bounds.offsetBy(dx: dx, dy: dy), blendMode: .destinationOut' in rim_renderer
-    assert 'format.scale = mask.scale' in rim_renderer
-    assert 'stretchableImage(withLeftCapWidth: mask.leftCapWidth, topCapHeight: mask.topCapHeight)' in rim_renderer
-    rim_cache = block(background, 'private enum NagramiXGlassRim').replace(rim_renderer, '''private static func render(mask: UIImage, isDark: Bool) -> UIImage {
-        UIImage(name: mask.name, sourceMask: mask, isDark: isDark)
-    }''')
+    # Exercise the actual Telegram radius calculation, tab material and surface selection.
+    images = (source / 'submodules/TelegramPresentationData/Sources/ChatMessageBubbleImages.swift').read_text()
+    tears = (background_module / 'Sources/ChatMessageBackgroundTear.swift').read_text()
+    bubble_geometry = '\n'.join((
+        block(images, 'public enum MessageBubbleImageNeighbors'),
+        block(images, 'public func messageBubbleArguments('),
+        next(line for line in tears.splitlines() if line.startswith('public let bubbleTearTailInset:')),
+        block(tears, 'public struct BubbleTearTailInsets:'),
+    )).replace('public ', '')
+    tint = block(material, 'public struct TintColor:')
+    panel_api = '\n'.join((
+        block(material, 'public struct CornerRadii:'),
+        tint[:tint.index('        func nativeEffect(')] + block(tint, 'func nativeEffect(') + '\n    }',
+        block(block(material, 'public class GlassBackgroundView: UIView'), 'public var transitionView: UIView'),
+    )).replace('public ', '')
     mask_selector = block(background, 'public func bubbleMaskForType(')
     mask_images = '\n'.join(
         f'let {name} = UIImage(name: "{name}")'
@@ -133,8 +162,9 @@ def validate(source, swiftc):
                .replace('// BACKDROP_PROPERTIES', backdrop_properties)
                .replace('// INITIAL_IMAGE_OPACITY', initial_opacity)
                .replace('// GLASS_NODE', glass_node)
-               .replace('// RIM_CACHE', rim_cache)
-               .replace('// UPDATE_RIM', block(backdrop, 'private func updateGlassRim('))
+               .replace('// BUBBLE_GEOMETRY', bubble_geometry)
+               .replace('// PANEL_API', panel_api)
+               .replace('// LINE_MEASUREMENT', measurement)
                .replace('// MASK_IMAGES', mask_images)
                .replace('// MASK_SELECTOR', mask_selector.replace('public func', 'func', 1))
                .replace('// SET_TYPE', render_backdrop.replace('public func', 'func', 1))
@@ -146,7 +176,8 @@ def validate(source, swiftc):
                .replace('// BUBBLE_WIDTH', bubble_width)
                .replace('// HISTORY_OBSERVER', observer))
 
-    run([swiftc, '-frontend', '-parse', *(source / path for path in plan['outputs'] | geometry['outputs'] | reaction_footer['outputs'] | rim['outputs'])])
+    swift_paths = plan['outputs'].keys() | geometry['outputs'].keys() | reaction_footer['outputs'].keys() | panel['outputs'].keys()
+    run([swiftc, '-frontend', '-parse', *(source / path for path in sorted(swift_paths) if path.endswith('.swift'))])
     with tempfile.TemporaryDirectory(prefix='nagramix-message-translucency-') as name:
         work = Path(name)
         path = work / 'MessageTranslucency.swift'
@@ -159,7 +190,7 @@ def validate(source, swiftc):
             suite = 'NagramiXMessageTranslucency-' + uuid.uuid4().hex
             for scenario in ('fresh', 'read-glass', 'read-translucent', 'read-off'):
                 run([binary, scenario, suite], env=env, timeout=30)
-            print(f'{mode}: chat and channel masks, reaction resize, shared glass, theme updates and cold settings passed', flush=True)
+            print(f'{mode}: chat and channel masks, reaction resize, untinted panel glass, reuse, theme updates and cold settings passed', flush=True)
 
 
 if __name__ == '__main__':

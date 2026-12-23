@@ -17,30 +17,25 @@ struct PresentationChatBubbleCorners: Equatable {
 }
 
 class UIView {
-    class var layerClass: AnyClass { CALayer.self }
-    lazy var layer = (type(of: self).layerClass as! CALayer.Type).init()
+    let layer = CALayer()
     var frame: CGRect {
         get { self.layer.frame }
         set { self.layer.frame = newValue }
     }
     var bounds: CGRect { CGRect(origin: .zero, size: self.frame.size) }
-    var mask: UIView?
+    private(set) var maskAssignments = 0
+    var mask: UIView? { didSet { self.maskAssignments += 1 } }
     var alpha: CGFloat = 1.0
     var isUserInteractionEnabled = true
     private(set) weak var superview: UIView?
     private(set) var subviews: [UIView] = []
 
     init(frame: CGRect = .zero) { self.frame = frame }
-    func layoutSubviews() {}
+    func layoutIfNeeded() {}
 
     func addSubview(_ view: UIView) {
         view.superview = self
         self.subviews.append(view)
-    }
-
-    func insertSubview(_ view: UIView, belowSubview sibling: UIView) {
-        view.superview = self
-        self.subviews.insert(view, at: self.subviews.firstIndex(where: { $0 === sibling })!)
     }
 
     func removeFromSuperview() {
@@ -54,38 +49,45 @@ class CALayer {
     required init() {}
 }
 
-final class CAGradientLayer: CALayer {
-    var updates = 0
-    var colors: [UIColor]? {
-        didSet { self.updates += 1 }
-    }
-    var locations: [NSNumber]?
-}
-
-enum CATransaction {
-    static func begin() {}
-    static func setDisableActions(_ value: Bool) { precondition(value) }
-    static func commit() {}
-}
-
 struct UIColor: Equatable {
     let alpha: CGFloat
     var palette = 0
-    var highlight: CGFloat = 0
-    var cgColor: UIColor { self }
     static let white = UIColor(alpha: 1)
     func withAlphaComponent(_ alpha: CGFloat) -> UIColor {
-        UIColor(alpha: alpha, palette: self.palette, highlight: self.highlight)
+        UIColor(alpha: alpha, palette: self.palette)
     }
-    func mixedWith(_ other: UIColor, alpha: CGFloat) -> UIColor {
-        precondition(other == .white)
-        return UIColor(alpha: self.alpha, palette: self.palette, highlight: alpha)
+}
+
+extension UIColor {
+    init(white: CGFloat, alpha: CGFloat) { self.init(alpha: alpha) }
+}
+
+enum ComponentTransition { case immediate }
+
+// The host records the component boundary. Geometry, mask selection, tint
+// lookup and glass lifecycle come from the shipping Telegram sources.
+final class GlassBackgroundView: UIView {
+    // PANEL_API
+    static var useCustomGlassImpl = false
+    let nativeView: UIView? = useCustomGlassImpl ? nil : UIView()
+    private(set) var updates = 0
+    private(set) var radii: CornerRadii?
+    private(set) var dark: Bool?
+
+    func update(size: CGSize, cornerRadii: CornerRadii, isDark: Bool, tintColor: TintColor,
+                isInteractive: Bool, transition: ComponentTransition) {
+        let effect = tintColor.nativeEffect(isDark: isDark)
+        precondition(size == self.bounds.size && size == self.transitionView.bounds.size)
+        precondition(!isInteractive && tintColor.kind == .untinted && tintColor.innerColor == nil)
+        precondition(!effect.isClear && effect.color == nil)
+        self.radii = cornerRadii
+        self.dark = isDark
+        self.updates += 1
     }
 }
 
 class ASDisplayNode {
-    private var viewBlock: () -> UIView = { UIView() }
-    lazy var view = self.viewBlock()
+    let view = UIView()
     var layer: CALayer { self.view.layer }
     var frame: CGRect {
         get { self.view.frame }
@@ -98,13 +100,7 @@ class ASDisplayNode {
     }
     var isUserInteractionEnabled = true
     init() {}
-    func setViewBlock(_ factory: @escaping () -> UIView) { self.viewBlock = factory }
     func removeFromSupernode() { self.view.removeFromSuperview() }
-}
-
-final class PortalView {
-    let view = UIView()
-    func reloadPortal() {}
 }
 
 struct PresentationThemeBubbleColor: Equatable {
@@ -150,16 +146,8 @@ struct ChatPresentationThemeData: Equatable {
 
 final class UIImage: NSObject {
     let name: String
-    let sourceMask: UIImage?
-    let isDark: Bool?
-    init(name: String, sourceMask: UIImage? = nil, isDark: Bool? = nil) {
-        self.name = name
-        self.sourceMask = sourceMask
-        self.isDark = isDark
-    }
+    init(name: String) { self.name = name }
 }
-
-final class UIImageView: UIView { var image: UIImage? }
 
 final class PrincipalThemeEssentialGraphics {
     // MASK_IMAGES
@@ -226,17 +214,12 @@ final class SolidBubbleBackgroundNode: ASDisplayNode, WallpaperBubbleBackgroundN
 class WallpaperBackgroundNode {
     enum Direction { case incoming, outgoing, free }
     var available = true
-    private(set) var requests = 0
     func hasBubbleBackground(for type: Direction) -> Bool { self.available }
 
     func makeBubbleBackground(for type: Direction) -> WallpaperBubbleBackgroundNode? {
         self.available ? SolidBubbleBackgroundNode(color: .white) : nil
     }
 
-    func makeFreeBackground() -> PortalView? {
-        self.requests += 1
-        return PortalView()
-    }
 }
 
 final class WallpaperBackgroundNodeImpl: WallpaperBackgroundNode {
@@ -245,7 +228,7 @@ final class WallpaperBackgroundNodeImpl: WallpaperBackgroundNode {
 
 // GLASS_NODE
 // MASK_SELECTOR
-// RIM_CACHE
+// BUBBLE_GEOMETRY
 
 final class ChatMessageBubbleBackdrop: ASDisplayNode {
     let isNodeLoaded = true
@@ -260,15 +243,11 @@ final class ChatMessageBubbleBackdrop: ASDisplayNode {
     private var essentialGraphics: PrincipalThemeEssentialGraphics?
     private var contentDrawsBubble: Bool?
     private var contentSolidFill: UIColor?
-    private(set) var glassRimView: UIImageView?
-    private var glassRimMask: UIImage?
-    private var glassRimIsDark: Bool?
     private let graphics = PrincipalThemeEssentialGraphics()
     let wallpaper = WallpaperBackgroundNodeImpl()
     // BACKDROP_PROPERTIES
     // SET_TYPE
     // UPDATE_CONTENT
-    // UPDATE_RIM
     // UPDATE_FRAMES
 
     func insertSubnode(_ node: WallpaperBubbleBackgroundNode, at index: Int) { self.view.addSubview(node.view) }
@@ -278,31 +257,30 @@ final class ChatMessageBubbleBackdrop: ASDisplayNode {
         self.setType(type: type, theme: theme, essentialGraphics: self.graphics, maskMode: maskMode, backgroundNode: self.wallpaper)
     }
 
-    func checkGlass(_ active: Bool, isDark: Bool, palette: Int) {
-        precondition(self.view.mask === self.maskView)
+    func checkGlass(_ active: Bool, isDark: Bool) {
         if active {
-            guard let glass = self.currentGlass(), let gradient = self.currentGradient(), let rim = self.glassRimView else {
+            guard let panel = self.currentPanel(), let glass = self.currentGlass(), let mask = self.maskView else {
                 preconditionFailure("Missing glass")
             }
             precondition(glass.alpha == 1 && glass.view.superview === self.view && glass.view.mask == nil)
-            precondition(rim.image?.sourceMask === self.maskView?.image && rim.image?.isDark == isDark)
-            precondition(rim.superview === self.view && self.view.subviews.last === rim && !rim.isUserInteractionEnabled)
-            precondition(gradient.locations == [0, 0.08, 0.60, 1])
-            precondition(gradient.colors?.map(\.palette) == Array(repeating: palette, count: 4))
-            precondition(gradient.colors?.map(\.highlight) == [isDark ? 0.48 : 0.60, 0.18, 0.0, 0.10])
-            let hasTexture = !self.wallpaper.nagramiXHasVideoWallpaper && self.wallpaper.available
-            let opacity: CGFloat = hasTexture ? (isDark ? 0.35 : 0.32) : (isDark ? 0.54 : 0.58)
-            precondition(gradient.colors?.map(\.alpha) == [opacity + 0.24, opacity + 0.08, opacity, opacity + 0.10])
-            precondition(glass.view.subviews.count == (hasTexture ? 2 : 1))
+            precondition(self.view.mask == nil && panel.transitionView.mask === mask)
+            precondition(!panel.isUserInteractionEnabled && !glass.isUserInteractionEnabled)
+            precondition(self.view.subviews.count == 1 && glass.view.subviews.count == 1)
+            precondition(panel.superview === glass.view)
+            if !self.bounds.isEmpty {
+                precondition(panel.dark == isDark)
+                precondition(self.bounds.contains(panel.frame))
+                precondition(mask.frame.offsetBy(dx: panel.frame.minX, dy: panel.frame.minY) ==
+                             self.bounds.insetBy(dx: -1, dy: -1))
+            }
         } else {
-            precondition(self.currentGlass() == nil && self.glassRimView == nil)
+            precondition(self.currentGlass() == nil && self.view.mask === self.maskView)
+            precondition(self.maskView?.frame == self.bounds.insetBy(dx: -1, dy: -1))
         }
     }
 
     func currentGlass() -> ASDisplayNode? { self.backgroundContent as? NagramiXGlassBubbleBackgroundNode }
-    func currentGradient() -> CAGradientLayer? {
-        (self.backgroundContent as? NagramiXGlassBubbleBackgroundNode)?.materialView.tintView.layer as? CAGradientLayer
-    }
+    func currentPanel() -> GlassBackgroundView? { (self.backgroundContent as? NagramiXGlassBubbleBackgroundNode)?.panel }
 }
 
 final class ChatMessageBackground {
@@ -361,7 +339,7 @@ final class ChatMessageItemView {
         } else {
             precondition((self.backdrop.backgroundContent as? SolidBubbleBackgroundNode)?.color == .white || self.backdrop.currentGlass() != nil)
         }
-        self.backdrop.checkGlass(glass, isDark: self.isDark, palette: palette)
+        self.backdrop.checkGlass(glass, isDark: self.isDark)
     }
 }
 
@@ -434,9 +412,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
         let backdrop = row.backdrop
         let material = backdrop.backgroundContent
         let mask = backdrop.maskView
-        let rim = backdrop.glassRimView
-        let rimImage = rim?.image
-        let requests = backdrop.wallpaper.requests
+        let panel = backdrop.currentPanel()
         let date = CGSize(width: 42, height: 15)
         let text = CGSize(width: 92, height: 48)
         let one = [CGSize(width: 62, height: 28)]
@@ -477,15 +453,24 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             default:
                 backdrop.updateFrame(frame, transition: CombinedTransition(animator: animator)) { completed = true }
             }
-            let expectedWrites = rim == nil ? 4 : 7
-            precondition(completed && animator.writes.count == expectedWrites && animator.writes.values.allSatisfy { $0 == 1 })
-            precondition(backdrop.frame == frame && backdrop.view.mask === mask)
+            // A stable size does not reconfigure the glass. Every changed
+            // layer receives at most one frame from this reaction animator.
+            precondition(completed && animator.writes.values.allSatisfy { $0 == 1 })
+            for layer in [backdrop.layer, material!.layer, mask!.layer, mask!.shapeLayer] {
+                precondition(animator.writes[ObjectIdentifier(layer)] == 1)
+            }
+            precondition(backdrop.frame == frame && backdrop.maskView === mask)
             precondition(material?.frame.size == frame.size && mask?.frame.size == frame.insetBy(dx: -1, dy: -1).size)
-            precondition(backdrop.backgroundContent === material && backdrop.wallpaper.requests == requests)
-            if let rim, let mask {
-                precondition(backdrop.glassRimView === rim && rim.image === rimImage && rim.frame == mask.frame)
-                precondition(backdrop.currentGradient()?.frame == backdrop.bounds)
-                precondition(material?.view.subviews.first?.frame == backdrop.bounds)
+            precondition(backdrop.backgroundContent === material && backdrop.currentPanel() === panel)
+            backdrop.checkGlass(panel != nil, isDark: row.isDark)
+            if let panel {
+                precondition(panel.frame.height == frame.height - 2)
+                precondition(panel.transitionView.bounds.size == panel.frame.size)
+                if index > 0 && index < 3 {
+                    for layer in [panel.layer, panel.transitionView.layer] {
+                        precondition(animator.writes[ObjectIdentifier(layer)] == 1)
+                    }
+                }
             }
         }
     }
@@ -498,27 +483,81 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
         let backdrop = row.backdrop
         let mask = backdrop.maskView
         let glass = backdrop.currentGlass()
-        let portal = glass?.view.subviews.first
-        let requests = backdrop.wallpaper.requests
-        let gradient = backdrop.currentGradient()
-        let rim = backdrop.glassRimView
-        let originalRimImage = rim?.image
-        let colorUpdates = gradient?.updates
+        let panel = backdrop.currentPanel()
         let direction = row.outgoing ? "Outgoing" : "Incoming"
-        for (merge, suffix) in variants {
+        let incomingRadii: [[CGFloat]] = [
+            [17, 17, 0, 17], [17, 17, 6, 17], [17, 17, 6, 6],
+            [6, 17, 0, 17], [6, 17, 6, 17], [17, 17, 6, 6], [17, 17, 17, 17],
+        ]
+        for (index, variant) in variants.enumerated() {
+            let (merge, suffix) = variant
             let type: ChatMessageBackgroundType = row.outgoing ? .outgoing(merge) : .incoming(merge)
             backdrop.render(type: type, theme: ChatPresentationThemeData(isDark: row.isDark))
-            precondition(backdrop.maskView === mask && backdrop.view.mask === mask)
+            precondition(backdrop.maskView === mask && backdrop.currentGlass() === glass)
             precondition(mask?.image?.name == "chatMessageBackground" + direction + suffix + "MaskImage")
-            precondition(backdrop.glassRimView === rim)
-            if let rim {
-                precondition(rim.image?.sourceMask === mask?.image && rim.image?.isDark == row.isDark)
+            backdrop.checkGlass(panel != nil, isDark: row.isDark)
+            if let panel {
+                let r = panel.radii!
+                let expected = incomingRadii[index]
+                let mirrored = [expected[1], expected[0], expected[3], expected[2]]
+                precondition([r.topLeft, r.topRight, r.bottomLeft, r.bottomRight] == (row.outgoing ? mirrored : expected))
+                let reserve: CGFloat = index == 0 || index == 3 ? 0 : 6
+                precondition(panel.frame.minX == (row.outgoing ? 1 : 1 + reserve))
+                precondition(panel.frame.maxX == backdrop.bounds.width - 1 - (row.outgoing ? reserve : 0))
             }
-            precondition(backdrop.currentGlass() === glass && backdrop.wallpaper.requests == requests)
-            precondition(gradient?.updates == colorUpdates && glass?.view.subviews.first === portal)
         }
         row.render()
-        precondition(rim?.image === originalRimImage)
+        if let panel {
+            let updates = panel.updates
+            let assignments = panel.transitionView.maskAssignments
+            for _ in 0 ..< 100 {
+                row.render()
+            }
+            precondition(backdrop.currentPanel() === panel && panel.updates == updates)
+            precondition(panel.transitionView.maskAssignments == assignments)
+        }
+    }
+
+    static func checkLineDetection() {
+        func jumpInRows(_ body: [Double], reference control: [Double]) -> Double {
+            // LINE_MEASUREMENT
+            return jump
+        }
+        for scale in [2, 3] {
+            for height in [34, 56, 240] {
+                let control = (0 ..< height * scale).map { 55.0 + Double($0) * 0.01 }
+                var body = control
+                precondition(jumpInRows(body, reference: control) == 0)
+                // A thin extra highlight just above the timestamp is the regression.
+                body[(height - 13) * scale] += 5.0
+                precondition(jumpInRows(body, reference: control) > 3.0)
+                precondition(jumpInRows(control, reference: body) > 3.0)
+            }
+        }
+    }
+
+    static func checkReusedRow(_ row: ChatMessageItemView) {
+        let backdrop = row.backdrop
+        let theme = ChatPresentationThemeData(isDark: row.isDark)
+        let panel = backdrop.currentPanel()!
+        let type: ChatMessageBackgroundType = row.outgoing ? .outgoing(.Both) : .incoming(.Both)
+        for (radius, merge) in [(CGFloat(8), true), (CGFloat(16), false)] {
+            var corners = PresentationChatBubbleCorners(bubbleMode: true)
+            corners.mainRadius = radius
+            corners.mergeBubbleCorners = merge
+            row.background.updateNagramiXAppearance(isDark: row.isDark, bubbleCorners: corners)
+            backdrop.render(type: type, theme: theme)
+            precondition(backdrop.currentPanel() === panel)
+            let r = panel.radii!
+            precondition([r.topLeft, r.topRight, r.bottomLeft, r.bottomRight].allSatisfy { $0 == radius })
+        }
+        backdrop.render(type: type, theme: theme, maskMode: false)
+        precondition(backdrop.currentPanel() == nil && panel.transitionView.mask == nil)
+        precondition(backdrop.view.mask == nil && backdrop.maskView == nil)
+        backdrop.render(type: .none, theme: theme)
+        precondition(backdrop.currentPanel() == nil && backdrop.backgroundContent == nil)
+        row.render()
+        backdrop.checkGlass(true, isDark: row.isDark)
     }
 
     static func checkPreferences(translucent: Bool, glass: Bool) {
@@ -531,6 +570,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
         let glassKey = "nagramix.interface.glassMessages"
         switch CommandLine.arguments[1] {
         case "fresh":
+            checkLineDetection()
             translucencyDefaults.removePersistentDomain(forName: translucencySuite)
             precondition(translucencyDefaults.object(forKey: key) == nil)
             precondition(translucencyDefaults.object(forKey: glassKey) == nil)
@@ -578,40 +618,51 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             for row in rows {
                 let backdrop = row.backdrop
                 let glass = backdrop.currentGlass()!
-                let portal = glass.view.subviews.first!
+                let panel = backdrop.currentPanel()!
                 let mask = backdrop.maskView
-                for size in [CGSize(width: 186, height: 48), CGSize(width: 340, height: 212), CGSize(width: 286, height: 120)] {
+                for size in [CGSize(width: 142, height: 32), CGSize(width: 186, height: 48),
+                             CGSize(width: 340, height: 212), CGSize(width: 286, height: 120)] {
                     backdrop.frame = CGRect(origin: CGPoint(x: 18, y: 7), size: size)
                     precondition(glass.frame == CGRect(origin: .zero, size: size))
-                    precondition(mask?.frame == glass.frame.insetBy(dx: -1, dy: -1))
-                    precondition(portal.frame == glass.frame)
-                    precondition(backdrop.currentGradient()?.frame == glass.frame && backdrop.glassRimView?.frame == mask?.frame)
+                    precondition(backdrop.maskView === mask && backdrop.currentPanel() === panel)
+                    backdrop.checkGlass(true, isDark: row.isDark)
                 }
             }
 
             let chatGlass = chat.backdrop.currentGlass()!
-            let requests = chat.backdrop.wallpaper.requests
-            let darkRim = chat.backdrop.glassRimView!.image
+            let panel = chat.backdrop.currentPanel()!
             let nativeMask = chat.backdrop.maskView!.image
             chat.backdrop.render(type: .incoming(.None), theme: ChatPresentationThemeData(isDark: false))
-            let lightRim = chat.backdrop.glassRimView!.image
-            precondition(lightRim !== darkRim && lightRim?.sourceMask === nativeMask && lightRim?.isDark == false)
+            precondition(panel.dark == false && chat.backdrop.maskView!.image === nativeMask)
             chat.backdrop.render(type: .incoming(.Bottom), theme: ChatPresentationThemeData(isDark: false))
-            chat.backdrop.checkGlass(true, isDark: false, palette: 1)
-            precondition(chat.backdrop.currentGlass() === chatGlass && chat.backdrop.wallpaper.requests == requests)
-
+            chat.backdrop.checkGlass(true, isDark: false)
+            precondition(chat.backdrop.currentGlass() === chatGlass && chat.backdrop.currentPanel() === panel)
             chat.backdrop.wallpaper.nagramiXHasVideoWallpaper = true
             chat.render()
             chat.checkOpacity(0.0, glass: true)
             precondition(chat.backdrop.currentGlass() === chatGlass && chatGlass.view.subviews.count == 1)
             chat.backdrop.wallpaper.nagramiXHasVideoWallpaper = false
+            chat.backdrop.wallpaper.available = false
+            chat.backdrop.render(type: .incoming(.None), theme: ChatPresentationThemeData(isDark: true, hasWallpaper: false))
+            chat.checkOpacity(0.0, glass: true)
+            chat.backdrop.wallpaper.available = true
             chat.render()
             ChatMessageItemView(ids: [8], isDark: true).checkOpacity(0.0, glass: true)
+
+            GlassBackgroundView.useCustomGlassImpl = true
+            let fallback = ChatMessageItemView(ids: [9], isDark: false, outgoing: true)
+            fallback.backdrop.frame = CGRect(x: 0, y: 0, width: 128, height: 33)
+            checkMasks(fallback)
+            checkReactionResize(fallback)
+            checkReusedRow(fallback)
+            GlassBackgroundView.useCustomGlassImpl = false
+            checkReusedRow(widePost)
 
             NagramiXTabSettings.update { $0.glassMessages = false }
             checkPreferences(translucent: false, glass: false)
             chat.checkOpacity(1.0)
             widePost.checkOpacity(1.0)
+            precondition(panel.transitionView.mask == nil)
             NagramiXTabSettings.update { $0.glassMessages = true }
 
             let previousGlass = chat.backdrop.currentGlass()!

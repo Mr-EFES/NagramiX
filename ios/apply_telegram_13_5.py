@@ -1485,6 +1485,19 @@ def apply(source):
             or glass_rim['outputs'].keys() != {message_glass_path}):
         raise ValueError('Invalid message glass rim checkpoint')
 
+    panel_glass_patch = PORT / 'message-panel-glass.patch'
+    panel_glass = json.loads(panel_glass_patch.with_suffix('.json').read_text())
+    panel_build_path = 'submodules/ChatMessageBackground/BUILD'
+    panel_test_path = 'submodules/ChatMessageBackground/Tests/NagramiXMessagePanelGlassTests.swift'
+    panel_inputs = {**glass_rim['outputs'], panel_build_path: message_translucency['outputs'][panel_build_path],
+                    panel_test_path: None}
+    if (hashlib.sha256(panel_glass_patch.read_bytes()).hexdigest() != panel_glass['patch_sha256']
+            or panel_glass['upstream_pin'] != plan['target_pin']
+            or panel_glass['base_tree'] != glass_rim['native_tree']
+            or panel_glass['inputs'] != panel_inputs
+            or panel_glass['outputs'].keys() != panel_inputs.keys()):
+        raise ValueError('Invalid message panel glass checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2226,6 +2239,17 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + message_glass_path, env=env)).hexdigest() != glass_rim['outputs'][message_glass_path]:
             raise ValueError(f'Message glass rim output changed: {message_glass_path}')
         verify_source_tree(glass_rim_patch, glass_rim, env)
+        for name, digest in panel_glass['inputs'].items():
+            if digest is None:
+                if git('ls-files', '--', name, env=env):
+                    raise ValueError(f'Message panel test already exists: {name}')
+            elif hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Message panel glass input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(panel_glass_patch), env=env)
+        for name, digest in panel_glass['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Message panel glass output changed: {name}')
+        verify_source_tree(panel_glass_patch, panel_glass, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

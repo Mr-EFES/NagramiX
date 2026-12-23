@@ -1,0 +1,16 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "116b37a4b8a852efe1621e1a5e1d5f501289c9ce",
+  "native_tree": "106160205b6c6c8d189364ae4fe11716debd9743",
+  "patch_sha256": "fbf27574e3f99b4cc853ad00f49fb8c66b7042e08eb1698f98f114a7637bb1d5",
+  "inputs": {
+    "submodules/ChatMessageBackground/BUILD": "48f2bd2d6724f394fc40c9879a65b23fb3967bd469eb23e4472d0152c9ce694b",
+    "submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift": "f79c522c086c7cb4e74562e7c45a44366a9554c25f99abb7231e0b3bc2f3758b",
+    "submodules/ChatMessageBackground/Tests/NagramiXMessagePanelGlassTests.swift": null
+  },
+  "outputs": {
+    "submodules/ChatMessageBackground/BUILD": "4e807674f8226c5fdde43a616a7fa021bb7af5a0c91c6f9a667b0d74d6708a84",
+    "submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift": "14e016545122d1abfb5e28ce1c59701484f3a59e275c88b26d3a173be4b08b71",
+    "submodules/ChatMessageBackground/Tests/NagramiXMessagePanelGlassTests.swift": "73f55c4344e9e3bec01ae02640281b4a10d61a6c3bf4bec5c4ddbdec94ba16a0"
+  }
+}
