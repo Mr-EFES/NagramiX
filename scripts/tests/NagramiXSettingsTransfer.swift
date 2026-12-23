@@ -4,7 +4,7 @@ private enum TestError: Error { case expectedFailure, failed(String) }
 
 // Archive review uses the production state and matching functions. UIKit values
 // and the Telegram notification enum's persistence are outside this fixture.
-struct NagramiXTransferComparison {}
+struct NagramiXTransferComparison { var changed = true }
 enum PeerMessageSound: Equatable {
     case none, `default`, bundledModern(id: Int32), bundledClassic(id: Int32), cloud(fileId: Int64)
 }
@@ -64,6 +64,12 @@ struct NagramiXSettingsTransferTest {
         destination.set("existing credential", forKey: secret)
         destination.set(true, forKey: "nagramix.messages.antiCaps")
 
+        let clean = UserDefaults(suiteName: UUID().uuidString)!
+        let initialRows = try NagramiXTransferPreferences.differences(.messages, values: [:], defaults: clean, includeMatches: true)
+        for key in ["messages.hideBlocked", "messages.disableVoiceAutoplay"] {
+            try check(initialRows.contains { $0.key == key && $0.current as? Bool == true && !$0.changed },
+                      "Fresh-install comparison respects hidden blocked messages and disabled voice autoplay")
+        }
         let date = Date(timeIntervalSince1970: 1797424200)
         var manifest = NagramiXTransferManifest(created: date, account: 123456789, sections: [:])
         for section in NagramiXTransferSection.allCases {
@@ -179,17 +185,53 @@ struct NagramiXSettingsTransferTest {
             let preferences = archive.manifest.sections[section.rawValue]!.preferences
             let changes = try NagramiXTransferPreferences.differences(section, values: preferences, defaults: destination)
             try check(changes.isEmpty, "Reopening the same ZIP shows matching preferences in \(section.rawValue)")
-            previews[section] = .comparison([])
+            let rows = try NagramiXTransferPreferences.differences(section, values: preferences, defaults: destination, includeMatches: true)
+            try check(rows.allSatisfy { !$0.changed }, "Equal preference values stay visible without becoming changes")
+            if section == .messages { try check(rows.contains { $0.key == "messages.hideBlocked" }, "Matching toggle displayed") }
+            previews[section] = .comparison([NagramiXTransferComparison(changed: false)])
         }
         var repeated = NagramiXTransferReview(available: archive.manifest.available, sections: previews)
-        repeated.toggleSelection(.messages)
-        repeated.toggleExpanded(.wallpapers)
-        try check(Set(repeated.unchanged) == allSections && repeated.changed.isEmpty && repeated.selected.isEmpty && repeated.expanded == nil,
-                  "Matching sections cannot be opened, selected or imported")
+        try check(Set(repeated.unchanged) == allSections && repeated.allMatch, "A repeated ZIP is fully matched")
+        for section in NagramiXTransferSection.allCases {
+            repeated.toggleSelection(section)
+            repeated.toggleExpanded(section)
+            try check(repeated.expanded == section && repeated.selected.isEmpty, "Unchanged sections open read-only")
+            repeated.toggleExpanded(section)
+            try check(repeated.expanded == nil, "Unchanged sections close independently")
+        }
         previews[.notifications] = .unavailable
-        let partial = NagramiXTransferReview(available: archive.manifest.available, sections: previews)
-        try check(partial.changed == [.notifications] && partial.selected.isEmpty,
-                  "A section with an unavailable comparison is never marked for import automatically")
+        previews[.messages] = .comparison([NagramiXTransferComparison()])
+        previews[.appearance] = .comparison([NagramiXTransferComparison()])
+        var partial = NagramiXTransferReview(available: archive.manifest.available, sections: previews)
+        partial.toggleSelection(.notifications)
+        partial.toggleSelection(.messages)
+        partial.toggleExpanded(.wallpapers)
+        try check(partial.unavailable == [.notifications] && partial.selected == [.appearance] && !partial.allMatch,
+                  "Only verified changes can be selected")
+        previews[.notifications] = .comparison([NagramiXTransferComparison()])
+        let retry = NagramiXTransferReview(available: archive.manifest.available, sections: previews, preserving: partial)
+        try check(retry.expanded == .wallpapers && retry.selected == [.appearance] && retry.unavailable.isEmpty,
+                  "Retry preserves user choices and does not silently select a newly compared section")
+        let subsets = directory.appendingPathComponent("partial.zip")
+        let ordered = NagramiXTransferSection.allCases
+        for mask in 1..<(1 << ordered.count) {
+            var subset = manifest
+            let chosen = Set(ordered.indices.filter { (mask & (1 << $0)) != 0 }.map { ordered[$0] })
+            subset.sections = manifest.sections.filter { key, _ in chosen.contains(NagramiXTransferSection(rawValue: key)!) }
+            let assets = Set(subset.sections.values.flatMap { $0.files })
+            try NagramiXSettingsArchive.write(subset, files: files.filter { assets.contains($0.key) }, to: subsets)
+            let reopened = try NagramiXSettingsArchive.read(subsets)
+            try check(reopened.manifest.available == chosen, "Partial export includes exactly the requested sections")
+            let visible = NagramiXTransferReview(available: reopened.manifest.available, sections: previews)
+            try check(Set(visible.changed + visible.unchanged) == chosen, "Only sections present in the ZIP can appear")
+            let values = try NagramiXTransferPreferences.prepareSelection(chosen, manifest: manifest)
+            try check(values.keys.contains(hide) == chosen.contains(.messages) && values.keys.contains(font) == chosen.contains(.appearance)
+                      && values.keys.contains(tabs) == chosen.contains(.tabs) && values.keys.contains(removePhotoMetadata) == chosen.contains(.other)
+                      && values.keys.contains("nagramix.privacy.individual.v2") == chosen.contains(.privacy),
+                      "Selection gates all five local preference groups")
+            try FileManager.default.removeItem(at: subsets)
+        }
+        print("127 ZIP subsets, 7 read-only expansions and comparison retry passed")
         try check(destination.string(forKey: font) == "serif", "Restore selected appearance")
         try check(destination.bool(forKey: squareAvatars), "Restore square avatars from appearance")
         try check(destination.bool(forKey: glassMessages) && !destination.bool(forKey: translucentMessages), "Restore only glass from appearance")

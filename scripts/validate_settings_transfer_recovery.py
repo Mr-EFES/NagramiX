@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 from original_video_mode_runtime import SIGNALS, signal_library
-from album_editor import stage_plan
+from album_editor import stage_plan, verify_stage_outputs
 from settings_header_contract import SETTINGS as SETTINGS_LIST, check as check_headers
 from validate_local_copy_delivery import run
 from validate_quick_format import block
@@ -78,12 +78,36 @@ def validate(source, swiftc):
     assert 'import TelegramPresentationData' in settings.splitlines()
     apply_archive = block(controller, 'private func applyArchive(')
     assert 'Task { [self] in' in apply_archive
-    assert 'handler: { [weak self]' in apply_archive
+    confirmation = block(controller, 'private func confirmImport(')
+    assert 'preferredStyle: .alert' in confirmation and 'self.review?.selected == selected' in confirmation
+    assert confirmation.index('title: strings.Theme_Context_Apply') < confirmation.index('title: localized("Review.Cancel")')
+    assert confirmation.count('style: .default') == 2 and 'self.applyArchive(archive)' in confirmation
+    assert 'nagramiXSettingsTransferErrorParagraphs(message)' in confirmation
+    assert 'selected.isSubset(of: archive.manifest.available)' in apply_archive
+    assert 'self?.confirmImport(archive)' in controller
     assert 'let selected = review?.selected, !selected.isEmpty' in apply_archive
     assert 'store.restore(archive, selected: selected)' in apply_archive
     preview = block(controller, 'private func importPreview(')
-    assert 'for section in review.changed' in preview
-    assert 'self.review?.toggleSelection(section)' in preview and 'self?.toggleComparison(section, sections: sections)' in preview
+    assert '("Preview.Changes", review.changed), ("Preview.Unchanged", review.unchanged)' in preview
+    assert 'for section in groupSections' in preview
+    assert 'let selectable = review.changed.contains(section)' in preview and 'if selectable {' in preview
+    assert 'review.selected == archive.manifest.available && count < total' in preview
+    assert 'localized("Review.Excluded")' in preview
+    assert 'status.textAlignment = .center' in block(controller, 'private func centeredStatus(')
+    assert 'footer.alignment = .center' in controller
+    error = block(controller, 'private func showComparisonError(')
+    assert 'preferredStyle: .alert' in error and error.count('alert.addAction(') == 1
+    assert 'localized("Review.Retry")' in error and 'preview(archive, retry: section)' in error
+    assert 'preserving: review' in block(controller, 'private func updateReview(')
+    assert 'localized("Review.ChooseFile")' in block(controller, 'private func showError(')
+    assert 'config.baseBackgroundColor' in block(controller, 'private func action(')
+    assert 'try await store.export(selection, in: directory, created: now)' in block(controller, 'private func saveArchive(')
+    assert 'Task.checkCancellation()' in block(settings, '    func export(_ selected:')
+    assert 'created: created' in block(settings, '    func export(_ selected:')
+    assert 'try Task.checkCancellation()' in block(controller, 'private func withProgress(')
+    assert 'try Task.checkCancellation()' in block(controller, 'private func saveArchive(')
+    assert 'localized("Review.Saved")' in controller and 'if saved { pendingCopy?.save(' in controller
+    assert 'self.review?.toggleSelection(section)' in block(controller, 'private func selectionButton(') and 'self?.toggleComparison(section, sections: sections)' in preview
     assert 'if open {' in preview and 'installComparison(sections[section]' in preview
     assert preview.index('item.addArrangedSubview(toggle)') < preview.index('item.addArrangedSubview(disclosure)')
     assert preview.index('rows.addArrangedSubview(item)') < preview.index('rows.addArrangedSubview(container)')
@@ -91,7 +115,9 @@ def validate(source, swiftc):
     assert 'review?.toggleExpanded(section)' in disclosure and 'old.height.constant = 0' in disclosure
     assert 'scrollRectToVisible(target, animated: false)' in disclosure and 'UIAccessibility.isReduceMotionEnabled' in disclosure
     assert 'body.systemLayoutSizeFitting' in block(controller, 'private func resizeComparison(')
-    assert 'GlassBackgroundView(frame: .zero)' in block(controller, 'private final class NagramiXTransferActionButton:')
+    button = block(controller, 'private func action(')
+    assert 'UIButton.Configuration.filled()' in button and 'config.cornerStyle = .capsule' in button
+    assert 'config.titleAlignment = .center' in button and 'button.isEnabled = enabled' in button
     assert 'footer.addArrangedSubview(button)' in block(controller, 'private func action(')
     assert 'archiveSummary(created: date(archive.manifest.created), size: bytes(archive.size))' in preview
     summary = block(controller, 'private func archiveSummary(')
@@ -107,9 +133,11 @@ def validate(source, swiftc):
     assert '[target.originals, wallpaperOnly, withAppearance]' in preview_store
     assert 'media.matchesPhoto(name, bytes: data)' in preview_store
     assert 'NagramiXTransferReview(available: archive.manifest.available, sections: sections)' in init_controller
-    assert 'for section in review.unchanged' in preview
+    assert 'includeMatches: true' in preview_store and 'items.filter' in preview_store
+    assert 'review?.unchanged.contains(section) == true' in block(controller, 'private func installComparison(')
+    assert 'if let retry, retry != section { continue }' in preview_store
     assert all(call not in preview_store for call in ('archive.write', 'storeLocal(', '.restore(', '.apply(', '.fetch('))
-    assert apply_archive.index('try await store.restore(') < apply_archive.index('present(alert, animated: true)')
+    assert apply_archive.index('try await store.restore(') < apply_archive.index('await store.preview(archive)') < apply_archive.index('notice(localized("Review.Applied"))')
     restore = block(settings, '    func restore(_ archive:')
     assert restore.index('nagramiXSettingsTransferUsesNightTheme(') < restore.index('nagramiXPlaceTransferredWallpaper(')
     assert 'on: native, useNight: useNight, wallpaperOnly: restored == nil' in restore
@@ -322,7 +350,9 @@ def validate_date_layout(source, swiftc, controller):
     assert wallpaper_plan['inputs'][CONTROLLER] == preview_plan['outputs'][CONTROLLER]
     review_plan = stage_plan('settings-import-inline-comparison')
     assert review_plan['inputs'][CONTROLLER] == wallpaper_plan['outputs'][CONTROLLER]
-    assert hashlib.sha256((source / CONTROLLER).read_bytes()).hexdigest() == review_plan['outputs'][CONTROLLER]
+    final_plan = verify_stage_outputs(source, 'settings-transfer-review')
+    assert final_plan['inputs'] == review_plan['outputs']
+    assert hashlib.sha256((source / CONTROLLER).read_bytes()).hexdigest() == final_plan['outputs'][CONTROLLER]
     catalog = Path(__file__).resolve().parents[1] / 'ios/upstream_13_5/settings-transfer-typography-localization.json'
     assert hashlib.sha256(catalog.read_bytes()).hexdigest() == plan['localization_sha256']
     labels = json.loads(catalog.read_text())
@@ -330,6 +360,14 @@ def validate_date_layout(source, swiftc, controller):
     preview_catalog = catalog.with_name('settings-import-preview-localization.json')
     assert hashlib.sha256(preview_catalog.read_bytes()).hexdigest() == preview_plan['localization_sha256']
     labels.update(json.loads(preview_catalog.read_text()))
+    review_catalog = catalog.with_name('settings-transfer-review-localization.json')
+    assert hashlib.sha256(review_catalog.read_bytes()).hexdigest() == final_plan['localization_sha256']
+    labels.update(json.loads(review_catalog.read_text()))
+    prefix = 'NagramiX.SettingsTransfer.Review.'
+    assert labels[prefix + 'Retry']['ru'] == 'Повторить сравнение'
+    assert labels[prefix + 'Tone']['ru'] == 'Мелодия пока недоступна.\nПроверьте подключение и повторите попытку.'
+    assert labels[prefix + 'Excluded']['ru'].replace('{selection}', labels[prefix + 'Selected2']['ru']).replace('{n}', '2') == (
+        'Выбрано 2 раздела, остальные не вошли в эту копию.')
     for key, translations in labels.items():
         assert len(translations) == 71
         for code, value in translations.items():
@@ -382,16 +420,6 @@ private enum Font {
     static func semibold(_ size: CGFloat) -> UIFont { .systemFont(ofSize: size, weight: .semibold) }
 }
 
-private final class GlassBackgroundView: UIView {
-    struct Tint {
-        enum Style { case `default` }
-        enum Kind { case custom(style: Style, color: UIColor) }
-        let kind: Kind
-    }
-    enum Transition { case immediate }
-    func update(size: CGSize, cornerRadius: CGFloat, isDark: Bool, tintColor: Tint, transition: Transition) {}
-}
-
 private final class SettingsTransferTypographyProbe: UIViewController {
     struct List {
         let itemBlocksBackgroundColor = UIColor.secondarySystemBackground
@@ -399,6 +427,7 @@ private final class SettingsTransferTypographyProbe: UIViewController {
         let itemPrimaryTextColor = UIColor.label
         let itemSecondaryTextColor = UIColor.secondaryLabel
         let itemAccentColor = UIColor.systemBlue
+        let itemCheckColors = (foregroundColor: UIColor.white, fillColor: UIColor.systemBlue)
         let blocksBackgroundColor = UIColor.systemBackground
     }
 
@@ -422,12 +451,13 @@ private final class SettingsTransferTypographyProbe: UIViewController {
     let selected: Set<Int> = [0]
     let busy = false
     func localized(_ key: String) -> String { key }
+    func number(_ count: Int) -> String { String(count) }
 '''
     sdk = run(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path']).stdout.strip()
     with tempfile.TemporaryDirectory(prefix='nagramix-transfer-uikit-') as name:
         work = Path(name)
         path = work / 'TransferTypography.swift'
-        path.write_text(harness + methods + '\n}\n' + block(controller, 'private final class NagramiXTransferActionButton:'))
+        path.write_text(harness + methods + '\n}\n')
         run([swiftc, '-swift-version', '5', '-parse-as-library', '-warnings-as-errors', '-typecheck',
              '-sdk', sdk, '-target', 'arm64-apple-ios15.0', '-module-cache-path', work / 'module-cache', path])
         print('Settings transfer typography and layout type-checked with iPhoneOS UIKit', flush=True)

@@ -128,7 +128,7 @@ def peel(source, env, paths):
 
 
 def previous_catalog(path, data):
-    for labels in (PORT / 'appearance-reset-localization.json',
+    for labels in (PORT / 'settings-transfer-review-localization.json', PORT / 'appearance-reset-localization.json',
                    PORT / 'settings-import-preview-localization.json',
                    PORT / 'settings-transfer-typography-localization.json',
                    PORT / 'photo-metadata-localization.json', PORT / 'glass-messages-localization.json',

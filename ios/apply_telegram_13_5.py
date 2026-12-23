@@ -1518,6 +1518,31 @@ def apply(source):
             ) for key, values in appearance_labels.items())):
         raise ValueError('Invalid appearance reset checkpoint')
 
+    review_patch = PORT / 'settings-transfer-review.patch'
+    review = json.loads(review_patch.with_suffix('.json').read_text())
+    review_catalog = PORT / 'settings-transfer-review-localization.json'
+    review_labels = json.loads(review_catalog.read_bytes())
+    review_keys = ('Sections NoneSelected Export Excluded Apply Sound Look Keep Prepare Comparing Saved Applied Failed '
+                   'Tone Retry Match Selected1 Selected2 Selected3 Selected5 Fraction Partial Complete ReplaceAll Cancel ChooseFile').split()
+    if (hashlib.sha256(review_patch.read_bytes()).hexdigest() != review['patch_sha256']
+            or hashlib.sha256(review_catalog.read_bytes()).hexdigest() != review['localization_sha256']
+            or review['upstream_pin'] != plan['target_pin'] or review['base_tree'] != appearance['native_tree']
+            or review['inputs'] != transfer_inline['outputs'] or review['outputs'].keys() != transfer_inline_paths
+            or review_labels.keys() != {'NagramiX.SettingsTransfer.Review.' + key for key in review_keys}):
+        raise ValueError('Invalid settings transfer review checkpoint')
+    for key, translations in review_labels.items():
+        suffix = key.rsplit('.', 1)[1]
+        if set(translations) != language_codes:
+            raise ValueError(f'Incomplete transfer review translation: {key}')
+        for language, value in translations.items():
+            placeholders = ('{n}', '{total}') if suffix in ('Export', 'Fraction', 'Partial') else (
+                ('{n}',) if suffix.startswith('Selected') or suffix == 'Complete' else (
+                    ('{selection}',) if suffix == 'Excluded' else ()))
+            if (not value.strip() or '%' in value or any(value.count(arg) != 1 for arg in placeholders)
+                    or value.count('{') != len(placeholders) or value.count('}') != len(placeholders)
+                    or len(value.splitlines()) != (2 if suffix == 'Tone' else 1)):
+                raise ValueError(f'Invalid transfer review message: {key} ({language})')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2282,6 +2307,15 @@ def apply(source):
                 raise ValueError(f'Appearance reset output changed: {name}')
         append_catalog_labels(appearance_patch, appearance_labels, env)
         verify_source_tree(appearance_patch, appearance, env)
+        for name, digest in review['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Settings transfer review input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(review_patch), env=env)
+        for name, digest in review['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Settings transfer review output changed: {name}')
+        append_catalog_labels(review_patch, review_labels, env)
+        verify_source_tree(review_patch, review, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
