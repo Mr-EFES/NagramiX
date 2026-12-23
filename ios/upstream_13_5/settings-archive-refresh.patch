@@ -1,0 +1,22 @@
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsArchive.swift b/submodules/SettingsUI/Sources/NagramiXSettingsArchive.swift
+index 729320f00fb7b0c896f82bacaa17b632f8c11427..c090d1848e5a1b4c56928fc0193464240699c5a7 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsArchive.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsArchive.swift
+@@ -150,11 +150,15 @@ struct NagramiXSettingsArchive {
+     }
+ 
+     static func read(_ url: URL) throws -> Self {
+-        let info = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
++        // Foundation can retain the size of the previous ZIP at this URL
++        // until the next run-loop turn, even after an atomic replacement.
++        var current = url
++        current.removeAllCachedResourceValues()
++        let info = try current.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+         guard info.isRegularFile == true, let size = info.fileSize, size >= 22, size <= maximum else {
+             throw NagramiXTransferError.invalidArchive
+         }
+-        let bytes = try Data(contentsOf: url, options: .mappedIfSafe)
++        let bytes = try Data(contentsOf: current, options: .mappedIfSafe)
+         guard size == bytes.count else { throw NagramiXTransferError.invalidArchive }
+         let end = size - 22
+         let count = bytes.zip16(end + 10)

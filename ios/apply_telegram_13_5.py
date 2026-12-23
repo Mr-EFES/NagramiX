@@ -1590,6 +1590,16 @@ def apply(source):
             or set(continuation['outputs']) != {shot_file}):
         raise ValueError('Invalid long screenshot continuation checkpoint')
 
+    archive_file = 'submodules/SettingsUI/Sources/NagramiXSettingsArchive.swift'
+    archive_refresh_patch = PORT / 'settings-archive-refresh.patch'
+    archive_refresh = json.loads(archive_refresh_patch.with_suffix('.json').read_text())
+    if (hashlib.sha256(archive_refresh_patch.read_bytes()).hexdigest() != archive_refresh['patch_sha256']
+            or archive_refresh['upstream_pin'] != plan['target_pin']
+            or archive_refresh['base_tree'] != continuation['native_tree']
+            or archive_refresh['inputs'] != {archive_file: transfer_wallpaper['outputs'][archive_file]}
+            or set(archive_refresh['outputs']) != {archive_file}):
+        raise ValueError('Invalid settings archive refresh checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2389,6 +2399,12 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + shot_file, env=env)).hexdigest() != continuation['outputs'][shot_file]:
             raise ValueError('Long screenshot continuation output changed')
         verify_source_tree(continuation_patch, continuation, env)
+        if hashlib.sha256(git('show', ':' + archive_file, env=env)).hexdigest() != archive_refresh['inputs'][archive_file]:
+            raise ValueError('Settings archive input changed')
+        git('apply', '--cached', '--whitespace=nowarn', str(archive_refresh_patch), env=env)
+        if hashlib.sha256(git('show', ':' + archive_file, env=env)).hexdigest() != archive_refresh['outputs'][archive_file]:
+            raise ValueError('Settings archive output changed')
+        verify_source_tree(archive_refresh_patch, archive_refresh, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

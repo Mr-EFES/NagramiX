@@ -247,6 +247,7 @@ def validate(source, swiftc):
 
 
 def validate_archive(source, swiftc, work, media=None):
+    verify_stage_outputs(source, 'settings-archive-refresh')
     if media is None:
         # The archive test asserts exact bytes. Its media codec inputs are opaque to the ZIP layer.
         media = [work / name for name in ('photo.jpg', 'wallpaper.mov', 'poster.jpg', 'sound.m4a')]

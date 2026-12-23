@@ -25,6 +25,15 @@ private func mustFail(_ operation: () throws -> Void) throws {
 @main
 struct NagramiXSettingsTransferTest {
     static func main() throws {
+        var phase = "prepare local preferences"
+        do {
+            try exercise(phase: &phase)
+        } catch {
+            throw TestError.failed("Transfer fixture [\(phase)]: \(error)")
+        }
+    }
+
+    private static func exercise(phase: inout String) throws {
         let arguments = CommandLine.arguments
         guard arguments.count == 6 else {
             throw TestError.failed("Expected fixture paths for photo, movie, poster, ringtone and output directory")
@@ -83,6 +92,7 @@ struct NagramiXSettingsTransferTest {
         manifest.sections["notifications"]?.files = ["asset-3"]
         manifest.sections["wallpapers"]?.payload = Data("photo + movie + poster settings".utf8)
         manifest.sections["notifications"]?.payload = Data("ringtone settings".utf8)
+        phase = "export and reopen all seven sections"
         let archiveURL = directory.appendingPathComponent(manifest.filename)
         try NagramiXSettingsArchive.write(manifest, files: files, to: archiveURL)
         let archive = try NagramiXSettingsArchive.read(archiveURL)
@@ -101,10 +111,12 @@ struct NagramiXSettingsTransferTest {
         let staged = directory.appendingPathComponent("undo-staging.zip")
         let marker = NagramiXUndoReceipt(id: UUID(), account: manifest.account, created: Date(), sections: manifest.available)
         let state = Data("private state".utf8)
+        phase = "stage initial undo"
         try history.begin(marker.id)
         try fm.copyItem(at: archiveURL, to: staged)
         try history.stage(marker, archive: staged, state: state)
         try check(history.latest() == nil, "An unfinished import is not offered for undo")
+        phase = "publish initial undo"
         try history.publish(marker)
         let relaunched = NagramiXUndoHistory(account: manifest.account, root: directory)
         try check(relaunched.latest() == marker && another.latest() == nil, "Persistent per-account undo")
@@ -115,6 +127,7 @@ struct NagramiXSettingsTransferTest {
             try check(snapshot.file(name) == Data(contentsOf: url), "Undo asset: \(name)")
         }
         let bad = NagramiXUndoReceipt(id: UUID(), account: manifest.account, created: date, sections: [.messages])
+        phase = "reject inconsistent undo"
         try history.begin(bad.id)
         try fm.copyItem(at: archiveURL, to: staged)
         try mustFail { try history.stage(bad, archive: staged, state: state) }
@@ -123,11 +136,22 @@ struct NagramiXSettingsTransferTest {
         try fm.removeItem(at: staged)
         var partialManifest = manifest
         partialManifest.sections = partialManifest.sections.filter { $0.key == "messages" }
+        phase = "stage a smaller ZIP at the same path"
         try NagramiXSettingsArchive.write(partialManifest, files: [:], to: staged)
+        // Model a document provider replacing a ZIP without a run-loop turn.
+        // Reusing the URL must not pin the previous file's size on Darwin.
+        var cachedURL = staged
+        let actualSize = try Data(contentsOf: staged).count
+        try check(actualSize != archive.size, "Replacement must have a different size")
+        cachedURL.setTemporaryResourceValue(archive.size, forKey: .fileSizeKey)
+        let replacement = try NagramiXSettingsArchive.read(cachedURL)
+        try check(replacement.size == actualSize && replacement.manifest.available == [.messages],
+                  "A replacement ZIP is validated against fresh metadata")
         let newer = NagramiXUndoReceipt(id: UUID(), account: manifest.account, created: date, sections: [.messages])
         try history.begin(newer.id)
         try history.stage(newer, archive: staged, state: state)
         try check(history.latest() == marker, "Staging does not displace a successful import")
+        phase = "publish replacement undo"
         try history.publish(newer)
         try mustFail { _ = try history.read(marker) }
         try mustFail { try history.consume(marker) }
@@ -136,6 +160,7 @@ struct NagramiXSettingsTransferTest {
         try history.consume(newer)
         try mustFail { try history.consume(newer) }
         try check(history.latest() == nil && fm.fileExists(atPath: archiveURL.path), "One-shot undo keeps user ZIP")
+        phase = "undo local preferences"
         let sandbox = UserDefaults(suiteName: UUID().uuidString)!
         sandbox.set(false, forKey: squareAvatars)
         sandbox.set("old", forKey: font)
@@ -155,6 +180,7 @@ struct NagramiXSettingsTransferTest {
         try check(sandbox.object(forKey: squareAvatars) as? Bool == false && sandbox.string(forKey: font) == "manual",
                   "Explicit OFF and manual values survive")
         let pristine = UserDefaults(suiteName: UUID().uuidString)!
+        phase = "undo explicit message switches"
         let messageValues = try NagramiXTransferPreferences.snapshot(.messages, defaults: origin)
         NagramiXTransferPreferences.apply(try NagramiXTransferPreferences.prepare(.messages, values: messageValues), defaults: pristine)
         let absentKeys = try NagramiXTransferPreferences.undoKeys(.messages, before: [:], applied: messageValues, defaults: pristine)
@@ -167,6 +193,7 @@ struct NagramiXSettingsTransferTest {
         // Reinstall the movie and poster through the production wallpaper storage path.
         let staging = directory.appendingPathComponent("wallpaper-staging", isDirectory: true)
         try fm.createDirectory(at: staging, withIntermediateDirectories: false)
+        phase = "import video wallpaper"
         let video = NagramiXChatVideoWallpaper(blurred: true, dimming: 0.35)
         try archive.writeFile("asset-1", to: video.file(in: staging))
         try archive.file("asset-2").write(to: video.poster(in: staging))
@@ -198,6 +225,7 @@ struct NagramiXSettingsTransferTest {
         try NagramiXChatWallpaperSettings.restoreBackup(enabled: true, video: nil, staging: nil, in: destination)
         try check(!fm.fileExists(atPath: restoredDirectory.path), "Replaced video must be removed")
 
+        phase = "preview preferences"
         let messageDifferences = try NagramiXTransferPreferences.differences(
             .messages, values: archive.manifest.sections["messages"]!.preferences, defaults: destination
         )
@@ -239,6 +267,7 @@ struct NagramiXSettingsTransferTest {
         try check(review.selected == [.messages] && review.expanded == nil, "Checks select sections independently of expansion")
         var messageOnly = archive.manifest
         messageOnly.sections["appearance"]?.preferences = [font: Data([0])]
+        phase = "import messages only"
         let messages = try NagramiXTransferPreferences.prepareSelection(review.selected, manifest: messageOnly)
         try check(messages[font] == nil, "An excluded section is neither decoded nor applied")
         try mustFail { _ = try NagramiXTransferPreferences.prepareSelection([], manifest: messageOnly) }
@@ -288,6 +317,7 @@ struct NagramiXSettingsTransferTest {
         let subsets = directory.appendingPathComponent("partial.zip")
         let ordered = NagramiXTransferSection.allCases
         for mask in 1..<(1 << ordered.count) {
+            phase = "ZIP subset \(mask)"
             var subset = manifest
             let chosen = Set(ordered.indices.filter { (mask & (1 << $0)) != 0 }.map { ordered[$0] })
             subset.sections = manifest.sections.filter { key, _ in chosen.contains(NagramiXTransferSection(rawValue: key)!) }
@@ -311,6 +341,7 @@ struct NagramiXSettingsTransferTest {
         try check(destination.bool(forKey: glassMessages) && !destination.bool(forKey: translucentMessages), "Restore only glass from appearance")
         try check(destination.object(forKey: removePhotoMetadata) as? Bool == false, "Restore explicit photo metadata opt-out")
         let enabled = try PropertyListSerialization.data(fromPropertyList: [true], format: .binary, options: 0)
+        phase = "import legacy preferences"
         let legacy = try NagramiXTransferPreferences.prepare(.appearance, values: [translucentMessages: enabled])
         NagramiXTransferPreferences.apply(legacy, defaults: destination)
         try check(destination.bool(forKey: translucentMessages) && destination.object(forKey: glassMessages) == nil,
@@ -328,6 +359,7 @@ struct NagramiXSettingsTransferTest {
         try mustFail { _ = try NagramiXTransferPreferences.prepare(.other, values: [secret: Data()]) }
 
         let damaged = directory.appendingPathComponent("damaged.zip")
+        phase = "reject damaged archives"
         var data = try Data(contentsOf: archiveURL)
         data[60] ^= 0x80
         try data.write(to: damaged)
