@@ -6,12 +6,19 @@ private func configuration(side:Int=640,fps:Int=60,hevc:Bool=true,rate:Int=1_300
 private func finish(_ config:MediaEditorVideoExport.Configuration,encoding:[String:Any]?=nil,plans:[EncoderPlan],story:Bool=false)->(Bool,String,Int){
  EncoderIO.reset(plans)
  let output=EngineTempBox.shared.root+"/final-"+UUID().uuidString+".mp4"
+ // Hold only the simulated writer. A tiny fixture can finish on the worker
+ // queue before the caller has installed the growth and status callbacks.
+ let observerReady = DispatchSemaphore(value: 0)
+ EncoderIO.writes.justDispatch {
+  precondition(observerReady.wait(timeout: .now() + 5) == .success, "encoder observers were not installed")
+ }
  let exporter=nagramiXRoundVideoResourceExport(postbox:Postbox(encoding),subject:.video(asset:AVAsset(),isStory:story),configuration:config,outputPath:output)
  let growth=Atomic<Int>(value:0);exporter.streamingFileGrowth={_,_ in _ = growth.modify{$0+1}}
  let done=DispatchSemaphore(value:0),success=Atomic<Bool>(value:false)
  let disposable=exporter.status.start(next:{s in
   switch s{case .completed:_ = success.swap(true);done.signal();case .failed:done.signal();default:break}
  })
+ observerReady.signal()
  check(done.wait(timeout:.now()+5) == .success,"export reaches a terminal status")
  disposable.dispose();exporter.cancel()
  return(success.with{$0},output,growth.with{$0})
