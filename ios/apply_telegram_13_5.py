@@ -1581,6 +1581,15 @@ def apply(source):
                    or any(c in value for c in '%{}') for value in values.values()) for values in shot_labels.values())):
         raise ValueError('Invalid long screenshot checkpoint')
 
+    continuation_patch = PORT / 'long-screenshot-continuation.patch'
+    continuation = json.loads(continuation_patch.with_suffix('.json').read_text())
+    if (hashlib.sha256(continuation_patch.read_bytes()).hexdigest() != continuation['patch_sha256']
+            or continuation['upstream_pin'] != plan['target_pin']
+            or continuation['base_tree'] != shot['native_tree']
+            or continuation['inputs'] != {shot_file: shot['outputs'][shot_file]}
+            or set(continuation['outputs']) != {shot_file}):
+        raise ValueError('Invalid long screenshot continuation checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2374,6 +2383,12 @@ def apply(source):
                 raise ValueError(f'Long screenshot output changed: {name}')
         append_catalog_labels(shot_patch, shot_labels, env)
         verify_source_tree(shot_patch, shot, env)
+        if hashlib.sha256(git('show', ':' + shot_file, env=env)).hexdigest() != continuation['inputs'][shot_file]:
+            raise ValueError('Long screenshot continuation input changed')
+        git('apply', '--cached', '--whitespace=nowarn', str(continuation_patch), env=env)
+        if hashlib.sha256(git('show', ':' + shot_file, env=env)).hexdigest() != continuation['outputs'][shot_file]:
+            raise ValueError('Long screenshot continuation output changed')
+        verify_source_tree(continuation_patch, continuation, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

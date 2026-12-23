@@ -356,6 +356,7 @@ def validate_archive(source, swiftc):
 def validate_long_screenshot(source, swiftc, folder):
     from album_editor import verify_stage_outputs
     plan = verify_stage_outputs(source, 'long-screenshot')
+    verify_stage_outputs(source, 'long-screenshot-continuation')
     labels = ROOT / 'ios/upstream_13_5/long-screenshot-localization.json'
     assert hashlib.sha256(labels.read_bytes()).hexdigest() == plan['localization_sha256']
     assert all(len(values) == 71 for values in json.loads(labels.read_text()).values())
@@ -387,13 +388,23 @@ def validate_long_screenshot(source, swiftc, folder):
     assert 'scrollToEndOfHistory' not in code and 'markAsRead' not in code
     fixture = (ROOT / 'scripts/tests/NagramiXLongScreenshot.swift').read_text()
     methods = '\n'.join(block(code, marker) for marker in (
-        'private func refresh()', 'private func disconnect()', 'func invalidate()', 'fileprivate func finish('))
+        'private func refresh()', 'private func disconnect()', 'func invalidate()', 'fileprivate func finish(',
+        'private func didCapture()', 'private func showPending()', 'private func scheduleHintRemoval()',
+        'private func resume()', 'private func removeHint()', 'func screenshotService('))
     methods = methods.replace('NotificationCenter.default', 'ShotNotifications.default')
     for selector in ('didCapture', 'showPending'):
         methods = methods.replace('#selector(self.' + selector + ')', '"' + selector + '"')
     fixture = fixture.replace('// INSERT_BRIDGE_METHODS', methods)
     source_code = 'import Foundation\n' + block(code, 'struct NagramiXShotRange<') + '\n' + fixture
     for result in execute(swiftc, folder, 'LongScreenshot', source_code):
+        print(result['mode'], result['output'], flush=True)
+    scroll = (ROOT / 'scripts/tests/NagramiXLongScreenshotScroll.swift').read_text()
+    methods = '\n'.join(block(code, marker) for marker in (
+        'private func resizeDocument()', 'private var margin:', 'private func renderVisible()',
+        'private func install(_ range:', 'private func prefetch()', 'private func follow()',
+        'func scrollViewDidScroll(', 'func scrollViewDidEndDragging('))
+    scroll_code = 'import Foundation\n' + block(code, 'struct NagramiXShotRange<') + '\n' + scroll.replace('// INSERT_SCROLL_METHODS', methods)
+    for result in execute(swiftc, folder, 'LongScreenshotScroll', scroll_code):
         print(result['mode'], result['output'], flush=True)
     history = (ROOT / 'scripts/tests/NagramiXLongScreenshotHistory.swift').read_text()
     methods = block(code, 'func request(_ distance:') + '\n' + block(code, 'private func pump()')
