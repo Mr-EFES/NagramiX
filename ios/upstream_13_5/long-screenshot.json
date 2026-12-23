@@ -1,0 +1,25 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "ca92860364f1739e2f2e3943513a24a5f662264b",
+  "native_tree": "4ab2d2385bf891a40a9a319cbf2710838252b86f",
+  "patch_sha256": "d631b195bcc8157cab07b30f09809d1924dbe24189e6ae4aec8a77c847096eef",
+  "localization_sha256": "45190defa09d03d5c52cff0832517edfecdd1f44a790d6d320792a06095842cc",
+  "inputs": {
+    "submodules/NagramiXCore/Sources/NagramiXTabSettings.swift": "ad79366146162c4ecf9bf2d37ca4b37b4403029711300d83678c6f1efea8ccd3",
+    "submodules/SettingsUI/Sources/NagramiXSettingsController.swift": "c46bb598bc4d924cc4ea2de78556cabc8c4b7fb74c05c0f45b83b8b676664097",
+    "submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift": "7fa862fa4299ecd76748e02a4771d9369a6bc66ddec4a094f3cd97e0de4e4c52",
+    "submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift": "d99f029db45f6a44274a8f676e0fa42201b15b2bfff123b7fce0a05191ba2b4b",
+    "submodules/TelegramUI/Sources/ChatController.swift": "5d906d2700ad3c84c7992ede5c3630391eda0cd316e24c3cae5aea0d2439778f",
+    "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift": "1b007fc11562113d692d5bbd6fa29145094932763d2bd4a1ab5be2ec496fa770",
+    "submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift": null
+  },
+  "outputs": {
+    "submodules/NagramiXCore/Sources/NagramiXTabSettings.swift": "81aafb013ea1aa8e132bec68b5ec0904791478ddcb207863d6a407e0cfcb969e",
+    "submodules/SettingsUI/Sources/NagramiXSettingsController.swift": "70e061215f994d04bbf655887dfe26616758881b3293f573630263b27ad597a2",
+    "submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift": "2dc10844f0a5bf3f8c36bd446a8f7c676cf53af67da1635228c8a6d3902a46a2",
+    "submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift": "62126c1b52781d0fa5faad8c32b69a6000b3b2f19e38c80c3c16bb4ac7cade10",
+    "submodules/TelegramUI/Sources/ChatController.swift": "85e3e57c2b1325c529a3205f0e4692c61ad752710d87c5e298d8fe1ebaf884bd",
+    "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift": "b990271f5e78c488321a6f95450b40549f4f00391205eca6bb5796cdf64b4fad",
+    "submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift": "675dcdba2c8ec7b27d8666027d015413139f9e2e4f4a135fc0a5e825f7f5241c"
+  }
+}

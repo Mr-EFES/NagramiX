@@ -1557,6 +1557,30 @@ def apply(source):
                    or any(c in value for c in '%{}') for value in values.values()) for values in undo_labels.values())):
         raise ValueError('Invalid settings import undo checkpoint')
 
+    shot_patch = PORT / 'long-screenshot.patch'
+    shot = json.loads(shot_patch.with_suffix('.json').read_text())
+    shot_catalog = PORT / 'long-screenshot-localization.json'
+    shot_labels = json.loads(shot_catalog.read_bytes())
+    shot_file = 'submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift'
+    shot_paths = {
+        'submodules/NagramiXCore/Sources/NagramiXTabSettings.swift',
+        'submodules/SettingsUI/Sources/NagramiXSettingsController.swift',
+        'submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift',
+        'submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift',
+        'submodules/TelegramUI/Sources/ChatController.swift',
+        'submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift',
+        shot_file,
+    }
+    if (hashlib.sha256(shot_patch.read_bytes()).hexdigest() != shot['patch_sha256']
+            or hashlib.sha256(shot_catalog.read_bytes()).hexdigest() != shot['localization_sha256']
+            or shot['upstream_pin'] != plan['target_pin'] or shot['base_tree'] != undo['native_tree']
+            or shot['inputs'].keys() != shot_paths or shot['outputs'].keys() != shot_paths
+            or shot['inputs'][shot_file] is not None
+            or shot_labels.keys() != {'NagramiX.LongScreenshot.' + key for key in ('Title', 'End', 'Continue', 'Fit', 'Width', 'Failed')}
+            or any(set(values) != language_codes or any(not value.strip() or len(value.splitlines()) != 1
+                   or any(c in value for c in '%{}') for value in values.values()) for values in shot_labels.values())):
+        raise ValueError('Invalid long screenshot checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2339,6 +2363,17 @@ def apply(source):
                 raise ValueError(f'Settings import undo output changed: {name}')
         append_catalog_labels(undo_patch, undo_labels, env)
         verify_source_tree(undo_patch, undo, env)
+        if git('ls-files', '--', shot_file, env=env):
+            raise ValueError('Long screenshot source already exists')
+        for name in shot_paths - {shot_file}:
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != shot['inputs'][name]:
+                raise ValueError(f'Long screenshot input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(shot_patch), env=env)
+        for name, digest in shot['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Long screenshot output changed: {name}')
+        append_catalog_labels(shot_patch, shot_labels, env)
+        verify_source_tree(shot_patch, shot, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

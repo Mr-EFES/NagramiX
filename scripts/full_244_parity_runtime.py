@@ -440,7 +440,7 @@ func require(_ condition:Bool,_ message:String) { if !condition { print(message)
         'hideStories', 'disableStoryCameraSwipe', 'confirmStoryViewing', 'enableStoryRepost',
         'proxyAutoSwitchEnabled', 'showProxyButton', 'hideProxySponsorChannel', 'showProfileIds',
         'showRegistrationDate', 'showMutualContactIcon', 'confirmOutgoingCalls', 'skipCallRating',
-        'previewMessages',
+        'previewMessages', 'longScreenshot',
     )
     disabled = (
         'compactChatList', 'showChannelBottomPanel', 'hideReactions', 'voiceAutoplay',

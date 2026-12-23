@@ -364,7 +364,10 @@ def validate_date_layout(source, swiftc, controller):
     assert final_plan['inputs'] == review_plan['outputs']
     undo_plan = verify_stage_outputs(source, 'settings-import-undo')
     assert undo_plan['inputs'] == final_plan['outputs']
-    assert hashlib.sha256((source / CONTROLLER).read_bytes()).hexdigest() == undo_plan['outputs'][CONTROLLER]
+    shot = verify_stage_outputs(source, 'long-screenshot')
+    assert shot['inputs'][CONTROLLER] == undo_plan['outputs'][CONTROLLER]
+    assert hashlib.sha256((source / CONTROLLER).read_bytes()).hexdigest() == shot['outputs'][CONTROLLER]
+    assert 'case "messages.longScreenshot": return strings.nagramiXLocalized("NagramiX.LongScreenshot.Title")' in (source / CONTROLLER).read_text()
     catalog = Path(__file__).resolve().parents[1] / 'ios/upstream_13_5/settings-transfer-typography-localization.json'
     assert hashlib.sha256(catalog.read_bytes()).hexdigest() == plan['localization_sha256']
     labels = json.loads(catalog.read_text())

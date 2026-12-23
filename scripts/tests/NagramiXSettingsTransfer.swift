@@ -38,6 +38,7 @@ struct NagramiXSettingsTransferTest {
         let files = ["asset-0": photo, "asset-1": movie, "asset-2": poster, "asset-3": ringtone]
         let origin = UserDefaults(suiteName: UUID().uuidString)!
         let destination = UserDefaults(suiteName: UUID().uuidString)!
+        let longShot = "nagramix.messages.longScreenshot"
         let hide = "nagramix.messages.hideBlocked"
         let tabs = "nagramix.tabs.order"
         let font = "nagramix.fonts.selection.v1"
@@ -47,6 +48,7 @@ struct NagramiXSettingsTransferTest {
         let removePhotoMetadata = "nagramix.photos.removeMetadata"
         let secret = "nagramix.transcription.credential.userEntry.v1.test"
         origin.set(false, forKey: hide)
+        origin.set(false, forKey: longShot)
         origin.set(["chats", "calls", "contacts", "news", "settings"], forKey: tabs)
         origin.set("serif", forKey: font)
         origin.set(true, forKey: squareAvatars)
@@ -66,9 +68,9 @@ struct NagramiXSettingsTransferTest {
 
         let clean = UserDefaults(suiteName: UUID().uuidString)!
         let initialRows = try NagramiXTransferPreferences.differences(.messages, values: [:], defaults: clean, includeMatches: true)
-        for key in ["messages.hideBlocked", "messages.disableVoiceAutoplay"] {
+        for key in ["messages.hideBlocked", "messages.disableVoiceAutoplay", "messages.longScreenshot"] {
             try check(initialRows.contains { $0.key == key && $0.current as? Bool == true && !$0.changed },
-                      "Fresh-install comparison respects hidden blocked messages and disabled voice autoplay")
+                      "Fresh-install comparison respects default-on message settings including long screenshots")
         }
         let date = Date(timeIntervalSince1970: 1797424200)
         var manifest = NagramiXTransferManifest(created: date, account: 123456789, sections: [:])
@@ -87,7 +89,7 @@ struct NagramiXSettingsTransferTest {
         try check(archive.manifest.available == Set(NagramiXTransferSection.allCases), "All seven sections must survive")
         try check(archive.manifest.created == date && archive.manifest.account == 123456789, "Archive metadata")
         try check(archiveURL.lastPathComponent == "NagramiX_123456789_161226.zip", "Archive name")
-        try check(archive.manifest.settingsCount == 12, "Last copy count")
+        try check(archive.manifest.settingsCount == 13, "Last copy count")
         for (name, url) in files {
             try check(archive.file(name) == Data(contentsOf: url), "Asset byte-for-byte match: \(name)")
         }
@@ -156,9 +158,9 @@ struct NagramiXSettingsTransferTest {
         let messageValues = try NagramiXTransferPreferences.snapshot(.messages, defaults: origin)
         NagramiXTransferPreferences.apply(try NagramiXTransferPreferences.prepare(.messages, values: messageValues), defaults: pristine)
         let absentKeys = try NagramiXTransferPreferences.undoKeys(.messages, before: [:], applied: messageValues, defaults: pristine)
-        try check(absentKeys == [hide], "Absent keys differ from stored false")
+        try check(absentKeys == [hide, longShot], "Absent keys differ from stored false")
         NagramiXTransferPreferences.apply(try NagramiXTransferPreferences.prepare(.messages, values: [:]).filter { absentKeys.contains($0.key) }, defaults: pristine)
-        try check(pristine.object(forKey: hide) == nil, "Undo restores key absence")
+        try check(pristine.object(forKey: hide) == nil && pristine.object(forKey: longShot) == nil, "Undo restores key absence")
         print("Undo: persistent 7-section ZIP, partial replacement, account isolation, stale generation, manual edits, media and one-shot consumption passed")
 
 
@@ -242,6 +244,7 @@ struct NagramiXSettingsTransferTest {
         try mustFail { _ = try NagramiXTransferPreferences.prepareSelection([], manifest: messageOnly) }
         try mustFail { _ = try NagramiXTransferPreferences.prepareSelection([.messages, .appearance], manifest: messageOnly) }
         NagramiXTransferPreferences.apply(messages, defaults: destination)
+        try check(destination.object(forKey: longShot) as? Bool == false, "Restore explicit long screenshot OFF")
         try check(destination.object(forKey: hide) as? Bool == false, "Restore explicit off")
         try check(destination.object(forKey: "nagramix.messages.antiCaps") == nil, "Restore the source default")
         try check(destination.string(forKey: font) == "system", "Unselected appearance stays intact")
@@ -295,7 +298,8 @@ struct NagramiXSettingsTransferTest {
             let visible = NagramiXTransferReview(available: reopened.manifest.available, sections: previews)
             try check(Set(visible.changed + visible.unchanged) == chosen, "Only sections present in the ZIP can appear")
             let values = try NagramiXTransferPreferences.prepareSelection(chosen, manifest: manifest)
-            try check(values.keys.contains(hide) == chosen.contains(.messages) && values.keys.contains(font) == chosen.contains(.appearance)
+            try check(values.keys.contains(longShot) == chosen.contains(.messages)
+                      && values.keys.contains(hide) == chosen.contains(.messages) && values.keys.contains(font) == chosen.contains(.appearance)
                       && values.keys.contains(tabs) == chosen.contains(.tabs) && values.keys.contains(removePhotoMetadata) == chosen.contains(.other)
                       && values.keys.contains("nagramix.privacy.individual.v2") == chosen.contains(.privacy),
                       "Selection gates all five local preference groups")

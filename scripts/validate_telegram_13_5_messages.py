@@ -353,6 +353,55 @@ def validate_archive(source, swiftc):
     return results
 
 
+def validate_long_screenshot(source, swiftc, folder):
+    from album_editor import verify_stage_outputs
+    plan = verify_stage_outputs(source, 'long-screenshot')
+    labels = ROOT / 'ios/upstream_13_5/long-screenshot-localization.json'
+    assert hashlib.sha256(labels.read_bytes()).hexdigest() == plan['localization_sha256']
+    assert all(len(values) == 71 for values in json.loads(labels.read_text()).values())
+    path = source / UI / 'Chat/NagramiXLongScreenshot.swift'
+    code = path.read_text()
+    assert 'import Postbox' not in code
+    aliases = (source / 'submodules/TelegramCore/Sources/TelegramEngine/Utils/EnginePostboxCoding.swift').read_text()
+    for alias in ('EngineRawMessage', 'EngineMessageHistoryAnchorIndex', 'EngineRawMessageHistoryView', 'EngineRawMessageHistoryEntry'):
+        assert alias in code and 'public typealias ' + alias + ' = ' in aliases
+    subprocess.run([swiftc, '-frontend', '-parse', str(path)], check=True)
+    screen = (source / 'submodules/SettingsUI/Sources/NagramiXSettingsController.swift').read_text()
+    assert screen.count('.longScreenshot(settings.longScreenshot)') == 1
+    assert 'case .longScreenshot: return 177' in screen and 'case .longScreenshot: return 371' in screen
+    assert 'updateLongScreenshot: { value in update { $0.longScreenshot = value } }' in screen
+    menu = (source / UI / 'ChatInterfaceStateContextMenus.swift').read_text()
+    assert 'chat.nagramiXAllowsLongShot, messages.allSatisfy(NagramiXLongShotBridge.allowed)' in menu
+    assert 'chat?.nagramiXStartLongShot(from: start)' in menu
+    assert 'NagramiXTabSettings.longScreenshotEnabled' in block(code, 'var nagramiXAllowsLongShot:')
+    disconnect = block(code, 'private func disconnect()')
+    assert 'service.delegate === self' in disconnect and 'service.delegate = nil' in disconnect
+    assert 'self.disconnect()' in block(code, 'private func refresh()')
+    assert 'self.completion = nil' in block(code, 'fileprivate func finish(')
+    assert 'userDidTakeScreenshotNotification' in code and 'UIScreenshotServiceDelegate' in code
+    privacy = block(code, 'static func allowed(')
+    for check in ('SecretChat', 'isVerificationCodes', 'isCopyProtected()', 'containsSecretMedia',
+                  'viewOnceTimeout', 'TelegramMediaPaidContent', 'EphemeralMessageAttribute'):
+        assert check in privacy
+    assert 'group.allSatisfy' in block(code, 'private func pump()')
+    assert 'scrollToEndOfHistory' not in code and 'markAsRead' not in code
+    fixture = (ROOT / 'scripts/tests/NagramiXLongScreenshot.swift').read_text()
+    methods = '\n'.join(block(code, marker) for marker in (
+        'private func refresh()', 'private func disconnect()', 'func invalidate()', 'fileprivate func finish('))
+    methods = methods.replace('NotificationCenter.default', 'ShotNotifications.default')
+    for selector in ('didCapture', 'showPending'):
+        methods = methods.replace('#selector(self.' + selector + ')', '"' + selector + '"')
+    fixture = fixture.replace('// INSERT_BRIDGE_METHODS', methods)
+    source_code = 'import Foundation\n' + block(code, 'struct NagramiXShotRange<') + '\n' + fixture
+    for result in execute(swiftc, folder, 'LongScreenshot', source_code):
+        print(result['mode'], result['output'], flush=True)
+    history = (ROOT / 'scripts/tests/NagramiXLongScreenshotHistory.swift').read_text()
+    methods = block(code, 'func request(_ distance:') + '\n' + block(code, 'private func pump()')
+    history_code = 'import Foundation\n' + block(code, 'struct NagramiXShotRange<') + '\n' + history.replace('// METHODS', methods)
+    for result in execute(swiftc, folder, 'LongScreenshotHistory', history_code):
+        print(result['mode'], result['output'], flush=True)
+
+
 def validate_preferences(source, swiftc, folder):
     media = source / 'submodules/NagramiXMediaSettings/Sources'
     names = ('NagramiXMediaSettings', 'NagramiXAdvertisingSettings', 'NagramiXPrivacySettings',
@@ -364,14 +413,20 @@ def validate_preferences(source, swiftc, folder):
 @main struct MessagePreferenceTests {
     static func main() {
         let defaults=UserDefaults.standard
-        let keys=["nagramix.messages.previewMessages","nagramix.messages.saveTemporaryMessages","nagramix.messages.replayViewOnce"]
+        let keys=["nagramix.messages.previewMessages","nagramix.messages.saveTemporaryMessages","nagramix.messages.replayViewOnce","nagramix.messages.longScreenshot"]
         for key in keys { defaults.removeObject(forKey:key) }
         precondition(NagramiXTabSettings.current.previewMessages)
+        precondition(NagramiXTabSettings.current.longScreenshot && NagramiXTabSettings.longScreenshotEnabled)
+        NagramiXTabSettings.update { $0.longScreenshot = false }
+        precondition(defaults.object(forKey: keys[3]) as? Bool == false)
         precondition(!NagramiXTabSettings.current.saveTemporaryMessages && !NagramiXTabSettings.current.replayViewOnce)
         NagramiXTabSettings.update { $0.previewMessages=false }
         precondition(!NagramiXTabSettings.current.previewMessages)
         NagramiXTabSettings.update { $0.compactChatList.toggle() }
         precondition(!NagramiXTabSettings.current.previewMessages)
+        precondition(!NagramiXTabSettings.current.longScreenshot && !NagramiXTabSettings.longScreenshotEnabled)
+        NagramiXTabSettings.update { $0.longScreenshot = true }
+        precondition(NagramiXTabSettings.current.longScreenshot && !NagramiXTabSettings.current.previewMessages)
         for legacy in [false,true] {
             defaults.set(!legacy,forKey:keys[1]);defaults.set(legacy,forKey:keys[2])
             precondition(NagramiXTabSettings.current.saveTemporaryMessages && NagramiXTabSettings.current.replayViewOnce)
@@ -464,6 +519,7 @@ def validate(source, swiftc):
         'PAGE', 'ENGINE_MEDIA', 'RICH_ATTRIBUTE', 'TEXT_ATTRIBUTE', 'POSTBOX_MESSAGE', 'ENGINE_ALIAS', 'RICH_TEXT')}
     texts[archive_tests.ARCHIVE] = (source / archive_tests.ARCHIVE).read_text()
     with tempfile.TemporaryDirectory(prefix='reply-13-5-messages-') as tmp:
+        validate_long_screenshot(source, swiftc, Path(tmp))
         validate_preferences(source, swiftc, Path(tmp))
         validate_preview_actions(source, swiftc, Path(tmp))
         result = send_tests.execute(texts, swiftc, Path(tmp))
