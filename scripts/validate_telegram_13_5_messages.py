@@ -18,6 +18,7 @@ import validate_temporary_interaction_archive as archive_tests
 import validate_temporary_interaction_send as send_tests
 from validate_local_copy_delivery import execute
 from validate_quick_format import block
+from validate_pip_gallery_placeholder import CORE_GRAPHICS_IMPORT
 from validate_telegram_13_5_consume_operation import validate as validate_consume_operation
 from validate_telegram_13_5_chat_messages import validate as validate_chat_messages
 from chat_interaction_arguments import reverse_arguments
@@ -39,6 +40,7 @@ from profile_background_effect import peel as peel_profile_background
 ROOT = Path(__file__).resolve().parents[1]
 CORE = 'submodules/TelegramCore/Sources/'
 UI = 'submodules/TelegramUI/Sources/'
+LONG_SCREENSHOT_IMPORTS = 'import Foundation\n' + CORE_GRAPHICS_IMPORT
 
 
 def previous_message_sources(source):
@@ -395,7 +397,9 @@ def validate_long_screenshot(source, swiftc, folder):
     for selector in ('didCapture', 'showPending'):
         methods = methods.replace('#selector(self.' + selector + ')', '"' + selector + '"')
     fixture = fixture.replace('// INSERT_BRIDGE_METHODS', methods)
-    source_code = 'import Foundation\n' + block(code, 'struct NagramiXShotRange<') + '\n' + fixture
+    # Apple Foundation alone does not provide CGRect.zero, initializers or equality.
+    shared_source = LONG_SCREENSHOT_IMPORTS + block(code, 'struct NagramiXShotRange<') + '\n'
+    source_code = shared_source + fixture
     for result in execute(swiftc, folder, 'LongScreenshot', source_code):
         print(result['mode'], result['output'], flush=True)
     scroll = (ROOT / 'scripts/tests/NagramiXLongScreenshotScroll.swift').read_text()
@@ -403,12 +407,12 @@ def validate_long_screenshot(source, swiftc, folder):
         'private func resizeDocument()', 'private var margin:', 'private func renderVisible()',
         'private func install(_ range:', 'private func prefetch()', 'private func follow()',
         'func scrollViewDidScroll(', 'func scrollViewDidEndDragging('))
-    scroll_code = 'import Foundation\n' + block(code, 'struct NagramiXShotRange<') + '\n' + scroll.replace('// INSERT_SCROLL_METHODS', methods)
+    scroll_code = shared_source + scroll.replace('// INSERT_SCROLL_METHODS', methods)
     for result in execute(swiftc, folder, 'LongScreenshotScroll', scroll_code):
         print(result['mode'], result['output'], flush=True)
     history = (ROOT / 'scripts/tests/NagramiXLongScreenshotHistory.swift').read_text()
     methods = block(code, 'func request(_ distance:') + '\n' + block(code, 'private func pump()')
-    history_code = 'import Foundation\n' + block(code, 'struct NagramiXShotRange<') + '\n' + history.replace('// METHODS', methods)
+    history_code = shared_source + history.replace('// METHODS', methods)
     for result in execute(swiftc, folder, 'LongScreenshotHistory', history_code):
         print(result['mode'], result['output'], flush=True)
 

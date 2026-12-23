@@ -1,7 +1,4 @@
 // Host adapters for scroll geometry. Count actual preview requests, not frames per second.
-#if canImport(CoreGraphics)
-import CoreGraphics
-#endif
 private typealias ShotRange = NagramiXShotRange<Int>
 
 private final class View {

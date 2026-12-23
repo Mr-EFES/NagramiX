@@ -29,6 +29,7 @@ from native_pip_refinement_runtime import GEOMETRY_IMPORTS as NATIVE_PIP_IMPORTS
 from tab_visibility_runtime import GEOMETRY_IMPORTS as TAB_VISIBILITY_IMPORTS
 from round_video_encoding_runtime import GEOMETRY_IMPORTS as ROUND_ENCODING_IMPORTS
 from validate_settings_category_bar_layout import GEOMETRY_IMPORTS as CATEGORY_BAR_IMPORTS
+from validate_telegram_13_5_messages import LONG_SCREENSHOT_IMPORTS
 
 
 PROBE = r'''
@@ -77,6 +78,7 @@ def check(swiftc):
         'tab-visibility': TAB_VISIBILITY_IMPORTS,
         'round-encoding-pipeline': ROUND_ENCODING_IMPORTS,
         'settings-category-bar': CATEGORY_BAR_IMPORTS,
+        'long-screenshot': LONG_SCREENSHOT_IMPORTS,
         'gallery-playback-recovery': gallery_fixture.split('class UIGestureRecognizer', 1)[0],
     }
     report = {'boundaries': [], 'apple_import_negatives': [],
