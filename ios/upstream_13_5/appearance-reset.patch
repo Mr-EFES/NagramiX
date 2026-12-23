@@ -1,0 +1,257 @@
+diff --git a/submodules/SettingsUI/Sources/Themes/NagramiXAppearanceReset.swift b/submodules/SettingsUI/Sources/Themes/NagramiXAppearanceReset.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..f5cb3dc096fb64f88b2de26c3501f4b39c0b1cb1
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/Themes/NagramiXAppearanceReset.swift
+@@ -0,0 +1,109 @@
++import Foundation
++import UIKit
++import TelegramPresentationData
++import AccountContext
++import NagramiXCore
++import SwiftSignalKit
++import TelegramCore
++import TelegramUIPreferences
++
++enum NagramiXAppearanceReset {
++    static func confirmation(strings: PresentationStrings, confirmed: @escaping () -> Void) -> UIAlertController {
++        let alert = UIAlertController(
++            title: strings.nagramiXLocalized("NagramiX.Appearance.Reset.Title"),
++            message: strings.nagramiXLocalized("NagramiX.Appearance.Reset.Info"),
++            preferredStyle: .alert
++        )
++        alert.addAction(UIAlertAction(title: strings.Common_Cancel, style: .cancel))
++        alert.addAction(UIAlertAction(title: strings.Notifications_Reset, style: .destructive, handler: { _ in
++            confirmed()
++        }))
++        return alert
++    }
++
++    // Use Telegram's own device-specific defaults. The selected typeface is
++    // independent of text size, including the optional serif chat font.
++    static func theme(_ current: PresentationThemeSettings) -> PresentationThemeSettings {
++        var result = PresentationThemeSettings.defaultSettings
++        result.chatBubbleSettings.serifMessageFont = current.chatBubbleSettings.serifMessageFont
++        return result
++    }
++
++    static func animations(_ current: MediaAutoDownloadSettings) -> MediaAutoDownloadSettings {
++        var result = current
++        let defaults = EnergyUsageSettings.default
++        result.energyUsageSettings.activationThreshold = defaults.activationThreshold
++        result.energyUsageSettings.autoplayVideo = defaults.autoplayVideo
++        result.energyUsageSettings.autoplayGif = defaults.autoplayGif
++        result.energyUsageSettings.loopStickers = defaults.loopStickers
++        result.energyUsageSettings.loopEmoji = defaults.loopEmoji
++        result.energyUsageSettings.fullTranslucency = defaults.fullTranslucency
++        return result
++    }
++
++    static func applyLocal(_ transaction: AccountManagerModifier<TelegramAccountManagerTypes>) {
++        transaction.updateSharedData(ApplicationSpecificSharedDataKeys.presentationThemeSettings, { entry in
++            let current = entry?.get(PresentationThemeSettings.self) ?? .defaultSettings
++            return SharedPreferencesEntry(theme(current))
++        })
++        transaction.updateSharedData(SharedDataKeys.themeSettings, { _ in
++            return SharedPreferencesEntry(ThemeSettings(currentTheme: nil))
++        })
++        WallpapersState.update(transaction: transaction, { _ in .default })
++        transaction.updateSharedData(ApplicationSpecificSharedDataKeys.automaticMediaDownloadSettings, { entry in
++            guard let current = entry?.get(MediaAutoDownloadSettings.self) else { return entry }
++            return SharedPreferencesEntry(animations(current))
++        })
++        transaction.updateSharedData(ApplicationSpecificSharedDataKeys.stickerSettings, { _ in
++            return SharedPreferencesEntry(StickerSettings.defaultSettings)
++        })
++        transaction.updateSharedData(ApplicationSpecificSharedDataKeys.mediaDisplaySettings, { _ in
++            return SharedPreferencesEntry(MediaDisplaySettings.defaultSettings)
++        })
++    }
++
++    private static func resetPersonalColors(_ context: AccountContext) -> Signal<Bool, NoError> {
++        return context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
++        |> mapToSignal { peer -> Signal<Bool, NoError> in
++            guard let peer else { return .single(false) }
++            guard peer.hasCustomNameColor || peer.backgroundEmojiId != nil ||
++                    peer.profileColor != nil || peer.profileBackgroundEmojiId != nil else {
++                return .single(true)
++            }
++            // Same fallback as TelegramCore's Peer.hasCustomNameColor.
++            let color = PeerNameColor(rawValue: Int32(peer.id.id._internalGetInt64Value() % 7))
++            return context.engine.accountData.updateNameColorAndEmoji(
++                nameColor: .preset(color: color, backgroundEmojiId: nil),
++                profileColor: nil, profileBackgroundEmojiId: nil
++            )
++            |> map { _ in true }
++            |> then(.single(true))
++            |> `catch` { _ -> Signal<Bool, NoError> in .single(false) }
++            |> take(1)
++        }
++    }
++
++    static func apply(context: AccountContext) -> Signal<Bool, NoError> {
++        let videoId = NagramiXChatWallpaperSettings.configuration().video?.id
++        return context.sharedContext.accountManager.transaction { transaction -> Void in
++            applyLocal(transaction)
++        }
++        |> deliverOnMainQueue
++        |> mapToSignal { _ -> Signal<Bool, NoError> in
++            let cleared = NagramiXChatWallpaperSettings.clearVideo(ifCurrent: videoId)
++            // Reset the account's wallpaper gallery, never send changes to other chat participants.
++            let wallpapers = resetWallpapersWithResult(account: context.account)
++            |> map { accepted -> Bool in
++                if accepted {
++                    let _ = context.engine.themes.wallpapers(forceUpdate: true).start()
++                }
++                return accepted
++            }
++            return combineLatest(wallpapers, resetPersonalColors(context))
++            |> map { backgrounds, colors in cleared && backgrounds && colors }
++            |> timeout(20.0, queue: .mainQueue(), alternate: .single(false))
++            |> take(1)
++        }
++        |> deliverOnMainQueue
++    }
++}
+diff --git a/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift b/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
+index 6ff30ebcb4cd818f923d4cfd35b11fdeded2c06d..df7c89a5f5e4e119410e9d24030a61ace46a65b3 100644
+--- a/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
++++ b/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
+@@ -44,4 +44,5 @@ private final class ThemeSettingsControllerArguments {
+     let toggleSendWithCmdEnter: (Bool) -> Void
+     let toggleShowNextMediaOnTap: (Bool) -> Void
++    let resetAppearance: () -> Void
+     let selectAppIcon: (PresentationAppIcon) -> Void
+     let editTheme: (PresentationCloudTheme) -> Void
+@@ -66,4 +67,5 @@ private final class ThemeSettingsControllerArguments {
+         toggleSendWithCmdEnter: @escaping (Bool) -> Void,
+         toggleShowNextMediaOnTap: @escaping (Bool) -> Void,
++        resetAppearance: @escaping () -> Void,
+         selectAppIcon: @escaping (PresentationAppIcon) -> Void,
+         editTheme: @escaping (PresentationCloudTheme) -> Void,
+@@ -87,4 +89,5 @@ private final class ThemeSettingsControllerArguments {
+         self.toggleSendWithCmdEnter = toggleSendWithCmdEnter
+         self.toggleShowNextMediaOnTap = toggleShowNextMediaOnTap
++        self.resetAppearance = resetAppearance
+         self.selectAppIcon = selectAppIcon
+         self.editTheme = editTheme
+@@ -101,4 +104,5 @@ private enum ThemeSettingsControllerSection: Int32 {
+     case powerSaving
+     case other
++    case resetAppearance
+ }
+ 
+@@ -145,5 +149,5 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
+     case sendWithCmdEnter(PresentationTheme, String, Bool)
+     case showNextMediaOnTap(PresentationTheme, String, Bool)
+-    case showNextMediaOnTapInfo(PresentationTheme, String)
++    case resetAppearance(PresentationTheme, String)
+     
+     var section: ItemListSectionId {
+@@ -159,6 +163,8 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
+             case .powerSaving, .stickersAndEmoji:
+                 return ThemeSettingsControllerSection.message.rawValue
+-            case .otherHeader, .sendWithCmdEnter, .showNextMediaOnTap, .showNextMediaOnTapInfo:
++            case .otherHeader, .sendWithCmdEnter, .showNextMediaOnTap:
+                 return ThemeSettingsControllerSection.other.rawValue
++            case .resetAppearance:
++                return ThemeSettingsControllerSection.resetAppearance.rawValue
+         }
+     }
+@@ -202,5 +208,5 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
+         case .showNextMediaOnTap:
+             return 17
+-        case .showNextMediaOnTapInfo:
++        case .resetAppearance:
+             return 18
+         }
+@@ -317,6 +323,6 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
+                     return false
+                 }
+-            case let .showNextMediaOnTapInfo(lhsTheme, lhsText):
+-                if case let .showNextMediaOnTapInfo(rhsTheme, rhsText) = rhs, lhsTheme === rhsTheme, lhsText == rhsText {
++            case let .resetAppearance(lhsTheme, lhsText):
++                if case let .resetAppearance(rhsTheme, rhsText) = rhs, lhsTheme === rhsTheme, lhsText == rhsText {
+                     return true
+                 } else {
+@@ -411,6 +417,9 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
+                     arguments.toggleShowNextMediaOnTap(value)
+                 }, tag: ThemeSettingsEntryTag.tapForNextMedia)
+-            case let .showNextMediaOnTapInfo(_, text):
+-                return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
++            case let .resetAppearance(_, text):
++                let title = NSAttributedString(string: text, font: Font.regular(presentationData.fontSize.itemListBaseFontSize), textColor: presentationData.theme.list.itemAccentColor)
++                return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: text,
++                    attributedTitle: title, titleColor: .accent, label: "", sectionId: self.section,
++                    style: .blocks, disclosureStyle: .none, action: arguments.resetAppearance)
+         }
+     }
+@@ -519,5 +528,5 @@ private func themeSettingsControllerEntries(
+     }
+     entries.append(.showNextMediaOnTap(presentationData.theme, strings.Appearance_ShowNextMediaOnTap, mediaSettings.showNextMediaOnTap))
+-    entries.append(.showNextMediaOnTapInfo(presentationData.theme, strings.Appearance_ShowNextMediaOnTapInfo))
++    entries.append(.resetAppearance(presentationData.theme, strings.nagramiXLocalized("NagramiX.Appearance.Reset")))
+     
+     return entries
+@@ -578,4 +587,5 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+     currentAppIconName.set(currentAppIcon?.name ?? appIcons.first(where: { $0.isDefault })?.name)
+     var nagramiXIsChangingAppIcon = false
++    var resetAppearanceImpl: (() -> Void)?
+     
+     let cloudThemes = Promise<[TelegramTheme]>()
+@@ -665,4 +675,6 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+             return current.withUpdatedShowNextMediaOnTap(value)
+         }).start()
++    }, resetAppearance: {
++        resetAppearanceImpl?()
+     }, selectAppIcon: { icon in
+         let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
+@@ -1215,4 +1227,25 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+     let controller = ThemeSettingsControllerImpl(context: context, state: signal)
+     controller.alwaysSynchronous = true
++    var isResettingAppearance = false
++    resetAppearanceImpl = { [weak controller, weak arguments] in
++        guard let controller, !isResettingAppearance, !nagramiXIsChangingAppIcon else { return }
++        let strings = context.sharedContext.currentPresentationData.with { $0 }.strings
++        let alert = NagramiXAppearanceReset.confirmation(strings: strings) {
++            guard !isResettingAppearance else { return }
++            isResettingAppearance = true
++            if let primary = appIcons.first(where: { $0.isDefault }) {
++                arguments?.selectAppIcon(primary)
++            }
++            let _ = NagramiXAppearanceReset.apply(context: context).start(next: { success in
++                isResettingAppearance = false
++                if !success {
++                    presentControllerImpl?(textAlertController(context: context, title: nil, text: strings.nagramiXLocalized("NagramiX.Appearance.Reset.Failed"), actions: [
++                        TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: {})
++                    ]), nil)
++                }
++            })
++        }
++        controller.present(alert, animated: true)
++    }
+     pushControllerImpl = { [weak controller] c in
+         (controller?.navigationController as? NavigationController)?.pushViewController(c)
+diff --git a/submodules/TelegramCore/Sources/Wallpapers.swift b/submodules/TelegramCore/Sources/Wallpapers.swift
+index 3c253764cbaf09c5e866d5276ac1d3f3268469da..fbe31dbd186e13d38c729a133c935a6956a5c1e6 100644
+--- a/submodules/TelegramCore/Sources/Wallpapers.swift
++++ b/submodules/TelegramCore/Sources/Wallpapers.swift
+@@ -210,9 +210,15 @@ public func installWallpaper(account: Account, wallpaper: TelegramWallpaper) ->
+ }
+ 
+-public func resetWallpapers(account: Account) -> Signal<Void, NoError> {
++public func resetWallpapersWithResult(account: Account) -> Signal<Bool, NoError> {
+     return account.network.request(Api.functions.account.resetWallPapers())
+-    |> `catch` { _ -> Signal<Api.Bool, NoError> in
+-        return .complete()
++    |> map { result -> Bool in
++        if case .boolTrue = result { return true }
++        return false
+     }
++    |> `catch` { _ -> Signal<Bool, NoError> in .single(false) }
++}
++
++public func resetWallpapers(account: Account) -> Signal<Void, NoError> {
++    return resetWallpapersWithResult(account: account)
+     |> mapToSignal { _ -> Signal<Void, NoError> in
+         return .complete()

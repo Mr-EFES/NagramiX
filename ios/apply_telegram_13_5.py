@@ -1498,6 +1498,26 @@ def apply(source):
             or panel_glass['outputs'].keys() != panel_inputs.keys()):
         raise ValueError('Invalid message panel glass checkpoint')
 
+    appearance_patch = PORT / 'appearance-reset.patch'
+    appearance = json.loads(appearance_patch.with_suffix('.json').read_text())
+    appearance_catalog = PORT / 'appearance-reset-localization.json'
+    appearance_labels = json.loads(appearance_catalog.read_bytes())
+    appearance_helper = 'submodules/SettingsUI/Sources/Themes/NagramiXAppearanceReset.swift'
+    appearance_paths = {appearance_helper, 'submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift',
+                        'submodules/TelegramCore/Sources/Wallpapers.swift'}
+    if (hashlib.sha256(appearance_patch.read_bytes()).hexdigest() != appearance['patch_sha256']
+            or hashlib.sha256(appearance_catalog.read_bytes()).hexdigest() != appearance['localization_sha256']
+            or appearance['upstream_pin'] != plan['target_pin']
+            or appearance['base_tree'] != panel_glass['native_tree']
+            or appearance['inputs'].keys() != appearance_paths or appearance['outputs'].keys() != appearance_paths
+            or appearance['inputs'][appearance_helper] is not None
+            or appearance_labels.keys() != {'NagramiX.Appearance.Reset' + suffix for suffix in ('', '.Title', '.Info', '.Failed')}
+            or any(set(values) != language_codes or not all(
+                '%' not in value and len(value.splitlines()) == (2 if key.endswith('.Info') else 1)
+                and all(line.strip() for line in value.splitlines()) for value in values.values()
+            ) for key, values in appearance_labels.items())):
+        raise ValueError('Invalid appearance reset checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2250,6 +2270,18 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
                 raise ValueError(f'Message panel glass output changed: {name}')
         verify_source_tree(panel_glass_patch, panel_glass, env)
+        for name, digest in appearance['inputs'].items():
+            if digest is None:
+                if git('ls-files', '--', name, env=env):
+                    raise ValueError(f'Appearance reset helper already exists: {name}')
+            elif hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Appearance reset input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(appearance_patch), env=env)
+        for name, digest in appearance['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Appearance reset output changed: {name}')
+        append_catalog_labels(appearance_patch, appearance_labels, env)
+        verify_source_tree(appearance_patch, appearance, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

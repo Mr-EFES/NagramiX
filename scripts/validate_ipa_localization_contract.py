@@ -450,7 +450,7 @@ class CatalogTests(unittest.TestCase):
                          'hidden-chat-search-submit-localization.json', 'square-chat-avatars-localization.json',
                          'message-translucency-localization.json', 'glass-messages-localization.json',
                          'photo-metadata-localization.json', 'settings-transfer-typography-localization.json',
-                         'settings-import-preview-localization.json'):
+                         'settings-import-preview-localization.json', 'appearance-reset-localization.json'):
             for key, translations in json.loads((port / filename).read_text()).items():
                 for code, value in translations.items():
                     expected[code][key] = value
@@ -506,7 +506,11 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(expected['ru']['NagramiX.SettingsTransfer.Preview.Title'], 'Предпросмотр импорта')
         self.assertEqual(expected['ru']['NagramiX.SettingsTransfer.Preview.Unchanged'], 'Без изменений')
         self.assertEqual(expected['ru']['NagramiX.SettingsTransfer.Preview.After'], 'После импорта')
-        self.assertTrue(all(len(values) == 875 for values in expected.values()))
+        self.assertEqual(expected['ru']['NagramiX.Appearance.Reset'], 'Сбросить настройки оформления')
+        self.assertEqual(expected['ru']['NagramiX.Appearance.Reset.Title'], 'Сбросить настройки оформления?')
+        self.assertEqual(expected['ru']['NagramiX.Appearance.Reset.Info'],
+                         'Все настройки оформления будут возвращены к значениям по умолчанию.\nЭто действие нельзя отменить.')
+        self.assertTrue(all(len(values) == 879 for values in expected.values()))
         with self.archive(expected) as archive:
             self.assertEqual(validate_settings_localizations(archive, PREFIX, version, upstream_pin=PIN_135), 71)
         for missing_key in ('NagramiX.Tabs.HideNewsAction', 'NagramiX.Archive.SaveFile', 'NagramiX.TabOrder.Reset',
@@ -523,7 +527,8 @@ class CatalogTests(unittest.TestCase):
                             'NagramiX.HiddenChat.ChangeCode', 'NagramiX.HiddenChat.SearchTelegram',
                             'NagramiX.HiddenChat.SearchHint', 'NagramiX.Settings.Chats.SquareAvatars',
                             'NagramiX.Settings.Chats.MessageTranslucency', 'NagramiX.Settings.Chats.GlassMessages',
-                            'NagramiX.Settings.Photos.RemoveMetadata'):
+                            'NagramiX.Settings.Photos.RemoveMetadata', 'NagramiX.Appearance.Reset',
+                            'NagramiX.Appearance.Reset.Title', 'NagramiX.Appearance.Reset.Info', 'NagramiX.Appearance.Reset.Failed'):
             with self.subTest(missing_key=missing_key):
                 def omit_key(code, values):
                     if code == 'ru':
