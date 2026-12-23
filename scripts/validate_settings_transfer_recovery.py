@@ -144,6 +144,16 @@ def validate(source, swiftc):
     assert 'nagramiXSettingsTransferUsesNightTheme(restored.settings.automaticThemeSwitchSetting' in restore
     assert 'return automaticThemeShouldSwitchNow(AutomaticThemeSwitchParameters(settings: settings)' in presentation
     assert 'theme = nagramiXPreserveWallpaperOnAppearanceImport' in restore
+    assert home.index('group("Latest")') < home.index('importHistory(last)')
+    assert 'localized("Undo.Before")' in comparison
+    undo_confirmation = block(controller, 'private func confirmUndo(')
+    assert 'preferredStyle: .alert' in undo_confirmation
+    assert undo_confirmation.index('localized("Undo.Return")') < undo_confirmation.index('localized("Review.Cancel")')
+    assert 'try await store.undoImport(undo)' in block(controller, 'private func applyUndo(')
+    assert 'only: safe' in block(settings, '    func previewUndo(')
+    assert 'Set(local.keys).isSubset(of: keys)' in restore and 'selected.isSubset(of: safe)' in restore
+    assert restore.index('try await export(selected,') < restore.index('try files.stage(') < restore.index('bindings.requestSetAlternateIconName')
+    assert restore.index('NagramiXTransferPreferences.apply(local)') < restore.index('try files.consume(') < restore.index('try files.publish(')
     assert 'nagramiXAbortBackupRingtoneImport(ringtoneBatch), timeoutSeconds: nil' in restore
     assert 'nagramiXBackupRingtoneUndoCompleted(ringtoneBatch)' in restore
     assert 'managedNagramiXBackupRingtoneUndo(postbox:' in tasks
@@ -352,7 +362,9 @@ def validate_date_layout(source, swiftc, controller):
     assert review_plan['inputs'][CONTROLLER] == wallpaper_plan['outputs'][CONTROLLER]
     final_plan = verify_stage_outputs(source, 'settings-transfer-review')
     assert final_plan['inputs'] == review_plan['outputs']
-    assert hashlib.sha256((source / CONTROLLER).read_bytes()).hexdigest() == final_plan['outputs'][CONTROLLER]
+    undo_plan = verify_stage_outputs(source, 'settings-import-undo')
+    assert undo_plan['inputs'] == final_plan['outputs']
+    assert hashlib.sha256((source / CONTROLLER).read_bytes()).hexdigest() == undo_plan['outputs'][CONTROLLER]
     catalog = Path(__file__).resolve().parents[1] / 'ios/upstream_13_5/settings-transfer-typography-localization.json'
     assert hashlib.sha256(catalog.read_bytes()).hexdigest() == plan['localization_sha256']
     labels = json.loads(catalog.read_text())
@@ -363,6 +375,9 @@ def validate_date_layout(source, swiftc, controller):
     review_catalog = catalog.with_name('settings-transfer-review-localization.json')
     assert hashlib.sha256(review_catalog.read_bytes()).hexdigest() == final_plan['localization_sha256']
     labels.update(json.loads(review_catalog.read_text()))
+    undo_catalog = catalog.with_name('settings-import-undo-localization.json')
+    assert hashlib.sha256(undo_catalog.read_bytes()).hexdigest() == undo_plan['localization_sha256']
+    labels.update(json.loads(undo_catalog.read_text()))
     prefix = 'NagramiX.SettingsTransfer.Review.'
     assert labels[prefix + 'Retry']['ru'] == 'Повторить сравнение'
     assert labels[prefix + 'Tone']['ru'] == 'Мелодия пока недоступна.\nПроверьте подключение и повторите попытку.'

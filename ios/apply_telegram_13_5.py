@@ -1543,6 +1543,20 @@ def apply(source):
                     or len(value.splitlines()) != (2 if suffix == 'Tone' else 1)):
                 raise ValueError(f'Invalid transfer review message: {key} ({language})')
 
+    undo_patch = PORT / 'settings-import-undo.patch'
+    undo = json.loads(undo_patch.with_suffix('.json').read_text())
+    undo_catalog = PORT / 'settings-import-undo-localization.json'
+    undo_labels = json.loads(undo_catalog.read_bytes())
+    undo_keys = 'Last Date Action Available Before Restore Return Done Kept Returning Title Confirm'.split()
+    if (hashlib.sha256(undo_patch.read_bytes()).hexdigest() != undo['patch_sha256']
+            or hashlib.sha256(undo_catalog.read_bytes()).hexdigest() != undo['localization_sha256']
+            or undo['upstream_pin'] != plan['target_pin'] or undo['base_tree'] != review['native_tree']
+            or undo['inputs'] != review['outputs'] or undo['outputs'].keys() != transfer_inline_paths
+            or undo_labels.keys() != {'NagramiX.SettingsTransfer.Undo.' + key for key in undo_keys}
+            or any(set(values) != language_codes or any(not value.strip() or len(value.splitlines()) != 1
+                   or any(c in value for c in '%{}') for value in values.values()) for values in undo_labels.values())):
+        raise ValueError('Invalid settings import undo checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2316,6 +2330,15 @@ def apply(source):
                 raise ValueError(f'Settings transfer review output changed: {name}')
         append_catalog_labels(review_patch, review_labels, env)
         verify_source_tree(review_patch, review, env)
+        for name, digest in undo['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Settings import undo input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(undo_patch), env=env)
+        for name, digest in undo['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Settings import undo output changed: {name}')
+        append_catalog_labels(undo_patch, undo_labels, env)
+        verify_source_tree(undo_patch, undo, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

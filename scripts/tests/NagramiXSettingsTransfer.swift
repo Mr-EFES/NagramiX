@@ -92,6 +92,76 @@ struct NagramiXSettingsTransferTest {
             try check(archive.file(name) == Data(contentsOf: url), "Asset byte-for-byte match: \(name)")
         }
 
+        // Use the real ZIP reader and the file-backed undo history. Recreate
+        // the reader from disk so the second instance has no in-memory state.
+        let history = NagramiXUndoHistory(account: manifest.account, root: directory)
+        let another = NagramiXUndoHistory(account: manifest.account + 1, root: directory)
+        let staged = directory.appendingPathComponent("undo-staging.zip")
+        let marker = NagramiXUndoReceipt(id: UUID(), account: manifest.account, created: Date(), sections: manifest.available)
+        let state = Data("private state".utf8)
+        try history.begin(marker.id)
+        try fm.copyItem(at: archiveURL, to: staged)
+        try history.stage(marker, archive: staged, state: state)
+        try check(history.latest() == nil, "An unfinished import is not offered for undo")
+        try history.publish(marker)
+        let relaunched = NagramiXUndoHistory(account: manifest.account, root: directory)
+        try check(relaunched.latest() == marker && another.latest() == nil, "Persistent per-account undo")
+        try mustFail { _ = try another.read(marker) }
+        let (snapshot, guardData) = try relaunched.read(marker)
+        try check(guardData == state && snapshot.manifest.available == manifest.available, "All seven sections in history")
+        for (name, url) in files {
+            try check(snapshot.file(name) == Data(contentsOf: url), "Undo asset: \(name)")
+        }
+        let bad = NagramiXUndoReceipt(id: UUID(), account: manifest.account, created: date, sections: [.messages])
+        try history.begin(bad.id)
+        try fm.copyItem(at: archiveURL, to: staged)
+        try mustFail { try history.stage(bad, archive: staged, state: state) }
+        try mustFail { try history.publish(bad) }
+        try check(history.latest() == marker, "Failed import preserves the previous generation")
+        try fm.removeItem(at: staged)
+        var partialManifest = manifest
+        partialManifest.sections = partialManifest.sections.filter { $0.key == "messages" }
+        try NagramiXSettingsArchive.write(partialManifest, files: [:], to: staged)
+        let newer = NagramiXUndoReceipt(id: UUID(), account: manifest.account, created: date, sections: [.messages])
+        try history.begin(newer.id)
+        try history.stage(newer, archive: staged, state: state)
+        try check(history.latest() == marker, "Staging does not displace a successful import")
+        try history.publish(newer)
+        try mustFail { _ = try history.read(marker) }
+        try mustFail { try history.consume(marker) }
+        try check(!fm.fileExists(atPath: history.directory(marker.id).path), "Replaced generation removed")
+        try check(history.read(newer).0.manifest.available == [.messages], "Only imported sections saved")
+        try history.consume(newer)
+        try mustFail { try history.consume(newer) }
+        try check(history.latest() == nil && fm.fileExists(atPath: archiveURL.path), "One-shot undo keeps user ZIP")
+        let sandbox = UserDefaults(suiteName: UUID().uuidString)!
+        sandbox.set(false, forKey: squareAvatars)
+        sandbox.set("old", forKey: font)
+        let before = try NagramiXTransferPreferences.snapshot(.appearance, defaults: sandbox)
+        let applied = try NagramiXTransferPreferences.snapshot(.appearance, defaults: origin)
+        NagramiXTransferPreferences.apply(try NagramiXTransferPreferences.prepare(.appearance, values: applied), defaults: sandbox)
+        sandbox.set("manual", forKey: font)
+        let safe = try NagramiXTransferPreferences.undoKeys(.appearance, before: before, applied: applied, defaults: sandbox)
+        try check(safe.contains(squareAvatars) && safe.contains(glassMessages) && !safe.contains(font), "Keep a hand-edited font")
+        let rows = try NagramiXTransferPreferences.differences(.appearance, values: before, defaults: sandbox, only: safe)
+        try check(!rows.contains { $0.key == "fonts.selection.v1" }, "Manual change absent from undo preview")
+        sandbox.set(false, forKey: glassMessages)
+        let revised = try NagramiXTransferPreferences.undoKeys(.appearance, before: before, applied: applied, defaults: sandbox)
+        try check(!safe.isSubset(of: revised) && revised == [squareAvatars], "Recheck edits and protect coupled modes")
+        let previous = try NagramiXTransferPreferences.prepare(.appearance, values: before)
+        NagramiXTransferPreferences.apply(previous.filter { revised.contains($0.key) }, defaults: sandbox)
+        try check(sandbox.object(forKey: squareAvatars) as? Bool == false && sandbox.string(forKey: font) == "manual",
+                  "Explicit OFF and manual values survive")
+        let pristine = UserDefaults(suiteName: UUID().uuidString)!
+        let messageValues = try NagramiXTransferPreferences.snapshot(.messages, defaults: origin)
+        NagramiXTransferPreferences.apply(try NagramiXTransferPreferences.prepare(.messages, values: messageValues), defaults: pristine)
+        let absentKeys = try NagramiXTransferPreferences.undoKeys(.messages, before: [:], applied: messageValues, defaults: pristine)
+        try check(absentKeys == [hide], "Absent keys differ from stored false")
+        NagramiXTransferPreferences.apply(try NagramiXTransferPreferences.prepare(.messages, values: [:]).filter { absentKeys.contains($0.key) }, defaults: pristine)
+        try check(pristine.object(forKey: hide) == nil, "Undo restores key absence")
+        print("Undo: persistent 7-section ZIP, partial replacement, account isolation, stale generation, manual edits, media and one-shot consumption passed")
+
+
         // Reinstall the movie and poster through the production wallpaper storage path.
         let staging = directory.appendingPathComponent("wallpaper-staging", isDirectory: true)
         try fm.createDirectory(at: staging, withIntermediateDirectories: false)

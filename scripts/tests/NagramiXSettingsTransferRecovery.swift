@@ -123,6 +123,21 @@ struct NagramiXSettingsTransferRecoveryTests {
         let onlyWallpaper = nagramiXPlaceTransferredWallpaper([day.live: gradient, night.stored: gradient], on: imported, useNight: false, wallpaperOnly: true) { photo }
         precondition(onlyWallpaper[day.stored] == photo && onlyWallpaper[day.live] == photo)
         precondition(onlyWallpaper[night.stored] == gradient)
+
+        // Undo restores absence as well as explicit overrides. A changed
+        // automatic day/night mode must not pin yesterday's preview picture.
+        for useNight in [false, true] {
+            for only in [false, true] {
+                for originals in [[Int64: TelegramWallpaper](), [day.live: gradient], [night.stored: photo]] {
+                    let result = nagramiXPlaceTransferredWallpaper(originals, on: imported, useNight: useNight,
+                        wallpaperOnly: only, restoringOriginals: true) {
+                        preconditionFailure("Undo must not create fallback overrides")
+                    }
+                    precondition(result == originals)
+                }
+            }
+        }
+        print("PASS: undo restores exact wallpaper slots in 12 automatic and explicit day/night cases")
     }
 
     private static func ringtoneRecovery() throws {

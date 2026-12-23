@@ -1,0 +1,629 @@
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift b/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
+index f36e05f51bedc5cc5a7d6f8a41c169147c4d602c..94548aa048059ff19890614bb90b1768f656562a 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
+@@ -16,4 +16,5 @@ import TelegramPresentationData
+ final class NagramiXSettingsTransferController: ViewController, UIDocumentPickerDelegate {
+     private enum Page {
++        case undo(NagramiXImportUndo)
+         case home, export, restore(NagramiXSettingsArchive, [NagramiXTransferSection: NagramiXTransferSectionPreview])
+     }
+@@ -24,4 +25,12 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+     private var operation: Task<Void, Never>?
+     private var compactStatus: (UILabel, String, String)?
++    private var collapsedUndo = Set<NagramiXTransferSection>()
++    private var sampleArchive: NagramiXSettingsArchive? {
++        switch page {
++        case let .restore(archive, _): return archive
++        case let .undo(undo): return undo.archive
++        default: return nil
++        }
++    }
+     private var checkedErrors = false
+     private var archivedPlayer: AVAudioPlayer?
+@@ -205,4 +214,7 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+                 info.addArrangedSubview(row(localized("None")))
+             }
++            if let last = store.lastImport { importHistory(last) }
++        case let .undo(undo):
++            undoPreview(undo)
+         case .export:
+             title = localized("Export")
+@@ -222,4 +234,120 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+     }
+ 
++    private func importHistory(_ last: NagramiXUndoReceipt) {
++        let rows = group("Undo.Last")
++        rows.addArrangedSubview(metadataRow("Undo.Date", value: date(last.created)))
++        separator(in: rows)
++        rows.addArrangedSubview(metadataRow("Review.Sections", value: number(last.sections.count)))
++        separator(in: rows)
++        rows.addArrangedSubview(row(localized("Undo.Action"), detail: chevron(), accent: true) { [weak self] in
++            self?.openUndo(last)
++        })
++        centeredStatus(localized("Undo.Available"))
++    }
++
++    private func openUndo(_ receipt: NagramiXUndoReceipt) {
++        withProgress(localized("Review.Comparing"), undo: true) { [self] in
++            let undo = try await store.previewUndo(receipt)
++            return { [self] in
++                if case .undo = page {
++                    page = .undo(undo)
++                    rebuild()
++                } else {
++                    push(NagramiXSettingsTransferController(context: context, page: .undo(undo)))
++                }
++            }
++        }
++    }
++
++    private func undoPreview(_ undo: NagramiXImportUndo) {
++        title = localized("Undo.Title")
++        let receipt = undo.receipt
++        let count = localized("Review.Sections") + " · " + number(receipt.sections.count)
++        card().addArrangedSubview(archiveSummary(created: date(receipt.created), size: count))
++        let ordered = NagramiXTransferSection.allCases.filter { receipt.sections.contains($0) }
++        if !undo.restorable.isEmpty {
++            let rows = group("Undo.Returning")
++            for section in ordered {
++                guard let preview = undo.comparisons[section] else { continue }
++                if !rows.arrangedSubviews.isEmpty { separator(in: rows) }
++                let open = !collapsedUndo.contains(section)
++                let arrow = UIImageView(image: UIImage(systemName: open ? "chevron.up" : "chevron.down"))
++                arrow.tintColor = open ? list.itemAccentColor : list.itemSecondaryTextColor
++                let header = row(sectionTitle(section), detail: arrow) { [weak self] in
++                    guard let self, !self.busy else { return }
++                    if open { self.collapsedUndo.insert(section) } else { self.collapsedUndo.remove(section) }
++                    self.rebuild()
++                }
++                header.accessibilityHint = open ? strings.VoiceOver_Common_Collapse : strings.VoiceOver_Common_Expand
++                rows.addArrangedSubview(header)
++                if open {
++                    rows.addArrangedSubview(comparison(preview, section: section, checked: true, undo: true))
++                }
++            }
++        }
++        let kept = ordered.filter { !undo.restorable.contains($0) }
++        if !kept.isEmpty {
++            let rows = group("Preview.Unchanged")
++            for section in kept {
++                if !rows.arrangedSubviews.isEmpty { separator(in: rows) }
++                rows.addArrangedSubview(row(sectionTitle(section), subtitle: localized("Undo.Kept")))
++            }
++        }
++        if undo.restorable.isEmpty {
++            action(strings.Common_Done, allowEmpty: true) { [weak self] in
++                self?.navigationController?.popViewController(animated: true)
++            }
++        } else {
++            centeredStatus(localized("Review.Keep"))
++            action(localized("Undo.Restore"), allowEmpty: true) { [weak self] in self?.confirmUndo(undo) }
++        }
++    }
++
++    private func confirmUndo(_ undo: NagramiXImportUndo) {
++        guard !busy, !undo.restorable.isEmpty else { return }
++        stopSample()
++        let names = NagramiXTransferSection.allCases.filter { undo.restorable.contains($0) }.map { sectionTitle($0) }
++        let message = names.joined(separator: "\n") + "\n\n" + localized("Review.Keep")
++        let alert = UIAlertController(title: localized("Undo.Confirm"), message: message, preferredStyle: .alert)
++        alert.addAction(UIAlertAction(title: localized("Undo.Return"), style: .default) { [weak self, weak alert] _ in
++            self?.afterDismissal(of: alert) { [weak self] in self?.applyUndo(undo) }
++        })
++        alert.addAction(UIAlertAction(title: localized("Review.Cancel"), style: .default))
++        present(alert, animated: true)
++    }
++
++    private func applyUndo(_ undo: NagramiXImportUndo) {
++        guard !busy, case let .undo(current) = page, current.receipt == undo.receipt else { return }
++        busy = true
++        rebuild()
++        Task { [self] in
++            do {
++                try await store.undoImport(undo)
++                busy = false
++                page = .home
++                rebuild()
++                notice(localized("Undo.Done")) { [weak self] in
++                    self?.navigationController?.popViewController(animated: true)
++                }
++            } catch {
++                busy = false
++                rebuild()
++                showUndoError()
++            }
++        }
++    }
++
++    private func showUndoError() {
++        let alert = UIAlertController(title: localized("Undo.Title"), message: localized("Review.Failed"), preferredStyle: .alert)
++        if let latest = store.lastImport {
++            alert.addAction(UIAlertAction(title: localized("Review.Retry"), style: .default) { [weak self, weak alert] _ in
++                self?.afterDismissal(of: alert) { [weak self] in self?.openUndo(latest) }
++            })
++        }
++        alert.addAction(UIAlertAction(title: strings.Common_OK, style: .default))
++        present(alert, animated: true)
++    }
++
++
+     private func importPreview(_ archive: NagramiXSettingsArchive,
+                                sections: [NagramiXTransferSection: NagramiXTransferSectionPreview]) {
+@@ -423,5 +551,5 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+     }
+ 
+-    private func comparison(_ preview: NagramiXTransferSectionPreview, section: NagramiXTransferSection, checked: Bool) -> UIView {
++    private func comparison(_ preview: NagramiXTransferSectionPreview, section: NagramiXTransferSection, checked: Bool, undo: Bool = false) -> UIView {
+         guard case let .comparison(items) = preview else {
+             return row(strings.ChatImportActivity_ErrorGeneric)
+@@ -433,5 +561,5 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+         panel.directionalLayoutMargins = .init(top: 12, leading: 16, bottom: 14, trailing: 16)
+         let current = localized("Preview.Now")
+-        let archived = localized(checked ? "Preview.After" : "Preview.InCopy")
++        let archived = undo ? localized("Undo.Before") : localized(checked ? "Preview.After" : "Preview.InCopy")
+         let headings = twoColumns(label(current, secondary: true, style: .footnote),
+                                   label(archived, secondary: true, style: .footnote))
+@@ -638,8 +766,8 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+                     guard let self, !self.busy else { return }
+                     self.stopSample()
+-                    if let asset, case let .restore(archive, _) = self.page {
++                    if let asset, let archive = self.sampleArchive {
+                         guard let data = try? archive.file(asset, limit: 2 * 1024 * 1024),
+                               let player = try? AVAudioPlayer(data: data), player.play() else {
+-                            self.showComparisonError(.notifications)
++                            if case .undo = self.page { self.showUndoError() } else { self.showComparisonError(.notifications) }
+                             return
+                         }
+@@ -792,5 +920,5 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+ 
+     private func row(_ value: String, subtitle: String? = nil, icon: UIView? = nil, detail: UIView? = nil,
+-                     selected: Bool = false, compactSubtitle: Bool = false, metadata: Bool = false, leadingInset: CGFloat = 16,
++                     selected: Bool = false, compactSubtitle: Bool = false, metadata: Bool = false, leadingInset: CGFloat = 16, accent: Bool = false,
+                      tap: (() -> Void)? = nil) -> UIView {
+         let row: UIView
+@@ -817,5 +945,7 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+         text.axis = .vertical
+         text.spacing = 3
+-        text.addArrangedSubview(label(value))
++        let primary = label(value)
++        if accent { primary.textColor = list.itemAccentColor }
++        text.addArrangedSubview(primary)
+         if let subtitle {
+             let caption = label(subtitle, secondary: true, style: .footnote)
+@@ -940,5 +1070,5 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+     }
+ 
+-    private func withProgress(_ title: String, message: String? = nil,
++    private func withProgress(_ title: String, message: String? = nil, undo: Bool = false,
+                               work: @escaping @MainActor () async throws -> (() -> Void)) {
+         guard !busy else { return }
+@@ -959,5 +1089,7 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+                 finish = try await work()
+             } catch {
+-                finish = { [weak self] in self?.showError(error) }
++                finish = { [weak self] in
++                    if undo { self?.showUndoError() } else { self?.showError(error) }
++                }
+             }
+             guard !Task.isCancelled else { return }
+@@ -1172,4 +1304,7 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+             title = exportError.map { sectionTitle($0.section) } ?? localized("Export")
+             retry = strings.nagramiXLocalized("NagramiX.Archive.Storage.Retry")
++        case .undo:
++            showUndoError()
++            return
+         case .restore:
+             title = localized("Preview.Title")
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift b/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift
+index 17bbc886ed586713580bd9cdfadf5167c3e30b7d..c42e98d06613cc7cdeb8a7c072ea94858f0f6ada 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift
+@@ -134,4 +134,28 @@ struct NagramiXLastSettingsCopy: Codable {
+ }
+ 
++// Compare the values actually applied (including remapped Telegram resources),
++// not the incoming ZIP's foreign theme or ringtone identifiers.
++fileprivate struct NagramiXUndoState: Codable {
++    let preferences: [String: [String: Data]]
++    let theme: PresentationThemeSettings?
++    let appearanceWallpapers: [Int64: TelegramWallpaperNativeCodable]?
++    let icon: String?
++    let wallpaperEnabled: Bool?
++    let video: NagramiXChatVideoWallpaper?
++    let calls: Bool?
++    let recording: MediaInputSettings?
++    let inApp: InAppNotificationSettings?
++    let global: GlobalNotificationSettingsSet?
++}
++
++struct NagramiXImportUndo {
++    let receipt: NagramiXUndoReceipt
++    let archive: NagramiXSettingsArchive
++    fileprivate let state: NagramiXUndoState
++    fileprivate let keys: Set<String>
++    let comparisons: [NagramiXTransferSection: NagramiXTransferSectionPreview]
++    var restorable: Set<NagramiXTransferSection> { Set(comparisons.keys) }
++}
++
+ struct NagramiXSettingsExportError: Error {
+     let section: NagramiXTransferSection
+@@ -149,4 +173,92 @@ final class NagramiXSettingsTransferStore {
+     }
+ 
++    // A transfer can span several controllers, but the application preferences
++    // are shared. Do not interleave imports or consume a newer generation.
++    private static var writing = false
++
++    private func history() throws -> NagramiXUndoHistory {
++        let root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
++                                               appropriateFor: nil, create: true)
++        return NagramiXUndoHistory(account: account, root: root)
++    }
++
++    var lastImport: NagramiXUndoReceipt? { try? history().latest() }
++
++    private func eligible(_ receipt: NagramiXUndoReceipt, archive: NagramiXSettingsArchive,
++                          state: NagramiXUndoState) async throws -> (Set<NagramiXTransferSection>, Set<String>) {
++        guard receipt == lastImport, receipt.sections == archive.manifest.available,
++              receipt.sections == Set(state.preferences.keys.compactMap(NagramiXTransferSection.init(rawValue:))) else {
++            throw NagramiXTransferError.restoreFailed
++        }
++        let shared = try await Self.first(context.sharedContext.accountManager.sharedData(keys: [
++            ApplicationSpecificSharedDataKeys.presentationThemeSettings,
++            ApplicationSpecificSharedDataKeys.inAppNotificationSettings,
++            ApplicationSpecificSharedDataKeys.callListSettings,
++            ApplicationSpecificSharedDataKeys.mediaInputSettings
++        ]))
++        let theme = shared.entries[ApplicationSpecificSharedDataKeys.presentationThemeSettings]?.get(PresentationThemeSettings.self) ?? .defaultSettings
++        var sections = receipt.sections
++        if sections.contains(.appearance) {
++            guard let expected = state.theme else { throw NagramiXTransferError.invalidArchive }
++            if !(expected.withUpdatedThemeSpecificChatWallpapers([:]) == theme.withUpdatedThemeSpecificChatWallpapers([:]))
++                || context.sharedContext.applicationBindings.getAlternateIconName() != state.icon {
++                sections.remove(.appearance)
++            }
++        }
++        if sections.contains(.wallpapers) {
++            let config = NagramiXChatWallpaperSettings.configuration()
++            if state.theme?.themeSpecificChatWallpapers != theme.themeSpecificChatWallpapers
++                || config.enabled != state.wallpaperEnabled || config.video != state.video {
++                sections.remove(.wallpapers)
++            }
++        }
++        if sections.contains(.tabs) {
++            let calls = shared.entries[ApplicationSpecificSharedDataKeys.callListSettings]?.get(CallListSettings.self) ?? .defaultSettings
++            if calls.showTab != state.calls { sections.remove(.tabs) }
++        }
++        if sections.contains(.other) {
++            let recording = shared.entries[ApplicationSpecificSharedDataKeys.mediaInputSettings]?.get(MediaInputSettings.self) ?? .defaultSettings
++            if recording != state.recording { sections.remove(.other) }
++        }
++        if sections.contains(.notifications) {
++            let entry = try await Self.first(context.engine.data.subscribe(TelegramEngine.EngineData.Item.Configuration.ApplicationSpecificPreference(key: PreferencesKeys.globalNotifications)))
++            let global = entry?.get(GlobalNotificationSettings.self)?.effective ?? .defaultSettings
++            let inApp = shared.entries[ApplicationSpecificSharedDataKeys.inAppNotificationSettings]?.get(InAppNotificationSettings.self) ?? .defaultSettings
++            if inApp != state.inApp || global != state.global { sections.remove(.notifications) }
++        }
++        var keys = Set<String>()
++        for section in sections {
++            guard let applied = state.preferences[section.rawValue],
++                  let before = archive.manifest.sections[section.rawValue] else {
++                throw NagramiXTransferError.invalidArchive
++            }
++            keys.formUnion(try NagramiXTransferPreferences.undoKeys(section, before: before.preferences, applied: applied))
++        }
++        return (sections, keys)
++    }
++
++    func previewUndo(_ receipt: NagramiXUndoReceipt) async throws -> NagramiXImportUndo {
++        let files = try history()
++        let (archive, state) = try await Task.detached(priority: .userInitiated) {
++            let (archive, data) = try files.read(receipt)
++            return (archive, try JSONDecoder().decode(NagramiXUndoState.self, from: data))
++        }.value
++        try Task.checkCancellation()
++        let (safe, keys) = try await eligible(receipt, archive: archive, state: state)
++        let previews = await preview(archive, undoKeys: keys, only: safe)
++        try Task.checkCancellation()
++        var comparisons: [NagramiXTransferSection: NagramiXTransferSectionPreview] = [:]
++        for section in safe {
++            guard case let .comparison(items)? = previews[section] else { throw NagramiXTransferError.missingMedia }
++            let changes = items.filter(\.changed)
++            if !changes.isEmpty { comparisons[section] = .comparison(changes) }
++        }
++        return NagramiXImportUndo(receipt: receipt, archive: archive, state: state, keys: keys, comparisons: comparisons)
++    }
++
++    func undoImport(_ undo: NagramiXImportUndo) async throws {
++        try await restore(undo.archive, selected: undo.restorable, undo: undo)
++    }
++
+     static func scratch() throws -> URL {
+         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+@@ -216,5 +328,6 @@ final class NagramiXSettingsTransferStore {
+     }
+ 
+-    func preview(_ archive: NagramiXSettingsArchive, retry: NagramiXTransferSection? = nil) async -> [NagramiXTransferSection: NagramiXTransferSectionPreview] {
++    func preview(_ archive: NagramiXSettingsArchive, retry: NagramiXTransferSection? = nil,
++                 undoKeys: Set<String>? = nil, only: Set<NagramiXTransferSection>? = nil) async -> [NagramiXTransferSection: NagramiXTransferSectionPreview] {
+         let manager = context.sharedContext.accountManager
+         let shared = try? await Self.first(manager.sharedData(keys: [
+@@ -230,7 +343,8 @@ final class NagramiXSettingsTransferStore {
+             if Task.isCancelled { break }
+             if let retry, retry != section { continue }
++            if let only, !only.contains(section) { continue }
+             guard let backup = archive.manifest.sections[section.rawValue] else { continue }
+             do {
+-                var items = try NagramiXTransferPreferences.differences(section, values: backup.preferences, includeMatches: true).flatMap {
++                var items = try NagramiXTransferPreferences.differences(section, values: backup.preferences, includeMatches: true, only: undoKeys).flatMap {
+                     try Self.previewPreference($0, strings: strings)
+                 }
+@@ -372,8 +486,10 @@ final class NagramiXSettingsTransferStore {
+                     let wallpaperOnly = nagramiXPlaceTransferredWallpaper(target.originals, on: theme, useNight: useNight, wallpaperOnly: true) { target.active }
+                     let withAppearance = nagramiXPlaceTransferredWallpaper(target.originals, on: theme, useNight: useNight, wallpaperOnly: false) { target.active }
+-                    if !(await nagramiXTransferWallpaperMapMatches(originals, [target.originals, wallpaperOnly, withAppearance], matches: matches)) {
+-                        for index in Set(originals.keys).union(wallpaperOnly.keys).sorted() {
++                    let candidates = undoKeys == nil ? [target.originals, wallpaperOnly, withAppearance] : [target.originals]
++                    if !(await nagramiXTransferWallpaperMapMatches(originals, candidates, matches: matches)) {
++                        let destination = undoKeys == nil ? wallpaperOnly : target.originals
++                        for index in Set(originals.keys).union(destination.keys).sorted() {
+                             let before = originals[index]
+-                            let after = wallpaperOnly[index]
++                            let after = destination[index]
+                             if let before, let after, await matches(before, after) { continue }
+                             let current: NagramiXTransferComparison.Value
+@@ -792,10 +908,25 @@ final class NagramiXSettingsTransferStore {
+     }
+ 
+-    func restore(_ archive: NagramiXSettingsArchive, selected: Set<NagramiXTransferSection>) async throws {
+-        let local = try NagramiXTransferPreferences.prepareSelection(selected, manifest: archive.manifest)
++    func restore(_ archive: NagramiXSettingsArchive, selected: Set<NagramiXTransferSection>,
++                 undo: NagramiXImportUndo? = nil) async throws {
++        guard !Self.writing else { throw NagramiXTransferError.restoreFailed }
++        Self.writing = true
++        defer { Self.writing = false }
++        let files = try history()
++        var pending: NagramiXUndoReceipt?
++        defer {
++            if let pending { try? FileManager.default.removeItem(at: files.directory(pending.id)) }
++        }
++        var local = try NagramiXTransferPreferences.prepareSelection(selected, manifest: archive.manifest)
++        if let undo {
++            guard lastImport == undo.receipt, selected == undo.restorable else { throw NagramiXTransferError.restoreFailed }
++            local = local.filter { undo.keys.contains($0.key) }
++        }
+         let manager = context.sharedContext.accountManager
+ 
+         func payload<T: Decodable>(_ section: NagramiXTransferSection, as type: T.Type) throws -> T? {
+             guard selected.contains(section) else { return nil }
++            if let undo, case let .comparison(items)? = undo.comparisons[section],
++               items.allSatisfy(\.isPreference) { return nil }
+             guard let data = archive.manifest.sections[section.rawValue]?.payload else {
+                 throw NagramiXTransferError.invalidArchive
+@@ -838,5 +969,6 @@ final class NagramiXSettingsTransferStore {
+             let shared = try await Self.first(manager.sharedData(keys: [ApplicationSpecificSharedDataKeys.presentationThemeSettings]))
+             let native = restored?.settings ?? shared.entries[ApplicationSpecificSharedDataKeys.presentationThemeSettings]?.get(PresentationThemeSettings.self) ?? .defaultSettings
+-            restoredWallpapers = try nagramiXPlaceTransferredWallpaper(values, on: native, useNight: useNight, wallpaperOnly: restored == nil) {
++            restoredWallpapers = try nagramiXPlaceTransferredWallpaper(values, on: native, useNight: useNight, wallpaperOnly: restored == nil,
++                restoringOriginals: undo != nil) {
+                 try restoreWallpaper(wallpapers.active, media: media, section: .wallpapers)
+             }
+@@ -878,4 +1010,43 @@ final class NagramiXSettingsTransferStore {
+             }
+ 
++            if let undo {
++                // Check again after asynchronous theme / media / ringtone preparation.
++                let (safe, keys) = try await eligible(undo.receipt, archive: archive, state: undo.state)
++                guard selected.isSubset(of: safe), Set(local.keys).isSubset(of: keys),
++                      undo.receipt == lastImport else { throw NagramiXTransferError.restoreFailed }
++            } else {
++                let generation = UUID()
++                let created = Date()
++                let receipt = NagramiXUndoReceipt(id: generation, account: account, created: created, sections: selected)
++                let (snapshot, _) = try await export(selected, in: directory, created: created)
++                var expectedTheme = restored?.settings
++                var appearanceWallpapers: [Int64: TelegramWallpaperNativeCodable]?
++                if restored != nil || restoredWallpapers != nil {
++                    let shared = try await Self.first(manager.sharedData(keys: [ApplicationSpecificSharedDataKeys.presentationThemeSettings]))
++                    let current = shared.entries[ApplicationSpecificSharedDataKeys.presentationThemeSettings]?.get(PresentationThemeSettings.self) ?? .defaultSettings
++                    if let restoredWallpapers {
++                        expectedTheme = (expectedTheme ?? current).withUpdatedThemeSpecificChatWallpapers(restoredWallpapers)
++                    } else if let restored {
++                        appearanceWallpapers = current.themeSpecificChatWallpapers.mapValues { TelegramWallpaperNativeCodable($0) }
++                        expectedTheme = nagramiXPreserveWallpaperOnAppearanceImport(current: current, imported: restored.settings,
++                            indices: restored.indices, visible: context.sharedContext.currentPresentationData.with { $0 }.chatWallpaper, useNight: useNight)
++                    }
++                }
++                var preferences: [String: [String: Data]] = [:]
++                for section in selected {
++                    preferences[section.rawValue] = archive.manifest.sections[section.rawValue]?.preferences
++                }
++                let state = NagramiXUndoState(preferences: preferences, theme: expectedTheme,
++                    appearanceWallpapers: appearanceWallpapers, icon: appearance?.icon,
++                    wallpaperEnabled: wallpapers?.enabled, video: stagedVideo?.0, calls: calls, recording: recording,
++                    inApp: restoredSounds?.inApp, global: restoredSounds?.global)
++                pending = receipt
++                try await Task.detached(priority: .userInitiated) {
++                    try files.begin(generation)
++                    try files.stage(receipt, archive: snapshot, state: JSONEncoder().encode(state))
++                }.value
++                try Task.checkCancellation()
++            }
++
+             if let appearance {
+                 let bindings = context.sharedContext.applicationBindings
+@@ -900,4 +1071,13 @@ final class NagramiXSettingsTransferStore {
+                         theme = nagramiXPreserveWallpaperOnAppearanceImport(current: current, imported: theme,
+                             indices: restored?.indices ?? [:], visible: visibleWallpaper, useNight: useNight)
++                        // Appearance-only imports carry the old visible wallpaper to
++                        // the new theme. Drop only these carryovers if still intact.
++                        if let undo, let originals = undo.state.appearanceWallpapers,
++                           undo.state.theme?.themeSpecificChatWallpapers == current.themeSpecificChatWallpapers {
++                            theme.themeSpecificChatWallpapers = [:]
++                            for (index, wallpaper) in originals {
++                                theme.themeSpecificChatWallpapers[restored?.indices[index] ?? index] = wallpaper.value
++                            }
++                        }
+                     }
+                     return theme
+@@ -926,4 +1106,10 @@ final class NagramiXSettingsTransferStore {
+         NagramiXTransferPreferences.apply(local)
+         publish(selected)
++        if let undo {
++            try files.consume(undo.receipt)
++        } else if let receipt = pending {
++            try files.publish(receipt)
++            pending = nil
++        }
+     }
+ 
+@@ -1442,6 +1628,9 @@ private func nagramiXTransferWallpaperKeys(in settings: PresentationThemeSetting
+ private func nagramiXPlaceTransferredWallpaper<Wallpaper>(
+     _ originals: [Int64: Wallpaper], on settings: PresentationThemeSettings, useNight: Bool,
+-    wallpaperOnly: Bool, active: () throws -> Wallpaper
++    wallpaperOnly: Bool, restoringOriginals: Bool = false, active: () throws -> Wallpaper
+ ) rethrows -> [Int64: Wallpaper] {
++    // An empty slot means “follow the theme”. Undo must not pin the fallback
++    // picture as an explicit override on either the day or night theme.
++    if restoringOriginals { return originals }
+     var result = originals
+     let keys = nagramiXTransferWallpaperKeys(in: settings, useNight: useNight)
+diff --git a/submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift b/submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift
+index 5634971aa0d5d811d753c47ac1928a5fc334346f..e03220927f3a567c318c0158d9e1b9dc2d2537bb 100644
+--- a/submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift
++++ b/submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift
+@@ -58,7 +58,9 @@ enum NagramiXTransferPreferences {
+ 
+     static func differences(_ section: NagramiXTransferSection, values: [String: Data],
+-                            defaults: UserDefaults = .standard, includeMatches: Bool = false) throws -> [Difference] {
++                            defaults: UserDefaults = .standard, includeMatches: Bool = false,
++                            only: Set<String>? = nil) throws -> [Difference] {
+         let target = try prepare(section, values: values)
+         return (rules[section] ?? []).flatMap { rule -> [Difference] in
++            if let only, !only.contains(rule.key) { return [] }
+             let current = defaults.object(forKey: rule.key)
+             let archived = target[rule.key] ?? nil
+@@ -161,2 +163,122 @@ enum NagramiXTransferPreferences {
+     }
+ }
++
++// The exported ZIP format stays unchanged. Only the local, per-account receipt
++// refers to this archive. Never take a path or a generation from an imported ZIP.
++struct NagramiXUndoReceipt: Codable, Equatable {
++    let id: UUID
++    let account: Int64
++    let created: Date
++    let sections: Set<NagramiXTransferSection>
++}
++
++struct NagramiXUndoHistory {
++    let account: Int64
++    let base: URL
++
++    init(account: Int64, root: URL) {
++        self.account = account
++        self.base = root.appendingPathComponent("NagramiXImportUndo", isDirectory: true)
++            .appendingPathComponent(String(account), isDirectory: true)
++    }
++
++    private var pointer: URL { base.appendingPathComponent("current.json") }
++
++    func directory(_ id: UUID) -> URL {
++        base.appendingPathComponent(id.uuidString, isDirectory: true)
++    }
++
++    func latest() throws -> NagramiXUndoReceipt? {
++        guard FileManager.default.fileExists(atPath: pointer.path) else { return nil }
++        let receipt = try JSONDecoder().decode(NagramiXUndoReceipt.self, from: Data(contentsOf: pointer))
++        guard receipt.account == account, !receipt.sections.isEmpty else { throw NagramiXTransferError.invalidArchive }
++        return receipt
++    }
++
++    func begin(_ id: UUID) throws {
++        let manager = FileManager.default
++        var root = base
++        try manager.createDirectory(at: root, withIntermediateDirectories: true)
++        #if os(iOS)
++        var flags = URLResourceValues()
++        flags.isExcludedFromBackup = true
++        try root.setResourceValues(flags)
++        try manager.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: root.path)
++        #endif
++        let live = try latest()?.id
++        // Discard only abandoned private generations, never the active copy.
++        for url in try manager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) {
++            if let old = UUID(uuidString: url.lastPathComponent), old != live {
++                try? manager.removeItem(at: url)
++            }
++        }
++        try manager.createDirectory(at: directory(id), withIntermediateDirectories: false)
++    }
++
++    func stage(_ receipt: NagramiXUndoReceipt, archive: URL, state: Data) throws {
++        let folder = directory(receipt.id)
++        let copy = try NagramiXSettingsArchive.read(archive)
++        guard receipt.account == account, copy.manifest.account == account,
++              receipt.sections == copy.manifest.available else { throw NagramiXTransferError.invalidArchive }
++        let target = folder.appendingPathComponent("before.zip")
++        try FileManager.default.moveItem(at: archive, to: target)
++        let guardFile = folder.appendingPathComponent("after.json")
++        let marker = folder.appendingPathComponent("ready.json")
++        try state.write(to: guardFile, options: .atomic)
++        try JSONEncoder().encode(receipt).write(to: marker, options: .atomic)
++        #if os(iOS)
++        for file in [target, guardFile, marker] {
++            try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: file.path)
++        }
++        #endif
++    }
++
++    func publish(_ receipt: NagramiXUndoReceipt) throws {
++        let previous = try latest()
++        let marker = directory(receipt.id).appendingPathComponent("ready.json")
++        // The small pointer was written before changing any setting. POSIX rename
++        // replaces it atomically on the same volume, even with no spare space.
++        guard receipt.account == account, rename(marker.path, pointer.path) == 0 else {
++            throw NagramiXTransferError.restoreFailed
++        }
++        if let previous { try? FileManager.default.removeItem(at: directory(previous.id)) }
++    }
++
++    func read(_ receipt: NagramiXUndoReceipt) throws -> (NagramiXSettingsArchive, Data) {
++        guard try latest() == receipt else { throw NagramiXTransferError.restoreFailed }
++        let folder = directory(receipt.id)
++        let archive = try NagramiXSettingsArchive.read(folder.appendingPathComponent("before.zip"))
++        guard archive.manifest.account == account, archive.manifest.available == receipt.sections else {
++            throw NagramiXTransferError.invalidArchive
++        }
++        return (archive, try Data(contentsOf: folder.appendingPathComponent("after.json")))
++    }
++
++    func consume(_ receipt: NagramiXUndoReceipt) throws {
++        guard try latest() == receipt else { throw NagramiXTransferError.restoreFailed }
++        try FileManager.default.removeItem(at: pointer)
++        try? FileManager.default.removeItem(at: directory(receipt.id))
++    }
++}
++
++extension NagramiXTransferPreferences {
++    // Undo only the keys this import touched and which still have their
++    // imported value. Preserve absence, explicit false and structured values.
++    static func undoKeys(_ section: NagramiXTransferSection, before: [String: Data],
++                         applied: [String: Data], defaults: UserDefaults = .standard) throws -> Set<String> {
++        let previous = try prepare(section, values: before)
++        let expected = try prepare(section, values: applied)
++        var keys = Set<String>()
++        var edited = Set<String>()
++        for (key, value) in expected {
++            if (value as? NSObject) != (defaults.object(forKey: key) as? NSObject) {
++                edited.insert(key)
++            } else if (value as? NSObject) != (previous[key].flatMap { $0 } as? NSObject) {
++                keys.insert(key)
++            }
++        }
++        let effects: Set<String> = ["nagramix.interface.glassMessages", "nagramix.interface.translucentMessages"]
++        if !effects.isDisjoint(with: edited) { keys.subtract(effects) }
++        return keys
++    }
++}
