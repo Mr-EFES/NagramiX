@@ -386,6 +386,7 @@ def validate_long_screenshot(source, swiftc, folder):
     verify_stage_outputs(source, 'long-screenshot-continuation')
     verify_stage_outputs(source, 'long-screenshot-indicator')
     capture = verify_stage_outputs(source, 'long-screenshot-capture')
+    verify_stage_outputs(source, 'long-screenshot-scene-delegate')
     catalog = ROOT / 'ios/upstream_13_5/long-screenshot-capture-localization.json'
     assert hashlib.sha256(catalog.read_bytes()).hexdigest() == capture['localization_sha256']
     assert all(len(values) == 71 for values in json.loads(catalog.read_text()).values())
@@ -413,7 +414,12 @@ def validate_long_screenshot(source, swiftc, folder):
     assert 'self.disconnect()' in block(code, 'private func refresh()')
     assert 'self.completion = nil' in block(code, 'private func finish(')
     bridge_code = block(code, 'final class NagramiXLongShotBridge:')
-    assert 'UIScreenshotServiceDelegate' in bridge_code and 'nagramiXStartLongShot' not in bridge_code
+    delegate = block(code, 'extension NagramiXLongShotBridge: UIScreenshotServiceDelegate')
+    assert 'nagramiXStartLongShot' not in bridge_code + delegate
+    refresh = block(code, 'private func refresh()')
+    assert 'DispatchQueue.main.async { [weak self] in self?.prepareWhenVisible() }' in refresh
+    preparation = block(code, 'private func prepareWhenVisible()')
+    assert preparation.index('service.delegate = self') < preparation.index('self.currentRange(in: chat)')
     assert 'userDidTakeScreenshotNotification' not in bridge_code and 'Continue' not in bridge_code
     assert 'NagramiX.LongScreenshot.Menu' in menu and 'theme.contextMenu.primaryColor.cgColor' in menu
     wallpaper = block((source / UI / 'ChatControllerNode.swift').read_text(), 'func nagramiXDrawScreenshotWallpaper(')

@@ -1625,6 +1625,15 @@ def apply(source):
                    or any(c in value for c in '%{}') for value in values.values()) for values in capture_labels.values())):
         raise ValueError('Invalid long screenshot capture checkpoint')
 
+    scene_delegate_patch = PORT / 'long-screenshot-scene-delegate.patch'
+    scene_delegate = json.loads(scene_delegate_patch.with_suffix('.json').read_text())
+    if (hashlib.sha256(scene_delegate_patch.read_bytes()).hexdigest() != scene_delegate['patch_sha256']
+            or scene_delegate['upstream_pin'] != plan['target_pin']
+            or scene_delegate['base_tree'] != capture['native_tree']
+            or scene_delegate['inputs'] != {shot_file: capture['outputs'][shot_file]}
+            or scene_delegate['outputs'].keys() != {shot_file}):
+        raise ValueError('Invalid long screenshot scene delegate checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2445,6 +2454,12 @@ def apply(source):
                 raise ValueError(f'Long screenshot capture output changed: {name}')
         append_catalog_labels(capture_patch, capture_labels, env)
         verify_source_tree(capture_patch, capture, env)
+        if hashlib.sha256(git('show', ':' + shot_file, env=env)).hexdigest() != scene_delegate['inputs'][shot_file]:
+            raise ValueError('Long screenshot scene delegate input changed')
+        git('apply', '--cached', '--whitespace=nowarn', str(scene_delegate_patch), env=env)
+        if hashlib.sha256(git('show', ':' + shot_file, env=env)).hexdigest() != scene_delegate['outputs'][shot_file]:
+            raise ValueError('Long screenshot scene delegate output changed')
+        verify_source_tree(scene_delegate_patch, scene_delegate, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

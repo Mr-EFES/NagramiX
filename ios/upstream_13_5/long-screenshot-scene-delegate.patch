@@ -1,0 +1,49 @@
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift b/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift
+index 2ae0664abf39a46e53eaa31b0ef1bd6a3da3d888..e33fc8107d78d2b6573994ff8e6652af7cc6c1da 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift
+@@ -137,7 +137,7 @@ extension ChatControllerImpl {
+ }
+ 
+ // Own only the screenshot service of the visible chat's scene.
+-final class NagramiXLongShotBridge: NSObject, UIScreenshotServiceDelegate {
++final class NagramiXLongShotBridge: NSObject {
+     private struct Revision: Equatable {
+         let start: EngineMessage.Index
+         let width: CGFloat
+@@ -185,7 +185,7 @@ final class NagramiXLongShotBridge: NSObject, UIScreenshotServiceDelegate {
+         if self.timer == nil {
+             // The default run-loop mode pauses this work during active scrolling.
+             self.timer = Timer.scheduledTimer(withTimeInterval: 0.9, repeats: true) { [weak self] _ in
+-                self?.prepareWhenVisible()
++                DispatchQueue.main.async { [weak self] in self?.prepareWhenVisible() }
+             }
+         }
+         self.prepareWhenVisible()
+@@ -258,7 +258,7 @@ final class NagramiXLongShotBridge: NSObject, UIScreenshotServiceDelegate {
+         guard let service = chat.viewIfLoaded?.window?.windowScene?.screenshotService,
+               chat.view.window?.isKeyWindow == true, chat.traceVisibility(),
+               chat.view.window?.rootViewController?.presentedViewController == nil,
+-              let (start, revision) = self.currentRange(in: chat) else {
++              chat.nagramiXAllowsLongShot else {
+             if let previous = self.service, previous.delegate === self { previous.delegate = nil }
+             self.service = nil
+             self.discard()
+@@ -268,6 +268,7 @@ final class NagramiXLongShotBridge: NSObject, UIScreenshotServiceDelegate {
+         guard service.delegate == nil || service.delegate === self else { self.discard(); return }
+         self.service = service
+         service.delegate = self
++        guard let (start, revision) = self.currentRange(in: chat) else { self.discard(); return }
+         self.prepare(chat, start: start, revision: revision)
+     }
+ 
+@@ -309,7 +310,9 @@ final class NagramiXLongShotBridge: NSObject, UIScreenshotServiceDelegate {
+         self.completion = nil
+         callback?(document?.0, 0, document?.1 ?? .zero)
+     }
++}
+ 
++extension NagramiXLongShotBridge: UIScreenshotServiceDelegate {
+     func screenshotService(_ screenshotService: UIScreenshotService, generatePDFRepresentationWithCompletion completionHandler: @escaping (Data?, Int, CGRect) -> Void) {
+         guard Thread.isMainThread else {
+             DispatchQueue.main.async { [weak self] in
