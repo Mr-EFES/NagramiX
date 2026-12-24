@@ -367,7 +367,13 @@ def validate_screenshot_controls(code, swiftc, folder):
     if sys.platform == 'darwin':
         sdk = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip()
         probe = folder / 'LongScreenshotControls.swift'
-        probe.write_text('import UIKit\n@MainActor private final class ShotControls {\n' + controls + '}\n')
+        style = block(code, 'private func setButton(')
+        style = style.replace('let theme = self.job.templateTheme', '')
+        for member in ('itemAccentColor', 'itemBlocksBackgroundColor', 'itemCheckColors.foregroundColor', 'itemPrimaryTextColor'):
+            style = style.replace('theme.list.' + member, 'UIColor.systemBlue')
+        style = style.replace('Font.semibold(15)', 'UIFont.systemFont(ofSize: 15, weight: .semibold)')
+        style = style.replace('Font.regular(15)', 'UIFont.systemFont(ofSize: 15)')
+        probe.write_text('import UIKit\n@MainActor private final class ShotControls {\n' + controls + style + '\n}\n')
         subprocess.run([swiftc, '-swift-version', '5', '-parse-as-library', '-warnings-as-errors', '-typecheck',
                         '-sdk', sdk, '-target', 'arm64-apple-ios15.0', '-module-cache-path', folder / 'ios-cache',
                         probe], check=True)
@@ -379,6 +385,10 @@ def validate_long_screenshot(source, swiftc, folder):
     plan = verify_stage_outputs(source, 'long-screenshot')
     verify_stage_outputs(source, 'long-screenshot-continuation')
     verify_stage_outputs(source, 'long-screenshot-indicator')
+    capture = verify_stage_outputs(source, 'long-screenshot-capture')
+    catalog = ROOT / 'ios/upstream_13_5/long-screenshot-capture-localization.json'
+    assert hashlib.sha256(catalog.read_bytes()).hexdigest() == capture['localization_sha256']
+    assert all(len(values) == 71 for values in json.loads(catalog.read_text()).values())
     labels = ROOT / 'ios/upstream_13_5/long-screenshot-localization.json'
     assert hashlib.sha256(labels.read_bytes()).hexdigest() == plan['localization_sha256']
     assert all(len(values) == 71 for values in json.loads(labels.read_text()).values())
@@ -401,8 +411,20 @@ def validate_long_screenshot(source, swiftc, folder):
     disconnect = block(code, 'private func disconnect()')
     assert 'service.delegate === self' in disconnect and 'service.delegate = nil' in disconnect
     assert 'self.disconnect()' in block(code, 'private func refresh()')
-    assert 'self.completion = nil' in block(code, 'fileprivate func finish(')
-    assert 'userDidTakeScreenshotNotification' in code and 'UIScreenshotServiceDelegate' in code
+    assert 'self.completion = nil' in block(code, 'private func finish(')
+    bridge_code = block(code, 'final class NagramiXLongShotBridge:')
+    assert 'UIScreenshotServiceDelegate' in bridge_code and 'nagramiXStartLongShot' not in bridge_code
+    assert 'userDidTakeScreenshotNotification' not in bridge_code and 'Continue' not in bridge_code
+    assert 'NagramiX.LongScreenshot.Menu' in menu and 'theme.contextMenu.primaryColor.cgColor' in menu
+    wallpaper = block((source / UI / 'ChatControllerNode.swift').read_text(), 'func nagramiXDrawScreenshotWallpaper(')
+    assert 'snow.isHidden = true' in wallpaper and 'snow.isHidden = wasHidden' in wallpaper
+    assert 'mediaPreviews(entries)' in code and 'CGImageSourceCreateThumbnailAtIndex' in code
+    assert 'self.shareFile(url, lease: lease)' in code and 'PHAssetCreationRequest.forAsset()' in code
+    capture_row = block(code, 'private func snapshot(')
+    assert 'node.contentSize.height + node.insets.top + node.insets.bottom' in capture_row
+    assert 'node.updateFrame(frame, within: size)' in capture_row and 'node.bounds.origin.y = -node.insets.top' in capture_row
+    assert 'message.author' in capture_row and 'headerHeight + size.height + 4' in capture_row
+    assert 'clip(to: frame)' in capture_row and 'transitionNode(id: preview.id' in capture_row
     privacy = block(code, 'static func allowed(')
     for check in ('SecretChat', 'isVerificationCodes', 'isCopyProtected()', 'containsSecretMedia',
                   'viewOnceTimeout', 'TelegramMediaPaidContent', 'EphemeralMessageAttribute'):
@@ -411,12 +433,10 @@ def validate_long_screenshot(source, swiftc, folder):
     assert 'scrollToEndOfHistory' not in code and 'markAsRead' not in code
     fixture = (ROOT / 'scripts/tests/NagramiXLongScreenshot.swift').read_text()
     methods = '\n'.join(block(code, marker) for marker in (
-        'private func refresh()', 'private func disconnect()', 'func invalidate()', 'fileprivate func finish(',
-        'private func didCapture()', 'private func showPending()', 'private func scheduleHintRemoval()',
-        'private func resume()', 'private func removeHint()', 'func screenshotService('))
+        'private func disconnect()', 'func invalidate()', 'private func discard()',
+        'private func prepare(_ chat:', 'private func finish(', 'func screenshotService('))
     methods = methods.replace('NotificationCenter.default', 'ShotNotifications.default')
-    for selector in ('didCapture', 'showPending'):
-        methods = methods.replace('#selector(self.' + selector + ')', '"' + selector + '"')
+    methods = methods.replace('ChatControllerImpl', 'Scene').replace('EngineRawMessage', 'Int').replace('revision: Revision', 'revision: Int')
     fixture = fixture.replace('// INSERT_BRIDGE_METHODS', methods)
     # Apple Foundation alone does not provide CGRect.zero, initializers or equality.
     shared_source = LONG_SCREENSHOT_IMPORTS + block(code, 'struct NagramiXShotRange<') + '\n'

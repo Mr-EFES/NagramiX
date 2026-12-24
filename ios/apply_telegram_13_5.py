@@ -1609,6 +1609,22 @@ def apply(source):
             or set(indicator['outputs']) != {shot_file}):
         raise ValueError('Invalid long screenshot indicator checkpoint')
 
+    capture_patch = PORT / 'long-screenshot-capture.patch'
+    capture = json.loads(capture_patch.with_suffix('.json').read_text())
+    capture_catalog = PORT / 'long-screenshot-capture-localization.json'
+    capture_labels = json.loads(capture_catalog.read_text())
+    capture_paths = {shot_file, 'submodules/TelegramUI/Sources/ChatControllerNode.swift',
+                     'submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift'}
+    if (hashlib.sha256(capture_patch.read_bytes()).hexdigest() != capture['patch_sha256']
+            or hashlib.sha256(capture_catalog.read_bytes()).hexdigest() != capture['localization_sha256']
+            or capture['upstream_pin'] != plan['target_pin'] or capture['base_tree'] != indicator['native_tree']
+            or capture['inputs'].keys() != capture_paths or capture['outputs'].keys() != capture_paths
+            or capture['inputs'][shot_file] != indicator['outputs'][shot_file]
+            or capture_labels.keys() != {'NagramiX.LongScreenshot.' + key for key in ('Menu', 'SavePhoto', 'SaveParts')}
+            or any(set(values) != language_codes or any(not value.strip() or len(value.splitlines()) != 1
+                   or any(c in value for c in '%{}') for value in values.values()) for values in capture_labels.values())):
+        raise ValueError('Invalid long screenshot capture checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2420,6 +2436,15 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + shot_file, env=env)).hexdigest() != indicator['outputs'][shot_file]:
             raise ValueError('Long screenshot indicator output changed')
         verify_source_tree(indicator_patch, indicator, env)
+        for name, digest in capture['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Long screenshot capture input changed: {name}')
+        git('apply', '--cached', '--whitespace=nowarn', str(capture_patch), env=env)
+        for name, digest in capture['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Long screenshot capture output changed: {name}')
+        append_catalog_labels(capture_patch, capture_labels, env)
+        verify_source_tree(capture_patch, capture, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

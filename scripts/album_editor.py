@@ -29,7 +29,7 @@ def stages():
                  'settings-import-wallpaper-match', 'web-proxy-delegate-lifecycle', 'settings-import-inline-comparison',
                  'message-glass-rim', 'message-panel-glass', 'appearance-reset', 'settings-transfer-review', 'settings-import-undo',
                  'long-screenshot', 'long-screenshot-continuation', 'settings-archive-refresh',
-                 'long-screenshot-indicator'):
+                 'long-screenshot-indicator', 'long-screenshot-capture'):
         patch = PORT / (name + '.patch')
         plan = json.loads(patch.with_suffix('.json').read_text())
         assert plan['upstream_pin'] == previous['upstream_pin']

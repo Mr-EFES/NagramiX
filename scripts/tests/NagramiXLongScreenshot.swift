@@ -62,160 +62,122 @@ struct LongScreenshotTests {
         }
         precondition(RangeState.boundary(edges, at: 10000) == 4)
         precondition(RangeState.boundary(edges, at: -100) == 0)
-        precondition(RangeState.pngScale(width: 390, height: 2077) == 2)
-        precondition(RangeState.pngScale(width: 390, height: 13000) == 1)
-        precondition(RangeState.pngScale(width: 390, height: 18000) == nil)
-        precondition(RangeState.pngScale(width: 1024, height: 16384) == nil)
-        precondition(RangeState.pngScale(width: 0, height: 100) == nil)
-        print("Long screenshot: fixed end, overlap, holes, 10,000 rows, reverse selection and PDF fallback passed")
+        precondition(RangeState.photoRanges([32, 54, 211], width: 390) == [0..<3])
+        precondition(RangeState.photoRanges([480, 970, 1300, 1990, 2510], width: 390) == [0..<2, 2..<4, 4..<5])
+        precondition(RangeState.photoRanges([80, 320, 2201], width: 390) == nil)
+        precondition(RangeState.photoRanges([80, 320, 320], width: 390) == nil)
+        precondition(RangeState.photoRanges([.infinity], width: 390) == nil)
+        precondition(RangeState.photoRanges([80], width: 0) == nil)
+        precondition(RangeState.photoRanges([], width: 390) == nil)
+        print("Long screenshot: fixed end, overlap, holes, 10,000 rows, reverse selection and photo ranges passed")
     }
 }
 
-// Run the actual bridge lifecycle with a single scene and a fake notification
-// registry. UIKit decides when to request a PDF on the device.
+// Exercise the production delegate's ownership, cached reply and cancellation.
 private final class Scene {
-    var screenshotService: Scene? { self }
-    var windowScene: Scene? { self }
-    var window: Scene? { self }
-    var view: Scene { self }
-    var viewIfLoaded: Scene? { self }
-    var nagramiXAllowsLongShot = true
     weak var delegate: AnyObject?
-    var resumed: Int?
-    func nagramiXStartLongShot(from message: Int) { resumed = message }
-    func removeFromSuperview() {}
+    var viewIfLoaded: Scene? { self }
+    var window: Scene? { self }
+    var windowScene: Scene? { self }
+    var screenshotService: Scene? { self }
+    var range = 1
 }
 
 private typealias UIScreenshotService = Scene
 private typealias NagramiXShotJob = PendingPDF
 
-private final class UIApplication {
-    enum State { case active, inactive }
-    static let shared = UIApplication()
-    var applicationState = State.active
-    static let userDidTakeScreenshotNotification = "capture"
-    static let didBecomeActiveNotification = "active"
-}
-
 private final class ShotNotifications {
     static let `default` = ShotNotifications()
-    var names: [String] = []
-    func addObserver(_ observer: AnyObject, selector: String, name: String, object: Any?) {
-        names.append(name)
-    }
-    func removeObserver(_ observer: AnyObject, name: String, object: Any?) {
-        names.removeAll { $0 == name }
-    }
-    func removeObserver(_ observer: AnyObject) { names.removeAll() }
-}
-
-private enum NagramiXTabSettings {
-    static var longScreenshotEnabled = false
+    var removed = false
+    func removeObserver(_ observer: AnyObject) { self.removed = true }
 }
 
 private final class PendingPDF {
     var visibleRect = CGRect(x: 0, y: 0, width: 390, height: 800)
     var cancelled = false
-    var valid: Bool { !cancelled }
+    var valid: Bool { !self.cancelled }
     var onChange: (() -> Void)?
+    var canDeferSnapshot: (() -> Bool)?
     var complete = false
     var failed = false
     var tiles = [1]
     var exported: ((URL?) -> Void)?
-    init() {}
-    init?(_ chat: Scene, start: Int) {}
+    init?(_ chat: Scene, start: Int, isSystemCapture: Bool) { precondition(isSystemCapture) }
     func request(_ distance: CGFloat) { precondition(distance == .greatestFiniteMagnitude) }
-    func exportPDF(count: Int, completion: @escaping (URL?) -> Void) { exported = completion }
-    func cancel() { cancelled = true }
+    func exportPDF(count: Int, completion: @escaping (URL?) -> Void) { self.exported = completion }
+    func cancel() { self.cancelled = true }
 }
 
 private final class BridgeFixture {
     weak var chat: Scene?
-    private var listening = false
-    private var fallback: Scene?
-    private var pending: Int?
-    private var dismissHint: DispatchWorkItem?
-    private var message = 37
-    private func firstVisible() -> Int? { message }
-    private func installHint(in chat: Scene) -> Scene { Scene() }
+    private weak var service: UIScreenshotService?
+    private var revision: Int?
     private var job: PendingPDF?
+    private var document: (Data, CGRect)?
     private var completion: ((Data?, Int, CGRect) -> Void)?
     private var deadline: DispatchWorkItem?
+    private var timer: Timer?
+
+    private func currentRange(in chat: Scene) -> (Int, Int)? { (chat.range, chat.range) }
 
     // INSERT_BRIDGE_METHODS
 
     static func test() {
         let scene = Scene()
-        let otherOwner = NSObject()
         let bridge = BridgeFixture()
         bridge.chat = scene
-        let notifications = ShotNotifications.default
-        bridge.refresh()
-        precondition(!bridge.listening && notifications.names.isEmpty && scene.delegate == nil)
-        NagramiXTabSettings.longScreenshotEnabled = true
-        scene.delegate = otherOwner
-        bridge.refresh()
-        precondition(scene.delegate === otherOwner)
-        scene.delegate = nil
-        bridge.refresh()
-        bridge.refresh()
-        precondition(scene.delegate === bridge && notifications.names == ["capture", "active"])
-        // Notification before PDF request. The old six-second timer must
-        // not dismiss the hint while the eight-second deadline is pending.
-        bridge.didCapture()
-        let earlyTimer = bridge.dismissHint!
-        var timeouts = 0
-        bridge.screenshotService(scene, generatePDFRepresentationWithCompletion: { data, _, _ in
-            precondition(data == nil)
-            timeouts += 1
-        })
-        precondition(earlyTimer.isCancelled && bridge.dismissHint == nil)
-        let slow = bridge.job!
-        slow.complete = true
-        slow.onChange?()
-        bridge.deadline!.perform()
-        slow.exported?(nil)
-        precondition(slow.cancelled && timeouts == 1 && bridge.fallback != nil && bridge.dismissHint != nil)
-        UIApplication.shared.applicationState = .inactive
-        bridge.dismissHint!.perform()
-        precondition(bridge.fallback != nil)
-        UIApplication.shared.applicationState = .active
-        bridge.showPending()
-        bridge.dismissHint!.perform()
-        precondition(bridge.fallback == nil && bridge.pending == nil)
-        // PDF request first. Preserve the message that was on screen at capture.
-        bridge.screenshotService(scene, generatePDFRepresentationWithCompletion: { data, _, _ in
-            precondition(data == nil)
-            timeouts += 1
-        })
-        bridge.message = 99
-        bridge.didCapture()
-        precondition(bridge.fallback != nil && bridge.dismissHint == nil)
-        bridge.resume()
-        precondition(scene.resumed == 37 && bridge.fallback == nil && timeouts == 2)
-        bridge.didCapture()
-        let pending = PendingPDF()
-        bridge.job = pending
+        bridge.service = scene
+        scene.delegate = bridge
+        let photo = Data([37, 19, 20])
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try! photo.write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        bridge.prepare(scene, start: 1, revision: 1)
+        let warmJob = bridge.job!
+        warmJob.complete = true
+        warmJob.onChange?()
+        warmJob.exported?(url)
+        precondition(bridge.job == nil && bridge.document?.0 == photo)
         var replies = 0
-        bridge.completion = { data, page, rect in
-            precondition(data == nil && page == 0 && rect == .zero)
+        bridge.screenshotService(scene, generatePDFRepresentationWithCompletion: { data, page, rect in
+            precondition(data == photo && page == 0 && rect == warmJob.visibleRect)
             replies += 1
-        }
-        NagramiXTabSettings.longScreenshotEnabled = false
-        bridge.refresh()
-        bridge.finish(Data([1])) // late encode
-        precondition(!bridge.listening && notifications.names.isEmpty && scene.delegate == nil)
-        precondition(bridge.fallback == nil && pending.cancelled && replies == 1)
-        NagramiXTabSettings.longScreenshotEnabled = true
-        scene.nagramiXAllowsLongShot = false
-        bridge.refresh()
-        precondition(scene.delegate == nil)
-        scene.nagramiXAllowsLongShot = true
-        bridge.refresh()
-        precondition(scene.delegate === bridge)
-        scene.delegate = otherOwner
+        })
+        precondition(replies == 1 && bridge.deadline == nil)
+
+        scene.range = 2
+        bridge.screenshotService(scene, generatePDFRepresentationWithCompletion: { data, _, rect in
+            precondition(data == nil && rect == .zero)
+            replies += 1
+        })
+        let pending = bridge.job!
+        precondition(bridge.document == nil)
+        pending.complete = true
+        pending.onChange?()
+        bridge.deadline!.perform()
+        pending.exported?(url)
+        precondition(replies == 2 && bridge.document?.0 == photo && bridge.job == nil)
+
+        scene.range = 3
+        bridge.screenshotService(scene, generatePDFRepresentationWithCompletion: { data, _, _ in
+            precondition(data == nil)
+            replies += 1
+        })
+        let cancelled = bridge.job!
+        cancelled.complete = true
+        cancelled.onChange?()
+        let owner = NSObject()
+        scene.delegate = owner
         bridge.invalidate()
-        precondition(bridge.chat == nil && notifications.names.isEmpty && scene.delegate === otherOwner)
-        print("Long screenshot bridge: OFF, re-enable, PDF timeout, resume, cancellation, single completion and delegate ownership passed")
+        cancelled.exported?(url)
+        precondition(replies == 3 && cancelled.cancelled && bridge.document == nil)
+        precondition(scene.delegate === owner && ShotNotifications.default.removed)
+        bridge.chat = scene
+        bridge.service = scene
+        scene.delegate = bridge
+        bridge.disconnect()
+        precondition(scene.delegate == nil)
+        print("Long screenshot bridge: prepared PDF, timeout, late reply, range changes, disable and scene ownership passed")
     }
 }

@@ -80,6 +80,12 @@ private final class Editor {
         precondition(job.requested > duringScroll)
 
         reviewing = true
+        zoom.selectedSegmentIndex = 0
+        scroller.contentOffset = .zero
+        resizeDocument()
+        renderVisible()
+        precondition(images[0]!.frame.width == 390)
+        zoom.selectedSegmentIndex = 1
         selected = count - 2
         job.loaded.removeAll()
         resizeDocument()
@@ -90,7 +96,7 @@ private final class Editor {
         resizeDocument()
         renderVisible()
         precondition(abs(images[0]!.frame.midX - 210) < 0.001)
-        zoom.selectedSegmentIndex = 1
+        zoom.selectedSegmentIndex = 0
         resizeDocument()
         renderVisible()
         precondition(images[0]!.frame.width == 420 && images.count <= 20)
