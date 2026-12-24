@@ -1,0 +1,16 @@
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift b/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift
+index 05a5e450b255a9da18f477a21d02f7a335eb0de6..3bc25d3c33dd0b590089f108f46d15041b3648fe 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift
+@@ -680,10 +680,7 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+     private let line = UIView()
+     private let handle = UIView()
+     private let grip = UIView()
+-    private let spinner: UIActivityIndicatorView = {
+-        if #available(iOS 13.0, *) { return UIActivityIndicatorView(style: .medium) }
+-        return UIActivityIndicatorView(style: .white)
+-    }()
++    private let spinner = UIActivityIndicatorView(style: .medium)
+     private let zoom = UISegmentedControl()
+     private var images: [Int: UIImageView] = [:]
+     private var visibleRange: Range<Int>?

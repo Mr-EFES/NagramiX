@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 import tempfile
 
@@ -355,15 +356,35 @@ def validate_archive(source, swiftc):
     return results
 
 
+def validate_screenshot_controls(code, swiftc, folder):
+    # Parsing Swift alone missed the deprecated fallback in the editor in build 328.
+    editor = code.index('private final class NagramiXShotEditor:')
+    start = code.index('    private let back =', editor)
+    controls = code[start:code.index('    private var images:', start)]
+    assert 'UIActivityIndicatorView(style: .medium)' in controls
+    assert 'UIActivityIndicatorView(style: .white)' not in controls
+    assert 'self.spinner.color = theme.list.itemAccentColor' in code
+    if sys.platform == 'darwin':
+        sdk = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip()
+        probe = folder / 'LongScreenshotControls.swift'
+        probe.write_text('import UIKit\n@MainActor private final class ShotControls {\n' + controls + '}\n')
+        subprocess.run([swiftc, '-swift-version', '5', '-parse-as-library', '-warnings-as-errors', '-typecheck',
+                        '-sdk', sdk, '-target', 'arm64-apple-ios15.0', '-module-cache-path', folder / 'ios-cache',
+                        probe], check=True)
+        print('Long screenshot editor controls type-checked with iPhoneOS SDK', flush=True)
+
+
 def validate_long_screenshot(source, swiftc, folder):
     from album_editor import verify_stage_outputs
     plan = verify_stage_outputs(source, 'long-screenshot')
     verify_stage_outputs(source, 'long-screenshot-continuation')
+    verify_stage_outputs(source, 'long-screenshot-indicator')
     labels = ROOT / 'ios/upstream_13_5/long-screenshot-localization.json'
     assert hashlib.sha256(labels.read_bytes()).hexdigest() == plan['localization_sha256']
     assert all(len(values) == 71 for values in json.loads(labels.read_text()).values())
     path = source / UI / 'Chat/NagramiXLongScreenshot.swift'
     code = path.read_text()
+    validate_screenshot_controls(code, swiftc, folder)
     assert 'import Postbox' not in code
     aliases = (source / 'submodules/TelegramCore/Sources/TelegramEngine/Utils/EnginePostboxCoding.swift').read_text()
     for alias in ('EngineRawMessage', 'EngineMessageHistoryAnchorIndex', 'EngineRawMessageHistoryView', 'EngineRawMessageHistoryEntry'):

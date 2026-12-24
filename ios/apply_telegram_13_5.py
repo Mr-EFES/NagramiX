@@ -1600,6 +1600,15 @@ def apply(source):
             or set(archive_refresh['outputs']) != {archive_file}):
         raise ValueError('Invalid settings archive refresh checkpoint')
 
+    indicator_patch = PORT / 'long-screenshot-indicator.patch'
+    indicator = json.loads(indicator_patch.with_suffix('.json').read_text())
+    if (hashlib.sha256(indicator_patch.read_bytes()).hexdigest() != indicator['patch_sha256']
+            or indicator['upstream_pin'] != plan['target_pin']
+            or indicator['base_tree'] != archive_refresh['native_tree']
+            or indicator['inputs'] != {shot_file: continuation['outputs'][shot_file]}
+            or set(indicator['outputs']) != {shot_file}):
+        raise ValueError('Invalid long screenshot indicator checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2405,6 +2414,12 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + archive_file, env=env)).hexdigest() != archive_refresh['outputs'][archive_file]:
             raise ValueError('Settings archive output changed')
         verify_source_tree(archive_refresh_patch, archive_refresh, env)
+        if hashlib.sha256(git('show', ':' + shot_file, env=env)).hexdigest() != indicator['inputs'][shot_file]:
+            raise ValueError('Long screenshot indicator input changed')
+        git('apply', '--cached', '--whitespace=nowarn', str(indicator_patch), env=env)
+        if hashlib.sha256(git('show', ':' + shot_file, env=env)).hexdigest() != indicator['outputs'][shot_file]:
+            raise ValueError('Long screenshot indicator output changed')
+        verify_source_tree(indicator_patch, indicator, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
