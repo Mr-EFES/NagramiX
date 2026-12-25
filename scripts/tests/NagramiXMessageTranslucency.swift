@@ -33,21 +33,37 @@ class UIView {
     var isUserInteractionEnabled = true
     private(set) weak var superview: UIView?
     private(set) var subviews: [UIView] = []
+    var window: UIWindow? { self as? UIWindow ?? self.superview?.window }
 
     init(frame: CGRect = .zero) { self.frame = frame }
     func layoutIfNeeded() {}
+    func didMoveToWindow() {}
     static func performWithoutAnimation(_ body: () -> Void) { body() }
 
     func addSubview(_ view: UIView) {
         view.superview = self
         self.subviews.append(view)
+        if self.window != nil {
+            view.notifyWindowChanged()
+        }
     }
 
     func removeFromSuperview() {
+        let wasInWindow = self.window != nil
         self.superview?.subviews.removeAll(where: { $0 === self })
         self.superview = nil
+        if wasInWindow {
+            self.notifyWindowChanged()
+        }
+    }
+
+    private func notifyWindowChanged() {
+        self.didMoveToWindow()
+        self.subviews.forEach { $0.notifyWindowChanged() }
     }
 }
+
+final class UIWindow: UIView {}
 
 class CALayer {
     var frame = CGRect.zero
@@ -98,7 +114,7 @@ final class GlassBackgroundView: UIView {
 }
 
 class ASDisplayNode {
-    let view = UIView()
+    private(set) var view = UIView()
     var layer: CALayer { self.view.layer }
     var frame: CGRect {
         get { self.view.frame }
@@ -111,6 +127,7 @@ class ASDisplayNode {
     }
     var isUserInteractionEnabled = true
     init() {}
+    func setViewBlock(_ create: () -> UIView) { self.view = create() }
     func removeFromSupernode() { self.view.removeFromSuperview() }
 }
 
@@ -290,7 +307,9 @@ final class ChatMessageBubbleBackdrop: ASDisplayNode {
             }
             precondition(glass.alpha == 1 && glass.view.superview === self.view && glass.view.mask == nil)
             precondition(self.view.mask == nil)
-            if panel.transitionView !== panel && self.tearBands.isEmpty {
+            if panel.transitionView !== panel && self.tearBands.isEmpty && panel.transitionView.bounds.isEmpty {
+                precondition(panel.transitionView.mask == nil)
+            } else if panel.transitionView !== panel && self.tearBands.isEmpty {
                 guard let silhouette = panel.transitionView.mask as? UIImageView else {
                     preconditionFailure("An effect must not copy the animated Telegram mask")
                 }
@@ -601,6 +620,30 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
         backdrop.checkGlass(true, isDark: row.isDark)
     }
 
+    static func checkFirstVisibleTail(_ row: ChatMessageItemView) {
+        let backdrop = row.backdrop
+        let theme = ChatPresentationThemeData(isDark: row.isDark)
+        let grouped: ChatMessageBackgroundType = row.outgoing ? .outgoing(.Both) : .incoming(.Both)
+        let withTail: ChatMessageBackgroundType = row.outgoing ? .outgoing(.Bottom) : .incoming(.Bottom)
+        backdrop.render(type: grouped, theme: theme)
+        backdrop.render(type: withTail, theme: theme)
+        let surface = backdrop.currentPanel()!.transitionView
+        let offscreen = surface.mask!
+        let window = UIWindow()
+        window.addSubview(backdrop.view)
+        let firstVisible = surface.mask!
+        precondition(firstVisible !== offscreen, "Rebind the current mask when UIKit attaches the effect")
+        backdrop.checkGlass(true, isDark: row.isDark)
+        backdrop.render(type: withTail, theme: theme)
+        precondition(surface.mask === firstVisible, "A stable relayout must retain its visible mask")
+
+        backdrop.render(type: withTail, theme: ChatPresentationThemeData(isDark: !row.isDark))
+        precondition(surface.mask !== firstVisible, "A new effect needs its mask even when the image and frame match")
+        backdrop.checkGlass(true, isDark: !row.isDark)
+        backdrop.view.removeFromSuperview()
+        row.render()
+    }
+
     static func checkMasks(_ row: ChatMessageItemView) {
         let variants: [(ChatMessageBackgroundMergeType, String)] = [
             (.None, ""), (.Top(side: false), "MergedTop"), (.Top(side: true), "MergedTopSide"),
@@ -744,6 +787,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             bubbleless.checkOpacity(1.0)
             roundVideo.checkOpacity(1.0)
             rows.forEach(checkMasks)
+            rows.forEach(checkFirstVisibleTail)
             rows.forEach(checkReactionResize)
             rows.forEach(checkGlassSendAndReactions)
             rows.forEach { checkOversizedSend($0, nativeGlass: true) }

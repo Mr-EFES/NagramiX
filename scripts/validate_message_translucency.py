@@ -25,6 +25,8 @@ def validate(source, swiftc):
     assert resize['inputs'] == {path: panel['outputs'][path] for path in resize['outputs']}
     long_send = verify_stage_outputs(source, 'message-glass-long-send')
     assert all(long_send['inputs'][path] == digest for path, digest in resize['outputs'].items())
+    first_display = verify_stage_outputs(source, 'message-glass-first-display')
+    assert first_display['inputs'] == {path: long_send['outputs'][path] for path in resize['outputs']}
     assert plan['inputs'] == {path: prior['outputs'][path] for path in plan['outputs']}
     background_module = source / 'submodules/ChatMessageBackground'
     background = (background_module / 'Sources/ChatMessageBackground.swift').read_text()
@@ -121,7 +123,8 @@ def validate(source, swiftc):
     assert 'self.updateContent(type: type, backgroundNode: backgroundNode, typeUpdated: typeUpdated)' in render_backdrop
     glass_node = '\n'.join(block(background, marker) for marker in (
         'public enum ChatMessageBackgroundMergeType:', 'public enum ChatMessageBackgroundType:',
-        'struct NagramiXGlassShape:', 'final class NagramiXGlassBubbleBackgroundNode:',
+        'struct NagramiXGlassShape:', 'private final class NagramiXGlassBubbleView:',
+        'final class NagramiXGlassBubbleBackgroundNode:',
     ))
     build = (background_module / 'BUILD').read_text().split('testonly', 1)[0]
     assert 'import GlassBackgroundComponent' in background.splitlines()
@@ -146,7 +149,7 @@ def validate(source, swiftc):
     assert 'testGlassFillsAWindowAfterScrollingALongMessage()' in pixel_test
     glass_code = code_view(glass_node + '\n' + backdrop)
     assert all(symbol not in glass_code for symbol in (
-        'UIViewPropertyAnimator', 'UIVisualEffectView', 'UIGlassEffect', 'didMoveToWindow', 'messageBubbleImage',
+        'UIViewPropertyAnimator', 'UIVisualEffectView', 'UIGlassEffect', 'messageBubbleImage',
         'makeFreeBackground', 'CAGradientLayer', 'NagramiXGlassRim', 'UIGraphicsImageRenderer', 'stretchableImage',
     ))
     # Exercise the actual Telegram radius calculation, tab material and surface selection.
@@ -208,7 +211,7 @@ def validate(source, swiftc):
             suite = 'NagramiXMessageTranslucency-' + uuid.uuid4().hex
             for scenario in ('fresh', 'read-glass', 'read-translucent', 'read-off'):
                 run([binary, scenario, suite], env=env, timeout=30)
-            print(f'{mode}: chat and channel masks, reaction resize, untinted panel glass, reuse, theme updates and cold settings passed', flush=True)
+            print(f'{mode}: first-visible glass masks, chat and channel geometry, reaction resize, reuse, theme updates and cold settings passed', flush=True)
 
 
 if __name__ == '__main__':

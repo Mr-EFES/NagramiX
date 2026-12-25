@@ -1715,6 +1715,16 @@ def apply(source):
             or album_selection['outputs'].keys() != album_selection_inputs.keys()):
         raise ValueError('Invalid album item selection checkpoint')
 
+    glass_first_display_patch = PORT / 'message-glass-first-display.patch'
+    glass_first_display = json.loads(glass_first_display_patch.with_suffix('.json').read_text())
+    glass_first_display_inputs = {path: glass_long_send['outputs'][path] for path in glass_resize_paths}
+    if (hashlib.sha256(glass_first_display_patch.read_bytes()).hexdigest() != glass_first_display['patch_sha256']
+            or glass_first_display['upstream_pin'] != plan['target_pin']
+            or glass_first_display['base_tree'] != album_selection['native_tree']
+            or glass_first_display['inputs'] != glass_first_display_inputs
+            or glass_first_display['outputs'].keys() != glass_first_display_inputs.keys()):
+        raise ValueError('Invalid message glass first display checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2591,6 +2601,14 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Album item selection output changed: {path}')
         verify_source_tree(album_selection_patch, album_selection, env)
+        for path, digest in glass_first_display['inputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Message glass first display input changed: {path}')
+        git('apply', '--cached', '--whitespace=nowarn', str(glass_first_display_patch), env=env)
+        for path, digest in glass_first_display['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Message glass first display output changed: {path}')
+        verify_source_tree(glass_first_display_patch, glass_first_display, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

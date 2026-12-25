@@ -1,0 +1,14 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "23abc3b1126deb6132d97650dba328448b2ecf02",
+  "native_tree": "a6454b7c3814889a58c0bfa45aee539408f1367d",
+  "patch_sha256": "0a61b5e0f8d5e73216834b37ef8e4acb94b9d82d1d4dce9168d9c8598cd56cb6",
+  "inputs": {
+    "submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift": "322982e4f55c5d2b49acd6ad963cefdfa6861b7768bd2a79ced80e925c342884",
+    "submodules/ChatMessageBackground/Tests/NagramiXMessagePanelGlassTests.swift": "fd6997335ea8cd0950f2831acfd4f255787c507f0958bdebb0bc79c25e84c05a"
+  },
+  "outputs": {
+    "submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift": "aabde91ff1460bebc6e8f18c32bed99545571bdce65ec71fc30249957920604b",
+    "submodules/ChatMessageBackground/Tests/NagramiXMessagePanelGlassTests.swift": "7a552a6eac11e6a43917fd36ef7f6b66d6ff512f6dd8f874cf29b9c4c71cf715"
+  }
+}

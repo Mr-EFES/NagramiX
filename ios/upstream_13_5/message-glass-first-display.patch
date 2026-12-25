@@ -1,0 +1,154 @@
+diff --git a/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift b/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
+index 69f250514f4f213cf94caee169a38bb05306fa51..c3359777eabd6f6ea46380228c06d060384c4dc2 100644
+--- a/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
++++ b/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
+@@ -685,4 +685,15 @@ struct NagramiXGlassShape: Equatable {
+ }
+ 
++private final class NagramiXGlassBubbleView: UIView {
++    var didAttach: (() -> Void)?
++
++    override func didMoveToWindow() {
++        super.didMoveToWindow()
++        if self.window != nil {
++            self.didAttach?()
++        }
++    }
++}
++
+ final class NagramiXGlassBubbleBackgroundNode: ASDisplayNode, WallpaperBubbleBackgroundNode {
+     var implicitContentUpdate = true
+@@ -693,4 +704,5 @@ final class NagramiXGlassBubbleBackgroundNode: ASDisplayNode, WallpaperBubbleBac
+     private var appliedImage: UIImage?
+     private var appliedMaskFrame: CGRect?
++    private weak var nativeMaskSource: BubbleBackdropMaskView?
+ 
+     init(shape: NagramiXGlassShape, isDark: Bool) {
+@@ -698,7 +710,16 @@ final class NagramiXGlassBubbleBackgroundNode: ASDisplayNode, WallpaperBubbleBac
+         self.isDark = isDark
+         super.init()
++        self.setViewBlock { NagramiXGlassBubbleView() }
+         self.isUserInteractionEnabled = false
+         self.panel.isUserInteractionEnabled = false
+-        self.view.addSubview(self.panel)
++        let view = self.view as! NagramiXGlassBubbleView
++        view.didAttach = { [weak self] in
++            // The effect can rebuild its internal mask copy when the cell
++            // moves from the list's offscreen layout into a window.
++            if let self, let mask = self.nativeMaskSource {
++                self.updateMask(mask, hasTears: false, force: true)
++            }
++        }
++        view.addSubview(self.panel)
+     }
+ 
+@@ -719,4 +740,5 @@ final class NagramiXGlassBubbleBackgroundNode: ASDisplayNode, WallpaperBubbleBac
+         let surface = self.panel.transitionView
+         let resized = self.panel.bounds.size != frame.size || surface.bounds.size != frame.size
++        let reconfiguresEffect = self.needsUpdate && !frame.isEmpty
+         if self.panel.frame != frame {
+             apply(self.panel.layer, frame)
+@@ -733,5 +755,5 @@ final class NagramiXGlassBubbleBackgroundNode: ASDisplayNode, WallpaperBubbleBac
+             self.needsUpdate = false
+         }
+-        self.updateMask(mask, hasTears: hasTears, force: resized)
++        self.updateMask(mask, hasTears: hasTears, force: resized || reconfiguresEffect)
+     }
+ 
+@@ -741,4 +763,8 @@ final class NagramiXGlassBubbleBackgroundNode: ASDisplayNode, WallpaperBubbleBac
+         let changed = force || self.appliedMaskFrame != frame || self.appliedImage !== mask.image
+         if surface !== self.panel, !hasTears, let image = mask.image {
++            self.nativeMaskSource = mask
++            guard !surface.bounds.isEmpty else {
++                return
++            }
+             // UIKit copies the effect mask. A list animator installs paused
+             // animations on both the Telegram mask and its image sublayer.
+@@ -756,9 +782,12 @@ final class NagramiXGlassBubbleBackgroundNode: ASDisplayNode, WallpaperBubbleBac
+                 surface.mask = silhouette
+             }
+-        } else if changed || surface.mask !== mask {
+-            // Legacy glass uses a live mask. Unsupported content also needs
+-            // Telegram's luminance filter and its individual cutout bands.
+-            mask.layoutIfNeeded()
+-            surface.mask = mask
++        } else {
++            self.nativeMaskSource = nil
++            if changed || surface.mask !== mask {
++                // Legacy glass uses a live mask. Unsupported content also needs
++                // Telegram's luminance filter and its individual cutout bands.
++                mask.layoutIfNeeded()
++                surface.mask = mask
++            }
+         }
+         self.appliedImage = mask.image
+diff --git a/submodules/ChatMessageBackground/Tests/NagramiXMessagePanelGlassTests.swift b/submodules/ChatMessageBackground/Tests/NagramiXMessagePanelGlassTests.swift
+index 53e1269e8a6773445184f4798b1ac8fd800a367a..ce621e94a21d767c0f6a94312743099e3613e772 100644
+--- a/submodules/ChatMessageBackground/Tests/NagramiXMessagePanelGlassTests.swift
++++ b/submodules/ChatMessageBackground/Tests/NagramiXMessagePanelGlassTests.swift
+@@ -110,4 +110,65 @@ final class NagramiXMessagePanelGlassTests: XCTestCase {
+     }
+ 
++    @MainActor func testNativeTailMaskAtFirstAttachmentAndAfterRegrouping() throws {
++        let window = Self.window
++        let host = UIViewController()
++        window.rootViewController = host
++        window.isHidden = false
++        defer {
++            window.isHidden = true
++            window.rootViewController = nil
++        }
++
++        let corners = PresentationChatBubbleCorners(mainRadius: 14, auxiliaryRadius: 6, mergeBubbleCorners: true)
++        for incoming in [true, false] {
++            let type: (ChatMessageBackgroundMergeType) -> ChatMessageBackgroundType = incoming
++                ? { .incoming($0) } : { .outgoing($0) }
++            let grouped = try XCTUnwrap(NagramiXGlassShape(type: type(.Both), corners: corners))
++            let withTail = try XCTUnwrap(NagramiXGlassShape(type: type(.Bottom), corners: corners))
++            let bubble = NagramiXGlassBubbleBackgroundNode(shape: grouped, isDark: true)
++            let surface = bubble.panel.transitionView
++            guard surface !== bubble.panel else {
++                throw XCTSkip("Requires native Liquid Glass")
++            }
++
++            let mask = BubbleBackdropMaskView()
++            func layout(_ shape: NagramiXGlassShape, neighbors: MessageBubbleImageNeighbors) {
++                bubble.configure(shape: shape, isDark: true)
++                mask.image = messageBubbleImage(
++                    maxCornerRadius: 14, minCornerRadius: 6, incoming: incoming, fillColor: .black,
++                    strokeColor: .clear, neighbors: neighbors, shadow: nil, wallpaper: .color(0xffffff),
++                    knockout: true, mask: true, extendedEdges: true
++                )
++                let frame = shape.frame(in: bubble.bounds)
++                mask.frame = bubble.bounds.insetBy(dx: -1, dy: -1).offsetBy(dx: -frame.minX, dy: -frame.minY)
++                bubble.updatePanel(in: bubble.bounds, mask: mask) { layer, rect in layer.frame = rect }
++            }
++
++            layout(grouped, neighbors: .both)
++            XCTAssertNil(surface.mask, "A zero-size effect should not copy a mask")
++            bubble.frame = CGRect(x: 35, y: 80, width: 320, height: 56)
++            layout(grouped, neighbors: .both)
++            layout(withTail, neighbors: .bottom)
++            let offscreen = try XCTUnwrap(surface.mask)
++            host.view.addSubview(bubble.view)
++            defer { bubble.view.removeFromSuperview() }
++            let firstVisible = try XCTUnwrap(surface.mask as? UIImageView)
++            XCTAssertFalse(firstVisible === offscreen)
++            XCTAssertTrue(firstVisible.image === mask.image)
++            XCTAssertEqual(firstVisible.frame, mask.frame)
++            XCTAssertEqual(surface.bounds.width, bubble.bounds.width - 2)
++
++            layout(grouped, neighbors: .both)
++            XCTAssertEqual(surface.bounds.width, bubble.bounds.width - 2 - bubbleTearTailInset)
++            layout(withTail, neighbors: .bottom)
++            let regrouped = try XCTUnwrap(surface.mask as? UIImageView)
++            XCTAssertFalse(regrouped === firstVisible)
++            XCTAssertTrue(regrouped.image === mask.image)
++            XCTAssertEqual(regrouped.frame, mask.frame)
++            window.layoutIfNeeded()
++            XCTAssertTrue(surface.mask === regrouped)
++        }
++    }
++
+     @MainActor func testGlassFillsAWindowAfterScrollingALongMessage() throws {
+         let window = Self.window
