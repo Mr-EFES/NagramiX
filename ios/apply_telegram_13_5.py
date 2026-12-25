@@ -1634,6 +1634,16 @@ def apply(source):
             or scene_delegate['outputs'].keys() != {shot_file}):
         raise ValueError('Invalid long screenshot scene delegate checkpoint')
 
+    glass_resize_patch = PORT / 'message-glass-resize.patch'
+    glass_resize = json.loads(glass_resize_patch.with_suffix('.json').read_text())
+    glass_resize_paths = {message_glass_path, panel_test_path}
+    if (hashlib.sha256(glass_resize_patch.read_bytes()).hexdigest() != glass_resize['patch_sha256']
+            or glass_resize['upstream_pin'] != plan['target_pin']
+            or glass_resize['base_tree'] != scene_delegate['native_tree']
+            or glass_resize['inputs'] != {path: panel_glass['outputs'][path] for path in glass_resize_paths}
+            or glass_resize['outputs'].keys() != glass_resize_paths):
+        raise ValueError('Invalid glass message resize checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2460,6 +2470,14 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + shot_file, env=env)).hexdigest() != scene_delegate['outputs'][shot_file]:
             raise ValueError('Long screenshot scene delegate output changed')
         verify_source_tree(scene_delegate_patch, scene_delegate, env)
+        for path, digest in glass_resize['inputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Glass message resize input changed: {path}')
+        git('apply', '--cached', '--whitespace=nowarn', str(glass_resize_patch), env=env)
+        for path, digest in glass_resize['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Glass message resize output changed: {path}')
+        verify_source_tree(glass_resize_patch, glass_resize, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

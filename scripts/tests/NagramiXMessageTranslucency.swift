@@ -32,6 +32,7 @@ class UIView {
 
     init(frame: CGRect = .zero) { self.frame = frame }
     func layoutIfNeeded() {}
+    static func performWithoutAnimation(_ body: () -> Void) { body() }
 
     func addSubview(_ view: UIView) {
         view.superview = self
@@ -46,6 +47,9 @@ class UIView {
 
 class CALayer {
     var frame = CGRect.zero
+    var presentationStart: CGRect?
+    var fades = 0
+    func animateAlpha(from: CGFloat, to: CGFloat, duration: Double) { self.fades += 1 }
     required init() {}
 }
 
@@ -149,6 +153,12 @@ final class UIImage: NSObject {
     init(name: String) { self.name = name }
 }
 
+final class UIImageView: UIView {
+    enum Autoresizing { case flexibleWidth, flexibleHeight }
+    var autoresizingMask: Set<Autoresizing> = []
+    var image: UIImage?
+}
+
 final class PrincipalThemeEssentialGraphics {
     // MASK_IMAGES
 }
@@ -174,12 +184,14 @@ final class ControlledTransitionAnimator {
     private(set) var writes: [ObjectIdentifier: Int] = [:]
     func updateFrame(layer: CALayer, frame: CGRect, completion: ((Bool) -> Void)?) {
         self.writes[ObjectIdentifier(layer), default: 0] += 1
+        layer.presentationStart = layer.frame
         layer.frame = frame
         completion?(true)
     }
 }
 
 struct ContainedViewLayoutTransition {
+    static var immediate: Self { Self(animator: ControlledTransitionAnimator()) }
     let animator: ControlledTransitionAnimator
     func updateFrame(layer: CALayer, frame: CGRect) {
         self.animator.updateFrame(layer: layer, frame: frame, completion: nil)
@@ -191,12 +203,17 @@ struct ContainedViewLayoutTransition {
 
 struct CombinedTransition {
     let animator: ControlledTransitionAnimator
+    var isAnimated: Bool { true }
+    func animateFrame(layer: CALayer, from: CGRect) {
+        layer.presentationStart = from
+    }
     func updateFrame(layer: CALayer, frame: CGRect, completion: ((Bool) -> Void)? = nil) {
         self.animator.updateFrame(layer: layer, frame: frame, completion: completion)
     }
 }
 
 enum ListViewItemUpdateAnimation { case None }
+typealias BubbleTearBand = CGRect
 
 protocol WallpaperBubbleBackgroundNode: ASDisplayNode {
     func reloadBindings()
@@ -239,6 +256,7 @@ final class ChatMessageBubbleBackdrop: ASDisplayNode {
     private var currentType: ChatMessageBackgroundType?
     private var currentMaskMode: Bool?
     private var fixedMaskMode: Bool?
+    private var tearBands: [BubbleTearBand] = []
     private weak var backgroundNode: WallpaperBackgroundNode?
     private var essentialGraphics: PrincipalThemeEssentialGraphics?
     private var contentDrawsBubble: Bool?
@@ -263,7 +281,18 @@ final class ChatMessageBubbleBackdrop: ASDisplayNode {
                 preconditionFailure("Missing glass")
             }
             precondition(glass.alpha == 1 && glass.view.superview === self.view && glass.view.mask == nil)
-            precondition(self.view.mask == nil && panel.transitionView.mask === mask)
+            precondition(self.view.mask == nil)
+            if panel.transitionView !== panel && self.tearBands.isEmpty {
+                guard let silhouette = panel.transitionView.mask as? UIImageView else {
+                    preconditionFailure("An effect must not copy the animated Telegram mask")
+                }
+                precondition(silhouette.image === mask.image && silhouette.frame == mask.frame,
+                             "The glass must match the current Telegram silhouette and reaction footer")
+                precondition(silhouette.autoresizingMask == [.flexibleWidth, .flexibleHeight])
+                precondition(silhouette.subviews.isEmpty && silhouette.layer.presentationStart == nil)
+            } else {
+                precondition(panel.transitionView.mask === mask)
+            }
             precondition(!panel.isUserInteractionEnabled && !glass.isUserInteractionEnabled)
             precondition(self.view.subviews.count == 1 && glass.view.subviews.count == 1)
             precondition(panel.superview === glass.view)
@@ -456,8 +485,15 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             // A stable size does not reconfigure the glass. Every changed
             // layer receives at most one frame from this reaction animator.
             precondition(completed && animator.writes.values.allSatisfy { $0 == 1 })
-            for layer in [backdrop.layer, material!.layer, mask!.layer, mask!.shapeLayer] {
+            for layer in [backdrop.layer, material!.layer] {
                 precondition(animator.writes[ObjectIdentifier(layer)] == 1)
+            }
+            for layer in [mask!.layer, mask!.shapeLayer] {
+                if let panel, panel.transitionView !== panel {
+                    precondition(animator.writes[ObjectIdentifier(layer)] == nil)
+                } else {
+                    precondition(animator.writes[ObjectIdentifier(layer)] == 1)
+                }
             }
             precondition(backdrop.frame == frame && backdrop.maskView === mask)
             precondition(material?.frame.size == frame.size && mask?.frame.size == frame.insetBy(dx: -1, dy: -1).size)
@@ -473,6 +509,51 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
                 }
             }
         }
+    }
+
+    static func checkGlassSendAndReactions(_ row: ChatMessageItemView) {
+        let backdrop = row.backdrop
+        let panel = backdrop.currentPanel()!
+        let surface = panel.transitionView
+        let glass = backdrop.currentGlass() as! NagramiXGlassBubbleBackgroundNode
+        let mask = backdrop.maskView!
+        precondition(surface !== panel)
+        let composer = UIView(frame: CGRect(x: 64, y: 400, width: 241, height: 36))
+        for height: CGFloat in [34, 56, 240, 368] {
+            let target = CGRect(x: 12, y: 7, width: 320, height: height)
+            backdrop.frame = target
+            let original = surface.mask
+            let count = panel.updates
+            backdrop.animateFrom(sourceView: composer, transition: CombinedTransition(animator: ControlledTransitionAnimator()))
+            precondition(backdrop.frame == target && backdrop.layer.fades == 0,
+                         "Sending must not hide the glass or replace the final frame")
+            precondition(backdrop.layer.presentationStart?.size == composer.bounds.size)
+            precondition(glass.layer.presentationStart == composer.bounds)
+            let from = glass.shape.frame(in: composer.bounds)
+            precondition(panel.layer.presentationStart == from && surface.layer.presentationStart?.size == from.size)
+            precondition(panel.updates == count && surface.mask === original && panel.frame.height == height - 2)
+            backdrop.checkGlass(true, isDark: row.isDark)
+        }
+        // A cell can switch to glass while both live mask layers are still
+        // presenting the old text-only size. Never give these to the effect.
+        mask.layer.presentationStart = CGRect(x: -1, y: -1, width: 172, height: 36)
+        mask.shapeLayer.presentationStart = mask.layer.presentationStart
+        for height: CGFloat in [34, 64, 34, 64, 102, 34, 64] {
+            let old = surface.mask
+            let target = CGRect(x: 13, y: 7, width: 220, height: height)
+            backdrop.updateFrame(target, animator: ControlledTransitionAnimator())
+            precondition(surface.mask !== old && surface.bounds.height == height - 2,
+                         "The old mask cannot be reused after resizing the reaction footer")
+            let installed = surface.mask
+            precondition(installed?.frame.height == height + 2)
+            row.render()
+            precondition(surface.mask === installed && backdrop.currentPanel() === panel)
+            backdrop.checkGlass(true, isDark: row.isDark)
+        }
+        backdrop.setTearBands([CGRect(x: 0, y: 12, width: 200, height: 3)], animation: .None)
+        precondition(surface.mask === mask)
+        backdrop.setTearBands([], animation: .None)
+        backdrop.checkGlass(true, isDark: row.isDark)
     }
 
     static func checkMasks(_ row: ChatMessageItemView) {
@@ -510,9 +591,12 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
         if let panel {
             let updates = panel.updates
             let assignments = panel.transitionView.maskAssignments
-            for _ in 0 ..< 100 {
+            let originalFrame = backdrop.frame
+            for index in 0 ..< 100 {
+                backdrop.frame = originalFrame.offsetBy(dx: 0, dy: CGFloat(index) / 3)
                 row.render()
             }
+            backdrop.frame = originalFrame
             precondition(backdrop.currentPanel() === panel && panel.updates == updates)
             precondition(panel.transitionView.maskAssignments == assignments)
         }
@@ -615,6 +699,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             roundVideo.checkOpacity(1.0)
             rows.forEach(checkMasks)
             rows.forEach(checkReactionResize)
+            rows.forEach(checkGlassSendAndReactions)
             for row in rows {
                 let backdrop = row.backdrop
                 let glass = backdrop.currentGlass()!

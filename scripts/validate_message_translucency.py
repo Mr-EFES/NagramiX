@@ -21,6 +21,8 @@ def validate(source, swiftc):
     reaction_footer = verify_stage_outputs(source, 'message-reaction-footer-height')
     verify_stage_outputs(source, 'message-glass-rim')
     panel = verify_stage_outputs(source, 'message-panel-glass')
+    resize = verify_stage_outputs(source, 'message-glass-resize')
+    assert resize['inputs'] == {path: panel['outputs'][path] for path in resize['outputs']}
     assert plan['inputs'] == {path: prior['outputs'][path] for path in plan['outputs']}
     background_module = source / 'submodules/ChatMessageBackground'
     background = (background_module / 'Sources/ChatMessageBackground.swift').read_text()
@@ -104,8 +106,9 @@ def validate(source, swiftc):
     update_frames = '\n'.join((
         block(backdrop, 'public override var frame:'),
         block(backdrop, 'private func maskFrame('),
-        block(backdrop, 'private func updateGlassFrames('),
-        backdrop[backdrop.index('public func updateFrame('):backdrop.index('public func animateFrom(')],
+        backdrop[backdrop.index('private func updateGlassFrames('):backdrop.index('public func animateFrom(')],
+        block(backdrop, 'public func animateFrom('),
+        block(backdrop, 'public func setTearBands('),
     )).replace('public ', '')
     assert backdrop.count('self.view.mask = self.maskView') == 1
     assert 'self.updateContent(type: type, backgroundNode: backgroundNode, typeUpdated: typeUpdated)' in render_backdrop
@@ -131,6 +134,8 @@ def validate(source, swiftc):
         'let difference = zip(body, control)', 'let jump = zip(difference, difference.dropFirst())',
     ))
     assert 'if jump > 3.0 {' in pixel_test
+    assert 'animator.setAnimationProgress(0.5)' in pixel_test
+    assert 'XCTAssertLessThan(delta, 4.0' in pixel_test
     glass_code = code_view(glass_node + '\n' + backdrop)
     assert all(symbol not in glass_code for symbol in (
         'UIViewPropertyAnimator', 'UIVisualEffectView', 'UIGlassEffect', 'didMoveToWindow', 'messageBubbleImage',
