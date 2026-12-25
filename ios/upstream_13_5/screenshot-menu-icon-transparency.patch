@@ -1,0 +1,12 @@
+diff --git a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+index 71e1b6bad99ddd66c930e848db8dda75ac108342..018be024061a3a6a6e26e1737eb1d5782ba61088 100644
+--- a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
++++ b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+@@ -2186,5 +2186,6 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+                 text: chatPresentationInterfaceState.strings.nagramiXLocalized("NagramiX.LongScreenshot.Menu"),
+                 icon: { theme in
+-                    return generateImage(CGSize(width: 26, height: 26), rotatedContext: { _, context in
++                    return generateImage(CGSize(width: 26, height: 26), rotatedContext: { size, context in
++                        context.clear(CGRect(origin: .zero, size: size))
+                         context.setStrokeColor(theme.contextMenu.primaryColor.cgColor)
+                         context.setLineWidth(1.7)

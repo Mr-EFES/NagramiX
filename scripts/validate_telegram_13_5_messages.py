@@ -418,6 +418,7 @@ def validate_long_screenshot(source, swiftc, folder):
     capture = verify_stage_outputs(source, 'long-screenshot-capture')
     verify_stage_outputs(source, 'long-screenshot-scene-delegate')
     verify_stage_outputs(source, 'long-screenshot-foundation-timer')
+    verify_stage_outputs(source, 'screenshot-menu-icon-transparency')
     catalog = ROOT / 'ios/upstream_13_5/long-screenshot-capture-localization.json'
     assert hashlib.sha256(catalog.read_bytes()).hexdigest() == capture['localization_sha256']
     assert all(len(values) == 71 for values in json.loads(catalog.read_text()).values())
@@ -453,7 +454,10 @@ def validate_long_screenshot(source, swiftc, folder):
     preparation = block(code, 'private func prepareWhenVisible()')
     assert preparation.index('service.delegate = self') < preparation.index('self.currentRange(in: chat)')
     assert 'userDidTakeScreenshotNotification' not in bridge_code and 'Continue' not in bridge_code
-    assert 'NagramiX.LongScreenshot.Menu' in menu and 'theme.contextMenu.primaryColor.cgColor' in menu
+    assert 'NagramiX.LongScreenshot.Menu' in menu
+    icon = block(menu, 'return generateImage(CGSize(width: 26, height: 26), rotatedContext: { size, context in')
+    assert icon.splitlines()[1].strip() == 'context.clear(CGRect(origin: .zero, size: size))'
+    assert 'context.setStrokeColor(theme.contextMenu.primaryColor.cgColor)' in icon
     wallpaper = block((source / UI / 'ChatControllerNode.swift').read_text(), 'func nagramiXDrawScreenshotWallpaper(')
     assert 'snow.isHidden = true' in wallpaper and 'snow.isHidden = wasHidden' in wallpaper
     assert 'mediaPreviews(entries)' in code and 'CGImageSourceCreateThumbnailAtIndex' in code

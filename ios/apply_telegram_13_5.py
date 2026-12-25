@@ -1681,6 +1681,16 @@ def apply(source):
             or profile_avatar['outputs'].keys() != profile_avatar_paths):
         raise ValueError('Invalid profile avatar visibility checkpoint')
 
+    shot_icon_patch = PORT / 'screenshot-menu-icon-transparency.patch'
+    shot_icon = json.loads(shot_icon_patch.with_suffix('.json').read_text())
+    shot_menu_path = 'submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift'
+    if (hashlib.sha256(shot_icon_patch.read_bytes()).hexdigest() != shot_icon['patch_sha256']
+            or shot_icon['upstream_pin'] != plan['target_pin']
+            or shot_icon['base_tree'] != profile_avatar['native_tree']
+            or shot_icon['inputs'] != {shot_menu_path: capture['outputs'][shot_menu_path]}
+            or shot_icon['outputs'].keys() != {shot_menu_path}):
+        raise ValueError('Invalid screenshot menu icon transparency checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2537,6 +2547,12 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Profile avatar visibility output changed: {path}')
         verify_source_tree(profile_avatar_patch, profile_avatar, env)
+        if hashlib.sha256(git('show', ':' + shot_menu_path, env=env)).hexdigest() != shot_icon['inputs'][shot_menu_path]:
+            raise ValueError('Screenshot menu icon transparency input changed')
+        git('apply', '--cached', '--whitespace=nowarn', str(shot_icon_patch), env=env)
+        if hashlib.sha256(git('show', ':' + shot_menu_path, env=env)).hexdigest() != shot_icon['outputs'][shot_menu_path]:
+            raise ValueError('Screenshot menu icon transparency output changed')
+        verify_source_tree(shot_icon_patch, shot_icon, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
