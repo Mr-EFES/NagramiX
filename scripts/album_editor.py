@@ -30,7 +30,8 @@ def stages():
                  'message-glass-rim', 'message-panel-glass', 'appearance-reset', 'settings-transfer-review', 'settings-import-undo',
                  'long-screenshot', 'long-screenshot-continuation', 'settings-archive-refresh',
                  'long-screenshot-indicator', 'long-screenshot-capture', 'long-screenshot-scene-delegate',
-                 'message-glass-resize', 'message-glass-long-send', 'long-screenshot-foundation-timer'):
+                 'message-glass-resize', 'message-glass-long-send', 'long-screenshot-foundation-timer',
+                 'profile-avatar-visibility'):
         patch = PORT / (name + '.patch')
         plan = json.loads(patch.with_suffix('.json').read_text())
         assert plan['upstream_pin'] == previous['upstream_pin']

@@ -1,0 +1,207 @@
+diff --git a/submodules/AvatarNode/Sources/PeerAvatar.swift b/submodules/AvatarNode/Sources/PeerAvatar.swift
+index caf06427e9d569ff95b7c27847d07b334aedb644..70477466ed2fc5c9a2911ff4b7e65cedf5b64556 100644
+--- a/submodules/AvatarNode/Sources/PeerAvatar.swift
++++ b/submodules/AvatarNode/Sources/PeerAvatar.swift
+@@ -167,5 +167,5 @@ public func peerAvatarCompleteImage(postbox: Postbox, peer: EnginePeer, forcePro
+ }
+ 
+-public func peerAvatarImage(account: Account, peerReference: PeerReference?, authorOfMessage: MessageReference?, representation: TelegramMediaImageRepresentation?, displayDimensions: CGSize = CGSize(width: 60.0, height: 60.0), clipStyle: AvatarNodeClipStyle = .round, blurred: Bool = false, inset: CGFloat = 0.0, emptyColor: UIColor? = nil, synchronousLoad: Bool = false, provideUnrounded: Bool = false, cutoutRect: CGRect? = nil) -> Signal<(UIImage, UIImage)?, NoError>? {
++public func peerAvatarImage(account: Account, peerReference: PeerReference?, authorOfMessage: MessageReference?, representation: TelegramMediaImageRepresentation?, displayDimensions: CGSize = CGSize(width: 60.0, height: 60.0), clipStyle: AvatarNodeClipStyle = .round, blurred: Bool = false, inset: CGFloat = 0.0, emptyColor: UIColor? = nil, synchronousLoad: Bool = false, provideUnrounded: Bool = false, cutoutRect: CGRect? = nil, requiresCompleteImage: Bool = false) -> Signal<(UIImage, UIImage)?, NoError>? {
+     return peerAvatarImage(
+         postbox: account.postbox,
+@@ -180,19 +180,29 @@ public func peerAvatarImage(account: Account, peerReference: PeerReference?, aut
+         synchronousLoad: synchronousLoad,
+         provideUnrounded: synchronousLoad,
+-        cutoutRect: cutoutRect
++        cutoutRect: cutoutRect,
++        requiresCompleteImage: requiresCompleteImage
+     )
+ }
+     
+-public func peerAvatarImage(postbox: Postbox, peerReference: PeerReference?, authorOfMessage: MessageReference?, representation: TelegramMediaImageRepresentation?, displayDimensions: CGSize = CGSize(width: 60.0, height: 60.0), clipStyle: AvatarNodeClipStyle = .round, blurred: Bool = false, inset: CGFloat = 0.0, emptyColor: UIColor? = nil, synchronousLoad: Bool = false, provideUnrounded: Bool = false, cutoutRect: CGRect? = nil) -> Signal<(UIImage, UIImage)?, NoError>? {
++public func peerAvatarImage(postbox: Postbox, peerReference: PeerReference?, authorOfMessage: MessageReference?, representation: TelegramMediaImageRepresentation?, displayDimensions: CGSize = CGSize(width: 60.0, height: 60.0), clipStyle: AvatarNodeClipStyle = .round, blurred: Bool = false, inset: CGFloat = 0.0, emptyColor: UIColor? = nil, synchronousLoad: Bool = false, provideUnrounded: Bool = false, cutoutRect: CGRect? = nil, requiresCompleteImage: Bool = false) -> Signal<(UIImage, UIImage)?, NoError>? {
+     if let imageData = peerAvatarImageData(postbox: postbox, peerReference: peerReference, authorOfMessage: authorOfMessage, representation: representation, synchronousLoad: synchronousLoad) {
+         return imageData
+         |> mapToSignal { data -> Signal<(UIImage, UIImage)?, NoError> in
+             let generate = deferred { () -> Signal<(UIImage, UIImage)?, NoError> in
+-                if emptyColor == nil && data == nil {
++                if requiresCompleteImage, let (_, type) = data, case .blurred = type {
++                    return .single(nil)
++                }
++                let decodedImage = data.flatMap { value -> CGImage? in
++                    guard let source = CGImageSourceCreateWithData(value.0 as CFData, nil) else {
++                        return nil
++                    }
++                    return CGImageSourceCreateImageAtIndex(source, 0, nil)
++                }
++                if emptyColor == nil && decodedImage == nil {
+                     return .single(nil)
+                 }
+                 let roundedImage = generateImage(displayDimensions, contextGenerator: { size, context -> Void in
+-                    if let (data, dataType) = data {
+-                        if let imageSource = CGImageSourceCreateWithData(data as CFData, nil), var dataImage = CGImageSourceCreateImageAtIndex(imageSource, 0, nil) {
++                    if let (_, dataType) = data {
++                        if var dataImage = decodedImage {
+                             context.clear(CGRect(origin: CGPoint(), size: displayDimensions))
+                             context.setBlendMode(.copy)
+@@ -335,6 +345,6 @@ public func peerAvatarImage(postbox: Postbox, peerReference: PeerReference?, aut
+                 if provideUnrounded {
+                     unroundedImage = generateImage(displayDimensions, contextGenerator: { size, context -> Void in
+-                        if let (data, _) = data {
+-                            if let imageSource = CGImageSourceCreateWithData(data as CFData, nil), let dataImage = CGImageSourceCreateImageAtIndex(imageSource, 0, nil) {
++                        if data != nil {
++                            if let dataImage = decodedImage {
+                                 context.clear(CGRect(origin: CGPoint(), size: displayDimensions))
+                                 context.setBlendMode(.copy)
+diff --git a/submodules/TelegramUI/Components/AvatarComponent/Sources/AvatarComponent.swift b/submodules/TelegramUI/Components/AvatarComponent/Sources/AvatarComponent.swift
+index 91e7b1b177ff99aac1e9fa1215c41fe8a1c4eb89..f22f743a804dbd5b662aeaec4a231847e558e4d9 100644
+--- a/submodules/TelegramUI/Components/AvatarComponent/Sources/AvatarComponent.swift
++++ b/submodules/TelegramUI/Components/AvatarComponent/Sources/AvatarComponent.swift
+@@ -21,4 +21,13 @@ private func renderAvatarPlaceholder(size: CGSize, parameters: AvatarNodeParamet
+ }
+ 
++/// Let the cached thumbnail win immediately. A slow or unusable thumbnail leaves time for a different
++/// representation of the current photo to arrive, with both requests cancelled as soon as one succeeds.
++private func firstProfileAvatarImage(_ thumbnail: Signal<UIImage?, NoError>, fallback: Signal<UIImage?, NoError>) -> Signal<UIImage?, NoError> {
++    return combineLatest(thumbnail, nil, fallback |> delay(0.6, queue: .mainQueue()), nil)
++    |> map { thumbnail, fallback in thumbnail ?? fallback }
++    |> filter { $0 != nil }
++    |> take(1)
++}
++
+ /// `ImageNode` as `AvatarNode.ContentNode` uses it: a photo delivered at once shows at once, the first one that arrives
+ /// later fades in, a later one crossfades over the previous, and no photo leaves the last one in place.
+@@ -31,5 +40,13 @@ private final class AvatarComponentImageLayer: SimpleLayer {
+     }
+ 
+-    func setSignal(_ signal: Signal<UIImage?, NoError>) {
++    func clear() {
++        self.disposable.set(nil)
++        self.contents = nil
++        self.removeAllAnimations()
++        self.sublayers?.forEach { $0.removeFromSuperlayer() }
++        self.first = true
++    }
++
++    func setSignal(_ signal: Signal<UIImage?, NoError>, imageReady: (() -> Void)? = nil) {
+         var wasSynchronous = true
+         self.disposable.set((signal |> deliverOnMainQueue).start(next: { [weak self] next in
+@@ -41,5 +58,5 @@ private final class AvatarComponentImageLayer: SimpleLayer {
+                 self.first = false
+                 animate = false
+-                if !wasSynchronous {
++                if !wasSynchronous && imageReady == nil {
+                     self.animateAlpha(from: 0.0, to: 1.0, duration: 0.18)
+                 }
+@@ -59,4 +76,5 @@ private final class AvatarComponentImageLayer: SimpleLayer {
+                     self.contents = image
+                 }
++                imageReady?()
+             }
+         }))
+@@ -81,4 +99,5 @@ public final class AvatarComponent: Component {
+     /// shown (a list row entering during a scroll) can pass false and stay blank until it loads.
+     let synchronousLoad: Bool
++    let useProfilePhotoFallback: Bool
+ 
+     public init(
+@@ -90,5 +109,6 @@ public final class AvatarComponent: Component {
+         icon: AnyComponent<Empty>? = nil,
+         size: CGSize? = nil,
+-        synchronousLoad: Bool = true
++        synchronousLoad: Bool = true,
++        useProfilePhotoFallback: Bool = false
+     ) {
+         self.context = context
+@@ -100,4 +120,5 @@ public final class AvatarComponent: Component {
+         self.size = size
+         self.synchronousLoad = synchronousLoad
++        self.useProfilePhotoFallback = useProfilePhotoFallback
+     }
+ 
+@@ -127,5 +148,5 @@ public final class AvatarComponent: Component {
+             return false
+         }
+-        return true
++        return lhs.useProfilePhotoFallback == rhs.useProfilePhotoFallback
+     }
+ 
+@@ -181,4 +202,5 @@ public final class AvatarComponent: Component {
+             }
+ 
++            let previousComponent = self.component
+             self.component = component
+             self.state = state
+@@ -226,5 +248,17 @@ public final class AvatarComponent: Component {
+             var displaySynchronously = false
+             let updatedState = avatarNodePeerState(peer: component.peer, representation: resolved.representation, clipStyle: clipStyle, cutoutRect: cutoutRect)
+-            if updatedState != self.avatarState || component.overrideImage != self.overrideImage || component.theme !== self.theme {
++            let usesProfileFallback = component.useProfilePhotoFallback
++            let usedProfileFallback = previousComponent?.useProfilePhotoFallback ?? false
++            let peerChanged = updatedState != self.avatarState || component.overrideImage != self.overrideImage
++            let profileSourceChanged = (usesProfileFallback || usedProfileFallback) && (
++                peerChanged || previousComponent?.context !== component.context || usedProfileFallback != usesProfileFallback
++                || previousComponent?.peer?.largeProfileImage != component.peer?.largeProfileImage
++            )
++            if profileSourceChanged {
++                self.imageLayer.clear()
++                self.contentView.layer.contents = nil
++                self.setPlaceholderSuspended(false)
++            }
++            if peerChanged || profileSourceChanged || component.theme !== self.theme {
+                 self.avatarState = updatedState
+                 self.overrideImage = component.overrideImage
+@@ -232,19 +266,31 @@ public final class AvatarComponent: Component {
+ 
+                 let account = component.context.account
+-                let parameters: AvatarNodeParameters
+-                if let peer = component.peer, let signal = peerAvatarImage(account: account, peerReference: PeerReference(peer), authorOfMessage: nil, representation: resolved.representation, displayDimensions: size, clipStyle: clipStyle, emptyColor: nil, synchronousLoad: resolved.synchronousLoad, provideUnrounded: false, cutoutRect: cutoutRect) {
+-                    self.contentView.layer.contents = nil
+-                    self.setPlaceholderSuspended(true)
+-                    self.imageLayer.setSignal(signal |> map { next -> UIImage? in
+-                        return next?.0
+-                    })
+-                    parameters = avatarNodePeerParameters(context: component.context, accountPeerId: account.peerId, theme: component.theme, peer: peer, icon: resolved.icon, font: self.font, hasImage: true, clipStyle: clipStyle, cutoutRect: cutoutRect)
++                var hasImage = false
++                if let peer = component.peer, let representation = resolved.representation, let signal = peerAvatarImage(account: account, peerReference: PeerReference(peer), authorOfMessage: nil, representation: representation, displayDimensions: size, clipStyle: clipStyle, emptyColor: nil, synchronousLoad: resolved.synchronousLoad, provideUnrounded: false, cutoutRect: cutoutRect, requiresCompleteImage: usesProfileFallback) {
++                    let thumbnail = signal |> map { $0?.0 }
++                    if usesProfileFallback {
++                        if profileSourceChanged {
++                            var photo = thumbnail
++                            // Both representations belong to the same current peer photo, after Telegram's image resolution checks.
++                            if component.overrideImage == nil, let large = peer.largeProfileImage, large.resource.id != representation.resource.id,
++                               let fallback = peerAvatarImage(account: account, peerReference: PeerReference(peer), authorOfMessage: nil, representation: large, displayDimensions: size, clipStyle: clipStyle, emptyColor: nil, cutoutRect: cutoutRect, requiresCompleteImage: true) {
++                                photo = firstProfileAvatarImage(thumbnail, fallback: fallback |> map { $0?.0 })
++                            }
++                            self.imageLayer.setSignal(photo, imageReady: { [weak self] in
++                                self?.contentView.layer.contents = nil
++                                self?.setPlaceholderSuspended(true)
++                            })
++                        }
++                    } else {
++                        self.contentView.layer.contents = nil
++                        self.setPlaceholderSuspended(true)
++                        self.imageLayer.setSignal(thumbnail)
++                        hasImage = true
++                    }
+                 } else {
+                     self.setPlaceholderSuspended(false)
+-                    // As `ContentNode`: the photo's contents go, its signal stays.
+                     self.imageLayer.contents = nil
+-                    parameters = avatarNodePeerParameters(context: component.context, accountPeerId: account.peerId, theme: component.theme, peer: component.peer, icon: resolved.icon, font: self.font, hasImage: false, clipStyle: clipStyle, cutoutRect: cutoutRect)
+                 }
+-                self.parameters = parameters
++                self.parameters = avatarNodePeerParameters(context: component.context, accountPeerId: account.peerId, theme: component.theme, peer: component.peer, icon: resolved.icon, font: self.font, hasImage: hasImage, clipStyle: clipStyle, cutoutRect: cutoutRect)
+                 self.setPlaceholderNeedsDisplay()
+                 // `recursivelyEnsureDisplaySynchronously`
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileHeaderView.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileHeaderView.swift
+index 9981ee45e1680423c98f479e334c0ead3f3772ac..b26eaa3fbce2ea69ef008c188e8c6e767e046891 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileHeaderView.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileHeaderView.swift
+@@ -467,5 +467,5 @@ final class ProfileHeaderView: UIView {
+             // A deleted account has no letters: today's ghost icon, as `PeerInfoAvatarTransformContainerNode`.
+             // A forum's avatar is a rounded rect, as today's (`PeerInfoHeaderNode.swift:735-738`).
+-            component: AnyComponent(AvatarComponent(context: context, theme: theme, peer: peer, clipStyle: isForumShape ? .roundedRect : .round, overrideImage: ProfileHeaderView.avatarOverride(snapshot), size: layout.avatarFrame.size)),
++            component: AnyComponent(AvatarComponent(context: context, theme: theme, peer: peer, clipStyle: isForumShape ? .roundedRect : .round, overrideImage: ProfileHeaderView.avatarOverride(snapshot), size: layout.avatarFrame.size, useProfilePhotoFallback: true)),
+             environment: {},
+             containerSize: layout.avatarFrame.size

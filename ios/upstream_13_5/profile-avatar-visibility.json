@@ -1,0 +1,16 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "28dc2ce18aa69533e20e66d5a018b4c3dbbcd647",
+  "native_tree": "b340ba1d600bc830d79b7e24f403750f92952c1f",
+  "patch_sha256": "905ecefcab579ea088d8288963ca4546c6480aaf5e34a57edbbb07fcb4275b9e",
+  "inputs": {
+    "submodules/AvatarNode/Sources/PeerAvatar.swift": "fdecf74aea77c15308fee862628ba9c20198c7043eded6623663f3b29e349697",
+    "submodules/TelegramUI/Components/AvatarComponent/Sources/AvatarComponent.swift": "40625558653abdcfc4a6a4eb4cd0093bd5ace220f3bb1f2abed113e78ced4ba9",
+    "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileHeaderView.swift": "1649aca41e4a2252acdbf6c6bd85d8698ff0b83140f1067712fca740044d0409"
+  },
+  "outputs": {
+    "submodules/AvatarNode/Sources/PeerAvatar.swift": "2800572f512bcc857cc048591abffabbf8a28ae88652610d197e57da14ec393f",
+    "submodules/TelegramUI/Components/AvatarComponent/Sources/AvatarComponent.swift": "b64d709be785e9d29b1b760097f4483319b20701fda353fb436d57fc278aacc7",
+    "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileHeaderView.swift": "33424368ab926ff3c9d29f301e2d337abdf6c17fda2cc434cfc4b9c8cf3f3519"
+  }
+}

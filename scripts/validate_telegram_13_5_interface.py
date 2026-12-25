@@ -84,6 +84,53 @@ def profile_metadata_test(source):
     return fixture.replace('// MODEL', '\n'.join(definitions)).replace('// POLICY', policy)
 
 
+def validate_profile_avatar_visibility(source, swiftc, work):
+    from album_editor import verify_stage_outputs
+    plan = verify_stage_outputs(source, 'profile-avatar-visibility')
+    for path in plan['outputs']:
+        run([swiftc, '-frontend', '-parse', source / path])
+
+    avatar_component = (source / 'submodules/TelegramUI/Components/AvatarComponent/Sources/AvatarComponent.swift').read_text()
+    header = (source / 'submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileHeaderView.swift').read_text()
+    renderer = (source / 'submodules/AvatarNode/Sources/PeerAvatar.swift').read_text()
+    assert 'useProfilePhotoFallback: true' in block(header, 'func update(context: AccountContext, peer: EnginePeer?')
+    assert 'useProfilePhotoFallback: Bool = false' in avatar_component
+    assert 'avatarNodeResolvedImage(' in avatar_component
+    assert 'previousComponent?.context !== component.context' in avatar_component
+    assert 'self.disposable.set(nil)' in block(avatar_component, 'func clear()')
+    assert 'self.imageLayer.clear()' in block(avatar_component, '\n            if profileSourceChanged {')
+    assert 'self?.setPlaceholderSuspended(true)' in block(avatar_component, 'self.imageLayer.setSignal(photo, imageReady:')
+    assert 'emptyColor == nil && decodedImage == nil' in renderer
+    assert 'if requiresCompleteImage, let (_, type) = data, case .blurred = type' in renderer
+
+    kit = source / 'submodules/SSignalKit/SwiftSignalKit/Source'
+    signal_sources = ('Atomic.swift', 'Bag.swift', 'Disposable.swift', 'Subscriber.swift', 'Signal.swift',
+                      'Queue.swift', 'Timer.swift', 'Signal_Combine.swift', 'Signal_Single.swift',
+                      'Signal_Mapping.swift', 'Signal_Take.swift')
+    operators = work / 'ProfileAvatarOperators.swift'
+    operators.write_text('import Foundation\n' + '\n'.join(
+        block((kit / name).read_text(), marker) for name, marker in (
+            ('Signal_Timing.swift', 'public func delay<'),
+            ('Signal_Dispatch.swift', 'public func deliverOn<T, E>(_ queue: Queue)'),
+        )
+    ))
+    library = work / 'libSwiftSignalKit.a'
+    cache = work / 'cache'
+    run([swiftc, '-swift-version', '5', '-parse-as-library', '-emit-library', '-static', '-emit-module',
+         '-module-name', 'SwiftSignalKit', '-module-cache-path', cache,
+         '-emit-module-path', work / 'SwiftSignalKit.swiftmodule',
+         *(kit / name for name in signal_sources), operators, '-o', library])
+
+    fixture = (Path(__file__).with_name('tests') / 'NagramiXProfileAvatarVisibility.swift').read_text()
+    probe = work / 'ProfileAvatarVisibility.swift'
+    probe.write_text(fixture.replace('// PROFILE_AVATAR_IMAGE', block(avatar_component, 'private func firstProfileAvatarImage(')))
+    for mode, flags in (('debug', []), ('optimized', ['-O'])):
+        binary = work / f'ProfileAvatarVisibility-{mode}'
+        run([swiftc, '-swift-version', '5', '-parse-as-library', '-warnings-as-errors',
+             '-module-cache-path', cache, '-I', work, *flags, probe, library, '-o', binary])
+        print(mode, run([binary], timeout=30).stdout.strip(), flush=True)
+
+
 def story_strip_test(source):
     chat_list = source / 'submodules/TelegramUI/Components/ChatList'
     screen = chat_list / 'ChatListV2Screen/Sources'
@@ -404,6 +451,7 @@ def validate(source, swiftc):
         checks += execute(swiftc, Path(name), 'ChatActionParity', parity)
         checks += execute(swiftc, Path(name), 'CompactChatListRefresh', compact_chat_list_test(source))
         checks += execute(swiftc, Path(name), 'ProfileV2Metadata', profile_metadata_test(source))
+        validate_profile_avatar_visibility(source, swiftc, Path(name))
         checks += execute(swiftc, Path(name), 'StoryStripVisibility', story_strip_test(source))
         checks += execute(swiftc, Path(name), 'BroadcastForumSelection', broadcast_forum_test(source))
         checks += youtube_watch_checks(source, swiftc, Path(name))

@@ -1667,6 +1667,20 @@ def apply(source):
             or shot_timer['outputs'].keys() != {shot_file}):
         raise ValueError('Invalid long screenshot Foundation timer checkpoint')
 
+    profile_avatar_patch = PORT / 'profile-avatar-visibility.patch'
+    profile_avatar = json.loads(profile_avatar_patch.with_suffix('.json').read_text())
+    profile_avatar_paths = {
+        'submodules/AvatarNode/Sources/PeerAvatar.swift',
+        'submodules/TelegramUI/Components/AvatarComponent/Sources/AvatarComponent.swift',
+        'submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileHeaderView.swift',
+    }
+    if (hashlib.sha256(profile_avatar_patch.read_bytes()).hexdigest() != profile_avatar['patch_sha256']
+            or profile_avatar['upstream_pin'] != plan['target_pin']
+            or profile_avatar['base_tree'] != shot_timer['native_tree']
+            or profile_avatar['inputs'].keys() != profile_avatar_paths
+            or profile_avatar['outputs'].keys() != profile_avatar_paths):
+        raise ValueError('Invalid profile avatar visibility checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2515,6 +2529,14 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + shot_file, env=env)).hexdigest() != shot_timer['outputs'][shot_file]:
             raise ValueError('Long screenshot Foundation timer output changed')
         verify_source_tree(shot_timer_patch, shot_timer, env)
+        for path, digest in profile_avatar['inputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Profile avatar visibility input changed: {path}')
+        git('apply', '--cached', '--whitespace=nowarn', str(profile_avatar_patch), env=env)
+        for path, digest in profile_avatar['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Profile avatar visibility output changed: {path}')
+        verify_source_tree(profile_avatar_patch, profile_avatar, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
