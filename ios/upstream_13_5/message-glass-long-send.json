@@ -1,0 +1,18 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "76ab65630638eb24dc8319c66767bf8875b9531c",
+  "native_tree": "0c3f55ae713610e7526a9b2891c52cc6210f7b97",
+  "patch_sha256": "5983b33c10654e7eec00d8bbb7b8b560916e344dd6fd44aff20f83f5b8ee69ed",
+  "inputs": {
+    "submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift": "2e8d778dbbc32330447c45b0d5f23bed43f2062204150e1523b72edf75bfa089",
+    "submodules/ChatMessageBackground/Tests/NagramiXMessagePanelGlassTests.swift": "82619050d59e5d907cb2372eb68b6af845c7678ecc9acd000350363fe247ff08",
+    "submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift": "4437dbde25c347039d3627e2d55477f933e4183c66caa8396e51f3bf86bbad63",
+    "submodules/TelegramUI/Sources/ChatMessageTransitionNode.swift": "51656e941dc0890883cd8ab6902bfe5badedc1d3f15907000b9dd615f39e6626"
+  },
+  "outputs": {
+    "submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift": "322982e4f55c5d2b49acd6ad963cefdfa6861b7768bd2a79ced80e925c342884",
+    "submodules/ChatMessageBackground/Tests/NagramiXMessagePanelGlassTests.swift": "fd6997335ea8cd0950f2831acfd4f255787c507f0958bdebb0bc79c25e84c05a",
+    "submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift": "e4829ceb4326bf2f690f3780a65184fc2e6f4fcec4ea64fde7b9bc26a32a3fa5",
+    "submodules/TelegramUI/Sources/ChatMessageTransitionNode.swift": "18b527f4e6946c91a6b0b9e94bcff263d923a085cff6091f9a3c6e3192a43144"
+  }
+}

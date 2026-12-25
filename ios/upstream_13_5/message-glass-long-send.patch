@@ -1,0 +1,171 @@
+diff --git a/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift b/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
+index a8d06344c23b8015aa546bf4c8ddae1412fa57d3..69f250514f4f213cf94caee169a38bb05306fa51 100644
+--- a/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
++++ b/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
+@@ -714,5 +714,6 @@ final class NagramiXGlassBubbleBackgroundNode: ASDisplayNode, WallpaperBubbleBac
+     }
+ 
+-    func updatePanel(in bounds: CGRect, mask: BubbleBackdropMaskView, hasTears: Bool = false, apply: (CALayer, CGRect) -> Void) {
++    func updatePanel(in bounds: CGRect, mask: BubbleBackdropMaskView, hasTears: Bool = false, animatesResize: Bool = false,
++                     apply: (CALayer, CGRect) -> Void) {
+         let frame = self.shape.frame(in: bounds)
+         let surface = self.panel.transitionView
+@@ -722,7 +723,8 @@ final class NagramiXGlassBubbleBackgroundNode: ASDisplayNode, WallpaperBubbleBac
+         }
+         if !frame.isEmpty && (resized || self.needsUpdate) {
+-            // Drive the effect itself with the same animator as the row. The
+-            // component caches its material when just the size changes.
+-            if surface !== self.panel && surface.bounds.size != frame.size {
++            // A running row transition animates the established effect. On
++            // first layout and immediate updates, let the component size the
++            // effect through UIView so UIKit lays out its internal backdrop.
++            if animatesResize && surface !== self.panel && !surface.bounds.isEmpty && surface.bounds.size != frame.size {
+                 apply(surface.layer, CGRect(origin: .zero, size: frame.size))
+             }
+@@ -1010,7 +1012,7 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+     }
+ 
+-    private func updateGlassFrames(in bounds: CGRect, apply: (CALayer, CGRect) -> Void) {
++    private func updateGlassFrames(in bounds: CGRect, animatesResize: Bool = false, apply: (CALayer, CGRect) -> Void) {
+         if let glass = self.backgroundContent as? NagramiXGlassBubbleBackgroundNode, let mask = self.maskView {
+-            glass.updatePanel(in: bounds, mask: mask, hasTears: !self.tearBands.isEmpty, apply: apply)
++            glass.updatePanel(in: bounds, mask: mask, hasTears: !self.tearBands.isEmpty, animatesResize: animatesResize, apply: apply)
+         }
+     }
+@@ -1024,4 +1026,12 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+     }
+ 
++    public func nagramiXShouldKeepSendInHistory(visibleHeight: CGFloat) -> Bool {
++        guard visibleHeight > 0.0, self.bounds.height > visibleHeight,
++              let glass = self.backgroundContent as? NagramiXGlassBubbleBackgroundNode else {
++            return false
++        }
++        return glass.panel.transitionView !== glass.panel
++    }
++
+     private func updateMaskFrame(in bounds: CGRect, animate: (BubbleBackdropMaskView, CGRect) -> Void) {
+         guard let mask = self.maskView else {
+@@ -1048,5 +1058,5 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+             animator.updateFrame(layer: backgroundContent.layer, frame: bounds, completion: nil)
+         }
+-        self.updateGlassFrames(in: bounds) { layer, frame in
++        self.updateGlassFrames(in: bounds, animatesResize: true) { layer, frame in
+             animator.updateFrame(layer: layer, frame: frame, completion: nil)
+         }
+@@ -1064,5 +1074,5 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+             transition.updateFrame(layer: backgroundContent.layer, frame: bounds)
+         }
+-        self.updateGlassFrames(in: bounds) { layer, frame in
++        self.updateGlassFrames(in: bounds, animatesResize: transition.isAnimated) { layer, frame in
+             transition.updateFrame(layer: layer, frame: frame)
+         }
+@@ -1080,5 +1090,5 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+             transition.updateFrame(layer: backgroundContent.layer, frame: bounds)
+         }
+-        self.updateGlassFrames(in: bounds) { layer, frame in
++        self.updateGlassFrames(in: bounds, animatesResize: transition.isAnimated) { layer, frame in
+             transition.updateFrame(layer: layer, frame: frame)
+         }
+diff --git a/submodules/ChatMessageBackground/Tests/NagramiXMessagePanelGlassTests.swift b/submodules/ChatMessageBackground/Tests/NagramiXMessagePanelGlassTests.swift
+index f2b842efa5e314d6928fbc0e746e55332e9db497..53e1269e8a6773445184f4798b1ac8fd800a367a 100644
+--- a/submodules/ChatMessageBackground/Tests/NagramiXMessagePanelGlassTests.swift
++++ b/submodules/ChatMessageBackground/Tests/NagramiXMessagePanelGlassTests.swift
+@@ -55,5 +55,5 @@ final class NagramiXMessagePanelGlassTests: XCTestCase {
+                         let animator = ControlledTransition(duration: 0.3, curve: .spring, interactive: true).animator
+                         mask.updateFrame(maskFrame, animator: animator)
+-                        bubble.updatePanel(in: bubble.bounds, mask: mask) { layer, rect in
++                        bubble.updatePanel(in: bubble.bounds, mask: mask, animatesResize: true) { layer, rect in
+                             animator.updateFrame(layer: layer, frame: rect, completion: nil)
+                         }
+@@ -110,4 +110,63 @@ final class NagramiXMessagePanelGlassTests: XCTestCase {
+     }
+ 
++    @MainActor func testGlassFillsAWindowAfterScrollingALongMessage() throws {
++        let window = Self.window
++        let host = UIViewController()
++        window.rootViewController = host
++        window.isHidden = false
++        defer {
++            window.isHidden = true
++            window.rootViewController = nil
++        }
++
++        let scroll = UIScrollView(frame: CGRect(x: 0, y: 120, width: 390, height: 340))
++        scroll.contentInsetAdjustmentBehavior = .never
++        scroll.showsVerticalScrollIndicator = false
++        scroll.backgroundColor = UIColor(white: 0.13, alpha: 1.0)
++        host.view.addSubview(scroll)
++
++        let height: CGFloat = 1100
++        let corners = PresentationChatBubbleCorners(mainRadius: 14, auxiliaryRadius: 6, mergeBubbleCorners: true)
++        let shape = try XCTUnwrap(NagramiXGlassShape(type: .outgoing(.None), corners: corners))
++        let bubble = NagramiXGlassBubbleBackgroundNode(shape: shape, isDark: true)
++        bubble.frame = CGRect(x: 12, y: 0, width: 166, height: height)
++        scroll.addSubview(bubble.view)
++        scroll.contentSize = CGSize(width: scroll.bounds.width, height: height)
++
++        let mask = BubbleBackdropMaskView()
++        mask.image = messageBubbleImage(
++            maxCornerRadius: 14, minCornerRadius: 6, incoming: false, fillColor: .black,
++            strokeColor: .clear, neighbors: .none, shadow: nil, wallpaper: .color(0xffffff),
++            knockout: true, mask: true, extendedEdges: true
++        )
++        let frame = shape.frame(in: bubble.bounds)
++        mask.frame = bubble.bounds.insetBy(dx: -1, dy: -1).offsetBy(dx: -frame.minX, dy: -frame.minY)
++        bubble.updatePanel(in: bubble.bounds, mask: mask) { layer, rect in layer.frame = rect }
++        let reference = GlassBackgroundView()
++        reference.frame = bubble.frame.offsetBy(dx: 198, dy: 0).insetBy(dx: 1, dy: 1)
++        reference.update(size: frame.size, cornerRadii: shape.radii, isDark: true,
++                         tintColor: .init(kind: .untinted), isInteractive: false, transition: .immediate)
++        scroll.addSubview(reference)
++
++        let surface = bubble.panel.transitionView
++        let initialMask = try XCTUnwrap(surface.mask)
++        for offset in [CGFloat(0), 380, 760, 200, 760] {
++            scroll.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
++            window.layoutIfNeeded()
++            XCTAssertTrue(surface.mask === initialMask)
++            XCTAssertEqual(surface.bounds.height, height - 2)
++
++            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
++                XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
++            }
++            let rect = scroll.convert(CGRect(x: 12, y: offset, width: 166, height: scroll.bounds.height), to: window)
++            let body = try self.rows(image: image, rect: rect)
++            let control = try self.rows(image: image, rect: rect.offsetBy(dx: 198, dy: 0))
++            for (row, reference) in zip(body, control) {
++                XCTAssertEqual(row, reference, accuracy: 5.0, "Glass clipped at scroll offset \(offset)")
++            }
++        }
++    }
++
+     private func rows(image: UIImage, rect: CGRect) throws -> [Double] {
+         let crop = rect.insetBy(dx: 40, dy: 5).applying(CGAffineTransform(scaleX: image.scale, y: image.scale))
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift
+index bc7a5cce5c2a2ecf69760a7ea4144ffd0e91198b..4127136e6d841068a298b7afaa7277cdb203587e 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift
+@@ -1398,4 +1398,8 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+     }
+ 
++    public func nagramiXShouldKeepSendInHistory(visibleHeight: CGFloat) -> Bool {
++        return self.backgroundWallpaperNode.nagramiXShouldKeepSendInHistory(visibleHeight: visibleHeight)
++    }
++
+     public func animateContentFromTextInputField(textInput: AnimationTransitionTextInput, transition: CombinedTransition) {
+         let widthDifference = self.backgroundNode.frame.width - textInput.backgroundView.frame.width
+diff --git a/submodules/TelegramUI/Sources/ChatMessageTransitionNode.swift b/submodules/TelegramUI/Sources/ChatMessageTransitionNode.swift
+index c713be0c4948d4bc86bf4653725ff52df22b455c..768af2b424c4f67b54759e8d182c6f88c7daa75f 100644
+--- a/submodules/TelegramUI/Sources/ChatMessageTransitionNode.swift
++++ b/submodules/TelegramUI/Sources/ChatMessageTransitionNode.swift
+@@ -1527,4 +1527,10 @@ public final class ChatMessageTransitionNodeImpl: ASDisplayNode, ChatMessageTran
+         var contextSourceNode: ContextExtractedContentContainingNode?
+         if let itemNode = itemNode as? ChatMessageBubbleItemNode {
++            if case .textInput = source, itemNode.nagramiXShouldKeepSendInHistory(visibleHeight: self.getContentAreaInScreenSpace().height) {
++                // A message taller than the viewport must keep its final glass
++                // in the scrolling list. Extracting it into the composer-sized
++                // transition can leave the effect clipped after it lands.
++                return
++            }
+             contextSourceNode = itemNode.mainContextSourceNode
+         } else if let itemNode = itemNode as? ChatMessageStickerItemNode {

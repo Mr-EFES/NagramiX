@@ -20,8 +20,12 @@ class UIView {
     let layer = CALayer()
     var frame: CGRect {
         get { self.layer.frame }
-        set { self.layer.frame = newValue }
+        set {
+            self.layer.frame = newValue
+            self.frameWrites += 1
+        }
     }
+    private(set) var frameWrites = 0
     var bounds: CGRect { CGRect(origin: .zero, size: self.frame.size) }
     private(set) var maskAssignments = 0
     var mask: UIView? { didSet { self.maskAssignments += 1 } }
@@ -80,6 +84,9 @@ final class GlassBackgroundView: UIView {
 
     func update(size: CGSize, cornerRadii: CornerRadii, isDark: Bool, tintColor: TintColor,
                 isInteractive: Bool, transition: ComponentTransition) {
+        if let nativeView, nativeView.bounds.size != size {
+            nativeView.frame = CGRect(origin: .zero, size: size)
+        }
         let effect = tintColor.nativeEffect(isDark: isDark)
         precondition(size == self.bounds.size && size == self.transitionView.bounds.size)
         precondition(!isInteractive && tintColor.kind == .untinted && tintColor.innerColor == nil)
@@ -191,8 +198,9 @@ final class ControlledTransitionAnimator {
 }
 
 struct ContainedViewLayoutTransition {
-    static var immediate: Self { Self(animator: ControlledTransitionAnimator()) }
     let animator: ControlledTransitionAnimator
+    var isAnimated = true
+    static var immediate: Self { Self(animator: ControlledTransitionAnimator(), isAnimated: false) }
     func updateFrame(layer: CALayer, frame: CGRect) {
         self.animator.updateFrame(layer: layer, frame: frame, completion: nil)
     }
@@ -336,6 +344,7 @@ final class ChatMessageItemView {
     let allowsGlass: Bool
     let outgoing: Bool
     let wide: Bool
+    // BUBBLE_SEND_POLICY
 
     init(ids: [MessageId], isDark: Bool, hasBubbles: Bool = true, allowsGlass: Bool = true, outgoing: Bool = false, wide: Bool = false) {
         self.item = Item(content: ids.map { (Message(id: $0), false) })
@@ -437,6 +446,42 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
 }
 
 @main struct MessageTranslucencyTests {
+    enum SendSource { case textInput, mediaInput }
+
+    static func usesSendTransition(itemNode: ChatMessageItemView, source: SendSource, visibleHeight: CGFloat) -> Bool {
+        // SEND_ANIMATION_GATE
+        return true
+    }
+
+    static func checkOversizedSend(_ row: ChatMessageItemView, nativeGlass: Bool) {
+        let backdrop = row.backdrop
+        let height: CGFloat = 1100
+        let viewport: CGFloat = 340
+        backdrop.frame = CGRect(x: 12, y: 7, width: 320, height: height)
+        precondition(usesSendTransition(itemNode: row, source: .textInput, visibleHeight: viewport) != nativeGlass,
+                     "A tall native glass message must stay in the history while its text is sent")
+        for visibleHeight in [height, height + 1, 0] {
+            precondition(usesSendTransition(itemNode: row, source: .textInput, visibleHeight: visibleHeight))
+        }
+        precondition(usesSendTransition(itemNode: row, source: .mediaInput, visibleHeight: viewport))
+        if nativeGlass {
+            let panel = backdrop.currentPanel()!
+            let surface = panel.transitionView
+            let initial = surface.mask
+            let layouts = surface.frameWrites
+            let updates = panel.updates
+            for offset: CGFloat in [0, 380, 760, 200, 760] {
+                backdrop.frame = CGRect(x: 12, y: 7 - offset, width: 320, height: height)
+                precondition(surface.mask === initial && panel.updates == updates && surface.frameWrites == layouts)
+                backdrop.checkGlass(true, isDark: row.isDark)
+            }
+            backdrop.frame.size.height = viewport
+            precondition(surface.frameWrites == layouts + 1 && surface.bounds.height == viewport - 2,
+                         "Immediate native resize must update the UIKit view without a layer animation")
+            precondition(usesSendTransition(itemNode: row, source: .textInput, visibleHeight: viewport))
+        }
+    }
+
     static func checkReactionResize(_ row: ChatMessageItemView) {
         let backdrop = row.backdrop
         let material = backdrop.backgroundContent
@@ -687,6 +732,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             let rows = [chat, outgoing, narrowPost, widePost]
             rows.forEach(checkMasks)
             rows.forEach(checkReactionResize)
+            rows.forEach { checkOversizedSend($0, nativeGlass: false) }
 
             NagramiXTabSettings.update { $0.glassMessages = true }
             checkPreferences(translucent: false, glass: true)
@@ -700,6 +746,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             rows.forEach(checkMasks)
             rows.forEach(checkReactionResize)
             rows.forEach(checkGlassSendAndReactions)
+            rows.forEach { checkOversizedSend($0, nativeGlass: true) }
             for row in rows {
                 let backdrop = row.backdrop
                 let glass = backdrop.currentGlass()!
@@ -740,6 +787,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             checkMasks(fallback)
             checkReactionResize(fallback)
             checkReusedRow(fallback)
+            checkOversizedSend(fallback, nativeGlass: false)
             GlassBackgroundView.useCustomGlassImpl = false
             checkReusedRow(widePost)
 

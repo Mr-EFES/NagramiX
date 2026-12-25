@@ -23,6 +23,8 @@ def validate(source, swiftc):
     panel = verify_stage_outputs(source, 'message-panel-glass')
     resize = verify_stage_outputs(source, 'message-glass-resize')
     assert resize['inputs'] == {path: panel['outputs'][path] for path in resize['outputs']}
+    long_send = verify_stage_outputs(source, 'message-glass-long-send')
+    assert all(long_send['inputs'][path] == digest for path, digest in resize['outputs'].items())
     assert plan['inputs'] == {path: prior['outputs'][path] for path in plan['outputs']}
     background_module = source / 'submodules/ChatMessageBackground'
     background = (background_module / 'Sources/ChatMessageBackground.swift').read_text()
@@ -52,6 +54,11 @@ def validate(source, swiftc):
     assert '|| self.backgroundNode.nagramiXFillOpacity < 1.0' in bubble
     assert 'animation.animator.updateFrame(layer: strongSelf.backgroundWallpaperNode.layer' not in bubble
     assert bubble.count('strongSelf.backgroundWallpaperNode.updateFrame(backgroundFrame, animator: animation.animator)') == 1
+    send_transition = (source / 'submodules/TelegramUI/Sources/ChatMessageTransitionNode.swift').read_text()
+    send_entry = block(send_transition, 'private func beginAnimation(itemNode:')
+    keep_in_history = block(send_entry, 'if case .textInput = source, itemNode.nagramiXShouldKeepSendInHistory(')
+    assert send_entry.index(keep_in_history) < send_entry.index('contextSourceNode = itemNode.mainContextSourceNode')
+    assert re.search(r'beginAnimation\(itemNode: itemNode, source: currentSource\)\s+initiated\(\)', send_transition)
     assert 'max(contentSize.width, headerSize.width) + layoutConstants.bubble.contentInsets.left + layoutConstants.bubble.contentInsets.right' in bubble
     text_node = (chat / 'ChatMessageTextBubbleContentNode/Sources/ChatMessageTextBubbleContentNode.swift').read_text()
     text_footer_measurement = block(text_node[text_node.index('boundingSize = textFrameWithoutInsets.size'):],
@@ -136,6 +143,7 @@ def validate(source, swiftc):
     assert 'if jump > 3.0 {' in pixel_test
     assert 'animator.setAnimationProgress(0.5)' in pixel_test
     assert 'XCTAssertLessThan(delta, 4.0' in pixel_test
+    assert 'testGlassFillsAWindowAfterScrollingALongMessage()' in pixel_test
     glass_code = code_view(glass_node + '\n' + backdrop)
     assert all(symbol not in glass_code for symbol in (
         'UIViewPropertyAnimator', 'UIVisualEffectView', 'UIGlassEffect', 'didMoveToWindow', 'messageBubbleImage',
@@ -175,13 +183,18 @@ def validate(source, swiftc):
                .replace('// SET_TYPE', render_backdrop.replace('public func', 'func', 1))
                .replace('// UPDATE_CONTENT', block(backdrop, 'func updateContent('))
                .replace('// UPDATE_FRAMES', update_frames)
+               .replace('// BUBBLE_SEND_POLICY', block(bubble, 'public func nagramiXShouldKeepSendInHistory(')
+                        .replace('public ', '').replace('self.backgroundWallpaperNode', 'self.backdrop'))
+               .replace('// SEND_ANIMATION_GATE', keep_in_history
+                        .replace('self.getContentAreaInScreenSpace().height', 'visibleHeight')
+                        .replace('return\n', 'return false\n'))
                .replace('// TEXT_FOOTER_MEASUREMENT', text_footer_measurement)
                .replace('// FOOTER_TYPES', footer_types)
                .replace('// FOOTER_LAYOUT', footer_layout)
                .replace('// BUBBLE_WIDTH', bubble_width)
                .replace('// HISTORY_OBSERVER', observer))
 
-    swift_paths = plan['outputs'].keys() | geometry['outputs'].keys() | reaction_footer['outputs'].keys() | panel['outputs'].keys()
+    swift_paths = plan['outputs'].keys() | geometry['outputs'].keys() | reaction_footer['outputs'].keys() | long_send['outputs'].keys()
     run([swiftc, '-frontend', '-parse', *(source / path for path in sorted(swift_paths) if path.endswith('.swift'))])
     with tempfile.TemporaryDirectory(prefix='nagramix-message-translucency-') as name:
         work = Path(name)

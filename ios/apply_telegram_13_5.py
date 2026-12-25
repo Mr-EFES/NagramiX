@@ -1644,6 +1644,20 @@ def apply(source):
             or glass_resize['outputs'].keys() != glass_resize_paths):
         raise ValueError('Invalid glass message resize checkpoint')
 
+    glass_long_send_patch = PORT / 'message-glass-long-send.patch'
+    glass_long_send = json.loads(glass_long_send_patch.with_suffix('.json').read_text())
+    bubble_item_path = 'submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift'
+    send_transition_path = 'submodules/TelegramUI/Sources/ChatMessageTransitionNode.swift'
+    glass_long_send_paths = glass_resize_paths | {bubble_item_path, send_transition_path}
+    glass_long_send_input_digests = {**glass_resize['outputs'], bubble_item_path: message_geometry['outputs'][bubble_item_path]}
+    if (hashlib.sha256(glass_long_send_patch.read_bytes()).hexdigest() != glass_long_send['patch_sha256']
+            or glass_long_send['upstream_pin'] != plan['target_pin']
+            or glass_long_send['base_tree'] != glass_resize['native_tree']
+            or glass_long_send['inputs'].keys() != glass_long_send_paths
+            or glass_long_send['outputs'].keys() != glass_long_send_paths
+            or any(glass_long_send['inputs'][path] != digest for path, digest in glass_long_send_input_digests.items())):
+        raise ValueError('Invalid long glass message send checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2478,6 +2492,14 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Glass message resize output changed: {path}')
         verify_source_tree(glass_resize_patch, glass_resize, env)
+        for path, digest in glass_long_send['inputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Long glass message send input changed: {path}')
+        git('apply', '--cached', '--whitespace=nowarn', str(glass_long_send_patch), env=env)
+        for path, digest in glass_long_send['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Long glass message send output changed: {path}')
+        verify_source_tree(glass_long_send_patch, glass_long_send, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
