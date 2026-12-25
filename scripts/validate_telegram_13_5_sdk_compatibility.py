@@ -11,6 +11,38 @@ from validate_quick_format import block
 from validate_author_selection_transition import check_transitions
 
 
+def album_item_selection_fixture(source):
+    from album_editor import verify_stage_outputs
+    verify_stage_outputs(source, 'album-item-selection')
+    ui = source / 'submodules/TelegramUI/Sources'
+    controller = (ui / 'ChatController.swift').read_text()
+    display = (ui / 'Chat/ChatControllerLoadDisplayNode.swift').read_text()
+    admin = (ui / 'ChatControllerAdminBanUsers.swift').read_text()
+    menu = (ui / 'ChatInterfaceStateContextMenus.swift').read_text()
+    archive = (source / 'submodules/TelegramCore/Sources/Utils/NagramiXMessageArchive.swift').read_text()
+    for branch in (block(menu, 'if !isPinnedMessages, !isReplyThreadHead, data.canSelect {'),
+                   block(menu, 'if archivedAttribute != nil && !nagramiXTemporaryActions {')):
+        single = branch.split('Conversation_ContextMenuSelect,', 1)[1].split('Conversation_ContextMenuSelectAll(', 1)[0]
+        whole = branch.split('Conversation_ContextMenuSelectAll(', 1)[1]
+        assert 'beginMessageSelection([message.id]' in single
+        assert 'beginMessageSelection(messages.map { $0.id }' in whole
+    selected_delete = block(display, 'deleteSelectedMessages: { [weak self]')
+    assert 'nagramiXDeletionActions(messageIds: messageIds, localCandidates: candidates, includeAlbum: false)' in selected_delete
+    assert 'sourceView: sourceView, includeAlbum: false, completion:' in selected_delete
+    assert 'nagramiXPostSelectionIds' in block(display, 'deleteMessages: { [weak self]')
+    confirmation = block(admin, 'func presentDeleteMessageOptions(')
+    callbacks = [line for line in confirmation.splitlines() if '.beginDeleteMessagesWithUndo(' in line]
+    assert callbacks and all('includeAlbum: includeAlbum' in line for line in callbacks)
+    for marker in ('func nagramiXDeletionActions(', 'func beginDeleteMessagesWithUndo('):
+        assert 'nagramiXDeletionPlan(' in block(admin, marker)
+
+    fixture = (Path(__file__).with_name('tests') / 'NagramiXAlbumSelection.swift').read_text()
+    return (fixture.replace('// ARCHIVE_PLAN', block(archive, 'public struct NagramiXArchivePostDeletionPlan {'))
+            .replace('/* BEGIN_SELECTION */', block(display, 'beginMessageSelection: { [weak self]').removeprefix('beginMessageSelection: '))
+            .replace('// TOGGLE_SELECTION', block(controller, 'let nagramiXInteractionToggleMessagesSelection:'))
+            .replace('// DELETION_PLAN', block(admin, 'private func nagramiXDeletionPlan(')))
+
+
 def settings_account_test(source):
     interfaces = (source / 'submodules/AccountContext/Sources/ChatController.swift').read_text()
     assert 'openAddAccount' not in block(interfaces, 'public protocol PeerInfoScreen:')
@@ -124,6 +156,7 @@ def validate(source, swiftc):
         ordinary_copy_checks = [
             ('OrdinaryCopyDelivery', copy_delivery_fixture(source)),
             ('OrdinaryCopyPolicy', policy_fixture(source, ordinary_only=True)),
+            ('AlbumItemSelection', album_item_selection_fixture(source)),
         ]
         for fixture_name, code in ordinary_copy_checks:
             for result in execute(swiftc, Path(name), fixture_name, code):

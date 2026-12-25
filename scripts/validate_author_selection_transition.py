@@ -29,7 +29,7 @@ def fixture(source: Path, *, shared_menu: bool = False, archived_menu: bool = Fa
     assert 'self.nagramiXCancelAuthorSelection()' in block(controller, '    override public func viewDidDisappear(')
     assert 'self.nagramiXCancelAuthorSelection()' in block(load, '    func reloadChatLocation(')
     ordinary = block(load, 'beginMessageSelection: { [weak self]')
-    assert 'nagramiXPostSelectionIds(messageIds)' in ordinary
+    assert ('nagramiXPostSelectionIds(messageIds)' in ordinary) == (not shared_menu)
     assert 'nagramiXCommitMessageSelection(messageIds, completion: completion)' in ordinary
 
     declarations = (source / DISPOSABLES).read_text()

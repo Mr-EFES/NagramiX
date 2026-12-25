@@ -1,0 +1,147 @@
+diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
+index 46d0b842db52b22c1da3654ae9f45c86da74b4fc..586fcd7ef67046ac8595bf3a5dc8f2608974b636 100644
+--- a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
++++ b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
+@@ -2308,5 +2308,4 @@ extension ChatControllerImpl {
+             if let strongSelf = self, strongSelf.isNodeLoaded {
+                 strongSelf.nagramiXSelectedAuthorMessageIds = nil
+-                let messageIds = strongSelf.nagramiXPostSelectionIds(messageIds)
+                 let _ = strongSelf.presentVoiceMessageDiscardAlert(action: {
+                     strongSelf.nagramiXCommitMessageSelection(messageIds, completion: completion)
+@@ -2326,5 +2325,5 @@ extension ChatControllerImpl {
+                 if let messageIds = strongSelf.presentationInterfaceState.interfaceState.selectionState?.selectedIds, !messageIds.isEmpty {
+                     let candidates = strongSelf.nagramiXLocalDeletionCandidates(messageIds)
+-                    strongSelf.messageContextDisposable.set((strongSelf.nagramiXDeletionActions(messageIds: messageIds, localCandidates: candidates)
++                    strongSelf.messageContextDisposable.set((strongSelf.nagramiXDeletionActions(messageIds: messageIds, localCandidates: candidates, includeAlbum: false)
+                     |> deliverOnMainQueue).startStrict(next: { actions in
+                         if let strongSelf = self, !actions.options.isEmpty {
+@@ -2343,5 +2342,5 @@ extension ChatControllerImpl {
+                                     }
+                                 } else {
+-                                    strongSelf.presentDeleteMessageOptions(messageIds: messageIds, options: actions.options, contextController: nil, sourceView: sourceView, completion: { _ in })
++                                    strongSelf.presentDeleteMessageOptions(messageIds: messageIds, options: actions.options, contextController: nil, sourceView: sourceView, includeAlbum: false, completion: { _ in })
+                                 }
+                             }
+diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/TelegramUI/Sources/ChatController.swift
+index 0e4f62e16a2ff4f4e250dff8bdbcb0b6296aaccf..f0d348ab392b19cddb0828ebbd0a96ba772eccd6 100644
+--- a/submodules/TelegramUI/Sources/ChatController.swift
++++ b/submodules/TelegramUI/Sources/ChatController.swift
+@@ -2563,9 +2563,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+             }
+             
+-            let ids = strongSelf.nagramiXPostSelectionIds(ids)
+             if let subject = strongSelf.subject, case .messageOptions = subject, !value {
+-                let selectedCount = strongSelf.presentationInterfaceState.interfaceState.selectionState?.selectedIds.count ?? 0
+-                let updatedSelectedCount = selectedCount - ids.count
+-                if updatedSelectedCount < 1 {
++                let selectedIds = strongSelf.presentationInterfaceState.interfaceState.selectionState?.selectedIds ?? []
++                if selectedIds.subtracting(ids).isEmpty {
+                     return
+                 }
+diff --git a/submodules/TelegramUI/Sources/ChatControllerAdminBanUsers.swift b/submodules/TelegramUI/Sources/ChatControllerAdminBanUsers.swift
+index 165411b161fd0330ad40da3e6782ef156e472554..1d137177be83c59d75e3d53a03a24f85f881e340 100644
+--- a/submodules/TelegramUI/Sources/ChatControllerAdminBanUsers.swift
++++ b/submodules/TelegramUI/Sources/ChatControllerAdminBanUsers.swift
+@@ -445,9 +445,23 @@ extension ChatControllerImpl {
+     }
+ 
+-    func nagramiXDeletionActions(messageIds: Set<EngineMessage.Id>, localCandidates: Set<EngineMessage.Id>) -> Signal<ChatAvailableMessageActions, NoError> {
++    private func nagramiXDeletionPlan(messageIds: Set<EngineMessage.Id>, localCandidates: Set<EngineMessage.Id>, includeAlbum: Bool) -> Signal<NagramiXArchivePostDeletionPlan, NoError> {
++        let plan = self.context.engine.messages.nagramiXArchivePostDeletionPlan(messageIds: messageIds, localCandidates: localCandidates)
++        guard !includeAlbum else { return plan }
++        // The archive uses the whole post to resolve ownership. In selection mode only marked items can be deleted.
++        return plan |> map { plan in
++            NagramiXArchivePostDeletionPlan(
++                nativeMessageIds: plan.nativeMessageIds.intersection(messageIds),
++                localMessageIds: plan.localMessageIds.intersection(messageIds),
++                liveMessageIds: plan.liveMessageIds.intersection(messageIds),
++                permanentLocalIds: plan.permanentLocalIds.intersection(messageIds)
++            )
++        }
++    }
++
++    func nagramiXDeletionActions(messageIds: Set<EngineMessage.Id>, localCandidates: Set<EngineMessage.Id>, includeAlbum: Bool = true) -> Signal<ChatAvailableMessageActions, NoError> {
+         guard self.nagramiXArchivePostScope else {
+             return self.context.sharedContext.chatAvailableMessageActions(engine: self.context.engine, accountPeerId: self.context.account.peerId, messageIds: messageIds, keepUpdated: false)
+         }
+-        return self.context.engine.messages.nagramiXArchivePostDeletionPlan(messageIds: messageIds, localCandidates: localCandidates) |> mapToSignal { plan in
++        return self.nagramiXDeletionPlan(messageIds: messageIds, localCandidates: localCandidates, includeAlbum: includeAlbum) |> mapToSignal { plan in
+             let live = plan.liveMessageIds
+             if live.isEmpty && !plan.localMessageIds.isEmpty {
+@@ -458,5 +472,5 @@ extension ChatControllerImpl {
+     }
+ 
+-    func beginDeleteMessagesWithUndo(messageIds: Set<EngineMessage.Id>, type: InteractiveMessagesDeletionType) {
++    func beginDeleteMessagesWithUndo(messageIds: Set<EngineMessage.Id>, type: InteractiveMessagesDeletionType, includeAlbum: Bool = true) {
+         guard self.nagramiXArchivePostScope else {
+             self.nagramiXBeginNativeDeleteMessagesWithUndo(messageIds: messageIds, type: type)
+@@ -464,5 +478,5 @@ extension ChatControllerImpl {
+         }
+         let candidates = self.nagramiXLocalDeletionCandidates(messageIds)
+-        let _ = (self.context.engine.messages.nagramiXArchivePostDeletionPlan(messageIds: messageIds, localCandidates: candidates) |> deliverOnMainQueue).startStandalone(next: { [weak self] plan in
++        let _ = (self.nagramiXDeletionPlan(messageIds: messageIds, localCandidates: candidates, includeAlbum: includeAlbum) |> deliverOnMainQueue).startStandalone(next: { [weak self] plan in
+             self?.nagramiXDeleteArchivedPostsWithUndo(plan: plan, type: type)
+         })
+@@ -567,5 +581,5 @@ extension ChatControllerImpl {
+     }
+     
+-    func presentDeleteMessageOptions(messageIds: Set<EngineMessage.Id>, options: ChatAvailableMessageActionOptions, contextController: ContextControllerProtocol?, sourceView: UIView? = nil, completion: @escaping (ContextMenuActionResult) -> Void) {
++    func presentDeleteMessageOptions(messageIds: Set<EngineMessage.Id>, options: ChatAvailableMessageActionOptions, contextController: ContextControllerProtocol?, sourceView: UIView? = nil, includeAlbum: Bool = true, completion: @escaping (ContextMenuActionResult) -> Void) {
+         let _ = (self.context.engine.data.get(
+             EngineDataMap(messageIds.map(TelegramEngine.EngineData.Item.Messages.Message.init(id:)))
+@@ -600,5 +614,5 @@ extension ChatControllerImpl {
+                                     return
+                                 }
+-                                self.beginDeleteMessagesWithUndo(messageIds: messageIds, type: .forEveryone)
++                                self.beginDeleteMessagesWithUndo(messageIds: messageIds, type: .forEveryone, includeAlbum: includeAlbum)
+                             }),
+                             TextAlertAction(type: .genericAction, title: self.presentationData.strings.Common_Cancel, action: {})
+@@ -664,5 +678,5 @@ extension ChatControllerImpl {
+                                     return
+                                 }
+-                                self.beginDeleteMessagesWithUndo(messageIds: messageIds, type: .forEveryone)
++                                self.beginDeleteMessagesWithUndo(messageIds: messageIds, type: .forEveryone, includeAlbum: includeAlbum)
+                             }),
+                             TextAlertAction(type: .genericAction, title: self.presentationData.strings.Common_Cancel, action: {})
+@@ -704,5 +718,5 @@ extension ChatControllerImpl {
+                     if let strongSelf = self {
+                         strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: true, { $0.updatedInterfaceState { $0.withoutSelectionState() } })
+-                        strongSelf.beginDeleteMessagesWithUndo(messageIds: messageIds, type: .forEveryone)
++                        strongSelf.beginDeleteMessagesWithUndo(messageIds: messageIds, type: .forEveryone, includeAlbum: includeAlbum)
+                     }
+                 })))
+@@ -710,5 +724,5 @@ extension ChatControllerImpl {
+                     if let strongSelf = self {
+                         strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: true, { $0.updatedInterfaceState { $0.withoutSelectionState() } })
+-                        strongSelf.beginDeleteMessagesWithUndo(messageIds: messageIds, type: .forEveryone)
++                        strongSelf.beginDeleteMessagesWithUndo(messageIds: messageIds, type: .forEveryone, includeAlbum: includeAlbum)
+                     }
+                 }))
+@@ -745,5 +759,5 @@ extension ChatControllerImpl {
+                             strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: true, { $0.updatedInterfaceState { $0.withoutSelectionState() } })
+                             
+-                            strongSelf.beginDeleteMessagesWithUndo(messageIds: messageIds, type: .forEveryone)
++                            strongSelf.beginDeleteMessagesWithUndo(messageIds: messageIds, type: .forEveryone, includeAlbum: includeAlbum)
+                         }
+                         if let giveaway {
+@@ -780,5 +794,5 @@ extension ChatControllerImpl {
+                         strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: true, { $0.updatedInterfaceState { $0.withoutSelectionState() } })
+                         
+-                        strongSelf.beginDeleteMessagesWithUndo(messageIds: messageIds, type: .forEveryone)
++                        strongSelf.beginDeleteMessagesWithUndo(messageIds: messageIds, type: .forEveryone, includeAlbum: includeAlbum)
+                     }
+                 }))
+@@ -815,5 +829,5 @@ extension ChatControllerImpl {
+                                 return
+                             }
+-                            strongSelf.beginDeleteMessagesWithUndo(messageIds: messageIds, type: unsendPersonalMessagesState.value ? .forEveryone : .forLocalPeer)
++                            strongSelf.beginDeleteMessagesWithUndo(messageIds: messageIds, type: unsendPersonalMessagesState.value ? .forEveryone : .forLocalPeer, includeAlbum: includeAlbum)
+                         }
+                         
+@@ -834,5 +848,5 @@ extension ChatControllerImpl {
+                         strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: true, { $0.updatedInterfaceState { $0.withoutSelectionState() } })
+                         
+-                        strongSelf.beginDeleteMessagesWithUndo(messageIds: messageIds, type: unsendPersonalMessagesState.value ? .forEveryone : .forLocalPeer)
++                        strongSelf.beginDeleteMessagesWithUndo(messageIds: messageIds, type: unsendPersonalMessagesState.value ? .forEveryone : .forLocalPeer, includeAlbum: includeAlbum)
+                     }
+                 }))

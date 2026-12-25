@@ -1,0 +1,16 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "0526d547c2e959bfdd8cb61a254fb5a47fe918b9",
+  "native_tree": "23abc3b1126deb6132d97650dba328448b2ecf02",
+  "patch_sha256": "0e1349d78cdf84915294aabbe69c10b454df25513392d0804688d50f495be099",
+  "inputs": {
+    "submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift": "6da4dc5ca9f8979fcf818843acc61702a5ab09493db63f7cc34577999a344399",
+    "submodules/TelegramUI/Sources/ChatController.swift": "85e3e57c2b1325c529a3205f0e4692c61ad752710d87c5e298d8fe1ebaf884bd",
+    "submodules/TelegramUI/Sources/ChatControllerAdminBanUsers.swift": "290a6f46d74177438cb4a5b5952d00a89972e2ad0ca7504ff3366b41efcddc2b"
+  },
+  "outputs": {
+    "submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift": "08e5af42c4a75067b7710d95945af0cd6ef088259f24f348f1acb59d8c6ed61f",
+    "submodules/TelegramUI/Sources/ChatController.swift": "92cc0f276e3869286b763c06f7ee3ee46584437a583f6af1f66609864e549704",
+    "submodules/TelegramUI/Sources/ChatControllerAdminBanUsers.swift": "d0e4455e7a018403738b72036b2d80f411619912a788f536e6794807dbebac76"
+  }
+}

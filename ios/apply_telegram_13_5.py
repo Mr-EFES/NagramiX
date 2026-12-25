@@ -1701,6 +1701,20 @@ def apply(source):
             or transfer_navigation['outputs'].keys() != {transfer_controller_path}):
         raise ValueError('Invalid settings transfer navigation actions checkpoint')
 
+    album_selection_patch = PORT / 'album-item-selection.patch'
+    album_selection = json.loads(album_selection_patch.with_suffix('.json').read_text())
+    album_selection_inputs = {
+        'submodules/TelegramUI/Sources/ChatController.swift': shot['outputs']['submodules/TelegramUI/Sources/ChatController.swift'],
+        'submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift': preview_actions['outputs']['submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift'],
+        'submodules/TelegramUI/Sources/ChatControllerAdminBanUsers.swift': parity_plan['outputs']['submodules/TelegramUI/Sources/ChatControllerAdminBanUsers.swift'],
+    }
+    if (hashlib.sha256(album_selection_patch.read_bytes()).hexdigest() != album_selection['patch_sha256']
+            or album_selection['upstream_pin'] != plan['target_pin']
+            or album_selection['base_tree'] != transfer_navigation['native_tree']
+            or album_selection['inputs'] != album_selection_inputs
+            or album_selection['outputs'].keys() != album_selection_inputs.keys()):
+        raise ValueError('Invalid album item selection checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2569,6 +2583,14 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + transfer_controller_path, env=env)).hexdigest() != transfer_navigation['outputs'][transfer_controller_path]:
             raise ValueError('Settings transfer navigation actions output changed')
         verify_source_tree(transfer_navigation_patch, transfer_navigation, env)
+        for path, digest in album_selection['inputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Album item selection input changed: {path}')
+        git('apply', '--cached', '--whitespace=nowarn', str(album_selection_patch), env=env)
+        for path, digest in album_selection['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Album item selection output changed: {path}')
+        verify_source_tree(album_selection_patch, album_selection, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
