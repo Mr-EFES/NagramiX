@@ -17,7 +17,7 @@ import tempfile
 import temporary_expiration_semantics_runtime as expiry
 import validate_temporary_interaction_archive as archive_tests
 import validate_temporary_interaction_send as send_tests
-from validate_local_copy_delivery import execute
+from validate_local_copy_delivery import execute, run
 from validate_quick_format import block
 from validate_pip_gallery_placeholder import CORE_GRAPHICS_IMPORT
 from validate_telegram_13_5_consume_operation import validate as validate_consume_operation
@@ -380,6 +380,36 @@ def validate_screenshot_controls(code, swiftc, folder):
         print('Long screenshot editor controls type-checked with iPhoneOS SDK', flush=True)
 
 
+def validate_screenshot_timer(source, code, swiftc, folder):
+    # TelegramUI imports SwiftSignalKit alongside Foundation. Compile the
+    # real competing Timer declaration before type-checking the bridge code.
+    signals = source / 'submodules/SSignalKit/SwiftSignalKit/Source'
+    cache = folder / 'timer-cache'
+    run([swiftc, '-swift-version', '5', '-parse-as-library', '-emit-module',
+         '-module-name', 'SwiftSignalKit', '-module-cache-path', cache,
+         *(signals / name for name in ('Atomic.swift', 'Queue.swift', 'Timer.swift')),
+         '-emit-module-path', folder / 'SwiftSignalKit.swiftmodule'])
+    bridge = block(code, 'final class NagramiXLongShotBridge:')
+    timer = next(line for line in bridge.splitlines() if line.strip().startswith('private var timer:'))
+    schedule = block(bridge, 'if self.timer == nil {')
+    probe = folder / 'LongScreenshotTimer.swift'
+    fixture = (
+        'import Foundation\nimport SwiftSignalKit\nprivate final class ScreenshotTimerProbe {\n'
+        + timer + '\n    private func prepareWhenVisible() {}\n    func start() {\n'
+        + schedule + '\n    }\n}\n'
+    )
+    command = [swiftc, '-swift-version', '5', '-parse-as-library', '-warnings-as-errors', '-typecheck',
+               '-module-cache-path', cache, '-I', folder, probe]
+    probe.write_text(fixture)
+    run(command)
+    ambiguous = fixture.replace('Foundation.Timer', 'Timer')
+    assert ambiguous != fixture
+    probe.write_text(ambiguous)
+    rejected = subprocess.run(command, capture_output=True, text=True)
+    assert rejected.returncode != 0 and 'ambiguous for type lookup' in rejected.stderr, rejected.stderr
+    print('Long screenshot timer type-checked with Foundation and the actual SwiftSignalKit Timer', flush=True)
+
+
 def validate_long_screenshot(source, swiftc, folder):
     from album_editor import verify_stage_outputs
     plan = verify_stage_outputs(source, 'long-screenshot')
@@ -387,6 +417,7 @@ def validate_long_screenshot(source, swiftc, folder):
     verify_stage_outputs(source, 'long-screenshot-indicator')
     capture = verify_stage_outputs(source, 'long-screenshot-capture')
     verify_stage_outputs(source, 'long-screenshot-scene-delegate')
+    verify_stage_outputs(source, 'long-screenshot-foundation-timer')
     catalog = ROOT / 'ios/upstream_13_5/long-screenshot-capture-localization.json'
     assert hashlib.sha256(catalog.read_bytes()).hexdigest() == capture['localization_sha256']
     assert all(len(values) == 71 for values in json.loads(catalog.read_text()).values())
@@ -395,6 +426,7 @@ def validate_long_screenshot(source, swiftc, folder):
     assert all(len(values) == 71 for values in json.loads(labels.read_text()).values())
     path = source / UI / 'Chat/NagramiXLongScreenshot.swift'
     code = path.read_text()
+    validate_screenshot_timer(source, code, swiftc, folder)
     validate_screenshot_controls(code, swiftc, folder)
     assert 'import Postbox' not in code
     aliases = (source / 'submodules/TelegramCore/Sources/TelegramEngine/Utils/EnginePostboxCoding.swift').read_text()

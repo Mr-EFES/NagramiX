@@ -1658,6 +1658,15 @@ def apply(source):
             or any(glass_long_send['inputs'][path] != digest for path, digest in glass_long_send_input_digests.items())):
         raise ValueError('Invalid long glass message send checkpoint')
 
+    shot_timer_patch = PORT / 'long-screenshot-foundation-timer.patch'
+    shot_timer = json.loads(shot_timer_patch.with_suffix('.json').read_text())
+    if (hashlib.sha256(shot_timer_patch.read_bytes()).hexdigest() != shot_timer['patch_sha256']
+            or shot_timer['upstream_pin'] != plan['target_pin']
+            or shot_timer['base_tree'] != glass_long_send['native_tree']
+            or shot_timer['inputs'] != scene_delegate['outputs']
+            or shot_timer['outputs'].keys() != {shot_file}):
+        raise ValueError('Invalid long screenshot Foundation timer checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2500,6 +2509,12 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Long glass message send output changed: {path}')
         verify_source_tree(glass_long_send_patch, glass_long_send, env)
+        if hashlib.sha256(git('show', ':' + shot_file, env=env)).hexdigest() != shot_timer['inputs'][shot_file]:
+            raise ValueError('Long screenshot Foundation timer input changed')
+        git('apply', '--cached', '--whitespace=nowarn', str(shot_timer_patch), env=env)
+        if hashlib.sha256(git('show', ':' + shot_file, env=env)).hexdigest() != shot_timer['outputs'][shot_file]:
+            raise ValueError('Long screenshot Foundation timer output changed')
+        verify_source_tree(shot_timer_patch, shot_timer, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

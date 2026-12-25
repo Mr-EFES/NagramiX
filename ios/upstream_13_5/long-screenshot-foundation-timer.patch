@@ -1,0 +1,18 @@
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift b/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift
+index e33fc8107d78d2b6573994ff8e6652af7cc6c1da..0d09581d005b2990a426a3b3f79c55ccd8296f96 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift
+@@ -148,5 +148,5 @@ final class NagramiXLongShotBridge: NSObject {
+     private weak var chat: ChatControllerImpl?
+     private weak var service: UIScreenshotService?
+-    private var timer: Timer?
++    private var timer: Foundation.Timer?
+     private var revision: Revision?
+     private var job: NagramiXShotJob?
+@@ -185,5 +185,5 @@ final class NagramiXLongShotBridge: NSObject {
+         if self.timer == nil {
+             // The default run-loop mode pauses this work during active scrolling.
+-            self.timer = Timer.scheduledTimer(withTimeInterval: 0.9, repeats: true) { [weak self] _ in
++            self.timer = Foundation.Timer.scheduledTimer(withTimeInterval: 0.9, repeats: true) { [weak self] _ in
+                 DispatchQueue.main.async { [weak self] in self?.prepareWhenVisible() }
+             }
