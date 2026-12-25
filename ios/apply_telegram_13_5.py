@@ -1691,6 +1691,16 @@ def apply(source):
             or shot_icon['outputs'].keys() != {shot_menu_path}):
         raise ValueError('Invalid screenshot menu icon transparency checkpoint')
 
+    transfer_navigation_patch = PORT / 'settings-transfer-navigation-actions.patch'
+    transfer_navigation = json.loads(transfer_navigation_patch.with_suffix('.json').read_text())
+    transfer_controller_path = 'submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift'
+    if (hashlib.sha256(transfer_navigation_patch.read_bytes()).hexdigest() != transfer_navigation['patch_sha256']
+            or transfer_navigation['upstream_pin'] != plan['target_pin']
+            or transfer_navigation['base_tree'] != shot_icon['native_tree']
+            or transfer_navigation['inputs'] != {transfer_controller_path: shot['outputs'][transfer_controller_path]}
+            or transfer_navigation['outputs'].keys() != {transfer_controller_path}):
+        raise ValueError('Invalid settings transfer navigation actions checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2553,6 +2563,12 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + shot_menu_path, env=env)).hexdigest() != shot_icon['outputs'][shot_menu_path]:
             raise ValueError('Screenshot menu icon transparency output changed')
         verify_source_tree(shot_icon_patch, shot_icon, env)
+        if hashlib.sha256(git('show', ':' + transfer_controller_path, env=env)).hexdigest() != transfer_navigation['inputs'][transfer_controller_path]:
+            raise ValueError('Settings transfer navigation actions input changed')
+        git('apply', '--cached', '--whitespace=nowarn', str(transfer_navigation_patch), env=env)
+        if hashlib.sha256(git('show', ':' + transfer_controller_path, env=env)).hexdigest() != transfer_navigation['outputs'][transfer_controller_path]:
+            raise ValueError('Settings transfer navigation actions output changed')
+        verify_source_tree(transfer_navigation_patch, transfer_navigation, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

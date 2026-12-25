@@ -1,0 +1,114 @@
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift b/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
+index 21500fed1fc8703b20f7c8414f2ac56e4c476730..052d695f0d93e10bd184f110662ade4177e60a9b 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
+@@ -13,4 +13,5 @@ import NagramiXMediaSettings
+ import SwiftSignalKit
+ import TelegramPresentationData
++import UIKitRuntimeUtils
+ 
+ final class NagramiXSettingsTransferController: ViewController, UIDocumentPickerDelegate {
+@@ -50,4 +51,5 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+     private let content = UIStackView()
+     private let footer = UIStackView()
++    private let transferTitleView = NagramiXTransferNavigationTitleView(frame: .zero)
+ 
+     private struct Disclosure {
+@@ -221,8 +223,9 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+             choices(available: Set(NagramiXTransferSection.allCases), descriptions: true)
+             centeredStatus(formatted("Export", count: selected.count))
+-            action(strings.Common_Save + " ZIP") { [weak self] in self?.saveArchive() }
++            navigationAction(strings.Common_Save) { [weak self] in self?.saveArchive() }
+         case let .restore(archive, sections):
+             importPreview(archive, sections: sections)
+         }
++        updateNavigationTitle()
+         if busy {
+             let progress = UIActivityIndicatorView(style: .medium)
+@@ -407,5 +410,5 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+         if review.allMatch {
+             centeredStatus(localized("Preview.Unchanged"))
+-            action(strings.Common_Done, allowEmpty: true) { [weak self] in
++            navigationAction(strings.Common_Done, allowEmpty: true) { [weak self] in
+                 self?.navigationController?.popViewController(animated: true)
+             }
+@@ -426,5 +429,5 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+                 centeredStatus(compact)
+             }
+-            action(strings.Theme_Context_Apply) { [weak self] in self?.confirmImport(archive) }
++            navigationAction(strings.Theme_Context_Apply) { [weak self] in self?.confirmImport(archive) }
+         }
+     }
+@@ -1001,4 +1004,42 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+     }
+ 
++    private func updateNavigationTitle() {
++        switch page {
++        case .home, .undo:
++            navigationItem.titleView = nil
++            navigationItem.rightBarButtonItem = nil
++        case .export, .restore:
++            let font = Font.semibold(17.0)
++            let color = presentation.theme.rootController.navigationBar.primaryTextColor
++            let changed = transferTitleView.text != title || transferTitleView.font != font || transferTitleView.textColor != color
++            if changed {
++                transferTitleView.text = title
++                transferTitleView.font = font
++                transferTitleView.textColor = color
++            }
++            if navigationItem.titleView !== transferTitleView {
++                navigationItem.titleView = transferTitleView
++            } else if changed {
++                transferTitleView.requestUpdate?(.immediate)
++            }
++        }
++    }
++
++    private func navigationAction(_ title: String, allowEmpty: Bool = false, run: @escaping () -> Void) {
++        let current = navigationItem.rightBarButtonItem
++        let item: UIBarButtonItem
++        if let current, current.title == title {
++            item = current
++        } else {
++            item = UIBarButtonItem(title: title, style: .plain, target: nil, action: nil)
++            item.requiresOwnSection = true
++        }
++        item.setCustomAction(run)
++        item.isEnabled = !busy && (allowEmpty || !selected.isEmpty)
++        if current !== item {
++            navigationItem.rightBarButtonItem = item
++        }
++    }
++
+     private func action(_ title: String, allowEmpty: Bool = false, run: @escaping () -> Void) {
+         var config = UIButton.Configuration.filled()
+@@ -1330,4 +1371,29 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+ }
+ 
++private final class NagramiXTransferNavigationTitleView: UILabel, NavigationBarTitleView {
++    var requestUpdate: ((ContainedViewLayoutTransition) -> Void)?
++
++    override init(frame: CGRect) {
++        super.init(frame: frame)
++        textAlignment = .center
++        adjustsFontSizeToFitWidth = true
++        minimumScaleFactor = 0.8
++        baselineAdjustment = .alignCenters
++        isAccessibilityElement = true
++        accessibilityTraits = .header
++    }
++
++    required init?(coder: NSCoder) { preconditionFailure() }
++
++    func animateLayoutTransition() {}
++
++    func updateLayout(availableSize: CGSize, transition: ContainedViewLayoutTransition) -> CGSize {
++        let measuredWidth = ceil(((text ?? "") as NSString).size(withAttributes: [.font: font as Any]).width)
++        let fittedWidth = min(measuredWidth, availableSize.width)
++        numberOfLines = fittedWidth < measuredWidth * minimumScaleFactor ? 2 : 1
++        return CGSize(width: fittedWidth, height: availableSize.height)
++    }
++}
++
+ private func nagramiXSettingsTransferDate(_ date: Date, locale: Locale, pattern: String, timeZone: TimeZone = .current) -> String {
+     let formatter = DateFormatter()

@@ -119,6 +119,23 @@ def validate(source, swiftc):
     assert 'UIButton.Configuration.filled()' in button and 'config.cornerStyle = .capsule' in button
     assert 'config.titleAlignment = .center' in button and 'button.isEnabled = enabled' in button
     assert 'footer.addArrangedSubview(button)' in block(controller, 'private func action(')
+    export_page = block(controller, 'private func rebuild()').split('case .export:', 1)[1].split('case let .restore', 1)[0]
+    assert 'navigationAction(strings.Common_Save) { [weak self] in self?.saveArchive() }' in export_page
+    assert 'action(' not in export_page and ' ZIP' not in export_page
+    matched = block(preview, 'if review.allMatch {\n            centeredStatus(localized("Preview.Unchanged"))')
+    assert 'navigationAction(strings.Common_Done, allowEmpty: true)' in matched
+    assert 'popViewController(animated: true)' in matched
+    assert 'navigationAction(strings.Theme_Context_Apply) { [weak self] in self?.confirmImport(archive) }' in preview
+    assert 'action(' not in preview
+    nav_action = block(controller, 'private func navigationAction(')
+    assert 'import UIKitRuntimeUtils' in controller
+    assert 'UIBarButtonItem(title: title, style: .plain, target: nil, action: nil)' in nav_action
+    assert 'item.requiresOwnSection = true' in nav_action
+    assert 'item.setCustomAction(run)' in nav_action and 'navigationItem.rightBarButtonItem = item' in nav_action
+    assert 'item.isEnabled = !busy && (allowEmpty || !selected.isEmpty)' in nav_action
+    nav_title = block(controller, 'private func updateNavigationTitle(')
+    assert 'navigationItem.titleView = transferTitleView' in nav_title and 'Font.semibold(17.0)' in nav_title
+    assert 'min(measuredWidth, availableSize.width)' in block(controller, 'private final class NagramiXTransferNavigationTitleView:')
     assert 'archiveSummary(created: date(archive.manifest.created), size: bytes(archive.size))' in preview
     summary = block(controller, 'private func archiveSummary(')
     assert 'UIStackView(arrangedSubviews: [created, size])' in summary
@@ -194,7 +211,7 @@ def validate(source, swiftc):
     assert 'nagramiXSettingsTransferStockWallpaper(id: id, slug: slug, settings: settings)' in block(settings, 'private func restoreWallpaper(')
     validate_date_layout(source, swiftc, controller)
     if sys.platform == 'darwin':
-        validate_transfer_uikit(swiftc, controller)
+        validate_transfer_uikit(source, swiftc, controller)
 
     test = (Path(__file__).with_name('tests') / 'NagramiXSettingsTransferRecovery.swift').read_text()
     theme_index = block(theme, 'public func coloredThemeIndex(').replace('public func ', 'private func ', 1)
@@ -367,7 +384,8 @@ def validate_date_layout(source, swiftc, controller):
     assert undo_plan['inputs'] == final_plan['outputs']
     shot = verify_stage_outputs(source, 'long-screenshot')
     assert shot['inputs'][CONTROLLER] == undo_plan['outputs'][CONTROLLER]
-    assert hashlib.sha256((source / CONTROLLER).read_bytes()).hexdigest() == shot['outputs'][CONTROLLER]
+    navigation = verify_stage_outputs(source, 'settings-transfer-navigation-actions')
+    assert navigation['inputs'] == {CONTROLLER: shot['outputs'][CONTROLLER]}
     assert 'case "messages.longScreenshot": return strings.nagramiXLocalized("NagramiX.LongScreenshot.Title")' in (source / CONTROLLER).read_text()
     catalog = Path(__file__).resolve().parents[1] / 'ios/upstream_13_5/settings-transfer-typography-localization.json'
     assert hashlib.sha256(catalog.read_bytes()).hexdigest() == plan['localization_sha256']
@@ -426,7 +444,7 @@ def validate_date_layout(source, swiftc, controller):
             print(f'{mode}: {run([binary, data]).stdout.strip()}', flush=True)
 
 
-def validate_transfer_uikit(swiftc, controller):
+def validate_transfer_uikit(source, swiftc, controller):
     methods = '\n\n'.join(block(controller, 'private func ' + name + '(') for name in (
         'group', 'card', 'separator', 'transferFont', 'label', 'metadataRow', 'row', 'chevron', 'action', 'archiveSummary', 'resizeComparison',
     ))
@@ -473,10 +491,16 @@ private final class SettingsTransferTypographyProbe: UIViewController {
     func number(_ count: Int) -> String { String(count) }
 '''
     sdk = run(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path']).stdout.strip()
+    title_protocol = (source / 'submodules/Display/Source/NavigationBarTitleView.swift').read_text()
+    title_api = '\n\n'.join(block(title_protocol, marker) for marker in (
+        'public protocol NavigationBarTitleView:', 'public extension NavigationBarTitleView {',
+    ))
+    title_view = block(controller, 'private final class NagramiXTransferNavigationTitleView:')
     with tempfile.TemporaryDirectory(prefix='nagramix-transfer-uikit-') as name:
         work = Path(name)
         path = work / 'TransferTypography.swift'
-        path.write_text(harness + methods + '\n}\n')
+        path.write_text(harness + methods + '\n}\n\npublic enum ContainedViewLayoutTransition { case immediate }\n'
+                        + title_api + '\n\n' + title_view + '\n')
         run([swiftc, '-swift-version', '5', '-parse-as-library', '-warnings-as-errors', '-typecheck',
              '-sdk', sdk, '-target', 'arm64-apple-ios15.0', '-module-cache-path', work / 'module-cache', path])
         print('Settings transfer typography and layout type-checked with iPhoneOS UIKit', flush=True)
