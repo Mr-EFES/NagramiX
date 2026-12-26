@@ -1,0 +1,367 @@
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift b/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift
+index 2041198b505917c2fe19c6335a81f73c3c493a33..51d08ef5e63a8ca7358d605d7048b895118143a4 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift
+@@ -18,7 +18,9 @@ import WallpaperBackgroundNode
+ import ImageIO
+ import Photos
++import UniformTypeIdentifiers
+ import TinyThumbnail
+ import Emoji
+ import CoreList
++import zlib
+ 
+ // Inclusive, immutable upper bound. A subsequent page has to overlap the last
+@@ -112,26 +114,16 @@ struct NagramiXShotRange<Key: Comparable> {
+     }
+ 
+-    // Keep the original display scale. Split only when a single bitmap would
+-    // exceed the pixel budget, and put the seams between complete messages.
+-    static func photoRanges(_ edges: [CGFloat], width: CGFloat, scale: CGFloat) -> [Range<Int>]? {
+-        guard width.isFinite, scale.isFinite, width > 0, scale > 0, !edges.isEmpty else { return nil }
++    struct PNGSize: Equatable {
++        let width: Int
++        let height: Int
++    }
++
++    static func pngSize(width: CGFloat, height: CGFloat, scale: CGFloat) -> PNGSize? {
+         let pixelWidth = ceil(width * scale)
+-        guard pixelWidth <= 16384 else { return nil }
+-        let maximumHeight = min(16384, floor(24000000 / pixelWidth)) / scale
+-        var ranges: [Range<Int>] = []
+-        var start = 0
+-        var top: CGFloat = 0
+-        var previous: CGFloat = 0
+-        for (index, bottom) in edges.enumerated() {
+-            guard bottom.isFinite, bottom > previous, bottom - previous <= maximumHeight else { return nil }
+-            if bottom - top > maximumHeight {
+-                ranges.append(start ..< index)
+-                start = index
+-                top = previous
+-            }
+-            previous = bottom
+-        }
+-        ranges.append(start ..< edges.count)
+-        return ranges
++        let pixelHeight = (height * scale).rounded()
++        let limit = CGFloat(Int32.max)
++        guard scale.isFinite, scale > 0, pixelWidth >= 1, pixelWidth <= limit,
++              pixelHeight >= 1, pixelHeight <= limit else { return nil }
++        return PNGSize(width: Int(pixelWidth), height: Int(pixelHeight))
+     }
+ }
+@@ -469,4 +461,117 @@ private final class ShotFiles {
+ }
+ 
++private final class ShotPNGWriter {
++    enum Failure: Error {
++        case invalidImage
++        case encodingFailed
++        case cancelled
++    }
++
++    private let file: FileHandle
++    private let width: Int
++    private let height: Int
++    private var writtenRows = 0
++    private var finished = false
++    private var stream = z_stream()
++    private var initialized = false
++    private var output = [UInt8](repeating: 0, count: 65536)
++
++    init(file: FileHandle, width: Int, height: Int) throws {
++        self.file = file
++        self.width = width
++        self.height = height
++        guard width > 0, width <= Int(Int32.max), height > 0, height <= Int(Int32.max) else {
++            throw Failure.invalidImage
++        }
++        guard deflateInit_(&self.stream, Z_DEFAULT_COMPRESSION, zlibVersion(), Int32(MemoryLayout<z_stream>.size)) == Z_OK else {
++            throw Failure.encodingFailed
++        }
++        self.initialized = true
++
++        try file.write(contentsOf: Data([137, 80, 78, 71, 13, 10, 26, 10]))
++        var header = Data()
++        Self.appendWord(UInt32(width), to: &header)
++        Self.appendWord(UInt32(height), to: &header)
++        header.append(contentsOf: [8, 6, 0, 0, 0]) // Eight-bit RGBA, no interlace.
++        try self.writeChunk(0x49484452, header) // IHDR
++        try self.writeChunk(0x73524742, Data([0])) // sRGB
++    }
++
++    deinit {
++        if self.initialized { deflateEnd(&self.stream) }
++    }
++
++    func appendRGBA(_ pixels: UnsafeRawBufferPointer, rows: Int, bytesPerRow: Int) throws {
++        let rowLength = self.width * 4
++        guard !self.finished, rows > 0, rows <= self.height - self.writtenRows,
++              bytesPerRow >= rowLength, pixels.count / bytesPerRow >= rows,
++              let source = pixels.baseAddress else { throw Failure.invalidImage }
++        let scanline = rowLength + 1
++        let (byteCount, overflow) = scanline.multipliedReportingOverflow(by: rows)
++        guard !overflow, uInt(exactly: byteCount) != nil else { throw Failure.invalidImage }
++        var data = Data(count: byteCount)
++        data.withUnsafeMutableBytes { destination in
++            guard let start = destination.baseAddress else { return }
++            for row in 0 ..< rows {
++                // A zero-initialized first byte chooses PNG's unfiltered scanline.
++                start.advanced(by: row * scanline + 1).copyMemory(
++                    from: source.advanced(by: row * bytesPerRow), byteCount: rowLength
++                )
++            }
++        }
++        try self.encode(data, finishing: false)
++        self.writtenRows += rows
++    }
++
++    func finish() throws {
++        guard !self.finished, self.writtenRows == self.height else { throw Failure.invalidImage }
++        try self.encode(Data(), finishing: true)
++        try self.writeChunk(0x49454E44, Data()) // IEND
++        self.finished = true
++    }
++
++    private func encode(_ data: Data, finishing: Bool) throws {
++        try data.withUnsafeBytes { bytes in
++            guard let count = uInt(exactly: bytes.count) else { throw Failure.invalidImage }
++            self.stream.next_in = UnsafeMutablePointer(mutating: bytes.bindMemory(to: UInt8.self).baseAddress)
++            self.stream.avail_in = count
++            defer { self.stream.next_in = nil }
++            repeat {
++                let previous = self.stream.avail_in
++                let (status, produced) = self.output.withUnsafeMutableBufferPointer { output in
++                    self.stream.next_out = output.baseAddress
++                    self.stream.avail_out = uInt(output.count)
++                    let status = deflate(&self.stream, finishing ? Z_FINISH : Z_NO_FLUSH)
++                    return (status, output.count - Int(self.stream.avail_out))
++                }
++                self.stream.next_out = nil
++                guard status == Z_OK || status == Z_STREAM_END else { throw Failure.encodingFailed }
++                if produced > 0 {
++                    try self.writeChunk(0x49444154, Data(self.output.prefix(produced))) // IDAT
++                }
++                if status == Z_STREAM_END { return }
++                guard produced > 0 || self.stream.avail_in < previous else { throw Failure.encodingFailed }
++            } while finishing || self.stream.avail_in > 0
++        }
++    }
++
++    private static func appendWord(_ value: UInt32, to data: inout Data) {
++        var bigEndian = value.bigEndian
++        withUnsafeBytes(of: &bigEndian) { data.append(contentsOf: $0) }
++    }
++
++    private func writeChunk(_ type: UInt32, _ payload: Data) throws {
++        var chunk = Data(capacity: payload.count + 12)
++        Self.appendWord(UInt32(payload.count), to: &chunk)
++        Self.appendWord(type, to: &chunk)
++        chunk.append(payload)
++        let checksum = chunk.withUnsafeBytes { bytes in
++            crc32(0, bytes.bindMemory(to: UInt8.self).baseAddress?.advanced(by: 4), uInt(bytes.count - 4))
++        }
++        Self.appendWord(UInt32(truncatingIfNeeded: checksum), to: &chunk)
++        try self.file.write(contentsOf: chunk)
++    }
++}
++
+ private final class NagramiXShotJob {
+     weak var chat: ChatControllerImpl?
+@@ -970,53 +1075,29 @@ private final class NagramiXShotJob {
+     }
+ 
+-    func photoRanges(count: Int) -> [Range<Int>]? {
+-        return ShotRange.photoRanges(Array(self.edges.prefix(count)), width: self.width, scale: self.snapshotScale)
+-    }
+-
+-    func exportPhotos(count: Int, completion: @escaping ([URL]?) -> Void) {
++    func exportPNG(count: Int, completion: @escaping (URL?) -> Void) {
+         guard self.valid, count > 0, count <= self.tiles.count,
+-              let ranges = self.photoRanges(count: count) else {
++              let size = ShotRange.pngSize(width: self.width, height: self.edges[count - 1], scale: self.snapshotScale) else {
+             completion(nil)
+             return
+         }
+-        let rows = self.tiles
+-        let edges = self.edges
+-        self.io.async { [files = self.files, width = self.width, scale = self.snapshotScale, stopped = self.stopped] in
+-            var urls: [URL] = []
+-            let baseName = "NagramiX-" + UUID().uuidString
+-            var valid = true
+-            for (index, range) in ranges.enumerated() {
+-                if stopped.with({ $0 }) { valid = false; break }
+-                let top = range.lowerBound == 0 ? 0 : edges[range.lowerBound - 1]
+-                let size = CGSize(width: width, height: edges[range.upperBound - 1] - top)
+-                let url = files.folder.appendingPathComponent(baseName + "-\(index + 1).png")
+-                let written: Bool = autoreleasepool {
+-                    let format = UIGraphicsImageRendererFormat()
+-                    format.scale = scale
+-                    format.opaque = true
+-                    var decoded = true
+-                    let renderer = UIGraphicsImageRenderer(size: size, format: format)
+-                    let data = renderer.pngData { _ in
+-                        for row in rows[range] {
+-                            guard !stopped.with({ $0 }), let image = row.image() else {
+-                                decoded = false
+-                                return
+-                            }
+-                            image.draw(in: row.frame.offsetBy(dx: 0, dy: -top))
+-                        }
+-                    }
+-                    guard decoded, !data.isEmpty else { return false }
+-                    do {
+-                        try data.write(to: url, options: [.atomic, .completeFileProtection])
+-                        return true
+-                    } catch { return false }
++        let rows = self.tiles.prefix(count)
++        self.io.async { [files = self.files, scale = self.snapshotScale, stopped = self.stopped] in
++            let url = files.folder.appendingPathComponent("NagramiX-" + UUID().uuidString + ".png")
++            let result: URL?
++            do {
++                guard FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.protectionKey: FileProtectionType.complete]) else {
++                    throw ShotPNGWriter.Failure.encodingFailed
+                 }
+-                if !written { valid = false; break }
+-                urls.append(url)
++                let handle = try FileHandle(forWritingTo: url)
++                defer { try? handle.close() }
++                let writer = try ShotPNGWriter(file: handle, width: size.width, height: size.height)
++                try Self.writePNGStripes(rows, size: size, scale: scale, writer: writer, stopped: stopped)
++                try writer.finish()
++                try handle.synchronize()
++                result = url
++            } catch {
++                try? FileManager.default.removeItem(at: url)
++                result = nil
+             }
+-            if !valid {
+-                for url in urls { try? FileManager.default.removeItem(at: url) }
+-            }
+-            let result = valid ? urls : nil
+             DispatchQueue.main.async {
+                 withExtendedLifetime(files) { completion(result) }
+@@ -1025,4 +1106,44 @@ private final class NagramiXShotJob {
+     }
+ 
++    private static func writePNGStripes(_ rows: ArraySlice<ShotTile>, size: ShotRange.PNGSize, scale: CGFloat,
++                                        writer: ShotPNGWriter, stopped: Atomic<Bool>) throws {
++        let stripeHeight = max(1, min(512, 2000000 / size.width))
++        let color = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
++        let bitmapInfo = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
++        var rowIndex = rows.startIndex
++        var currentImage: UIImage?
++        var topPixel = 0
++        while topPixel < size.height {
++            if stopped.with({ $0 }) { throw ShotPNGWriter.Failure.cancelled }
++            let height = min(stripeHeight, size.height - topPixel)
++            let top = CGFloat(topPixel) / scale
++            let bottom = CGFloat(topPixel + height) / scale
++            try autoreleasepool {
++                guard let bitmap = CGContext(data: nil, width: size.width, height: height, bitsPerComponent: 8,
++                                             bytesPerRow: 0, space: color, bitmapInfo: bitmapInfo),
++                      let data = bitmap.data else { throw ShotPNGWriter.Failure.encodingFailed }
++                bitmap.translateBy(x: 0, y: CGFloat(height))
++                bitmap.scaleBy(x: scale, y: -scale)
++                UIGraphicsPushContext(bitmap)
++                defer { UIGraphicsPopContext() }
++                while rowIndex < rows.endIndex, rows[rowIndex].frame.minY < bottom {
++                    if stopped.with({ $0 }) { throw ShotPNGWriter.Failure.cancelled }
++                    let row = rows[rowIndex]
++                    guard let image = currentImage ?? row.image() else { throw ShotPNGWriter.Failure.invalidImage }
++                    image.draw(in: row.frame.offsetBy(dx: 0, dy: -top))
++                    if row.frame.maxY > bottom {
++                        currentImage = image
++                        break
++                    }
++                    currentImage = nil
++                    rowIndex += 1
++                }
++                let pixels = UnsafeRawBufferPointer(start: data, count: bitmap.bytesPerRow * height)
++                try writer.appendRGBA(pixels, rows: height, bytesPerRow: bitmap.bytesPerRow)
++            }
++            topPixel += height
++        }
++    }
++
+     var exportFiles: ShotFiles { self.files }
+ }
+@@ -1461,16 +1582,18 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+         let strings = self.job.strings
+         let menu = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
+-        let photoRanges = self.job.photoRanges(count: self.selected + 1)
+-        if let photoRanges {
+-            let title = photoRanges.count == 1 ? self.text("SavePhoto") : self.text("SaveParts")
+-            menu.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in self?.exportPhotos(share: false) })
+-        }
+-        menu.addAction(UIAlertAction(title: strings.Conversation_SaveToFiles + " (PDF)", style: .default) { [weak self] _ in self?.exportPDF(share: false) })
+-        menu.addAction(UIAlertAction(title: strings.Conversation_ContextMenuShare, style: .default) { [weak self] _ in
+-            if photoRanges?.count == 1 {
+-                self?.exportPhotos(share: true)
+-            } else {
+-                self?.exportPDF(share: true)
+-            }
++        menu.addAction(UIAlertAction(title: self.text("SavePhoto") + " (PNG)", style: .default) { [weak self] _ in
++            self?.exportPNG(to: .photos)
++        })
++        menu.addAction(UIAlertAction(title: strings.Conversation_SaveToFiles + " (PNG)", style: .default) { [weak self] _ in
++            self?.exportPNG(to: .files)
++        })
++        menu.addAction(UIAlertAction(title: strings.Conversation_SaveToFiles + " (PDF)", style: .default) { [weak self] _ in
++            self?.exportPDF(share: false)
++        })
++        menu.addAction(UIAlertAction(title: strings.Conversation_ContextMenuShare + " (PNG)", style: .default) { [weak self] _ in
++            self?.exportPNG(to: .share)
++        })
++        menu.addAction(UIAlertAction(title: strings.Conversation_ContextMenuShare + " (PDF)", style: .default) { [weak self] _ in
++            self?.exportPDF(share: true)
+         })
+         menu.addAction(UIAlertAction(title: strings.Common_Cancel, style: .cancel))
+@@ -1505,27 +1628,34 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+     }
+ 
+-    private func exportPhotos(share: Bool) {
++    private enum PNGDestination {
++        case photos
++        case files
++        case share
++    }
++
++    private func exportPNG(to destination: PNGDestination) {
+         self.exporting(true)
+         let lease = self.job.exportFiles
+-        self.job.exportPhotos(count: self.selected + 1) { [weak self] urls in
++        self.job.exportPNG(count: self.selected + 1) { [weak self] url in
+             guard let self else { return }
+-            guard let urls, !urls.isEmpty, self.job.valid else {
++            guard let url, self.job.valid else {
+                 self.exporting(false)
+                 self.error()
+                 return
+             }
+-            if share, urls.count == 1, let url = urls.first {
++            switch destination {
++            case .share:
+                 self.exporting(false)
+                 self.shareFile(url, lease: lease)
+-            } else {
++            case .files:
++                self.exporting(false)
++                self.present(UIDocumentPickerViewController(forExporting: [url], asCopy: true), animated: true)
++            case .photos:
+                 PHPhotoLibrary.shared().performChanges({
+-                    let date = Date()
+-                    for (index, url) in urls.enumerated() {
+-                        let asset = PHAssetCreationRequest.forAsset()
+-                        asset.creationDate = date.addingTimeInterval(-Double(index))
+-                        let options = PHAssetResourceCreationOptions()
+-                        options.originalFilename = url.lastPathComponent
+-                        asset.addResource(with: .photo, fileURL: url, options: options)
+-                    }
++                    let asset = PHAssetCreationRequest.forAsset()
++                    let options = PHAssetResourceCreationOptions()
++                    options.originalFilename = url.lastPathComponent
++                    options.uniformTypeIdentifier = UTType.png.identifier
++                    asset.addResource(with: .photo, fileURL: url, options: options)
+                 }, completionHandler: { [weak self] success, _ in
+                     DispatchQueue.main.async {

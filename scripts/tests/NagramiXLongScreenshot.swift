@@ -62,17 +62,15 @@ struct LongScreenshotTests {
         }
         precondition(RangeState.boundary(edges, at: 10000) == 4)
         precondition(RangeState.boundary(edges, at: -100) == 0)
-        precondition(RangeState.photoRanges([32, 54, 211], width: 390, scale: 3) == [0..<3])
-        precondition(RangeState.photoRanges([480, 970, 1300, 1990, 2510], width: 390, scale: 3) == [0..<5])
-        precondition(RangeState.photoRanges([3000, 5000, 7000, 9200, 9500], width: 390, scale: 3) == [0..<2, 2..<5])
-        precondition(RangeState.photoRanges([80, 320, 6201], width: 390, scale: 3) == nil)
-        precondition(RangeState.photoRanges([80, 320, 320], width: 390, scale: 3) == nil)
-        precondition(RangeState.photoRanges([.infinity], width: 390, scale: 3) == nil)
-        precondition(RangeState.photoRanges([80], width: 0, scale: 3) == nil)
-        precondition(RangeState.photoRanges([], width: 390, scale: 3) == nil)
+        precondition(RangeState.pngSize(width: 390, height: 211, scale: 3) == .init(width: 1170, height: 633))
+        precondition(RangeState.pngSize(width: 390, height: 6201, scale: 3) == .init(width: 1170, height: 18603))
+        precondition(RangeState.pngSize(width: 389.5, height: 8192.5, scale: 2) == .init(width: 779, height: 16385))
+        precondition(RangeState.pngSize(width: 390, height: .infinity, scale: 3) == nil)
+        precondition(RangeState.pngSize(width: 390, height: CGFloat(Int32.max), scale: 3) == nil)
+        precondition(RangeState.pngSize(width: 0, height: 80, scale: 3) == nil)
+        precondition(RangeState.pngSize(width: 390, height: 80, scale: -1) == nil)
         let allEdges = (1...20000).map { CGFloat($0 * 800) }
-        let photos = RangeState.photoRanges(allEdges, width: 430, scale: 3)!
-        precondition(photos.flatMap { $0 } == Array(0..<20000))
+        precondition(RangeState.pngSize(width: 430, height: allEdges.last!, scale: 3) == .init(width: 1290, height: 48000000))
         var start = 0
         var pages = 0
         while start < allEdges.count {
@@ -84,7 +82,7 @@ struct LongScreenshotTests {
         precondition(pages == 2858)
         precondition(RangeState.visiblePDFRect(width: 390, pageHeight: 2000, viewportHeight: 600, topOffset: 140)
                      == CGRect(x: 0, y: 1260, width: 390, height: 600))
-        print("Long screenshot: fixed end, overlap, holes, 10,000 rows, PDF offset and export geometry through 20,000 screens passed")
+        print("Long screenshot: fixed end, overlap, holes, PDF offset, and single PNG dimensions through 20,000 screens passed")
     }
 }
 

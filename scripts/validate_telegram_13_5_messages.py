@@ -9,10 +9,12 @@ import argparse
 import hashlib
 import json
 import os
+import struct
 import subprocess
 import sys
 from pathlib import Path
 import tempfile
+import zlib
 
 import temporary_expiration_semantics_runtime as expiry
 import validate_temporary_interaction_archive as archive_tests
@@ -410,6 +412,51 @@ def validate_screenshot_timer(source, code, swiftc, folder):
     print('Long screenshot timer type-checked with Foundation and the actual SwiftSignalKit Timer', flush=True)
 
 
+def validate_screenshot_png(code, swiftc, folder):
+    fixture = (ROOT / 'scripts/tests/NagramiXLongScreenshotPNG.swift').read_text()
+    path = folder / 'ScreenshotPNG.swift'
+    path.write_text('import Foundation\nimport zlib\n' + block(code, 'private final class ShotPNGWriter {') + '\n' + fixture)
+    module = []
+    if sys.platform == 'linux':
+        zlib_module = folder / 'zlib'
+        zlib_module.mkdir()
+        (zlib_module / 'module.modulemap').write_text('module zlib [system] { header "/usr/include/zlib.h" link "z" export * }\n')
+        module = ['-I', zlib_module]
+    width, height = 17, 20001
+    stride = width * 4 + 1
+    expected = bytearray(stride * height)
+    state = 0x13495a77
+    for row in range(height):
+        for column in range(1, stride):
+            state = (1664525 * state + 1013904223) & 0xFFFFFFFF
+            expected[row * stride + column] = state >> 24
+    for mode, flags in [('debug', []), ('optimized', ['-O'])]:
+        executable = folder / ('ScreenshotPNG-' + mode)
+        output = folder / (mode + '.png')
+        run([swiftc, '-swift-version', '5', '-parse-as-library', '-warnings-as-errors', *flags, *module,
+             '-module-cache-path', folder / 'png-cache', path, '-lz', '-o', executable])
+        run([executable, output])
+        png = output.read_bytes()
+        assert png[:8] == b'\x89PNG\r\n\x1a\n'
+        chunks = []
+        offset = 8
+        while offset < len(png):
+            length, kind = struct.unpack_from('>I4s', png, offset)
+            payload = png[offset + 8:offset + 8 + length]
+            checksum, = struct.unpack_from('>I', png, offset + 8 + length)
+            assert checksum == zlib.crc32(kind + payload), kind
+            chunks.append((kind, payload))
+            offset += length + 12
+        assert offset == len(png)
+        assert chunks[:2] == [(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 6, 0, 0, 0)), (b'sRGB', b'\x00')]
+        assert chunks[-1] == (b'IEND', b'')
+        assert len(chunks) > 4 and all(kind == b'IDAT' for kind, _ in chunks[2:-1])
+        decoder = zlib.decompressobj()
+        pixels = decoder.decompress(b''.join(payload for _, payload in chunks[2:-1])) + decoder.flush()
+        assert decoder.eof and not decoder.unused_data and pixels == expected
+        print(f'{mode} Single PNG: dimensions, chunk CRCs and every pixel across 20,001 scanlines passed', flush=True)
+
+
 def validate_long_screenshot(source, swiftc, folder):
     from album_editor import verify_stage_outputs
     plan = verify_stage_outputs(source, 'long-screenshot')
@@ -421,6 +468,7 @@ def validate_long_screenshot(source, swiftc, folder):
     verify_stage_outputs(source, 'screenshot-menu-icon-transparency')
     verify_stage_outputs(source, 'long-screenshot-menu-setting')
     verify_stage_outputs(source, 'long-screenshot-scroll-capture')
+    verify_stage_outputs(source, 'long-screenshot-png-option')
     catalog = ROOT / 'ios/upstream_13_5/long-screenshot-capture-localization.json'
     assert hashlib.sha256(catalog.read_bytes()).hexdigest() == capture['localization_sha256']
     assert all(len(values) == 71 for values in json.loads(catalog.read_text()).values())
@@ -473,7 +521,16 @@ def validate_long_screenshot(source, swiftc, folder):
     assert 'drawHierarchy(in: view.bounds, afterScreenUpdates: false)' in block(code, 'private static func captureVisibleRows(')
     assert 'live.versions == entries.map' in block(code, 'private func draw(_ entries: [EngineRawMessageHistoryEntry])')
     assert 'messageIsEligibleForLargeCustomEmoji' in block(code, 'private func item(')
-    assert 'format.scale = scale' in block(code, 'func exportPhotos(count:')
+    png = block(code, 'func exportPNG(count:')
+    assert 'completion: @escaping (URL?) -> Void' in png and 'try writer.finish()' in png
+    assert 'try Self.writePNGStripes' in png and 'try? FileManager.default.removeItem(at: url)' in png
+    stripes = block(code, 'private static func writePNGStripes(')
+    assert 'bitmap.scaleBy(x: scale, y: -scale)' in stripes and 'try writer.appendRGBA' in stripes
+    assert 'options.uniformTypeIdentifier = UTType.png.identifier' in block(code, 'private func exportPNG(to destination:')
+    menu = block(code, '@objc private func advance()')
+    assert '" (PNG)"' in menu and 'self?.exportPNG(to: .photos)' in menu and 'self?.exportPNG(to: .files)' in menu
+    assert '" (PDF)"' in menu and 'self?.exportPDF(share: false)' in menu
+    validate_screenshot_png(code, swiftc, folder)
     assert 'self.io.async' in block(code, 'func exportSystemDocument(')
     assert 'self.prefetch()' in block(code, 'private func updateDragSelection()')
     assert 'self.scroller.setContentOffset' in block(code, 'private func dragTick()')

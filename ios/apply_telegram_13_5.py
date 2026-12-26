@@ -1795,6 +1795,15 @@ def apply(source):
             or shot_scroll['outputs'].keys() != {shot_scroll_path}):
         raise ValueError('Invalid long screenshot scroll capture checkpoint')
 
+    shot_png_patch = PORT / 'long-screenshot-png-option.patch'
+    shot_png = json.loads(shot_png_patch.with_suffix('.json').read_text())
+    if (hashlib.sha256(shot_png_patch.read_bytes()).hexdigest() != shot_png['patch_sha256']
+            or shot_png['upstream_pin'] != plan['target_pin']
+            or shot_png['base_tree'] != shot_scroll['native_tree']
+            or shot_png['inputs'] != shot_scroll['outputs']
+            or shot_png['outputs'].keys() != {shot_scroll_path}):
+        raise ValueError('Invalid long screenshot PNG option checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2717,6 +2726,12 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + shot_scroll_path, env=env)).hexdigest() != shot_scroll['outputs'][shot_scroll_path]:
             raise ValueError(f'Long screenshot scroll capture output changed: {shot_scroll_path}')
         verify_source_tree(shot_scroll_patch, shot_scroll, env)
+        if hashlib.sha256(git('show', ':' + shot_scroll_path, env=env)).hexdigest() != shot_png['inputs'][shot_scroll_path]:
+            raise ValueError(f'Long screenshot PNG option input changed: {shot_scroll_path}')
+        git('apply', '--cached', '--whitespace=error', str(shot_png_patch), env=env)
+        if hashlib.sha256(git('show', ':' + shot_scroll_path, env=env)).hexdigest() != shot_png['outputs'][shot_scroll_path]:
+            raise ValueError(f'Long screenshot PNG option output changed: {shot_scroll_path}')
+        verify_source_tree(shot_png_patch, shot_png, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
