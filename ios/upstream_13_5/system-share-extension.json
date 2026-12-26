@@ -1,0 +1,14 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "a6454b7c3814889a58c0bfa45aee539408f1367d",
+  "native_tree": "acb5bf7c65025d0ee9ffacc307a37a82ef38f9ec",
+  "patch_sha256": "bef9674c0cebe5c3865a8b37d0849b9d9597962adf226d56a80b32c9ecc97c5c",
+  "inputs": {
+    "Telegram/BUILD": "6c12f9d080cd104f17f5a2e013c9431ab756950b69469e3145ec8f7ebefb4b2a",
+    "Telegram/Share/ShareRootController.swift": "7e2c1beb67d83be6548781148c60e938ac117f03fec91683445378b8b855abfc"
+  },
+  "outputs": {
+    "Telegram/BUILD": "6c8425a68c09a1914c0d2cff805b3d4b373ca67d4178377f6da89c700a8fd0ef",
+    "Telegram/Share/ShareRootController.swift": "795e85173285bd787bc83b9f030415bead7739667fc6836ed09420b6e27bfb59"
+  }
+}

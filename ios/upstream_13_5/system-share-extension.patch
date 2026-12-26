@@ -1,0 +1,80 @@
+diff --git a/Telegram/BUILD b/Telegram/BUILD
+index d49d2bf2324757931dcf8697b4c73a79fecf2441..b907e3de9899f9919ceae4e0afd37e70b1c1dc82 100644
+--- a/Telegram/BUILD
++++ b/Telegram/BUILD
+@@ -80,4 +80,10 @@ bool_flag(
+ )
+ 
++bool_flag(
++    name = "nagramiXShareExtension",
++    build_setting_default = False,
++    visibility = ["//visibility:public"],
++)
++
+ bool_flag(
+     name = "disableProvisioningProfiles",
+@@ -99,4 +105,12 @@ config_setting(
+ )
+ 
++config_setting(
++    name = "nagramiXShareOnlySetting",
++    flag_values = {
++        ":disableExtensions": "True",
++        ":nagramiXShareExtension": "True",
++    },
++)
++
+ config_setting(
+     name = "disableProvisioningProfilesSetting",
+@@ -1117,5 +1131,7 @@ plist_fragment(
+     <string>{telegram_bundle_id}.Share</string>
+     <key>CFBundleName</key>
+-    <string>Telegram</string>
++    <string>NagramiX</string>
++    <key>CFBundleDisplayName</key>
++    <string>NagramiX</string>
+     <key>CFBundlePackageType</key>
+     <string>XPC!</string>
+@@ -1199,5 +1215,4 @@ ios_extension(
+         ":RequiredDeviceCapabilitiesPlist",
+         ":BuildNumberInfoPlist",
+-        ":AppNameInfoPlist",
+     ],
+     minimum_os_version = minimum_os_version,
+@@ -2077,4 +2092,5 @@ ios_application(
+     ],
+     extensions = select({
++        ":nagramiXShareOnlySetting": [":ShareExtension"],
+         ":disableExtensionsSetting": [],
+         "//conditions:default": [
+diff --git a/Telegram/Share/ShareRootController.swift b/Telegram/Share/ShareRootController.swift
+index 2809641192a31b57636f0a2f943326c671564301..54021c6fd4d22bfbff9aaa41008e3db9e58e7983 100644
+--- a/Telegram/Share/ShareRootController.swift
++++ b/Telegram/Share/ShareRootController.swift
+@@ -25,6 +25,7 @@ class ShareRootController: UIViewController {
+         
+         if self.impl == nil {
+-            let appBundleIdentifier = Bundle.main.bundleIdentifier!
+-            guard let lastDotRange = appBundleIdentifier.range(of: ".", options: [.backwards]) else {
++            guard let appBundleIdentifier = Bundle.main.bundleIdentifier,
++                  let lastDotRange = appBundleIdentifier.range(of: ".", options: [.backwards]) else {
++                self.extensionContext?.cancelRequest(withError: CocoaError(.fileReadNoPermission))
+                 return
+             }
+@@ -37,8 +38,12 @@ class ShareRootController: UIViewController {
+             
+             let appGroupName = "group.\(baseAppBundleId)"
+-            try! PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .appExtension))
+-            let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
+-            
+-            guard let appGroupUrl = maybeAppGroupUrl else {
++            guard let appGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName) else {
++                self.extensionContext?.cancelRequest(withError: CocoaError(.fileReadNoPermission))
++                return
++            }
++            do {
++                try PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .appExtension))
++            } catch {
++                self.extensionContext?.cancelRequest(withError: error)
+                 return
+             }

@@ -19,6 +19,11 @@ on:
         type: boolean
         required: true
         default: false
+      include_share_extension:
+        description: Отдельный IPA с меню «Поделиться» (требуется подпись с App Groups)
+        type: boolean
+        required: false
+        default: false
       extended_patch_tests:
         description: Повторить длительные исторические тесты патчей перед SDK
         type: boolean
@@ -63,6 +68,12 @@ jobs:
         name: Получить overlay NagramiX
         uses: actions/checkout@v4
 
+      - name: Проверить режим сборки с расширением
+        if: ${{ inputs.include_share_extension && inputs.publish_release }}
+        run: |
+          echo '::error::Сборка с расширением «Поделиться» загружается как отдельный тестовый артефакт.'
+          exit 1
+
       - name: Проверить переход веб-видео в PiP на Apple Swift
         shell: bash
         run: |
@@ -88,6 +99,7 @@ jobs:
           python3 scripts/validate_owner_publication.py
           python3 scripts/validate_ipa_localization_contract.py
           python3 -m unittest discover -s scripts/tests -p test_ipa_fonts.py
+          python3 -m unittest discover -s scripts/tests -p test_share_extension.py
           python3 scripts/validate_upstream_dependencies.py
           python3 scripts/validate_upstream_13_2_input_origins.py
           python3 scripts/validate_custom_member_references.py --canonical
@@ -930,6 +942,7 @@ jobs:
           nagramix_sdk_check python3 scripts/validate_telegram_13_5_sdk_compatibility.py --source Telegram-iOS --swiftc "$swiftc"
           nagramix_sdk_check python3 scripts/validate_web_proxy_delegate_lifecycle.py --source Telegram-iOS --swiftc "$swiftc"
           nagramix_sdk_check python3 scripts/validate_telegram_13_5_media.py --source Telegram-iOS --swiftc "$swiftc"
+          nagramix_sdk_check python3 scripts/validate_share_extension.py --source Telegram-iOS
           nagramix_sdk_check python3 scripts/validate_profile_expansion_labels.py --native-13-5 Telegram-iOS --swiftc "$swiftc"
           nagramix_sdk_check python3 Telegram-iOS/build-system/Make/PostboxImportCheck.py Telegram-iOS
           test "$nagramix_sdk_checks_failed" -eq 0
@@ -1013,8 +1026,19 @@ jobs:
           PY
 
       - name: Создать временные профили NagramiX для сборки
+        env:
+          INCLUDE_SHARE_EXTENSION: ${{ inputs.include_share_extension }}
         shell: bash
         run: |
+          mode=standalone
+          artifact_stem="NagramiX-${NAGRAMIX_VERSION}"
+          if [[ "$INCLUDE_SHARE_EXTENSION" == true ]]; then
+            mode=sharing
+            artifact_stem+="-share"
+            config="$RUNNER_TEMP/nagramix-configuration.json"
+            (umask 077; jq '.bundle_id += ".sharing" | .app_specific_url_scheme += "-sharing"' "$config" > "$config.sharing")
+            mv "$config.sharing" "$config"
+          fi
           bundle_id="$(jq -er .bundle_id "$RUNNER_TEMP/nagramix-configuration.json")"
           python3 ios/generate_fake_profiles.py \
             --source-profiles Telegram-iOS/build-system/fake-codesigning/profiles \
@@ -1025,12 +1049,17 @@ jobs:
             --team NAGRAMIX0 \
             --bundle "$bundle_id"
           echo "NAGRAMIX_BUNDLE_ID=$bundle_id" >> "$GITHUB_ENV"
+          echo "NAGRAMIX_PACKAGE_MODE=$mode" >> "$GITHUB_ENV"
+          echo "NAGRAMIX_ARTIFACT_STEM=$artifact_stem" >> "$GITHUB_ENV"
 
       - name: Собрать нативное ARM64-приложение NagramiX без профилей
         working-directory: Telegram-iOS
         shell: bash
         run: |
           printf '%s\n' 'build --experimental_ui_max_stdouterr_bytes=16777216' >> .bazelrc
+          if [[ "$NAGRAMIX_PACKAGE_MODE" == sharing ]]; then
+            printf '%s\n' 'build --//Telegram:nagramiXShareExtension' >> .bazelrc
+          fi
           python3 build-system/Make/ImportCertificates.py --path "$RUNNER_TEMP/nagramix-codesigning/certs"
           python3 build-system/Make/Make.py \
             --cacheDir="$BAZEL_CACHE" \
@@ -1070,9 +1099,10 @@ jobs:
             "$RUNNER_TEMP/nagramix-unpack/Payload/Telegram.app/ru.lproj/Localizable.strings"
           bash scripts/package_unsigned_ipa.sh \
             "$RUNNER_TEMP/nagramix-unpack/Payload/Telegram.app" \
-            "NagramiX-${NAGRAMIX_VERSION}-unsigned.ipa" \
+            "${NAGRAMIX_ARTIFACT_STEM}-unsigned.ipa" \
             "$NAGRAMIX_BUNDLE_ID" \
-            "$NAGRAMIX_VERSION"
+            "$NAGRAMIX_VERSION" \
+            "$NAGRAMIX_PACKAGE_MODE"
 
       - name: Записать происхождение сборки
         id: provenance
@@ -1083,15 +1113,15 @@ jobs:
             "$NAGRAMIX_VERSION" "$GITHUB_SHA" "$upstream_sha" \
             "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > BUILD-PROVENANCE.txt
           cat "$RUNNER_TEMP/nagramix-dependencies.txt" >> BUILD-PROVENANCE.txt
-          shasum -a 256 "NagramiX-${NAGRAMIX_VERSION}-unsigned.ipa" > SHA256SUMS
+          shasum -a 256 "${NAGRAMIX_ARTIFACT_STEM}-unsigned.ipa" > SHA256SUMS
           echo "version=$NAGRAMIX_VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Загрузить неподписанный IPA
         uses: actions/upload-artifact@v4
         with:
-          name: NagramiX-${{ env.NAGRAMIX_VERSION }}-unsigned-arm64
+          name: ${{ env.NAGRAMIX_ARTIFACT_STEM }}-unsigned-arm64
           path: |
-            NagramiX-${{ env.NAGRAMIX_VERSION }}-unsigned.ipa
+            ${{ env.NAGRAMIX_ARTIFACT_STEM }}-unsigned.ipa
             BUILD-PROVENANCE.txt
             SHA256SUMS
           if-no-files-found: error
@@ -1100,7 +1130,7 @@ jobs:
   release:
     name: Проверить IPA для публикации Mr_EFES
     needs: build
-    if: ${{ always() && !cancelled() && !inputs.sdk_checks_only && inputs.publish_release && github.ref == 'refs/heads/main' && (needs.build.result == 'success' || inputs.artifact_run_id != '') }}
+    if: ${{ always() && !cancelled() && !inputs.sdk_checks_only && inputs.publish_release && !inputs.include_share_extension && github.ref == 'refs/heads/main' && (needs.build.result == 'success' || inputs.artifact_run_id != '') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

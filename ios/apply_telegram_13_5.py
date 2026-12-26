@@ -1725,6 +1725,17 @@ def apply(source):
             or glass_first_display['outputs'].keys() != glass_first_display_inputs.keys()):
         raise ValueError('Invalid message glass first display checkpoint')
 
+    system_share_patch = PORT / 'system-share-extension.patch'
+    system_share = json.loads(system_share_patch.with_suffix('.json').read_text())
+    system_share_paths = {'Telegram/BUILD', 'Telegram/Share/ShareRootController.swift'}
+    if (hashlib.sha256(system_share_patch.read_bytes()).hexdigest() != system_share['patch_sha256']
+            or system_share['upstream_pin'] != plan['target_pin']
+            or system_share['base_tree'] != glass_first_display['native_tree']
+            or system_share['inputs'].keys() != system_share_paths
+            or system_share['outputs'].keys() != system_share_paths
+            or system_share['inputs']['Telegram/BUILD'] != hidden_chats['outputs']['Telegram/BUILD']):
+        raise ValueError('Invalid system share extension checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2609,6 +2620,14 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Message glass first display output changed: {path}')
         verify_source_tree(glass_first_display_patch, glass_first_display, env)
+        for path, digest in system_share['inputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'System share extension input changed: {path}')
+        git('apply', '--cached', '--whitespace=nowarn', str(system_share_patch), env=env)
+        for path, digest in system_share['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'System share extension output changed: {path}')
+        verify_source_tree(system_share_patch, system_share, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
