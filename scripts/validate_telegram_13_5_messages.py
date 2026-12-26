@@ -420,6 +420,7 @@ def validate_long_screenshot(source, swiftc, folder):
     verify_stage_outputs(source, 'long-screenshot-foundation-timer')
     verify_stage_outputs(source, 'screenshot-menu-icon-transparency')
     verify_stage_outputs(source, 'long-screenshot-menu-setting')
+    verify_stage_outputs(source, 'long-screenshot-scroll-capture')
     catalog = ROOT / 'ios/upstream_13_5/long-screenshot-capture-localization.json'
     assert hashlib.sha256(catalog.read_bytes()).hexdigest() == capture['localization_sha256']
     assert all(len(values) == 71 for values in json.loads(catalog.read_text()).values())
@@ -448,7 +449,7 @@ def validate_long_screenshot(source, swiftc, folder):
     disconnect = block(code, 'private func disconnect()')
     assert 'service.delegate === self' in disconnect and 'service.delegate = nil' in disconnect
     assert 'self.disconnect()' in block(code, 'private func refresh()')
-    assert 'self.completion = nil' in block(code, 'private func finish(')
+    assert 'self.completions.removeAll()' in block(code, 'private func finish(')
     bridge_code = block(code, 'final class NagramiXLongShotBridge:')
     delegate = block(code, 'extension NagramiXLongShotBridge: UIScreenshotServiceDelegate')
     assert 'nagramiXStartLongShot' not in bridge_code + delegate
@@ -468,8 +469,14 @@ def validate_long_screenshot(source, swiftc, folder):
     capture_row = block(code, 'private func snapshot(')
     assert 'node.contentSize.height + node.insets.top + node.insets.bottom' in capture_row
     assert 'node.updateFrame(frame, within: size)' in capture_row and 'node.bounds.origin.y = -node.insets.top' in capture_row
-    assert 'message.author' in capture_row and 'headerHeight + size.height + 4' in capture_row
     assert 'clip(to: frame)' in capture_row and 'transitionNode(id: preview.id' in capture_row
+    assert 'drawHierarchy(in: view.bounds, afterScreenUpdates: false)' in block(code, 'private static func captureVisibleRows(')
+    assert 'live.versions == entries.map' in block(code, 'private func draw(_ entries: [EngineRawMessageHistoryEntry])')
+    assert 'messageIsEligibleForLargeCustomEmoji' in block(code, 'private func item(')
+    assert 'format.scale = scale' in block(code, 'func exportPhotos(count:')
+    assert 'self.io.async' in block(code, 'func exportSystemDocument(')
+    assert 'self.prefetch()' in block(code, 'private func updateDragSelection()')
+    assert 'self.scroller.setContentOffset' in block(code, 'private func dragTick()')
     privacy = block(code, 'static func allowed(')
     for check in ('SecretChat', 'isVerificationCodes', 'isCopyProtected()', 'containsSecretMedia',
                   'viewOnceTimeout', 'TelegramMediaPaidContent', 'EphemeralMessageAttribute'):
@@ -479,7 +486,8 @@ def validate_long_screenshot(source, swiftc, folder):
     fixture = (ROOT / 'scripts/tests/NagramiXLongScreenshot.swift').read_text()
     methods = '\n'.join(block(code, marker) for marker in (
         'private func disconnect()', 'func invalidate()', 'private func discard()',
-        'private func prepare(_ chat:', 'private func finish(', 'func screenshotService('))
+        'private var chatIsScrolling:', 'private func prepare(_ chat:', 'private func armDeadline(',
+        'private func finish(', 'func screenshotService('))
     methods = methods.replace('NotificationCenter.default', 'ShotNotifications.default')
     methods = methods.replace('ChatControllerImpl', 'Scene').replace('EngineRawMessage', 'Int').replace('revision: Revision', 'revision: Int')
     fixture = fixture.replace('// INSERT_BRIDGE_METHODS', methods)
@@ -492,7 +500,8 @@ def validate_long_screenshot(source, swiftc, folder):
     methods = '\n'.join(block(code, marker) for marker in (
         'private func resizeDocument()', 'private var margin:', 'private func renderVisible()',
         'private func install(_ range:', 'private func prefetch()', 'private func follow()',
-        'func scrollViewDidScroll(', 'func scrollViewDidEndDragging('))
+        'func scrollViewDidScroll(', 'func scrollViewDidEndDragging(',
+        'private func updateDragSelection()', 'private func dragTick()'))
     scroll_code = shared_source + scroll.replace('// INSERT_SCROLL_METHODS', methods)
     for result in execute(swiftc, folder, 'LongScreenshotScroll', scroll_code):
         print(result['mode'], result['output'], flush=True)

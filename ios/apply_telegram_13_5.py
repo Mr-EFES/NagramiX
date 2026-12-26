@@ -1785,6 +1785,16 @@ def apply(source):
             or shot_setting['outputs'].keys() != shot_setting_inputs.keys()):
         raise ValueError('Invalid long screenshot menu setting checkpoint')
 
+    shot_scroll_patch = PORT / 'long-screenshot-scroll-capture.patch'
+    shot_scroll = json.loads(shot_scroll_patch.with_suffix('.json').read_text())
+    shot_scroll_path = 'submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift'
+    if (hashlib.sha256(shot_scroll_patch.read_bytes()).hexdigest() != shot_scroll['patch_sha256']
+            or shot_scroll['upstream_pin'] != plan['target_pin']
+            or shot_scroll['base_tree'] != shot_setting['native_tree']
+            or shot_scroll['inputs'] != {shot_scroll_path: shot_timer['outputs'][shot_scroll_path]}
+            or shot_scroll['outputs'].keys() != {shot_scroll_path}):
+        raise ValueError('Invalid long screenshot scroll capture checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2701,6 +2711,12 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Long screenshot menu setting output changed: {path}')
         verify_source_tree(shot_setting_patch, shot_setting, env)
+        if hashlib.sha256(git('show', ':' + shot_scroll_path, env=env)).hexdigest() != shot_scroll['inputs'][shot_scroll_path]:
+            raise ValueError(f'Long screenshot scroll capture input changed: {shot_scroll_path}')
+        git('apply', '--cached', '--whitespace=error', str(shot_scroll_patch), env=env)
+        if hashlib.sha256(git('show', ':' + shot_scroll_path, env=env)).hexdigest() != shot_scroll['outputs'][shot_scroll_path]:
+            raise ValueError(f'Long screenshot scroll capture output changed: {shot_scroll_path}')
+        verify_source_tree(shot_scroll_patch, shot_scroll, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

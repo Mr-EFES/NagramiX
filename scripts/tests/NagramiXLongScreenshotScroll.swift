@@ -14,6 +14,7 @@ private final class View {
     init(frame: CGRect = .zero) { self.frame = frame }
     func addSubview(_ child: View) {}
     func removeFromSuperview() {}
+    func setContentOffset(_ point: CGPoint, animated: Bool) { contentOffset = point }
 }
 private typealias UIImageView = View
 private typealias UIScrollView = View
@@ -49,7 +50,11 @@ private final class Editor {
     private var restoring = false
     private var loadingEnd = false
     private var adjusting = false
+    private var dragTouchY: CGFloat?
+    private var dragTickTime: Double?
+    private var now: Double = 0
     private var selected = 0
+    private func CACurrentMediaTime() -> Double { now }
     private func boundary(animated: Bool) { precondition(!animated) }
 
     // INSERT_SCROLL_METHODS
@@ -77,7 +82,7 @@ private final class Editor {
         scroller.isTracking = false
         scroller.isDragging = false
         scrollViewDidEndDragging(scroller, willDecelerate: false)
-        precondition(job.requested > duringScroll)
+        precondition(job.requested < duringScroll)
 
         reviewing = true
         zoom.selectedSegmentIndex = 0
@@ -102,8 +107,50 @@ private final class Editor {
         precondition(images[0]!.frame.width == 420 && images.count <= 20)
     }
 
+    private func exerciseEdgeDrag() {
+        func appendRows(_ count: Int) {
+            for _ in 0..<count {
+                let top = job.edges.last ?? 0
+                let frame = CGRect(x: 0, y: top, width: job.width, height: 80)
+                job.tiles.append(Job.Tile(frame: frame))
+                job.edges.append(frame.maxY)
+            }
+            resizeDocument()
+        }
+        appendRows(10)
+        dragTouchY = scroller.frame.maxY - 5
+        var previousOffset = scroller.contentOffset.y
+        var previousRow = selected
+        for frame in 0..<300 {
+            if frame > 0, frame % 40 == 0 {
+                let anchor = scroller.contentOffset
+                appendRows(9)
+                precondition(anchor == scroller.contentOffset)
+            }
+            now += 1.0 / 60.0
+            dragTick()
+            precondition(scroller.contentOffset.y >= previousOffset)
+            precondition(scroller.contentOffset.y - previousOffset <= 20)
+            precondition(selected >= previousRow)
+            previousOffset = scroller.contentOffset.y
+            previousRow = selected
+        }
+        precondition(selected > 40)
+        dragTouchY = scroller.frame.minY + 5
+        dragTick()
+        now += 1.0 / 60.0
+        dragTick()
+        precondition(scroller.contentOffset.y < previousOffset)
+    }
+
     static func main() {
         for count in [100, 1000, 10000] { Editor().exercise(count: count) }
-        print("PASS: scroll both ways, bounded previews, prefetch, zoom and rotation")
+        Editor().exerciseEdgeDrag()
+        precondition(ShotRange.dragVelocity(at: 350, height: 700) == 0)
+        precondition(ShotRange.dragVelocity(at: 680, height: 700) > 0)
+        precondition(ShotRange.dragVelocity(at: 20, height: 700) < 0)
+        precondition(ShotRange.dragVelocity(at: 720, height: 700) == 1100)
+        precondition(ShotRange.dragVelocity(at: 0, height: 0) == 0)
+        print("PASS: scroll both ways, stable offset while appending during edge drag, bounded previews, prefetch, zoom and rotation")
     }
 }
