@@ -1,0 +1,194 @@
+diff --git a/submodules/NagramiXCore/Sources/NagramiXTabSettings.swift b/submodules/NagramiXCore/Sources/NagramiXTabSettings.swift
+index 7c941f9250862d4ad979d223910ceff787df3ad9..50a6e483b653409ddf7385a64747cc64fcf79564 100644
+--- a/submodules/NagramiXCore/Sources/NagramiXTabSettings.swift
++++ b/submodules/NagramiXCore/Sources/NagramiXTabSettings.swift
+@@ -135,4 +135,5 @@ public struct NagramiXTabSettings: Equatable {
+         static let showBroadcastMessages = "nagramix.contextMenu.showBroadcastMessages"
+         static let showSelectByAuthor = "nagramix.contextMenu.showSelectByAuthor"
++        static let showScreenshot = "nagramix.contextMenu.showScreenshot"
+         static let selfieCountdown = "nagramix.videoMessages.selfieCountdown"
+         static let useRearCameraForVideoMessages = "nagramix.videoMessages.useRearCamera"
+@@ -193,4 +194,5 @@ public struct NagramiXTabSettings: Equatable {
+     public var showBroadcastMessages: Bool
+     public var showSelectByAuthor: Bool
++    public var showScreenshot: Bool
+     public var selfieCountdown: Bool
+     public var useRearCameraForVideoMessages: Bool
+@@ -255,4 +257,5 @@ public struct NagramiXTabSettings: Equatable {
+         showForwardWithoutAuthor: Bool = true,
+         showSelectByAuthor: Bool = true,
++        showScreenshot: Bool = true,
+         chatActionsOnHold: Bool = true,
+         media: NagramiXMediaSettings = .default,
+@@ -343,4 +346,5 @@ public struct NagramiXTabSettings: Equatable {
+         self.showBroadcastMessages = showBroadcastMessages
+         self.showSelectByAuthor = showSelectByAuthor
++        self.showScreenshot = showScreenshot
+     }
+ 
+@@ -436,4 +440,12 @@ public struct NagramiXTabSettings: Equatable {
+     }
+ 
++    public static var contextMenuScreenshotEnabled: Bool {
++        return self.longScreenshotEnabled && self.screenshotMenuPreference
++    }
++
++    private static var screenshotMenuPreference: Bool {
++        return UserDefaults.standard.object(forKey: Key.showScreenshot) as? Bool ?? true
++    }
++
+     public static var current: NagramiXTabSettings {
+         let defaults = UserDefaults.standard
+@@ -467,4 +479,5 @@ public struct NagramiXTabSettings: Equatable {
+             showForwardWithoutAuthor: defaults.object(forKey: Key.showForwardWithoutAuthor) as? Bool ?? true,
+             showSelectByAuthor: defaults.object(forKey: Key.showSelectByAuthor) as? Bool ?? true,
++            showScreenshot: self.screenshotMenuPreference,
+             chatActionsOnHold: defaults.object(forKey: Key.chatActionsOnHold) as? Bool ?? true,
+             media: .current,
+@@ -611,4 +624,5 @@ public struct NagramiXTabSettings: Equatable {
+         defaults.set(value.showBroadcastMessages, forKey: Key.showBroadcastMessages)
+         defaults.set(value.showSelectByAuthor, forKey: Key.showSelectByAuthor)
++        defaults.set(value.showScreenshot, forKey: Key.showScreenshot)
+         defaults.removeObject(forKey: Key.legacyShowProxySponsorChannel)
+ 
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsController.swift b/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
+index 4a36898f509497a4145666f0e31fe770ffbf38e2..285a9accdd9e26ba7e25d5652e56b527ca7de39b 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
+@@ -68,4 +68,5 @@ private struct NagramiXSettingsControllerArguments {
+     let updateShowBroadcastMessages: (Bool) -> Void
+     let updateShowSelectByAuthor: (Bool) -> Void
++    let updateShowScreenshot: (Bool) -> Void
+     let updateContextTranscribe: (Bool) -> Void
+     let updateContextTranslate: (Bool) -> Void
+@@ -254,4 +255,5 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+     case broadcastMessagesInfo
+     case showSelectByAuthor(Bool)
++    case showScreenshot(value: Bool, enabled: Bool)
+     case contextTranscribe(Bool)
+     case contextTranslate(Bool)
+@@ -364,5 +366,5 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case .tabsHeader, .tabOrder, .wideTabBar, .hideContacts, .hideCalls, .hideNews, .showProxyButton, .showAdvertising, .chatsHeader, .animatedChatWallpaper, .wideChannelPosts, .deletionEffect, .disableNextSwipe, .showChannelBottomPanel, .channelBottomPanelInfo, .hideReactions, .hideReactionsInfo, .hideGreetingSticker, .hideGreetingStickerInfo, .hidePremiumOffers, .chatActionsOnHold, .chatActionsOnHoldInfo, .messageDrafts, .unreadChatsFirst, .squareAvatars, .translucentMessages, .glassMessages, .compactChatList, .numberRounding, .compactChatListInfo,
+                 .profilesHeader, .profileBackgroundEffect, .showExactLastSeen, .showExactLastSeenInfo, .showProfileIds, .showRegistrationDate, .showMutualContactIcon,
+-                .contextMenuHeader, .showForwardWithoutAuthor, .forwardWithoutAuthorInfo, .showBroadcastMessages, .broadcastMessagesInfo, .showSelectByAuthor, .selectByAuthorInfo, .contextTranscribe, .contextTranslate:
++                .contextMenuHeader, .showForwardWithoutAuthor, .forwardWithoutAuthorInfo, .showBroadcastMessages, .broadcastMessagesInfo, .showSelectByAuthor, .selectByAuthorInfo, .showScreenshot, .contextTranscribe, .contextTranslate:
+             return .interface
+         case .videoMessagesHeader, .selfieCountdown, .useRearCameraForVideoMessages, .keepMusicPlayingWhileRecording, .viewOnceRecording, .keepMusicPlayingWhileRecordingInfo, .featureStoriesHeader, .hideStories, .storyCameraSwipeEnabled,
+@@ -401,5 +403,5 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case .chatsHeader, .animatedChatWallpaper, .wideChannelPosts, .deletionEffect, .disableNextSwipe, .showChannelBottomPanel, .channelBottomPanelInfo, .hideReactions, .hideReactionsInfo, .hideGreetingSticker, .hideGreetingStickerInfo, .hidePremiumOffers, .chatActionsOnHold, .chatActionsOnHoldInfo, .messageDrafts, .unreadChatsFirst, .squareAvatars, .translucentMessages, .glassMessages, .compactChatList, .numberRounding, .compactChatListInfo:
+             return NagramiXSettingsSection.chats.rawValue
+-        case .contextMenuHeader, .showForwardWithoutAuthor, .forwardWithoutAuthorInfo, .showBroadcastMessages, .broadcastMessagesInfo, .showSelectByAuthor, .selectByAuthorInfo, .contextTranscribe, .contextTranslate:
++        case .contextMenuHeader, .showForwardWithoutAuthor, .forwardWithoutAuthorInfo, .showBroadcastMessages, .broadcastMessagesInfo, .showSelectByAuthor, .selectByAuthorInfo, .showScreenshot, .contextTranscribe, .contextTranslate:
+             return NagramiXSettingsSection.contextMenu.rawValue
+         case .videoMessagesHeader, .selfieCountdown, .useRearCameraForVideoMessages, .keepMusicPlayingWhileRecording, .viewOnceRecording, .keepMusicPlayingWhileRecordingInfo:
+@@ -507,4 +509,5 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case .broadcastMessagesInfo: return 122
+         case .showSelectByAuthor: return 83
++        case .showScreenshot: return 178
+         case .contextTranscribe: return 161
+         case .contextTranslate: return 162
+@@ -597,4 +600,5 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+             case .animatedChatWallpaper: return 61
+             case .hideNews: return 30
++            case .showScreenshot: return 1225
+             case .contextTranscribe: return 1230
+             case .contextTranslate: return 1240
+@@ -723,4 +727,5 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case .showBroadcastMessages: return .symbol("megaphone", fallback: "speaker.wave.2")
+         case .showSelectByAuthor: return .symbol("person.crop.circle.badge.checkmark", fallback: "person.crop.circle")
++        case .showScreenshot: return .symbol("rectangle.portrait", fallback: "camera")
+         case .contextTranscribe: return .symbol("waveform", fallback: "mic")
+         case .contextTranslate: return .symbol("character.bubble", fallback: "globe")
+@@ -899,4 +904,6 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case .broadcastMessagesInfo:
+             return ItemListTextItem(presentationData: presentationData, text: .plain(presentationData.strings.nagramiXBroadcastMessagesInfo), sectionId: self.section)
++        case let .showScreenshot(value, enabled):
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXLocalized("NagramiX.LongScreenshot.Menu"), value: value, enabled: enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateShowScreenshot)
+         case let .contextTranscribe(value):
+             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXUILocalized("Расшифровать"), value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateContextTranscribe)
+@@ -1214,4 +1221,5 @@ private extension NagramiXSettingsEntry {
+         case .showBroadcastMessages: return strings.nagramiXBroadcastMessagesSetting
+         case .broadcastMessagesInfo: return strings.nagramiXBroadcastMessagesInfo
++        case .showScreenshot: return strings.nagramiXLocalized("NagramiX.LongScreenshot.Menu")
+         case .contextTranscribe: return strings.nagramiXUILocalized("Расшифровать")
+         case .contextTranslate: return strings.Conversation_ContextMenuTranslate
+@@ -1507,4 +1515,5 @@ private func nagramiXAllSettingsEntries(settings: NagramiXTabSettings, privacy:
+         .showBroadcastMessages(settings.showBroadcastMessages),
+         .showSelectByAuthor(settings.showSelectByAuthor),
++        .showScreenshot(value: settings.longScreenshot && settings.showScreenshot, enabled: settings.longScreenshot),
+         .contextTranscribe(UserDefaults.standard.object(forKey: "nagramix.context.transcribe") as? Bool ?? true),
+         .contextTranslate(UserDefaults.standard.object(forKey: "nagramix.context.translate") as? Bool ?? true),
+@@ -1750,4 +1759,11 @@ public func nagramiXSettingsController(context: AccountContext) -> ViewControlle
+         updateShowBroadcastMessages: { value in update { $0.showBroadcastMessages = value } },
+         updateShowSelectByAuthor: { value in update { $0.showSelectByAuthor = value } },
++        updateShowScreenshot: { value in
++            update {
++                if $0.longScreenshot {
++                    $0.showScreenshot = value
++                }
++            }
++        },
+         updateContextTranscribe: { value in UserDefaults.standard.set(value, forKey: "nagramix.context.transcribe"); settingsPromise.set(NagramiXTabSettings.current) },
+         updateContextTranslate: { value in UserDefaults.standard.set(value, forKey: "nagramix.context.translate"); settingsPromise.set(NagramiXTabSettings.current) },
+@@ -1788,5 +1804,12 @@ public func nagramiXSettingsController(context: AccountContext) -> ViewControlle
+         updateShowDeletedMessages: { value in update { $0.showDeletedMessages = value } },
+         updatePreviewMessages: { value in update { $0.previewMessages = value } },
+-        updateLongScreenshot: { value in update { $0.longScreenshot = value } },
++        updateLongScreenshot: { value in
++            update {
++                if value && !$0.longScreenshot {
++                    $0.showScreenshot = true
++                }
++                $0.longScreenshot = value
++            }
++        },
+         updateSaveTemporaryMessages: { value in
+             update {
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift b/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
+index 052d695f0d93e10bd184f110662ade4177e60a9b..09810f9c8c416ba64ec6ef801d978cc5c5c3cf06 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
+@@ -657,4 +657,5 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+         case "contextMenu.showBroadcastMessages": return strings.nagramiXBroadcastMessagesSetting
+         case "contextMenu.showSelectByAuthor": return strings.nagramiXSelectFromAuthorSetting
++        case "contextMenu.showScreenshot": return strings.nagramiXLocalized("NagramiX.LongScreenshot.Menu")
+         case "stickers.anonymous": return strings.nagramiXAnonymousStickers
+         case "stickers.showTime": return strings.nagramiXShowStickerTime
+diff --git a/submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift b/submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift
+index 4309dd46d13e1a96a09e7cdb82cf9eab6a409ac1..a36bfb51d4ec6c447862f3bec7eb2721fa839e29 100644
+--- a/submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift
++++ b/submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift
+@@ -27,5 +27,5 @@ enum NagramiXTransferPreferences {
+             + rules("fonts.selection.v1", .text) + rules("atmosphere.snowfall input.typingEffects", .dictionary),
+         .tabs: rules("tabs.wideBar tabs.hideContacts tabs.hideCalls tabs.hideNews", .bool) + rules("tabs.order", .array),
+-        .messages: rules("features.doubleTapEdit messages.disableVoiceAutoplay messages.autoMuteNewChannels messages.hideBlocked messages.antiCaps messages.autoRevealSpoilers messages.quickFormatting messages.sendSilently messages.previewMessages messages.longScreenshot messages.showDeletedMessages messages.editHistory messages.replayViewOnce messages.saveTemporaryMessages context.transcribe context.translate contextMenu.showForwardWithoutAuthor contextMenu.showBroadcastMessages contextMenu.showSelectByAuthor stickers.anonymous stickers.showTime", .bool)
++        .messages: rules("features.doubleTapEdit messages.disableVoiceAutoplay messages.autoMuteNewChannels messages.hideBlocked messages.antiCaps messages.autoRevealSpoilers messages.quickFormatting messages.sendSilently messages.previewMessages messages.longScreenshot messages.showDeletedMessages messages.editHistory messages.replayViewOnce messages.saveTemporaryMessages context.transcribe context.translate contextMenu.showForwardWithoutAuthor contextMenu.showBroadcastMessages contextMenu.showSelectByAuthor contextMenu.showScreenshot stickers.anonymous stickers.showTime", .bool)
+             + rules("messages.deletedMessageLabel", .text) + rules("stickers.size", .integer),
+         .privacy: rules("privacy.individual.v2 privacy.ghost.v1", .dictionary) + rules("privacy.messageReadMode.v1", .text)
+@@ -87,5 +87,5 @@ enum NagramiXTransferPreferences {
+ 
+     private static func compare(_ key: String, current: Any?, archived: Any?) -> [Difference] {
+-        if key == "messages.longScreenshot" {
++        if key == "messages.longScreenshot" || key == "contextMenu.showScreenshot" {
+             return [Difference(key: key, current: current as? Bool ?? true, archived: archived as? Bool ?? true)]
+         }
+diff --git a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+index 018be024061a3a6a6e26e1737eb1d5782ba61088..e2d0e611ba0586b5cc9dbf09b2eaa088471d1cc1 100644
+--- a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
++++ b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+@@ -2181,4 +2181,5 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+         if !isCopyProtected, !isEmbeddedMode, !isReplyThreadHead,
+            let chat = interfaceInteraction.chatController() as? ChatControllerImpl,
++           NagramiXTabSettings.contextMenuScreenshotEnabled,
+            chat.nagramiXAllowsLongShot, messages.allSatisfy(NagramiXLongShotBridge.allowed) {
+             let start = messages.min { $0.index < $1.index } ?? message
+@@ -2203,5 +2204,8 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+                     })
+                 }, action: { [weak chat] menu, _ in
+-                    menu?.dismiss(completion: { chat?.nagramiXStartLongShot(from: start) })
++                    menu?.dismiss(completion: {
++                        guard NagramiXTabSettings.contextMenuScreenshotEnabled else { return }
++                        chat?.nagramiXStartLongShot(from: start)
++                    })
+                 })))
+         }

@@ -448,6 +448,8 @@ func require(_ condition:Bool,_ message:String) { if !condition { print(message)
         'showDeletedMessages', 'saveTemporaryMessages', 'replayViewOnce', 'messageEditHistory',
     )
     expected = dict.fromkeys(enabled, True) | dict.fromkeys(disabled, False)
+    if 'showScreenshot' in properties:
+        expected['showScreenshot'] = True
     for key in ('squareAvatars', 'glassMessages'):
         if key in properties:
             expected[key] = False

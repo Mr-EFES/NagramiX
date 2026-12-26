@@ -419,6 +419,7 @@ def validate_long_screenshot(source, swiftc, folder):
     verify_stage_outputs(source, 'long-screenshot-scene-delegate')
     verify_stage_outputs(source, 'long-screenshot-foundation-timer')
     verify_stage_outputs(source, 'screenshot-menu-icon-transparency')
+    verify_stage_outputs(source, 'long-screenshot-menu-setting')
     catalog = ROOT / 'ios/upstream_13_5/long-screenshot-capture-localization.json'
     assert hashlib.sha256(catalog.read_bytes()).hexdigest() == capture['localization_sha256']
     assert all(len(values) == 71 for values in json.loads(catalog.read_text()).values())
@@ -437,10 +438,12 @@ def validate_long_screenshot(source, swiftc, folder):
     screen = (source / 'submodules/SettingsUI/Sources/NagramiXSettingsController.swift').read_text()
     assert screen.count('.longScreenshot(settings.longScreenshot)') == 1
     assert 'case .longScreenshot: return 177' in screen and 'case .longScreenshot: return 371' in screen
-    assert 'updateLongScreenshot: { value in update { $0.longScreenshot = value } }' in screen
+    assert '.showScreenshot(value: settings.longScreenshot && settings.showScreenshot, enabled: settings.longScreenshot)' in screen
     menu = (source / UI / 'ChatInterfaceStateContextMenus.swift').read_text()
+    assert 'NagramiXTabSettings.contextMenuScreenshotEnabled,\n           chat.nagramiXAllowsLongShot' in menu
     assert 'chat.nagramiXAllowsLongShot, messages.allSatisfy(NagramiXLongShotBridge.allowed)' in menu
-    assert 'chat?.nagramiXStartLongShot(from: start)' in menu
+    assert 'guard NagramiXTabSettings.contextMenuScreenshotEnabled else { return }\n                        chat?.nagramiXStartLongShot(from: start)' in menu
+    assert 'contextMenuScreenshotEnabled' not in code
     assert 'NagramiXTabSettings.longScreenshotEnabled' in block(code, 'var nagramiXAllowsLongShot:')
     disconnect = block(code, 'private func disconnect()')
     assert 'service.delegate === self' in disconnect and 'service.delegate = nil' in disconnect
@@ -507,15 +510,32 @@ def validate_preferences(source, swiftc, folder):
              'NagramiXCallSettings', 'NagramiXDownloadSettings', 'NagramiXProxyPreferences')
     code = '\n'.join((media / (name + '.swift')).read_text() for name in names)
     code += '\n' + (source / 'submodules/NagramiXCore/Sources/NagramiXTabSettings.swift').read_text().replace('import NagramiXMediaSettings\n', '')
+    settings = (source / 'submodules/SettingsUI/Sources/NagramiXSettingsController.swift').read_text()
+    code += '\nprivate func update(_ body: (inout NagramiXTabSettings) -> Void) { NagramiXTabSettings.update(body) }\n'
+    for callback in ('updateLongScreenshot', 'updateShowScreenshot'):
+        closure = block(settings, callback + ': {').split(': ', 1)[1]
+        code += f'private let {callback}: (Bool) -> Void = {closure}\n'
     code += r'''
 @main struct MessagePreferenceTests {
     static func main() {
         let defaults=UserDefaults.standard
-        let keys=["nagramix.messages.previewMessages","nagramix.messages.saveTemporaryMessages","nagramix.messages.replayViewOnce","nagramix.messages.longScreenshot"]
+        let keys=["nagramix.messages.previewMessages","nagramix.messages.saveTemporaryMessages","nagramix.messages.replayViewOnce","nagramix.messages.longScreenshot","nagramix.contextMenu.showScreenshot"]
         for key in keys { defaults.removeObject(forKey:key) }
         precondition(NagramiXTabSettings.current.previewMessages)
         precondition(NagramiXTabSettings.current.longScreenshot && NagramiXTabSettings.longScreenshotEnabled)
-        NagramiXTabSettings.update { $0.longScreenshot = false }
+        precondition(NagramiXTabSettings.current.showScreenshot && NagramiXTabSettings.contextMenuScreenshotEnabled)
+        defaults.set(false, forKey: keys[3])
+        precondition(defaults.object(forKey: keys[4]) == nil && !NagramiXTabSettings.contextMenuScreenshotEnabled)
+        updateLongScreenshot(true)
+        updateShowScreenshot(false)
+        precondition(defaults.object(forKey: keys[4]) as? Bool == false)
+        precondition(NagramiXTabSettings.longScreenshotEnabled && !NagramiXTabSettings.contextMenuScreenshotEnabled)
+        NagramiXTabSettings.update { $0.compactChatList.toggle() }
+        updateLongScreenshot(true)
+        precondition(!NagramiXTabSettings.current.showScreenshot && !NagramiXTabSettings.contextMenuScreenshotEnabled)
+        updateLongScreenshot(false)
+        updateShowScreenshot(true)
+        precondition(!NagramiXTabSettings.current.showScreenshot && !NagramiXTabSettings.contextMenuScreenshotEnabled)
         precondition(defaults.object(forKey: keys[3]) as? Bool == false)
         precondition(!NagramiXTabSettings.current.saveTemporaryMessages && !NagramiXTabSettings.current.replayViewOnce)
         NagramiXTabSettings.update { $0.previewMessages=false }
@@ -523,7 +543,11 @@ def validate_preferences(source, swiftc, folder):
         NagramiXTabSettings.update { $0.compactChatList.toggle() }
         precondition(!NagramiXTabSettings.current.previewMessages)
         precondition(!NagramiXTabSettings.current.longScreenshot && !NagramiXTabSettings.longScreenshotEnabled)
-        NagramiXTabSettings.update { $0.longScreenshot = true }
+        updateLongScreenshot(true)
+        precondition(NagramiXTabSettings.current.showScreenshot && NagramiXTabSettings.contextMenuScreenshotEnabled)
+        updateLongScreenshot(false)
+        precondition(!NagramiXTabSettings.longScreenshotEnabled && !NagramiXTabSettings.contextMenuScreenshotEnabled)
+        updateLongScreenshot(true)
         precondition(NagramiXTabSettings.current.longScreenshot && !NagramiXTabSettings.current.previewMessages)
         for legacy in [false,true] {
             defaults.set(!legacy,forKey:keys[1]);defaults.set(legacy,forKey:keys[2])
@@ -536,7 +560,7 @@ def validate_preferences(source, swiftc, folder):
         NagramiXTabSettings.update { $0.previewMessages=true;$0.saveTemporaryMessages=true;$0.replayViewOnce=true }
         precondition(NagramiXTabSettings.current.previewMessages && NagramiXTabSettings.current.saveTemporaryMessages && NagramiXTabSettings.current.replayViewOnce)
         for key in keys { defaults.removeObject(forKey:key) }
-        print("Message preferences: fresh defaults, saved OFF, legacy aliases and unrelated updates passed")
+        print("Message preferences: independent screenshot menu switch, master off/on, fresh defaults and legacy aliases passed")
     }
 }
 '''

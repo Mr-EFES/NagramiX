@@ -1764,6 +1764,27 @@ def apply(source):
             or share_handoff['outputs'].keys() != share_handoff_paths):
         raise ValueError('Invalid system Share handoff checkpoint')
 
+    shot_setting_patch = PORT / 'long-screenshot-menu-setting.patch'
+    shot_setting = json.loads(shot_setting_patch.with_suffix('.json').read_text())
+    shot_setting_inputs = {
+        path: digest for path, digest in shot['outputs'].items()
+        if path in {
+            'submodules/NagramiXCore/Sources/NagramiXTabSettings.swift',
+            'submodules/SettingsUI/Sources/NagramiXSettingsController.swift',
+            'submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift',
+        }
+    }
+    shot_setting_inputs.update({
+        shot_menu_path: shot_icon['outputs'][shot_menu_path],
+        transfer_controller_path: transfer_navigation['outputs'][transfer_controller_path],
+    })
+    if (hashlib.sha256(shot_setting_patch.read_bytes()).hexdigest() != shot_setting['patch_sha256']
+            or shot_setting['upstream_pin'] != plan['target_pin']
+            or shot_setting['base_tree'] != share_handoff['native_tree']
+            or shot_setting['inputs'] != shot_setting_inputs
+            or shot_setting['outputs'].keys() != shot_setting_inputs.keys()):
+        raise ValueError('Invalid long screenshot menu setting checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2672,6 +2693,14 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'System Share handoff output changed: {path}')
         verify_source_tree(share_handoff_patch, share_handoff, env)
+        for path, digest in shot_setting['inputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Long screenshot menu setting input changed: {path}')
+        git('apply', '--cached', '--whitespace=error', str(shot_setting_patch), env=env)
+        for path, digest in shot_setting['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Long screenshot menu setting output changed: {path}')
+        verify_source_tree(shot_setting_patch, shot_setting, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
