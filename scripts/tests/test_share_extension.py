@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from validate_share_extension import SHARING_GROUP_KEY, SUPPORTED_TYPES, prepare_package
+from validate_share_extension import SHARING_GROUP_KEY, SHARING_URL_SCHEME, SUPPORTED_TYPES, prepare_package
 
 
 class ShareExtensionTests(unittest.TestCase):
@@ -34,6 +34,7 @@ class ShareExtensionTests(unittest.TestCase):
         self.extension.mkdir(parents=True)
         self.info['CFBundleIdentifier'] += '.sharing'
         self.info['NagramiXStandaloneStorage'] = False
+        self.info['CFBundleURLTypes'] = [{'CFBundleURLSchemes': ['telegram', SHARING_URL_SCHEME]}]
         self.write_info(self.app, self.info)
         self.share = {
             **self.info,
@@ -51,6 +52,7 @@ class ShareExtensionTests(unittest.TestCase):
             },
         }
         del self.share['NagramiXStandaloneStorage']
+        del self.share['CFBundleURLTypes']
         self.write_info(self.extension, self.share)
         (self.extension / 'ShareExtension').write_bytes(struct.pack('<II', 0xFEEDFACF, 0x0100000C))
 
@@ -113,6 +115,13 @@ class ShareExtensionTests(unittest.TestCase):
                 self.write_info(self.extension, {**self.share, key: wrong})
                 with self.assertRaisesRegex(SystemExit, 'must match'):
                     prepare_package(self.app, 'sharing')
+
+    def test_share_handoff_requires_the_app_specific_url_scheme(self):
+        self.share_package()
+        self.info['CFBundleURLTypes'] = [{'CFBundleURLSchemes': ['telegram', 'tg']}]
+        self.write_info(self.app, self.info)
+        with self.assertRaisesRegex(SystemExit, 'its own app handoff URL scheme'):
+            prepare_package(self.app, 'sharing')
 
     def test_share_must_register_with_ios_for_supported_content(self):
         self.share_package()

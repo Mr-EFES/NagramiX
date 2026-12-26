@@ -1752,6 +1752,18 @@ def apply(source):
             or any(share_resigning['inputs'][path] != digest for path, digest in system_share['outputs'].items())):
         raise ValueError('Invalid system Share re-signing checkpoint')
 
+    share_handoff_patch = PORT / 'system-share-handoff.patch'
+    share_handoff = json.loads(share_handoff_patch.with_suffix('.json').read_text())
+    share_handoff_paths = system_share_paths | {
+        'submodules/TelegramUI/Components/ShareExtensionContext/Sources/ShareExtensionContext.swift',
+    }
+    if (hashlib.sha256(share_handoff_patch.read_bytes()).hexdigest() != share_handoff['patch_sha256']
+            or share_handoff['upstream_pin'] != plan['target_pin']
+            or share_handoff['base_tree'] != share_resigning['native_tree']
+            or share_handoff['inputs'] != {path: share_resigning['outputs'][path] for path in share_handoff_paths}
+            or share_handoff['outputs'].keys() != share_handoff_paths):
+        raise ValueError('Invalid system Share handoff checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2652,6 +2664,14 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'System Share re-signing output changed: {path}')
         verify_source_tree(share_resigning_patch, share_resigning, env)
+        for path, digest in share_handoff['inputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'System Share handoff input changed: {path}')
+        git('apply', '--cached', '--whitespace=nowarn', str(share_handoff_patch), env=env)
+        for path, digest in share_handoff['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'System Share handoff output changed: {path}')
+        verify_source_tree(share_handoff_patch, share_handoff, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

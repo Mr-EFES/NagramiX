@@ -10,6 +10,7 @@ import tempfile
 
 SUPPORTED_TYPES = ('public.text', 'public.url', 'public.image', 'public.movie', 'public.file-url', 'public.data')
 SHARING_GROUP_KEY = 'NagramiXSystemShareGroup'
+SHARING_URL_SCHEME = 'nagramix-sharing'
 
 
 def require(condition, message):
@@ -51,6 +52,9 @@ def prepare_package(app, mode, signing_source=None):
     bundle_id = info.get('CFBundleIdentifier', '')
     require(bundle_id == 'com.nagramix.ios.sharing' and info.get('NagramiXStandaloneStorage') is False,
             'The sharing package requires a distinct bundle ID and shared app storage')
+    url_types = info.get('CFBundleURLTypes', [])
+    require(any(SHARING_URL_SCHEME in url_type.get('CFBundleURLSchemes', []) for url_type in url_types),
+            'The sharing package must register its own app handoff URL scheme')
     group = f'group.{bundle_id}'
     if signing_source is not None:
         verify_signing_metadata(signing_source, extensions[0].name, group)
@@ -100,6 +104,7 @@ def check_source(source, swiftc=None):
     from album_editor import verify_stage_outputs
     verify_stage_outputs(source, 'system-share-extension')
     verify_stage_outputs(source, 'system-share-resigning')
+    verify_stage_outputs(source, 'system-share-handoff')
     build = (source / 'Telegram/BUILD').read_text()
 
     def rule(name):
@@ -122,15 +127,22 @@ def check_source(source, swiftc=None):
     assert '":ShareInfoPlist"' in target and '":AppNameInfoPlist"' not in target
     assert '"@build_configuration//provisioning:Share.mobileprovision"' in target
     assert '"//submodules/NagramiXMediaSettings:NagramiXMediaSettings"' in rule('ShareExtensionLib')
+    url_types = rule('UrlTypesInfoPlist')
+    assert '{app_specific_scheme}' in url_types
+    assert 'format(telegram_app_specific_url_scheme)' in url_types
     root = (source / 'Telegram/Share/ShareRootController.swift').read_text()
     assert 'NagramiXSystemShareGroup.resolve(baseAppBundleId: baseAppBundleId)' in root
-    assert 'appGroupIdentifier: shareGroup.identifier, appGroupPath: appGroupUrl.path' in root
+    assert 'appGroupIdentifier: shareGroup.identifier' in root and 'appGroupPath: appGroupUrl.path' in root
+    assert 'appSpecificScheme: buildConfig.appSpecificUrlScheme' in root
     assert 'rootPathForBasePath(appGroupUrl.path)' in root
     assert '.cancelRequest(withError:' in root and 'try! PasscodeEnvironment' not in root
     app = (source / 'submodules/TelegramUI/Sources/AppDelegate.swift').read_text()
     assert 'guard standalone else { return try shared() }' in app
     assert 'NagramiXSystemShareGroup.resolve(baseAppBundleId: baseAppBundleId)' in app
     assert 'privateBundleIdentifier: baseAppBundleId' in app
+    share = (source / 'submodules/TelegramUI/Components/ShareExtensionContext/Sources/ShareExtensionContext.swift').read_text()
+    assert r'self.openUrl("\(self.initializationData.appSpecificScheme)://shareStory?session=\(sessionId)")' in share
+    assert 'appSpecificScheme: self.initializationData.appSpecificScheme' in share
     if swiftc is not None:
         check_runtime(source, swiftc)
     print('Share target, system registration, shared container and standalone packaging contract verified')

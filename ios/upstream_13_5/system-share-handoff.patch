@@ -1,0 +1,120 @@
+diff --git a/Telegram/BUILD b/Telegram/BUILD
+index e648c94e54937a3c0098c9bafc43385c553897f3..ea3118a962bb342e3c0749611ea70f2844961fab 100644
+--- a/Telegram/BUILD
++++ b/Telegram/BUILD
+@@ -55,4 +55,5 @@ load(
+     "telegram_use_xcode_managed_codesigning",
+     "telegram_bundle_id",
++    "telegram_app_specific_url_scheme",
+     "telegram_aps_environment",
+     "telegram_team_id",
+@@ -454,4 +455,5 @@ plist_fragment(
+             <array>
+                 <string>telegram</string>
++                {app_specific_scheme}
+             </array>
+         </dict>
+@@ -472,4 +474,9 @@ plist_fragment(
+     """.format(
+         telegram_bundle_id = telegram_bundle_id,
++        app_specific_scheme = (
++            "<string>{}</string>".format(telegram_app_specific_url_scheme)
++            if telegram_app_specific_url_scheme not in ("telegram", "tg", "tonsite", "ton", "tc")
++            else ""
++        ),
+     )
+ )
+diff --git a/Telegram/Share/ShareRootController.swift b/Telegram/Share/ShareRootController.swift
+index 0766b955c1b5dc32e2be2874e77ad3d48b187dd2..923483949dbe610f092d5af07fe7bf95063fca74 100644
+--- a/Telegram/Share/ShareRootController.swift
++++ b/Telegram/Share/ShareRootController.swift
+@@ -57,22 +57,37 @@ class ShareRootController: UIViewController {
+             let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "unknown"
+             
+-            self.impl = ShareRootControllerImpl(initializationData: ShareRootControllerInitializationData(appBundleId: baseAppBundleId, appBuildType: buildConfig.isAppStoreBuild ? .public : .internal, appGroupIdentifier: shareGroup.identifier, appGroupPath: appGroupUrl.path, apiId: buildConfig.apiId, apiHash: buildConfig.apiHash, languagesCategory: languagesCategory, encryptionParameters: encryptionParameters, appVersion: appVersion, bundleData: buildConfig.bundleData(withAppToken: nil, tokenType: nil, tokenEnvironment: nil, signatureDict: nil), useBetaFeatures: !buildConfig.isAppStoreBuild, makeTempContext: { accountManager, appLockContext, applicationBindings, InitialPresentationDataAndSettings, networkArguments in
+-                return makeTempContext(
+-                    sharedContainerPath: appGroupUrl.path,
+-                    rootPath: rootPath,
+-                    appGroupPath: appGroupUrl.path,
+-                    accountManager: accountManager,
+-                    appLockContext: appLockContext,
+-                    encryptionParameters: EngineValueBoxEncryptionParameters(
+-                        forceEncryptionIfNoSet: false,
+-                        key: EngineValueBoxEncryptionParameters.Key(data: encryptionParameters.0)!,
+-                        salt: EngineValueBoxEncryptionParameters.Salt(data: encryptionParameters.1)!
+-                    ),
+-                    applicationBindings: applicationBindings,
+-                    initialPresentationDataAndSettings: InitialPresentationDataAndSettings,
+-                    networkArguments: networkArguments,
+-                    buildConfig: buildConfig
+-                )
+-            }), getExtensionContext: { [weak self] in
++            let initializationData = ShareRootControllerInitializationData(
++                appBundleId: baseAppBundleId,
++                appBuildType: buildConfig.isAppStoreBuild ? .public : .internal,
++                appSpecificScheme: buildConfig.appSpecificUrlScheme,
++                appGroupIdentifier: shareGroup.identifier,
++                appGroupPath: appGroupUrl.path,
++                apiId: buildConfig.apiId,
++                apiHash: buildConfig.apiHash,
++                languagesCategory: languagesCategory,
++                encryptionParameters: encryptionParameters,
++                appVersion: appVersion,
++                bundleData: buildConfig.bundleData(withAppToken: nil, tokenType: nil, tokenEnvironment: nil, signatureDict: nil),
++                useBetaFeatures: !buildConfig.isAppStoreBuild,
++                makeTempContext: { accountManager, appLockContext, applicationBindings, InitialPresentationDataAndSettings, networkArguments in
++                    return makeTempContext(
++                        sharedContainerPath: appGroupUrl.path,
++                        rootPath: rootPath,
++                        appGroupPath: appGroupUrl.path,
++                        accountManager: accountManager,
++                        appLockContext: appLockContext,
++                        encryptionParameters: EngineValueBoxEncryptionParameters(
++                            forceEncryptionIfNoSet: false,
++                            key: EngineValueBoxEncryptionParameters.Key(data: encryptionParameters.0)!,
++                            salt: EngineValueBoxEncryptionParameters.Salt(data: encryptionParameters.1)!
++                        ),
++                        applicationBindings: applicationBindings,
++                        initialPresentationDataAndSettings: InitialPresentationDataAndSettings,
++                        networkArguments: networkArguments,
++                        buildConfig: buildConfig
++                    )
++                }
++            )
++            self.impl = ShareRootControllerImpl(initializationData: initializationData, getExtensionContext: { [weak self] in
+                 return self?.extensionContext
+             })
+diff --git a/submodules/TelegramUI/Components/ShareExtensionContext/Sources/ShareExtensionContext.swift b/submodules/TelegramUI/Components/ShareExtensionContext/Sources/ShareExtensionContext.swift
+index 6552f50dcf7d7f7bf3c06ba5327c237c0d85bbd5..b00cdaa0800ac95a1125965804d35aeb2ae309f1 100644
+--- a/submodules/TelegramUI/Components/ShareExtensionContext/Sources/ShareExtensionContext.swift
++++ b/submodules/TelegramUI/Components/ShareExtensionContext/Sources/ShareExtensionContext.swift
+@@ -97,4 +97,5 @@ public struct ShareRootControllerInitializationData {
+     public let appBundleId: String
+     public let appBuildType: TelegramAppBuildType
++    public let appSpecificScheme: String
+     public let appGroupIdentifier: String
+     public let appGroupPath: String
+@@ -108,7 +109,8 @@ public struct ShareRootControllerInitializationData {
+     public let makeTempContext: (AccountManager<TelegramAccountManagerTypes>, AppLockContext, TelegramApplicationBindings, InitialPresentationDataAndSettings, NetworkInitializationArguments) -> Signal<AccountContext, NoError>
+     
+-    public init(appBundleId: String, appBuildType: TelegramAppBuildType, appGroupIdentifier: String, appGroupPath: String, apiId: Int32, apiHash: String, languagesCategory: String, encryptionParameters: (Data, Data), appVersion: String, bundleData: Data?, useBetaFeatures: Bool, makeTempContext: @escaping (AccountManager<TelegramAccountManagerTypes>, AppLockContext, TelegramApplicationBindings, InitialPresentationDataAndSettings, NetworkInitializationArguments) -> Signal<AccountContext, NoError>) {
++    public init(appBundleId: String, appBuildType: TelegramAppBuildType, appSpecificScheme: String, appGroupIdentifier: String, appGroupPath: String, apiId: Int32, apiHash: String, languagesCategory: String, encryptionParameters: (Data, Data), appVersion: String, bundleData: Data?, useBetaFeatures: Bool, makeTempContext: @escaping (AccountManager<TelegramAccountManagerTypes>, AppLockContext, TelegramApplicationBindings, InitialPresentationDataAndSettings, NetworkInitializationArguments) -> Signal<AccountContext, NoError>) {
+         self.appBundleId = appBundleId
+         self.appBuildType = appBuildType
++        self.appSpecificScheme = appSpecificScheme
+         self.appGroupIdentifier = appGroupIdentifier
+         self.appGroupPath = appGroupPath
+@@ -240,5 +242,5 @@ public class ShareRootControllerImpl {
+             setupSharedLogger(rootPath: rootPath, path: logsPath)
+             
+-            let applicationBindings = TelegramApplicationBindings(isMainApp: false, appBundleId: self.initializationData.appBundleId, appBuildType: self.initializationData.appBuildType, containerPath: self.initializationData.appGroupPath, appSpecificScheme: "tg", openUrl: { [weak self] url in
++            let applicationBindings = TelegramApplicationBindings(isMainApp: false, appBundleId: self.initializationData.appBundleId, appBuildType: self.initializationData.appBuildType, containerPath: self.initializationData.appGroupPath, appSpecificScheme: self.initializationData.appSpecificScheme, openUrl: { [weak self] url in
+                 self?.openUrl(url)
+             }, openUniversalUrl: { _, completion in
+@@ -617,5 +619,5 @@ public class ShareRootControllerImpl {
+                                     
+                                     dispatchGroup.notify(queue: .main) {
+-                                        self.openUrl("tg://shareStory?session=\(sessionId)")
++                                        self.openUrl("\(self.initializationData.appSpecificScheme)://shareStory?session=\(sessionId)")
+                                     }
+                                 }

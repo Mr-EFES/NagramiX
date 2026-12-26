@@ -1,0 +1,16 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "1ee5733dce35211ba2fe7b7c8b446fdaab605249",
+  "native_tree": "987852e672e8f494b7b2364f4367e1f0044e940c",
+  "patch_sha256": "55ffe813e4f00f89622f688cc91b2b325e88c5a2145aec9c716d0e3fba833a8e",
+  "inputs": {
+    "Telegram/BUILD": "ad1ae4b472979bb2df3aa878231e6b4d26f8d54390b39bf6a3bbf1d7bdffc034",
+    "Telegram/Share/ShareRootController.swift": "5717f3d1f97ebca5f3c547d40900c43d24e380c211eb1108bea4cd2378c286ab",
+    "submodules/TelegramUI/Components/ShareExtensionContext/Sources/ShareExtensionContext.swift": "f83237642798b6af2c27fd0bf0a5c78874bee38a5d0905c40cb19e1325e974c3"
+  },
+  "outputs": {
+    "Telegram/BUILD": "2242117e1736c6b5428d5f40f7ca285d6ac9ac975bdaad781b3690056796bbd1",
+    "Telegram/Share/ShareRootController.swift": "c089f5e83197da9386ea35336c185b82980e12b807a20d6cc42a6992269f8949",
+    "submodules/TelegramUI/Components/ShareExtensionContext/Sources/ShareExtensionContext.swift": "7ed82b75f959eb991e1c3ebdb41ec6728e2daa60115d4642b8b73d5846fcda5a"
+  }
+}
