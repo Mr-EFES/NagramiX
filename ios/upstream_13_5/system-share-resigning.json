@@ -1,0 +1,22 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "acb5bf7c65025d0ee9ffacc307a37a82ef38f9ec",
+  "native_tree": "1ee5733dce35211ba2fe7b7c8b446fdaab605249",
+  "patch_sha256": "421d507722a6cf7734000101d71263fe905d6d4bc83d711cf00fe29ab0bad0bb",
+  "inputs": {
+    "Telegram/BUILD": "6c8425a68c09a1914c0d2cff805b3d4b373ca67d4178377f6da89c700a8fd0ef",
+    "Telegram/Share/ShareRootController.swift": "795e85173285bd787bc83b9f030415bead7739667fc6836ed09420b6e27bfb59",
+    "submodules/NagramiXMediaSettings/Sources/NagramiXMediaSettings.swift": "fc3f2acb24191127f3bf438def3498cfbbd80f8faf5b45899450f0dda10c9c05",
+    "submodules/PasscodeCore/Sources/Passcode.swift": "c6b704a045c9556da14c20953b305f7537f42f13ed2f884ff144cd3bf84fd09c",
+    "submodules/TelegramUI/Components/ShareExtensionContext/Sources/ShareExtensionContext.swift": "49a864cb04bd1c3952ebb2066c9fe4e9fc283979228d6dd9a10be486da81bcd8",
+    "submodules/TelegramUI/Sources/AppDelegate.swift": "22d39369dfdcbc1f3fdbbd508839508da44897fcd14ec2414274091747cafc81"
+  },
+  "outputs": {
+    "Telegram/BUILD": "ad1ae4b472979bb2df3aa878231e6b4d26f8d54390b39bf6a3bbf1d7bdffc034",
+    "Telegram/Share/ShareRootController.swift": "5717f3d1f97ebca5f3c547d40900c43d24e380c211eb1108bea4cd2378c286ab",
+    "submodules/NagramiXMediaSettings/Sources/NagramiXMediaSettings.swift": "387b723560ec2dfcabed3eaff05ff8e10f55ea6f4224c2daffc97a1fb25a5ec9",
+    "submodules/PasscodeCore/Sources/Passcode.swift": "82da3f0216f14ee8b641ed9d7d284e310125f0c705118be9b3e61cd9e9f2b104",
+    "submodules/TelegramUI/Components/ShareExtensionContext/Sources/ShareExtensionContext.swift": "f83237642798b6af2c27fd0bf0a5c78874bee38a5d0905c40cb19e1325e974c3",
+    "submodules/TelegramUI/Sources/AppDelegate.swift": "ea7a6fca58631fa01be7b307883a26cfd095cf8ae8ef1c3efeb2fd53312a9d10"
+  }
+}

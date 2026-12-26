@@ -1736,6 +1736,22 @@ def apply(source):
             or system_share['inputs']['Telegram/BUILD'] != hidden_chats['outputs']['Telegram/BUILD']):
         raise ValueError('Invalid system share extension checkpoint')
 
+    share_resigning_patch = PORT / 'system-share-resigning.patch'
+    share_resigning = json.loads(share_resigning_patch.with_suffix('.json').read_text())
+    share_resigning_paths = system_share_paths | {
+        'submodules/NagramiXMediaSettings/Sources/NagramiXMediaSettings.swift',
+        'submodules/PasscodeCore/Sources/Passcode.swift',
+        'submodules/TelegramUI/Components/ShareExtensionContext/Sources/ShareExtensionContext.swift',
+        'submodules/TelegramUI/Sources/AppDelegate.swift',
+    }
+    if (hashlib.sha256(share_resigning_patch.read_bytes()).hexdigest() != share_resigning['patch_sha256']
+            or share_resigning['upstream_pin'] != plan['target_pin']
+            or share_resigning['base_tree'] != system_share['native_tree']
+            or share_resigning['inputs'].keys() != share_resigning_paths
+            or share_resigning['outputs'].keys() != share_resigning_paths
+            or any(share_resigning['inputs'][path] != digest for path, digest in system_share['outputs'].items())):
+        raise ValueError('Invalid system Share re-signing checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2628,6 +2644,14 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'System share extension output changed: {path}')
         verify_source_tree(system_share_patch, system_share, env)
+        for path, digest in share_resigning['inputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'System Share re-signing input changed: {path}')
+        git('apply', '--cached', '--whitespace=nowarn', str(share_resigning_patch), env=env)
+        for path, digest in share_resigning['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'System Share re-signing output changed: {path}')
+        verify_source_tree(share_resigning_patch, share_resigning, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

@@ -20,10 +20,10 @@ on:
         required: true
         default: false
       include_share_extension:
-        description: Отдельный IPA с меню «Поделиться» (требуется подпись с App Groups)
+        description: Включить меню «Поделиться» в тестовый IPA (требуется подпись с App Groups)
         type: boolean
         required: false
-        default: false
+        default: true
       extended_patch_tests:
         description: Повторить длительные исторические тесты патчей перед SDK
         type: boolean
@@ -67,12 +67,6 @@ jobs:
       - &checkout
         name: Получить overlay NagramiX
         uses: actions/checkout@v4
-
-      - name: Проверить режим сборки с расширением
-        if: ${{ inputs.include_share_extension && inputs.publish_release }}
-        run: |
-          echo '::error::Сборка с расширением «Поделиться» загружается как отдельный тестовый артефакт.'
-          exit 1
 
       - name: Проверить переход веб-видео в PiP на Apple Swift
         shell: bash
@@ -942,7 +936,7 @@ jobs:
           nagramix_sdk_check python3 scripts/validate_telegram_13_5_sdk_compatibility.py --source Telegram-iOS --swiftc "$swiftc"
           nagramix_sdk_check python3 scripts/validate_web_proxy_delegate_lifecycle.py --source Telegram-iOS --swiftc "$swiftc"
           nagramix_sdk_check python3 scripts/validate_telegram_13_5_media.py --source Telegram-iOS --swiftc "$swiftc"
-          nagramix_sdk_check python3 scripts/validate_share_extension.py --source Telegram-iOS
+          nagramix_sdk_check python3 scripts/validate_share_extension.py --source Telegram-iOS --swiftc "$swiftc"
           nagramix_sdk_check python3 scripts/validate_profile_expansion_labels.py --native-13-5 Telegram-iOS --swiftc "$swiftc"
           nagramix_sdk_check python3 Telegram-iOS/build-system/Make/PostboxImportCheck.py Telegram-iOS
           test "$nagramix_sdk_checks_failed" -eq 0
@@ -1027,7 +1021,7 @@ jobs:
 
       - name: Создать временные профили NagramiX для сборки
         env:
-          INCLUDE_SHARE_EXTENSION: ${{ inputs.include_share_extension }}
+          INCLUDE_SHARE_EXTENSION: ${{ inputs.include_share_extension && !inputs.publish_release }}
         shell: bash
         run: |
           mode=standalone
@@ -1130,7 +1124,7 @@ jobs:
   release:
     name: Проверить IPA для публикации Mr_EFES
     needs: build
-    if: ${{ always() && !cancelled() && !inputs.sdk_checks_only && inputs.publish_release && !inputs.include_share_extension && github.ref == 'refs/heads/main' && (needs.build.result == 'success' || inputs.artifact_run_id != '') }}
+    if: ${{ always() && !cancelled() && !inputs.sdk_checks_only && inputs.publish_release && github.ref == 'refs/heads/main' && (needs.build.result == 'success' || inputs.artifact_run_id != '') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

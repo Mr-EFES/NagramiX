@@ -4,9 +4,12 @@ import argparse
 from pathlib import Path
 import plistlib
 import struct
+import subprocess
+import tempfile
 
 
 SUPPORTED_TYPES = ('public.text', 'public.url', 'public.image', 'public.movie', 'public.file-url', 'public.data')
+SHARING_GROUP_KEY = 'NagramiXSystemShareGroup'
 
 
 def require(condition, message):
@@ -27,7 +30,15 @@ def check_share_info(info):
             'Share extension is missing Telegram’s content activation rule')
 
 
-def prepare_package(app, mode):
+def verify_signing_metadata(app, extension_name, group):
+    for bundle in (app, app / 'PlugIns' / extension_name):
+        result = subprocess.run(['/usr/bin/codesign', '--display', '--entitlements', '-', '--xml', str(bundle)],
+                                check=True, capture_output=True)
+        groups = plistlib.loads(result.stdout).get('com.apple.security.application-groups', [])
+        require(group in groups, f'{bundle.name} must declare the same App Group before re-signing')
+
+
+def prepare_package(app, mode, signing_source=None):
     extensions = sorted(app.rglob('*.appex'))
     info = plistlib.loads((app / 'Info.plist').read_bytes())
     if mode == 'standalone':
@@ -40,6 +51,9 @@ def prepare_package(app, mode):
     bundle_id = info.get('CFBundleIdentifier', '')
     require(bundle_id == 'com.nagramix.ios.sharing' and info.get('NagramiXStandaloneStorage') is False,
             'The sharing package requires a distinct bundle ID and shared app storage')
+    group = f'group.{bundle_id}'
+    if signing_source is not None:
+        verify_signing_metadata(signing_source, extensions[0].name, group)
     path = extensions[0] / 'Info.plist'
     share = plistlib.loads(path.read_bytes())
     check_share_info(share)
@@ -54,12 +68,38 @@ def prepare_package(app, mode):
         require(binary.read(8) == struct.pack('<II', 0xFEEDFACF, 0x0100000C),
                 'Share extension executable must be ARM64 for iPhone')
     share['CFBundleShortVersionString'] = info['CFBundleShortVersionString']
+    share[SHARING_GROUP_KEY] = group
+    info[SHARING_GROUP_KEY] = group
     path.write_bytes(plistlib.dumps(share, fmt=plistlib.FMT_BINARY))
+    (app / 'Info.plist').write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
 
 
-def check_source(source):
+def check_runtime(source, swiftc):
+    from validate_local_copy_delivery import execute, run
+    from validate_quick_format import block
+
+    settings = source / 'submodules/NagramiXMediaSettings/Sources/NagramiXMediaSettings.swift'
+    passcode = source / 'submodules/PasscodeCore/Sources/Passcode.swift'
+    paths = [settings, passcode, source / 'Telegram/Share/ShareRootController.swift',
+             source / 'submodules/TelegramUI/Components/ShareExtensionContext/Sources/ShareExtensionContext.swift',
+             source / 'submodules/TelegramUI/Sources/AppDelegate.swift']
+    run([swiftc, '-frontend', '-parse', *paths])
+    passcode_code = passcode.read_text()
+    fixture = (Path(__file__).with_name('tests') / 'NagramiXSystemShareGroup.swift').read_text()
+    fixture = fixture.replace('// SHARE_GROUP', block(settings.read_text(), 'public struct NagramiXSystemShareGroup'))
+    fixture = fixture.replace('// PASSCODE_CONFIGURATION', block(passcode_code, 'public struct PasscodeConfiguration'))
+    # Exercise the iOS private-group check even in a macOS host test.
+    fixture = fixture.replace('// PASSCODE_ENVIRONMENT', block(passcode_code, 'public final class PasscodeEnvironment')
+                              .replace('#if !os(macOS)', '#if true'))
+    with tempfile.TemporaryDirectory(prefix='nagramix-share-resigning-') as name:
+        for result in execute(swiftc, Path(name), 'NagramiXSystemShareGroup', fixture):
+            print(result['mode'], result['output'])
+
+
+def check_source(source, swiftc=None):
     from album_editor import verify_stage_outputs
     verify_stage_outputs(source, 'system-share-extension')
+    verify_stage_outputs(source, 'system-share-resigning')
     build = (source / 'Telegram/BUILD').read_text()
 
     def rule(name):
@@ -81,12 +121,18 @@ def check_source(source):
     target = rule('ShareExtension')
     assert '":ShareInfoPlist"' in target and '":AppNameInfoPlist"' not in target
     assert '"@build_configuration//provisioning:Share.mobileprovision"' in target
+    assert '"//submodules/NagramiXMediaSettings:NagramiXMediaSettings"' in rule('ShareExtensionLib')
     root = (source / 'Telegram/Share/ShareRootController.swift').read_text()
-    assert r'let appGroupName = "group.\(baseAppBundleId)"' in root
-    assert 'appGroupUrl.path + "/telegram-data"' in root
+    assert 'NagramiXSystemShareGroup.resolve(baseAppBundleId: baseAppBundleId)' in root
+    assert 'appGroupIdentifier: shareGroup.identifier, appGroupPath: appGroupUrl.path' in root
+    assert 'rootPathForBasePath(appGroupUrl.path)' in root
     assert '.cancelRequest(withError:' in root and 'try! PasscodeEnvironment' not in root
     app = (source / 'submodules/TelegramUI/Sources/AppDelegate.swift').read_text()
     assert 'guard standalone else { return try shared() }' in app
+    assert 'NagramiXSystemShareGroup.resolve(baseAppBundleId: baseAppBundleId)' in app
+    assert 'privateBundleIdentifier: baseAppBundleId' in app
+    if swiftc is not None:
+        check_runtime(source, swiftc)
     print('Share target, system registration, shared container and standalone packaging contract verified')
 
 
@@ -96,11 +142,13 @@ def main():
     operation.add_argument('--source', type=Path)
     operation.add_argument('--prepare-package', type=Path)
     parser.add_argument('--mode', choices=('standalone', 'sharing'), default='standalone')
+    parser.add_argument('--signing-source', type=Path)
+    parser.add_argument('--swiftc', type=Path)
     args = parser.parse_args()
     if args.source:
-        check_source(args.source)
+        check_source(args.source, args.swiftc)
     else:
-        prepare_package(args.prepare_package, args.mode)
+        prepare_package(args.prepare_package, args.mode, args.signing_source)
 
 
 if __name__ == '__main__':

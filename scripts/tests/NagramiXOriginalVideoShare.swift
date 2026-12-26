@@ -102,10 +102,10 @@ private func checkOriginalCaptureAndShare(folder: URL, mp4: Data, mov: Data, che
     let id = "uncompressed-video-test." + UUID().uuidString
     let suite = UserDefaults(suiteName: "group." + id)!
     defer { suite.removePersistentDomain(forName: "group." + id) }
-    check(!NagramiXMediaSettings.sharedOriginalVideos(appBundleId: id), "share default is native compression")
+    check(!NagramiXMediaSettings.sharedOriginalVideos(appGroupIdentifier: "group." + id), "share default is native compression")
     for mode in [false, true, false] {
         suite.set(mode, forKey: "nagramix.videos.original")
-        let originalVideos = NagramiXMediaSettings.sharedOriginalVideos(appBundleId: id)
+        let originalVideos = NagramiXMediaSettings.sharedOriginalVideos(appGroupIdentifier: "group." + id)
         for sendAsInstantRoundVideo in [false, true] {
             for animated in [false, true] {
                 let value: [String: Any] = ["isAnimation": animated]

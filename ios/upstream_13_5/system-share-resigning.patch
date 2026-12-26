@@ -1,0 +1,197 @@
+diff --git a/Telegram/BUILD b/Telegram/BUILD
+index b907e3de9899f9919ceae4e0afd37e70b1c1dc82..e648c94e54937a3c0098c9bafc43385c553897f3 100644
+--- a/Telegram/BUILD
++++ b/Telegram/BUILD
+@@ -1185,4 +1185,5 @@ swift_library(
+         "//submodules/TelegramUI",
+         "//submodules/PasscodeCore",
++        "//submodules/NagramiXMediaSettings:NagramiXMediaSettings",
+         "//submodules/TelegramUI/Components/ShareExtensionContext"
+     ],
+diff --git a/Telegram/Share/ShareRootController.swift b/Telegram/Share/ShareRootController.swift
+index 54021c6fd4d22bfbff9aaa41008e3db9e58e7983..0766b955c1b5dc32e2be2874e77ad3d48b187dd2 100644
+--- a/Telegram/Share/ShareRootController.swift
++++ b/Telegram/Share/ShareRootController.swift
+@@ -3,4 +3,5 @@ import PasscodeCore
+ import TelegramUI
+ import BuildConfig
++import NagramiXMediaSettings
+ import ShareExtensionContext
+ import SwiftSignalKit
+@@ -37,11 +38,11 @@ class ShareRootController: UIViewController {
+             let languagesCategory = "ios"
+             
+-            let appGroupName = "group.\(baseAppBundleId)"
+-            guard let appGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName) else {
++            guard let shareGroup = NagramiXSystemShareGroup.resolve(baseAppBundleId: baseAppBundleId) else {
+                 self.extensionContext?.cancelRequest(withError: CocoaError(.fileReadNoPermission))
+                 return
+             }
++            let appGroupUrl = shareGroup.container
+             do {
+-                try PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .appExtension))
++                try PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: shareGroup.identifier, processRole: .appExtension))
+             } catch {
+                 self.extensionContext?.cancelRequest(withError: error)
+@@ -49,5 +50,5 @@ class ShareRootController: UIViewController {
+             }
+             
+-            let rootPath = appGroupUrl.path + "/telegram-data"
++            let rootPath = rootPathForBasePath(appGroupUrl.path)
+             
+             let deviceSpecificEncryptionParameters = BuildConfig.deviceSpecificEncryptionParameters(rootPath, baseAppBundleId: baseAppBundleId)
+@@ -56,5 +57,5 @@ class ShareRootController: UIViewController {
+             let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "unknown"
+             
+-            self.impl = ShareRootControllerImpl(initializationData: ShareRootControllerInitializationData(appBundleId: baseAppBundleId, appBuildType: buildConfig.isAppStoreBuild ? .public : .internal, appGroupPath: appGroupUrl.path, apiId: buildConfig.apiId, apiHash: buildConfig.apiHash, languagesCategory: languagesCategory, encryptionParameters: encryptionParameters, appVersion: appVersion, bundleData: buildConfig.bundleData(withAppToken: nil, tokenType: nil, tokenEnvironment: nil, signatureDict: nil), useBetaFeatures: !buildConfig.isAppStoreBuild, makeTempContext: { accountManager, appLockContext, applicationBindings, InitialPresentationDataAndSettings, networkArguments in
++            self.impl = ShareRootControllerImpl(initializationData: ShareRootControllerInitializationData(appBundleId: baseAppBundleId, appBuildType: buildConfig.isAppStoreBuild ? .public : .internal, appGroupIdentifier: shareGroup.identifier, appGroupPath: appGroupUrl.path, apiId: buildConfig.apiId, apiHash: buildConfig.apiHash, languagesCategory: languagesCategory, encryptionParameters: encryptionParameters, appVersion: appVersion, bundleData: buildConfig.bundleData(withAppToken: nil, tokenType: nil, tokenEnvironment: nil, signatureDict: nil), useBetaFeatures: !buildConfig.isAppStoreBuild, makeTempContext: { accountManager, appLockContext, applicationBindings, InitialPresentationDataAndSettings, networkArguments in
+                 return makeTempContext(
+                     sharedContainerPath: appGroupUrl.path,
+diff --git a/submodules/NagramiXMediaSettings/Sources/NagramiXMediaSettings.swift b/submodules/NagramiXMediaSettings/Sources/NagramiXMediaSettings.swift
+index 721458232e6b3b4ad0a41f500d64dc0d0eb4875c..64b30bbd8f25a9ed08ef57ed42b6b1199ec5354b 100644
+--- a/submodules/NagramiXMediaSettings/Sources/NagramiXMediaSettings.swift
++++ b/submodules/NagramiXMediaSettings/Sources/NagramiXMediaSettings.swift
+@@ -1,4 +1,45 @@
+ import Foundation
+ 
++public struct NagramiXSystemShareGroup {
++    public let identifier: String
++    public let container: URL
++
++    public static func resolve(baseAppBundleId: String, bundle: Bundle = .main) -> Self? {
++        #if os(iOS)
++        return self.resolve(
++            baseAppBundleId: baseAppBundleId,
++            packagedGroup: bundle.object(forInfoDictionaryKey: "NagramiXSystemShareGroup") as? String,
++            signedGroups: bundle.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] ?? [],
++            containerURL: { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }
++        )
++        #else
++        return nil
++        #endif
++    }
++
++    static func resolve(baseAppBundleId: String, packagedGroup: String?, signedGroups: [String],
++                        containerURL: (String) -> URL?) -> Self? {
++        let installedGroup = "group." + baseAppBundleId
++        var candidates = [installedGroup]
++        if let packagedGroup, packagedGroup == "group.com.nagramix.ios.sharing" {
++            // AltStore writes the assigned groups to both bundles. Some
++            // signers retain the packaged group or append the Apple Team ID.
++            candidates += signedGroups.filter { $0 == packagedGroup || $0.hasPrefix(packagedGroup + ".") }
++            candidates.append(packagedGroup)
++            if let teamId = baseAppBundleId.split(separator: ".").last, teamId.utf8.count == 10,
++               teamId.utf8.allSatisfy({ (48 ... 57).contains($0) || (65 ... 90).contains($0) }) {
++                candidates.append(packagedGroup + "." + teamId)
++            }
++        }
++        var checked = Set<String>()
++        for identifier in candidates where checked.insert(identifier).inserted {
++            if let container = containerURL(identifier) {
++                return Self(identifier: identifier, container: container)
++            }
++        }
++        return nil
++    }
++}
++
+ public struct NagramiXMediaSettings: Equatable {
+     public static let displayChangedNotification = Notification.Name("NagramiXMediaDisplaySettingsChanged")
+@@ -67,14 +108,13 @@ public struct NagramiXMediaSettings: Equatable {
+     }
+ 
+-    public static func sharedOriginalVideos(appBundleId: String) -> Bool {
+-        return UserDefaults(suiteName: "group." + appBundleId)?.bool(forKey: Key.originalVideos) ?? false
++    public static func sharedOriginalVideos(appGroupIdentifier: String) -> Bool {
++        return UserDefaults(suiteName: appGroupIdentifier)?.bool(forKey: Key.originalVideos) ?? false
+     }
+ 
+     public static func publishOriginalVideosForSharing() {
+         #if os(iOS)
+-        guard let id = Bundle.main.bundleIdentifier else { return }
+-        let group = "group." + id
+-        guard FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) != nil else { return }
+-        UserDefaults(suiteName: group)?.set(UserDefaults.standard.bool(forKey: Key.originalVideos), forKey: Key.originalVideos)
++        guard let id = Bundle.main.bundleIdentifier,
++              let group = NagramiXSystemShareGroup.resolve(baseAppBundleId: id) else { return }
++        UserDefaults(suiteName: group.identifier)?.set(UserDefaults.standard.bool(forKey: Key.originalVideos), forKey: Key.originalVideos)
+         #endif
+     }
+diff --git a/submodules/PasscodeCore/Sources/Passcode.swift b/submodules/PasscodeCore/Sources/Passcode.swift
+index a71e0d231c3a6a0f3fe83858cc41387e09f45524..d1e5366babe32f3f43ebd046817ec16ca1ad7ed7 100644
+--- a/submodules/PasscodeCore/Sources/Passcode.swift
++++ b/submodules/PasscodeCore/Sources/Passcode.swift
+@@ -16,6 +16,7 @@ public struct PasscodeConfiguration: Equatable, Sendable {
+     public let keychainScope: String?
+     public let appOnlyStorage: Bool
++    public let privateBundleIdentifier: String?
+ 
+-    public init(appGroupIdentifier: String, processRole: ProcessRole, biometricKeychainService: String? = nil, keychainScope: String? = nil, appOnlyStorage: Bool = false) {
++    public init(appGroupIdentifier: String, processRole: ProcessRole, biometricKeychainService: String? = nil, keychainScope: String? = nil, appOnlyStorage: Bool = false, privateBundleIdentifier: String? = nil) {
+         self.appGroupIdentifier = appGroupIdentifier
+         self.processRole = processRole
+@@ -23,4 +24,5 @@ public struct PasscodeConfiguration: Equatable, Sendable {
+         self.keychainScope = keychainScope
+         self.appOnlyStorage = appOnlyStorage
++        self.privateBundleIdentifier = privateBundleIdentifier
+     }
+ }
+@@ -115,6 +117,7 @@ public final class PasscodeEnvironment: @unchecked Sendable {
+         }
+         #if !os(macOS)
+-        guard !group.hasPrefix("group."),
+-              group.hasSuffix("." + configuration.appGroupIdentifier.dropFirst("group.".count)) else {
++        // A re-signer can rename the shared group independently of the app's own keychain group.
++        let bundleId = configuration.privateBundleIdentifier ?? String(configuration.appGroupIdentifier.dropFirst("group.".count))
++        guard !bundleId.isEmpty, !group.hasPrefix("group."), group.hasSuffix("." + bundleId) else {
+             throw PasscodeError.unavailable
+         }
+diff --git a/submodules/TelegramUI/Components/ShareExtensionContext/Sources/ShareExtensionContext.swift b/submodules/TelegramUI/Components/ShareExtensionContext/Sources/ShareExtensionContext.swift
+index b17b29fc835b46fceed1190a27cfb1ce6a762a90..6552f50dcf7d7f7bf3c06ba5327c237c0d85bbd5 100644
+--- a/submodules/TelegramUI/Components/ShareExtensionContext/Sources/ShareExtensionContext.swift
++++ b/submodules/TelegramUI/Components/ShareExtensionContext/Sources/ShareExtensionContext.swift
+@@ -97,4 +97,5 @@ public struct ShareRootControllerInitializationData {
+     public let appBundleId: String
+     public let appBuildType: TelegramAppBuildType
++    public let appGroupIdentifier: String
+     public let appGroupPath: String
+     public let apiId: Int32
+@@ -107,7 +108,8 @@ public struct ShareRootControllerInitializationData {
+     public let makeTempContext: (AccountManager<TelegramAccountManagerTypes>, AppLockContext, TelegramApplicationBindings, InitialPresentationDataAndSettings, NetworkInitializationArguments) -> Signal<AccountContext, NoError>
+     
+-    public init(appBundleId: String, appBuildType: TelegramAppBuildType, appGroupPath: String, apiId: Int32, apiHash: String, languagesCategory: String, encryptionParameters: (Data, Data), appVersion: String, bundleData: Data?, useBetaFeatures: Bool, makeTempContext: @escaping (AccountManager<TelegramAccountManagerTypes>, AppLockContext, TelegramApplicationBindings, InitialPresentationDataAndSettings, NetworkInitializationArguments) -> Signal<AccountContext, NoError>) {
++    public init(appBundleId: String, appBuildType: TelegramAppBuildType, appGroupIdentifier: String, appGroupPath: String, apiId: Int32, apiHash: String, languagesCategory: String, encryptionParameters: (Data, Data), appVersion: String, bundleData: Data?, useBetaFeatures: Bool, makeTempContext: @escaping (AccountManager<TelegramAccountManagerTypes>, AppLockContext, TelegramApplicationBindings, InitialPresentationDataAndSettings, NetworkInitializationArguments) -> Signal<AccountContext, NoError>) {
+         self.appBundleId = appBundleId
+         self.appBuildType = appBuildType
++        self.appGroupIdentifier = appGroupIdentifier
+         self.appGroupPath = appGroupPath
+         self.apiId = apiId
+@@ -506,5 +508,5 @@ public class ShareRootControllerImpl {
+                             if let strongSelf = self, let inputItems = strongSelf.getExtensionContext()?.inputItems, !inputItems.isEmpty, !peerIds.isEmpty {
+                                 let rawSignals = TGItemProviderSignals.itemSignals(forInputItems: inputItems)!
+-                                return preparedShareItems(postbox: account.stateManager.postbox, network: account.stateManager.network, to: peerIds[0], dataItems: rawSignals, originalVideos: NagramiXMediaSettings.sharedOriginalVideos(appBundleId: strongSelf.initializationData.appBundleId))
++                                return preparedShareItems(postbox: account.stateManager.postbox, network: account.stateManager.network, to: peerIds[0], dataItems: rawSignals, originalVideos: NagramiXMediaSettings.sharedOriginalVideos(appGroupIdentifier: strongSelf.initializationData.appGroupIdentifier))
+                                 |> map(Optional.init)
+                                 |> `catch` { error -> Signal<PreparedShareItems?, ShareControllerError> in
+diff --git a/submodules/TelegramUI/Sources/AppDelegate.swift b/submodules/TelegramUI/Sources/AppDelegate.swift
+index 5b45d83b9a0ec6df351397909296cd21a33ba535..d757c0bfbee6c3a6455c3036fd06470a5e085050 100644
+--- a/submodules/TelegramUI/Sources/AppDelegate.swift
++++ b/submodules/TelegramUI/Sources/AppDelegate.swift
+@@ -657,13 +657,14 @@ private struct NagramiXLaunchStorage {
+         
+         let baseAppBundleId = Bundle.main.bundleIdentifier!
+-        let appGroupName = "group.\(baseAppBundleId)"
++        let shareGroup = NagramiXSystemShareGroup.resolve(baseAppBundleId: baseAppBundleId)
++        let appGroupName = shareGroup?.identifier ?? "group.\(baseAppBundleId)"
+         let appGroupUrl: URL
+         do {
+             let standalone = Bundle.main.object(forInfoDictionaryKey: "NagramiXStandaloneStorage") as? Bool == true
+                 && (baseAppBundleId == "com.nagramix.ios" || baseAppBundleId.hasPrefix("com.nagramix.ios."))
+-            let storage = try NagramiXLaunchStorage.resolve(group: appGroupName, groupURL: FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName), standalone: standalone) {
++            let storage = try NagramiXLaunchStorage.resolve(group: appGroupName, groupURL: shareGroup?.container, standalone: standalone) {
+                 try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+             }
+-            try PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .mainApp, biometricKeychainService: walletBiometricKeychainService, appOnlyStorage: storage.sharedGroup == nil), privateAccessGroup: {
++            try PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .mainApp, biometricKeychainService: walletBiometricKeychainService, appOnlyStorage: storage.sharedGroup == nil, privateBundleIdentifier: baseAppBundleId), privateAccessGroup: {
+                 BuildConfig.keychainAccessGroup(baseAppBundleId: baseAppBundleId)
+             })

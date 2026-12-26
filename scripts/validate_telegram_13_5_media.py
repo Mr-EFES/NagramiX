@@ -70,7 +70,7 @@ def check_original_videos(source, swiftc, work):
     share = (source / 'submodules/ShareItems/Sources/ShareItems.swift').read_text()
     extension = (source / 'submodules/TelegramUI/Components/ShareExtensionContext/Sources/ShareExtensionContext.swift').read_text()
     settings = (source / 'submodules/NagramiXMediaSettings/Sources/NagramiXMediaSettings.swift').read_text()
-    assert 'originalVideos: NagramiXMediaSettings.sharedOriginalVideos(appBundleId: strongSelf.initializationData.appBundleId)' in extension
+    assert 'originalVideos: NagramiXMediaSettings.sharedOriginalVideos(appGroupIdentifier: strongSelf.initializationData.appGroupIdentifier)' in extension
     assert 'to: peerId, value: $0, originalVideos: originalVideos)' in share
     branch = share[share.index('if originalVideos &&'):share.index('return upload\n')]
     original, stock = branch.split('} else {', 1)

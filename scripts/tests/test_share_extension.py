@@ -1,12 +1,14 @@
 import plistlib
 from pathlib import Path
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from validate_share_extension import SUPPORTED_TYPES, prepare_package
+from validate_share_extension import SHARING_GROUP_KEY, SUPPORTED_TYPES, prepare_package
 
 
 class ShareExtensionTests(unittest.TestCase):
@@ -62,8 +64,31 @@ class ShareExtensionTests(unittest.TestCase):
         self.share_package()
         prepare_package(self.app, 'sharing')
         result = plistlib.loads((self.extension / 'Info.plist').read_bytes())
-        self.assertEqual(result, {**self.share, 'CFBundleShortVersionString': '1.3.7'})
-        self.assertEqual(plistlib.loads((self.app / 'Info.plist').read_bytes()), self.info)
+        group = 'group.com.nagramix.ios.sharing'
+        self.assertEqual(result, {**self.share, 'CFBundleShortVersionString': '1.3.7', SHARING_GROUP_KEY: group})
+        self.assertEqual(plistlib.loads((self.app / 'Info.plist').read_bytes()),
+                         {**self.info, SHARING_GROUP_KEY: group})
+
+    def test_sharing_artifact_requires_entitlements_in_both_executables(self):
+        self.share_package()
+        group = 'group.com.nagramix.ios.sharing'
+
+        def codesign(command, **_):
+            self.assertEqual(command[:5], ['/usr/bin/codesign', '--display', '--entitlements', '-', '--xml'])
+            self.assertIn(Path(command[5]), (self.app, self.extension))
+            groups = [group] if Path(command[5]) == self.app else []
+            return subprocess.CompletedProcess(command, 0,
+                                               plistlib.dumps({'com.apple.security.application-groups': groups}))
+
+        with mock.patch('validate_share_extension.subprocess.run', side_effect=codesign):
+            with self.assertRaisesRegex(SystemExit, 'must declare the same App Group'):
+                prepare_package(self.app, 'sharing', signing_source=self.app)
+
+    def test_next_test_build_includes_share_and_release_keeps_current_flavor(self):
+        workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/build-unsigned-ipa.yml').read_text()
+        setting = workflow.split('      include_share_extension:\n', 1)[1].split('      extended_patch_tests:', 1)[0]
+        self.assertIn('        default: true\n', setting)
+        self.assertIn('INCLUDE_SHARE_EXTENSION: ${{ inputs.include_share_extension && !inputs.publish_release }}', workflow)
 
     def test_share_requires_exactly_one_embedded_extension(self):
         with self.assertRaisesRegex(SystemExit, 'exactly one'):
