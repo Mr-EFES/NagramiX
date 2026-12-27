@@ -276,7 +276,29 @@ def settings_v2_entry_test(source):
 '''
 
 
+def validate_default_font(source, swiftc):
+    import json
+    from album_editor import verify_stage_outputs
+    from app_font_resources import validate_fonts
+    from app_font_selection_runtime import MODEL, ROOT, fixture
+
+    transfer = 'submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift'
+    plan = verify_stage_outputs(source, 'default-font')
+    assert set(plan['outputs']) == {MODEL, transfer}
+    run([swiftc, '-frontend', '-parse', source / MODEL, source / transfer])
+    assert 'return .font(value as? String ?? NagramiXFontSettings.defaultFontId)' in (source / transfer).read_text()
+    registry = json.loads((ROOT / 'ios/app_font_selection/fonts.json').read_text())
+    assert {item['postscript'] for item in registry['fonts'] if item['postscript'].startswith('PTAstraSerif-')} == {
+        'PTAstraSerif-Regular', 'PTAstraSerif-Bold', 'PTAstraSerif-Italic', 'PTAstraSerif-BoldItalic'}
+    print(validate_fonts(source, registry), flush=True)
+    with tempfile.TemporaryDirectory(prefix='nagramix-default-font-') as name:
+        probe = fixture(source, 'NagramiXDefaultFont.swift')
+        for result in execute(swiftc, Path(name), 'DefaultFont', probe):
+            print(result['mode'], result['output'], flush=True)
+
+
 def validate(source, swiftc):
+    validate_default_font(source, swiftc)
     from validate_appearance_reset import validate as validate_appearance_reset
     validate_appearance_reset(source, swiftc)
     from validate_photo_metadata import validate as validate_photo_metadata

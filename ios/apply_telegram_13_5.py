@@ -1854,6 +1854,19 @@ def apply(source):
             or cards['inputs'] != cards_inputs or cards['outputs'].keys() != cards_inputs.keys()):
         raise ValueError('Invalid settings cards checkpoint')
 
+    font_patch = PORT / 'default-font.patch'
+    font_plan = json.loads(font_patch.with_suffix('.json').read_text())
+    font_settings = 'submodules/NagramiXMediaSettings/Sources/NagramiXFontSettings.swift'
+    font_inputs = {
+        font_settings: hashlib.sha256((OVERLAY.parent / templates[font_settings]['template']).read_bytes()).hexdigest(),
+        transfer_controller: shot_setting['outputs'][transfer_controller],
+    }
+    if (hashlib.sha256(font_patch.read_bytes()).hexdigest() != font_plan['patch_sha256']
+            or font_plan['upstream_pin'] != plan['target_pin']
+            or font_plan['base_tree'] != cards['native_tree']
+            or font_plan['inputs'] != font_inputs or font_plan['outputs'].keys() != font_inputs.keys()):
+        raise ValueError('Invalid default font checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2812,6 +2825,14 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Settings cards output changed: {path}')
         verify_source_tree(cards_patch, cards, env)
+        for path, digest in font_inputs.items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Default font input changed: {path}')
+        git('apply', '--cached', '--whitespace=error', str(font_patch), env=env)
+        for path, digest in font_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Default font output changed: {path}')
+        verify_source_tree(font_patch, font_plan, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

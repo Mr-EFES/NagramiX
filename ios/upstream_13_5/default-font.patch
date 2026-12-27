@@ -1,0 +1,35 @@
+diff --git a/submodules/NagramiXMediaSettings/Sources/NagramiXFontSettings.swift b/submodules/NagramiXMediaSettings/Sources/NagramiXFontSettings.swift
+index a13ab24cb7cb593f7a81dc86b6d7d02937bddccf..4032925c416afe5760ba30d0d2919b6e6f2faeb7 100644
+--- a/submodules/NagramiXMediaSettings/Sources/NagramiXFontSettings.swift
++++ b/submodules/NagramiXMediaSettings/Sources/NagramiXFontSettings.swift
+@@ -51,4 +51,5 @@ public struct NagramiXFontEntry: Equatable {
+ 
+ public struct NagramiXFontSettings: Equatable {
++    public static let defaultFontId = "bundled.astra-serif"
+     public static let changed = Notification.Name("NagramiXFontSettingsChanged")
+     private static let lock = NSRecursiveLock()
+@@ -56,5 +57,5 @@ public struct NagramiXFontSettings: Equatable {
+     public var fontId: String
+ 
+-    public init(enabled: Bool = true, fontId: String = "system") {
++    public init(enabled: Bool = true, fontId: String = NagramiXFontSettings.defaultFontId) {
+         self.enabled = enabled
+         self.fontId = NagramiXFontEntry.entry(fontId).id
+@@ -66,5 +67,5 @@ public struct NagramiXFontSettings: Equatable {
+         self.lock.lock(); defer { self.lock.unlock() }
+         return .init(enabled: defaults.object(forKey: "nagramix.fonts.enabled") as? Bool ?? true,
+-                     fontId: defaults.string(forKey: "nagramix.fonts.selection.v1") ?? "system")
++                     fontId: defaults.string(forKey: "nagramix.fonts.selection.v1") ?? self.defaultFontId)
+     }
+ 
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift b/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
+index 09810f9c8c416ba64ec6ef801d978cc5c5c3cf06..ed62e6a27712b2feb112d020563335b08e89e343 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
+@@ -1500,5 +1500,5 @@ struct NagramiXTransferComparison {
+             switch preference.key {
+             case "fonts.selection.v1":
+-                return .font(value as? String ?? "system")
++                return .font(value as? String ?? NagramiXFontSettings.defaultFontId)
+             case "tabs.order":
+                 return .tabs(value as? [String] ?? [])

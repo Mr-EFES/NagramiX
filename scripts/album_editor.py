@@ -35,7 +35,8 @@ def stages():
                  'album-item-selection', 'message-glass-first-display', 'system-share-extension',
                  'system-share-resigning', 'system-share-handoff', 'long-screenshot-menu-setting',
                  'long-screenshot-scroll-capture', 'long-screenshot-png-option',
-                 'system-share-standard-id', 'settings-undo-postbox', 'tab-order-row-insets', 'settings-cards'):
+                 'system-share-standard-id', 'settings-undo-postbox', 'tab-order-row-insets', 'settings-cards',
+                 'default-font'):
         patch = PORT / (name + '.patch')
         plan = json.loads(patch.with_suffix('.json').read_text())
         assert plan['upstream_pin'] == previous['upstream_pin']

@@ -7,7 +7,7 @@ FONT='submodules/Display/Source/Font.swift'
 MANAGER='submodules/Display/Source/NagramiXFontManager.swift'
 UI='submodules/SettingsUI/Sources/NagramiXFontsController.swift'
 
-def fixture(source):
+def fixture(source, tests='NagramiXAppFontSelectionTests.swift'):
     clean=lambda s:'\n'.join(x for x in s.splitlines() if not x.startswith('import ')).replace('public ', '')
     model=clean((source/MODEL).read_text())
     font=clean((source/FONT).read_text()).replace('NSMutableString()','NSMutableString(capacity: 0)')
@@ -16,7 +16,7 @@ def fixture(source):
     bundle=block(manager,'    private static let bundle:')
     manager=manager.replace(bundle+'()','    private static let bundle: Bundle? = nil',1)
     manager=manager.replace(signal,'',1).split('\nprivate extension UIFont {',1)[0]
-    return '\n'.join(('import Foundation\n#if os(Linux)\nimport Glibc\n#else\nimport Darwin\n#endif',ADAPTER,model,font,manager,(ROOT/'scripts/tests/NagramiXAppFontSelectionTests.swift').read_text()))
+    return '\n'.join(('import Foundation\n#if os(Linux)\nimport Glibc\n#else\nimport Darwin\n#endif',ADAPTER,model,font,manager,(ROOT/'scripts/tests'/tests).read_text()))
 
 ADAPTER=r'''
 // UIKit/CoreText are explicit deterministic adapters. Font.swift, settings and
