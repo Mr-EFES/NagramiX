@@ -26,7 +26,7 @@ private struct Label {
     let text: String
     struct Font { let pointSize: CGFloat = 17 }
     var font = Font()
-    var intrinsicContentSize: CGSize { CGSize(width: text.count * 9, height: 20) }
+    var intrinsicContentSize: CGSize { CGSize(width: CGFloat(text.count) * 9, height: 20) }
 }
 
 private struct NagramiXTransferHome {
