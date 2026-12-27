@@ -1937,6 +1937,15 @@ def apply(source):
                    for values in recovery_labels.values())):
         raise ValueError('Invalid recording recovery checkpoint')
 
+    live_rows_patch = PORT / 'long-screenshot-live-rows.patch'
+    live_rows = json.loads(live_rows_patch.with_suffix('.json').read_text())
+    if (hashlib.sha256(live_rows_patch.read_bytes()).hexdigest() != live_rows['patch_sha256']
+            or live_rows['upstream_pin'] != plan['target_pin']
+            or live_rows['base_tree'] != recovery_plan['native_tree']
+            or live_rows['inputs'] != shot_png['outputs']
+            or live_rows['outputs'].keys() != {shot_scroll_path}):
+        raise ValueError('Invalid long screenshot live rows checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2940,6 +2949,12 @@ def apply(source):
                 raise ValueError(f'Recording recovery output changed: {path}')
         append_catalog_labels(recovery_patch, recovery_labels, env)
         verify_source_tree(recovery_patch, recovery_plan, env)
+        if hashlib.sha256(git('show', ':' + shot_scroll_path, env=env)).hexdigest() != live_rows['inputs'][shot_scroll_path]:
+            raise ValueError(f'Long screenshot live rows input changed: {shot_scroll_path}')
+        git('apply', '--cached', '--whitespace=error', str(live_rows_patch), env=env)
+        if hashlib.sha256(git('show', ':' + shot_scroll_path, env=env)).hexdigest() != live_rows['outputs'][shot_scroll_path]:
+            raise ValueError(f'Long screenshot live rows output changed: {shot_scroll_path}')
+        verify_source_tree(live_rows_patch, live_rows, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

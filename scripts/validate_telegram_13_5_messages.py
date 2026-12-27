@@ -537,6 +537,7 @@ def validate_long_screenshot(source, swiftc, folder):
     verify_stage_outputs(source, 'long-screenshot-menu-setting')
     verify_stage_outputs(source, 'long-screenshot-scroll-capture')
     verify_stage_outputs(source, 'long-screenshot-png-option')
+    verify_stage_outputs(source, 'long-screenshot-live-rows')
     catalog = ROOT / 'ios/upstream_13_5/long-screenshot-capture-localization.json'
     assert hashlib.sha256(catalog.read_bytes()).hexdigest() == capture['localization_sha256']
     assert all(len(values) == 71 for values in json.loads(catalog.read_text()).values())
@@ -586,7 +587,34 @@ def validate_long_screenshot(source, swiftc, folder):
     assert 'node.contentSize.height + node.insets.top + node.insets.bottom' in capture_row
     assert 'node.updateFrame(frame, within: size)' in capture_row and 'node.bounds.origin.y = -node.insets.top' in capture_row
     assert 'clip(to: frame)' in capture_row and 'transitionNode(id: preview.id' in capture_row
-    assert 'drawHierarchy(in: view.bounds, afterScreenUpdates: false)' in block(code, 'private static func captureVisibleRows(')
+    captured = block(code, 'fileprivate static func captureVisibleRows(')
+    assert 'ShotHierarchy.image(view, scale: scale)' in captured
+    assert captured.index('guard safe') < captured.index('ShotHierarchy.image(')
+    hierarchy = block(code, 'private enum ShotHierarchy')
+    assert 'drawHierarchy(in: view.bounds, afterScreenUpdates: false)' in hierarchy
+    assert 'drawHierarchy(in: view.bounds, afterScreenUpdates: true)' in hierarchy
+    assert hierarchy.index('!video.preventsCapture') < hierarchy.index('video.sampleBufferRenderer.displayedPixelBuffer()')
+    assert 'frame.removeFromSuperlayer()' in hierarchy and 'defer {' in hierarchy
+    assert 'self.renderedRows.sampleShutter(chat, start: start)' in delegate
+    freeze = block(code, 'func freeze(_ index:')
+    assert 'surface.canvas.superview === view' in freeze and 'ShotHierarchy.image(surface.canvas' in freeze
+    assert 'self.io.async' in freeze and 'image.pngData()' in freeze and '.completeFileProtection' in freeze
+    assert 'self.io.async' in block(code, 'func load(_ range:')
+    assert 'self.io.async' in block(code, 'func exportPDF(count:')
+    assert 'activityItems: [url]' in block(code, 'private func shareFile(')
+    assert 'jpegData(' not in code
+    advance = block(code, '@objc private func advance()')
+    assert advance.index('self.job.freeze(') < advance.index('self.reviewing = true')
+    if sys.platform == 'darwin':
+        # Compile the actual AVFoundation, PDFKit and UIKit calls with the selected iOS SDK.
+        sdk = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip()
+        probe = folder / 'LongScreenshotLiveSDK.swift'
+        probe.write_text('import AVFoundation\nimport CoreImage\nimport UIKit\nimport PDFKit\n'
+                         + hierarchy + '\nprivate enum ShotPDF {\n'
+                         + block(code, 'private static func replacingPrefix(') + '\n}\n')
+        subprocess.run([swiftc, '-swift-version', '5', '-parse-as-library', '-warnings-as-errors', '-typecheck',
+                        '-sdk', sdk, '-target', 'arm64-apple-ios15.0', '-module-cache-path', folder / 'ios-cache',
+                        probe], check=True)
     assert 'live.versions == entries.map' in block(code, 'private func draw(_ entries: [EngineRawMessageHistoryEntry])')
     assert 'messageIsEligibleForLargeCustomEmoji' in block(code, 'private func item(')
     png = block(code, 'func exportPNG(count:')
@@ -621,7 +649,18 @@ def validate_long_screenshot(source, swiftc, folder):
     source_code = shared_source + fixture
     for result in execute(swiftc, folder, 'LongScreenshot', source_code):
         print(result['mode'], result['output'], flush=True)
+    live = (ROOT / 'scripts/tests/NagramiXLongScreenshotLive.swift').read_text()
+    live = live.replace('// INSERT_LIVE_TYPES', block(code, 'private struct ShotContinuation:') + '\n'
+                        + block(code, 'private struct ShotLiveRow {'))
+    live = live.replace('// INSERT_OBSERVED_KEY', block(code, 'static func observedKey('))
+    for result in execute(swiftc, folder, 'LongScreenshotLive', LONG_SCREENSHOT_IMPORTS + live):
+        print(result['mode'], result['output'], flush=True)
+    tiles = (ROOT / 'scripts/tests/NagramiXLongScreenshotFreeze.swift').read_text()
+    tiles = tiles.replace('// INSERT_TILE', block(code, 'private struct ShotTile {')).replace('// INSERT_FREEZE', freeze)
+    for result in execute(swiftc, folder, 'LongScreenshotFreeze', LONG_SCREENSHOT_IMPORTS + tiles):
+        print(result['mode'], result['output'], flush=True)
     scroll = (ROOT / 'scripts/tests/NagramiXLongScreenshotScroll.swift').read_text()
+    scroll = scroll.replace('// INSERT_FREEZE_METHOD', block(code, 'func freezePassingRows('))
     methods = '\n'.join(block(code, marker) for marker in (
         'private func resizeDocument()', 'private var margin:', 'private func renderVisible()',
         'private func install(_ range:', 'private func prefetch()', 'private func follow()',

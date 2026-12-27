@@ -28,6 +28,21 @@ private final class Job {
     var loaded = [Range<Int>]()
     var requested: CGFloat = 0
 
+    var staged: [Int: View] = [:]
+    var recorded: Set<Int> = []
+    func mount(_ index: Int, on view: UIImageView) -> Bool {
+        guard index % 3 == 1, !self.recorded.contains(index) else { return false }
+        self.staged[index] = view
+        return true
+    }
+    func freeze(_ index: Int, from view: UIImageView) {
+        guard self.staged[index] === view else { return }
+        self.staged.removeValue(forKey: index)
+        precondition(self.recorded.insert(index).inserted)
+    }
+
+    // INSERT_FREEZE_METHOD
+
     func load(_ range: Range<Int>, for view: View) {
         precondition(view.frame.width >= 1 && view.frame.height > 0)
         loaded.append(range)
@@ -75,9 +90,11 @@ private final class Editor {
             precondition(!images.isEmpty && images.count <= 20)
             for (index, image) in images { precondition(image.frame == job.tiles[index].frame) }
         }
+        precondition(!job.recorded.isEmpty && job.staged.count <= images.count)
+        let frozen = job.recorded
         let requests = job.loaded.count
         for _ in 0 ..< 100 { scrollViewDidScroll(scroller) }
-        precondition(job.loaded.count == requests)
+        precondition(job.loaded.count == requests && frozen == job.recorded)
         let duringScroll = job.requested
         scroller.isTracking = false
         scroller.isDragging = false
@@ -105,6 +122,27 @@ private final class Editor {
         resizeDocument()
         renderVisible()
         precondition(images[0]!.frame.width == 420 && images.count <= 20)
+    }
+
+    private func exerciseCrossing() {
+        for i in 0 ..< 20 {
+            let frame = CGRect(x: 0, y: CGFloat(i * 100), width: 390, height: 100)
+            job.tiles.append(.init(frame: frame))
+            job.edges.append(frame.maxY)
+        }
+        resizeDocument()
+        renderVisible()
+        precondition(job.staged[1] === images[1] && !job.recorded.contains(1))
+        scroller.contentOffset.y = 99
+        scrollViewDidScroll(scroller)
+        precondition(!job.recorded.contains(1))
+        scroller.contentOffset.y = 100
+        scrollViewDidScroll(scroller)
+        precondition(job.recorded.contains(1) && images[1] != nil)
+        precondition(!job.recorded.contains(4))
+        scroller.contentOffset.y = 0
+        scrollViewDidScroll(scroller)
+        precondition(job.staged[1] == nil)
     }
 
     private func exerciseEdgeDrag() {
@@ -145,6 +183,7 @@ private final class Editor {
 
     static func main() {
         for count in [100, 1000, 10000] { Editor().exercise(count: count) }
+        Editor().exerciseCrossing()
         Editor().exerciseEdgeDrag()
         precondition(ShotRange.dragVelocity(at: 350, height: 700) == 0)
         precondition(ShotRange.dragVelocity(at: 680, height: 700) > 0)

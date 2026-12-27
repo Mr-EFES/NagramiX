@@ -152,6 +152,17 @@ private final class PendingPDF {
 }
 
 private final class ShotRenderedRows {
+    var shutterSamples = 0
+    var deferred = false
+    var pending: (() -> Void)?
+    func sampleShutter(_ chat: Scene, start: Int) {
+        precondition(start == chat.range)
+        self.shutterSamples += 1
+    }
+    func deliver(_ data: Data, completion: @escaping (Data) -> Void) {
+        if deferred { pending = { completion(data) } } else { completion(data) }
+    }
+    func resetPrefix() {}
     func removeAllObjects() {}
 }
 
@@ -206,6 +217,7 @@ private final class BridgeFixture {
             replies += 1
         })
         precondition(replies == 1 && bridge.deadline == nil)
+        precondition(bridge.renderedRows.shutterSamples == 1)
 
         scene.range = 2
         bridge.screenshotService(scene, generatePDFRepresentationWithCompletion: { data, _, rect in
@@ -239,11 +251,21 @@ private final class BridgeFixture {
         slow.exported?(url)
         precondition(replies == 4 && bridge.document?.0 == photo)
 
+        bridge.renderedRows.deferred = true
+        var lateReplies = 0
+        bridge.screenshotService(scene, generatePDFRepresentationWithCompletion: { data, _, rect in
+            precondition(data == nil && rect == .zero)
+            lateReplies += 1
+        })
+        precondition(bridge.renderedRows.pending != nil && lateReplies == 0)
+        bridge.renderedRows.deferred = false
         scene.range = 4
         bridge.screenshotService(scene, generatePDFRepresentationWithCompletion: { data, _, _ in
             precondition(data == nil)
             replies += 1
         })
+        bridge.renderedRows.pending?()
+        precondition(lateReplies == 1)
         let cancelled = bridge.job!
         cancelled.complete = true
         cancelled.onChange?()
