@@ -1922,6 +1922,21 @@ def apply(source):
                    for values in recording_labels.values())):
         raise ValueError('Invalid screen recording checkpoint')
 
+    recovery_patch = PORT / 'recording-recovery.patch'
+    recovery_plan = json.loads(recovery_patch.with_suffix('.json').read_text())
+    recovery_catalog = PORT / 'recording-recovery-localization.json'
+    recovery_labels = json.loads(recovery_catalog.read_text())
+    if (hashlib.sha256(recovery_patch.read_bytes()).hexdigest() != recovery_plan['patch_sha256']
+            or hashlib.sha256(recovery_catalog.read_bytes()).hexdigest() != recovery_plan['localization_sha256']
+            or recovery_plan['upstream_pin'] != plan['target_pin']
+            or recovery_plan['base_tree'] != recording_plan['native_tree']
+            or recovery_plan['inputs'] != {path: recording_plan['outputs'][path] for path in recording_new}
+            or recovery_plan['outputs'].keys() != recording_new
+            or recovery_labels.keys() != {'NagramiX.ScreenRecording.Partial', 'NagramiX.ScreenRecording.StopFailed'}
+            or any(values.keys() != language_codes or not all(value.strip() for value in values.values())
+                   for values in recovery_labels.values())):
+        raise ValueError('Invalid recording recovery checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2916,6 +2931,15 @@ def apply(source):
                 raise ValueError(f'Screen recording output changed: {path}')
         append_catalog_labels(recording_patch, recording_labels, env)
         verify_source_tree(recording_patch, recording_plan, env)
+        for path, digest in recovery_plan['inputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Recording recovery input changed: {path}')
+        git('apply', '--cached', '--whitespace=error', str(recovery_patch), env=env)
+        for path, digest in recovery_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Recording recovery output changed: {path}')
+        append_catalog_labels(recovery_patch, recovery_labels, env)
+        verify_source_tree(recovery_patch, recovery_plan, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

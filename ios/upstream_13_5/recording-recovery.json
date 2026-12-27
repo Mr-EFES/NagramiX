@@ -1,0 +1,19 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "38a0b02c13ed5c51ef36a31a1019c0eaa83c4711",
+  "native_tree": "984fe7199150117c329a4d11b30d1b428ada232a",
+  "patch_sha256": "1f634b304b5c20400d416b8d34ee04f564bfd80122199b9d362812ec6b376b4c",
+  "localization_sha256": "29b959503eaec767cf546ac13d9e2b200368933da12c5daaac2b01cbe44f85c0",
+  "inputs": {
+    "submodules/TelegramUI/Sources/Chat/NagramiXRecordingJournal.swift": "d2c633d2bdb8fb40004c8a0e912cae4c44557b843f5b03539fb7e8ce04a6ec80",
+    "submodules/TelegramUI/Sources/Chat/NagramiXRecordingMedia.swift": "1a50f68442ad7635f86c4079cc1bb7e6c2a803702f2b68007c9a2ad355334625",
+    "submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift": "80181948047ee49fa41fddf8e4c8ce79ca4c3e2f1ff92bb0151ad2e6b12620b1",
+    "submodules/TelegramUI/Sources/Chat/NagramiXScreenRecording.swift": "48ec3c5f151230f9a02944ef688f66cb9f8b2b5450b2e09ef4d80dc1aa96f5b9"
+  },
+  "outputs": {
+    "submodules/TelegramUI/Sources/Chat/NagramiXRecordingJournal.swift": "7a0012cb7d9263b4163e2645c440411bb19535f7adfb5b160823ff34f6221c18",
+    "submodules/TelegramUI/Sources/Chat/NagramiXRecordingMedia.swift": "b1bc0fae8720e2a6dbbe27a0ea754f4d778a9a223b75de922141f417654aade8",
+    "submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift": "df4e9eb19f3529c1980b491cede2802de7e39be6aeb19b791ebf2aa8c53c88cf",
+    "submodules/TelegramUI/Sources/Chat/NagramiXScreenRecording.swift": "3762faf22b8083c36b70028127344edfd8f7bdd72791008ac2baa0cb34115124"
+  }
+}

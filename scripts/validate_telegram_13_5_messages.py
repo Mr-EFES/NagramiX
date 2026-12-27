@@ -465,6 +465,13 @@ def validate_recording(source, swiftc, folder):
     assert hashlib.sha256(catalog.read_bytes()).hexdigest() == plan['localization_sha256']
     labels = json.loads(catalog.read_text())
     assert len(labels) == 6 and all(len(values) == 71 and all(values.values()) for values in labels.values())
+    recovery = verify_stage_outputs(source, 'recording-recovery')
+    recovery_catalog = ROOT / 'ios/upstream_13_5/recording-recovery-localization.json'
+    assert hashlib.sha256(recovery_catalog.read_bytes()).hexdigest() == recovery['localization_sha256']
+    warnings = json.loads(recovery_catalog.read_text())
+    assert set(warnings) == {'NagramiX.ScreenRecording.Partial', 'NagramiX.ScreenRecording.StopFailed'}
+    languages = set(next(iter(labels.values())))
+    assert all(set(values) == languages and all(s.strip() for s in values.values()) for values in warnings.values())
     ui = source / UI
     controller = (ui / 'ChatController.swift').read_text()
     menu = (ui / 'ChatControllerOpenAttachmentMenu.swift').read_text()
@@ -484,6 +491,12 @@ def validate_recording(source, swiftc, folder):
     assert 'startCapture(' not in block(code, 'static func recoverIfNeeded(')
     assert 'requestAuthorization(for: .addOnly)' in controls.read_text()
     assert 'UIActivityViewController(activityItems: [self.take.movie]' in controls.read_text()
+    display = controls.read_text()
+    assert 'let partial = take.isPartial' in display and 'if partial {' in display
+    assert display.index('NagramiX.ScreenRecording.Partial') < display.index('NagramiX.ScreenRecording.Saved')
+    assert 'NagramiX.ScreenRecording.StopFailed' in display and 'strings.ChatImportActivity_Retry' in display
+    assert 'sheet.retry =' in code and 'self.checkCapture()' in code
+    assert 'captureClosed, !recorder.isRecording' in block(code, 'private func completeIfReady(')
     assert 'try take.publish(verified: valid' in media.read_text()
     run([swiftc, '-frontend', '-parse', journal, media, capture, controls])
     fixture = (ROOT / 'scripts/tests/NagramiXRecordingRecovery.swift').read_text()
@@ -498,6 +511,11 @@ def validate_recording(source, swiftc, folder):
     harness = (ROOT / 'scripts/tests/NagramiXRecordingSession.swift').read_text()
     session_test = journal.read_text() + '\n' + harness.replace('// NX_RECORDING_SESSION', session)
     for result in execute(swiftc, folder, 'RecordingSession', session_test):
+        print(result['mode'], result['output'], flush=True)
+    media_harness = (ROOT / 'scripts/tests/NagramiXRecordingMedia.swift').read_text()
+    media_body = '\n'.join(line for line in media.read_text().splitlines() if not line.startswith('import '))
+    media_test = journal.read_text() + '\n' + media_harness.replace('// PRODUCTION_MEDIA', media_body)
+    for result in execute(swiftc, folder, 'RecordingMedia', media_test):
         print(result['mode'], result['output'], flush=True)
     if sys.platform == 'darwin':
         sdk = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip()

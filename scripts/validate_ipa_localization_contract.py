@@ -453,7 +453,8 @@ class CatalogTests(unittest.TestCase):
                          'settings-import-preview-localization.json', 'appearance-reset-localization.json',
                          'settings-transfer-review-localization.json', 'settings-import-undo-localization.json',
                          'long-screenshot-localization.json', 'long-screenshot-capture-localization.json',
-                         'settings-transfer-home-localization.json', 'screen-recording-localization.json'):
+                         'settings-transfer-home-localization.json', 'screen-recording-localization.json',
+                         'recording-recovery-localization.json'):
             for key, translations in json.loads((port / filename).read_text()).items():
                 for code, value in translations.items():
                     expected[code][key] = value
@@ -531,7 +532,9 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(expected['ru']['NagramiX.LongScreenshot.SaveParts'], 'Сохранить в Фото частями')
         self.assertEqual(expected['ru']['NagramiX.ScreenRecording.Title'], 'Запись экрана')
         self.assertEqual(expected['ru']['NagramiX.ScreenRecording.Call'], 'Звонок прервал запись.')
-        self.assertTrue(all(len(values) == 938 for values in expected.values()))
+        self.assertEqual(expected['ru']['NagramiX.ScreenRecording.Partial'], 'Восстановлена только часть записи')
+        self.assertEqual(expected['ru']['NagramiX.ScreenRecording.StopFailed'], 'Не удалось остановить запись')
+        self.assertTrue(all(len(values) == 940 for values in expected.values()))
         with self.archive(expected) as archive:
             self.assertEqual(validate_settings_localizations(archive, PREFIX, version, upstream_pin=PIN_135), 71)
         # Only the ZIP changes between these cases. Reuse the exact catalogs
@@ -547,6 +550,7 @@ class CatalogTests(unittest.TestCase):
                             'NagramiX.SettingsTransfer.Review.Retry', 'NagramiX.SettingsTransfer.Review.Tone',
                             'NagramiX.SettingsTransfer.Undo.Action', 'NagramiX.SettingsTransfer.Undo.Return',
                             'NagramiX.ScreenRecording.Title', 'NagramiX.ScreenRecording.Saved',
+                            'NagramiX.ScreenRecording.Partial', 'NagramiX.ScreenRecording.StopFailed',
                             'NagramiX.LongScreenshot.Title', 'NagramiX.LongScreenshot.End', 'NagramiX.LongScreenshot.Menu',
                             'NagramiX.LongScreenshot.SavePhoto', 'NagramiX.LongScreenshot.SaveParts',
                             'NagramiX.AlbumEditor.ReorderHint', 'NagramiX.AlbumEditor.Shuffle',
