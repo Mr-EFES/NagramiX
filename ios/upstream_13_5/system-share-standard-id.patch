@@ -1,0 +1,377 @@
+diff --git a/Telegram/Share/ShareRootController.swift b/Telegram/Share/ShareRootController.swift
+index 923483949dbe610f092d5af07fe7bf95063fca74..efbbd5872df44d18b52db52a829293bf26bb9a9c 100644
+--- a/Telegram/Share/ShareRootController.swift
++++ b/Telegram/Share/ShareRootController.swift
+@@ -41,14 +41,17 @@ class ShareRootController: UIViewController {
+                 self.extensionContext?.cancelRequest(withError: CocoaError(.fileReadNoPermission))
+                 return
+             }
+-            let appGroupUrl = shareGroup.container
++            let storage: NagramiXShareStorage
+             do {
+-                try PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: shareGroup.identifier, processRole: .appExtension))
++                storage = try NagramiXShareStorage.open(in: shareGroup.container)
++                try PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: shareGroup.identifier, processRole: .appExtension,
++                                                                             relocatedStorage: storage.relocated))
+             } catch {
+                 self.extensionContext?.cancelRequest(withError: error)
+                 return
+             }
+             
++            let appGroupUrl = storage.baseURL
+             let rootPath = rootPathForBasePath(appGroupUrl.path)
+             
+             let deviceSpecificEncryptionParameters = BuildConfig.deviceSpecificEncryptionParameters(rootPath, baseAppBundleId: baseAppBundleId)
+diff --git a/submodules/NagramiXMediaSettings/Sources/NagramiXMediaSettings.swift b/submodules/NagramiXMediaSettings/Sources/NagramiXMediaSettings.swift
+index 64b30bbd8f25a9ed08ef57ed42b6b1199ec5354b..08b9405f3af2f6db9960b03c39d2ae0181c81101 100644
+--- a/submodules/NagramiXMediaSettings/Sources/NagramiXMediaSettings.swift
++++ b/submodules/NagramiXMediaSettings/Sources/NagramiXMediaSettings.swift
+@@ -21,14 +21,17 @@ public struct NagramiXSystemShareGroup {
+                         containerURL: (String) -> URL?) -> Self? {
+         let installedGroup = "group." + baseAppBundleId
+         var candidates = [installedGroup]
+-        if let packagedGroup, packagedGroup == "group.com.nagramix.ios.sharing" {
+-            // AltStore writes the assigned groups to both bundles. Some
+-            // signers retain the packaged group or append the Apple Team ID.
+-            candidates += signedGroups.filter { $0 == packagedGroup || $0.hasPrefix(packagedGroup + ".") }
+-            candidates.append(packagedGroup)
+-            if let teamId = baseAppBundleId.split(separator: ".").last, teamId.utf8.count == 10,
+-               teamId.utf8.allSatisfy({ (48 ... 57).contains($0) || (65 ... 90).contains($0) }) {
+-                candidates.append(packagedGroup + "." + teamId)
++        let standardGroup = "group.com.nagramix.ios"
++        if packagedGroup == standardGroup || (packagedGroup == nil && (installedGroup == standardGroup || installedGroup.hasPrefix(standardGroup + "."))) {
++            // Use only this app's group and its Team ID variants; the former isolated build has a separate group.
++            func isTeamId(_ suffix: Substring) -> Bool {
++                return suffix.utf8.count == 10 && suffix.utf8.allSatisfy { (48 ... 57).contains($0) || (65 ... 90).contains($0) }
++            }
++            let prefix = standardGroup + "."
++            candidates += signedGroups.filter { $0 == standardGroup || ($0.hasPrefix(prefix) && isTeamId($0.dropFirst(prefix.count))) }
++            candidates.append(standardGroup)
++            if let teamId = baseAppBundleId.split(separator: ".").last, isTeamId(teamId) {
++                candidates.append(prefix + teamId)
+             }
+         }
+         var checked = Set<String>()
+@@ -41,6 +44,41 @@ public struct NagramiXSystemShareGroup {
+     }
+ }
+ 
++public struct NagramiXShareStorage {
++    public let baseURL: URL
++    public let relocated: Bool
++
++    public static func relocatedURL(in group: URL) -> URL {
++        return group.appendingPathComponent("NagramiXAppData", isDirectory: true)
++    }
++
++    public static func publish(in group: URL, relocated: Bool?) throws {
++        let marker = group.appendingPathComponent(".nagramix-share-storage")
++        if let relocated {
++            try Data((relocated ? "relocated" : "shared").utf8).write(to: marker, options: .atomic)
++        } else {
++            do {
++                try FileManager.default.removeItem(at: marker)
++            } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
++            }
++        }
++    }
++
++    public static func open(in group: URL) throws -> Self {
++        switch try Data(contentsOf: group.appendingPathComponent(".nagramix-share-storage")) {
++        case Data("shared".utf8):
++            return Self(baseURL: group, relocated: false)
++        case Data("relocated".utf8):
++            let baseURL = Self.relocatedURL(in: group)
++            let attributes = try FileManager.default.attributesOfItem(atPath: baseURL.path)
++            guard attributes[.type] as? FileAttributeType == .typeDirectory else { throw CocoaError(.fileReadCorruptFile) }
++            return Self(baseURL: baseURL, relocated: true)
++        default:
++            throw CocoaError(.fileReadCorruptFile)
++        }
++    }
++}
++
+ public struct NagramiXMediaSettings: Equatable {
+     public static let displayChangedNotification = Notification.Name("NagramiXMediaDisplaySettingsChanged")
+ 
+diff --git a/submodules/PasscodeCore/Sources/Passcode.swift b/submodules/PasscodeCore/Sources/Passcode.swift
+index d1e5366babe32f3f43ebd046817ec16ca1ad7ed7..17ff25266dc39f8037e744dcb4049839f4e13659 100644
+--- a/submodules/PasscodeCore/Sources/Passcode.swift
++++ b/submodules/PasscodeCore/Sources/Passcode.swift
+@@ -16,14 +16,16 @@ public struct PasscodeConfiguration: Equatable, Sendable {
+     public let keychainScope: String?
+     public let appOnlyStorage: Bool
+     public let privateBundleIdentifier: String?
++    public let relocatedStorage: Bool
+ 
+-    public init(appGroupIdentifier: String, processRole: ProcessRole, biometricKeychainService: String? = nil, keychainScope: String? = nil, appOnlyStorage: Bool = false, privateBundleIdentifier: String? = nil) {
++    public init(appGroupIdentifier: String, processRole: ProcessRole, biometricKeychainService: String? = nil, keychainScope: String? = nil, appOnlyStorage: Bool = false, privateBundleIdentifier: String? = nil, relocatedStorage: Bool = false) {
+         self.appGroupIdentifier = appGroupIdentifier
+         self.processRole = processRole
+         self.biometricKeychainService = biometricKeychainService
+         self.keychainScope = keychainScope
+         self.appOnlyStorage = appOnlyStorage
+         self.privateBundleIdentifier = privateBundleIdentifier
++        self.relocatedStorage = relocatedStorage
+     }
+ }
+ 
+@@ -79,7 +81,50 @@ public final class PasscodeEnvironment: @unchecked Sendable {
+         defer { self.mutex.unlock() }
+         // Wallet and biometric items already use the private access group in shared-container builds.
+         // Use disjoint service names so a fresh standalone database can reset only its own secrets.
+-        return self.configuration?.appOnlyStorage == true ? "com.nagramix.standalone/" + name : name
++        let usesPrivateService = self.configuration?.appOnlyStorage == true || self.configuration?.relocatedStorage == true
++        return usesPrivateService ? "com.nagramix.standalone/" + name : name
++    }
++
++    func passcodeKeychainService(_ name: String, biometric: Bool) -> String {
++        if biometric {
++            return self.storageKeychainService(name)
++        }
++        self.mutex.lock()
++        defer { self.mutex.unlock() }
++        if self.configuration?.appOnlyStorage == true {
++            return "com.nagramix.standalone/" + name
++        }
++        if self.configuration?.relocatedStorage == true {
++            return "com.nagramix.relocated/" + name
++        }
++        return name
++    }
++
++    @available(macOS 10.15, *)
++    public static func prepareShareKeychain(group: String, relocating: Bool, bundleIdentifier: String,
++                                            privateAccessGroup: @escaping () -> String?) throws {
++        let destination = PasscodeEnvironment()
++        try destination.configure(PasscodeConfiguration(appGroupIdentifier: group, processRole: .appExtension,
++                                                        relocatedStorage: relocating))
++        let sharedKeychain = PasscodeKeychain(environment: destination)
++        // Probe the actual Keychain permission even when no passcode has been set.
++        _ = try sharedKeychain.read("credential")
++        guard relocating else { return }
++
++        let source = PasscodeEnvironment()
++        try source.configure(PasscodeConfiguration(appGroupIdentifier: group, processRole: .mainApp, appOnlyStorage: true,
++                                                   privateBundleIdentifier: bundleIdentifier), privateAccessGroup: privateAccessGroup)
++        let privateKeychain = PasscodeKeychain(environment: source)
++        // These are the app-lock items used by Share. Biometric items and wallet services stay private.
++        let accounts = ["device", "credential", "attempts"]
++        let snapshot = try accounts.map { try privateKeychain.read($0) }
++        for (account, value) in zip(accounts, snapshot) {
++            if let value {
++                try sharedKeychain.write(value, account: account)
++            } else {
++                try sharedKeychain.remove(account)
++            }
++        }
+     }
+ 
+     public func sharedAccessGroup() throws -> String {
+@@ -156,7 +201,7 @@ final class PasscodeKeychain: PasscodeStorage {
+         #if os(macOS)
+         return PasscodeKeychainScope.service(service, environment: self.environment)
+         #else
+-        return self.environment.storageKeychainService(service)
++        return self.environment.passcodeKeychainService(service, biometric: account.hasPrefix("biometric."))
+         #endif
+     }
+ 
+diff --git a/submodules/TelegramUI/Sources/AppDelegate.swift b/submodules/TelegramUI/Sources/AppDelegate.swift
+index d757c0bfbee6c3a6455c3036fd06470a5e085050..b906670f1a94070dc342b9e3fd1e57941bb8ad07 100644
+--- a/submodules/TelegramUI/Sources/AppDelegate.swift
++++ b/submodules/TelegramUI/Sources/AppDelegate.swift
+@@ -1,4 +1,5 @@
+ import UIKit
++import Darwin
+ import SwiftSignalKit
+ import Display
+ import TelegramCore
+@@ -233,8 +234,11 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+ private struct NagramiXLaunchStorage {
+     let baseURL: URL
+     let sharedGroup: String?
++    var relocated = false
+ 
+-    static func resolve(group: String, groupURL: @autoclosure () -> URL?, standalone: Bool, applicationSupport: () throws -> URL) throws -> Self {
++    static func resolve(group: String, groupURL: @autoclosure () -> URL?, standalone: Bool,
++                        prepareShareKeychain: ((String, Bool) throws -> Void)? = nil,
++                        applicationSupport: () throws -> URL) throws -> Self {
+         func shared() throws -> Self {
+             guard let url = groupURL() else { throw CocoaError(.fileReadNoPermission) }
+             return Self(baseURL: url, sharedGroup: group)
+@@ -244,7 +248,6 @@ private struct NagramiXLaunchStorage {
+         let files = FileManager.default
+         var directory = try applicationSupport().appendingPathComponent("NagramiXStorage", isDirectory: true)
+         try files.createDirectory(at: directory, withIntermediateDirectories: true)
+-        // Account data and the record selecting its Keychain domain stay on this device.
+         var attributes = URLResourceValues()
+         attributes.isExcludedFromBackup = true
+         try directory.setResourceValues(attributes)
+@@ -257,42 +260,102 @@ private struct NagramiXLaunchStorage {
+             previous = nil
+         }
+ 
+-        let storage: Self
+         switch previous {
+         case Data("shared".utf8):
+             return try shared()
++        case Data("relocating".utf8):
++            if try !Self.exists(local) {
++                let originalGroup = try shared()
++                let relocated = NagramiXShareStorage.relocatedURL(in: originalGroup.baseURL)
++                guard try Self.exists(relocated) else { throw CocoaError(.fileReadNoSuchFile) }
++                return Self(baseURL: relocated, sharedGroup: group, relocated: true)
++            }
+         case Data("local".utf8):
+-            storage = Self(baseURL: local, sharedGroup: nil)
++            break
+         case nil:
+-            // Keep pre-existing installations (including ones with a passcode) in their original domain.
+-            if let url = groupURL(), try hasExistingData(at: url) {
+-                storage = Self(baseURL: url, sharedGroup: group)
+-            } else {
+-                storage = Self(baseURL: local, sharedGroup: nil)
++            if let url = groupURL(), try !Self.hasExistingData(at: local) {
++                if let previousShare = try? NagramiXShareStorage.open(in: url), previousShare.relocated {
++                    try Data("relocating".utf8).write(to: selection, options: .atomic)
++                    return Self(baseURL: previousShare.baseURL, sharedGroup: group, relocated: true)
++                }
++                // Preserve existing shared installs. For new installs, select it only if the signer allows both stores.
++                if try Self.hasExistingData(at: url) {
++                    try Data("shared".utf8).write(to: selection, options: .atomic)
++                    return Self(baseURL: url, sharedGroup: group)
++                }
++                if let prepareShareKeychain {
++                    do {
++                        try prepareShareKeychain(group, false)
++                        try Data("shared".utf8).write(to: selection, options: .atomic)
++                        return Self(baseURL: url, sharedGroup: group)
++                    } catch {
++                        // Signing without the shared keychain still supports the local app.
++                    }
++                }
+             }
+         default:
+             throw CocoaError(.fileReadCorruptFile)
+         }
+-        if storage.sharedGroup == nil {
+-            let root = URL(fileURLWithPath: rootPathForBasePath(local.path), isDirectory: true)
+-            try files.createDirectory(at: root, withIntermediateDirectories: true)
+-        }
++
++        if let prepareShareKeychain, let url = groupURL(), try Self.exists(local) {
++            let relocated = NagramiXShareStorage.relocatedURL(in: url)
++            do {
++                try NagramiXShareStorage.publish(in: url, relocated: nil)
++                guard try !Self.exists(relocated) else { throw CocoaError(.fileWriteFileExists) }
++                try prepareShareKeychain(group, true)
++                try Data("relocating".utf8).write(to: selection, options: .atomic)
++                var source = local
++                var sourceAttributes = URLResourceValues()
++                sourceAttributes.isExcludedFromBackup = true
++                try source.setResourceValues(sourceAttributes)
++                // Only an atomic rename is allowed. No DB has been opened in this process yet.
++                try Self.relocate(local, to: relocated)
++                return Self(baseURL: relocated, sharedGroup: group, relocated: true)
++            } catch {
++                // A failed relocation leaves the original directory usable on this launch.
++            }
++        }
++
++        let root = URL(fileURLWithPath: rootPathForBasePath(local.path), isDirectory: true)
++        try files.createDirectory(at: root, withIntermediateDirectories: true)
+         if previous == nil {
+-            try Data((storage.sharedGroup == nil ? "local" : "shared").utf8).write(to: selection, options: .atomic)
++            try Data("local".utf8).write(to: selection, options: .atomic)
++        }
++        return Self(baseURL: local, sharedGroup: nil)
++    }
++
++    private static func exists(_ url: URL) throws -> Bool {
++        do {
++            _ = try FileManager.default.attributesOfItem(atPath: url.path)
++            return true
++        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
++            return false
+         }
+-        return storage
+     }
+ 
+     private static func hasExistingData(at baseURL: URL) throws -> Bool {
+-        for path in [rootPathForBasePath(baseURL.path), baseURL.appendingPathComponent("Documents/importcompleted").path] {
+-            do {
+-                _ = try FileManager.default.attributesOfItem(atPath: path)
+-                return true
+-            } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+-                continue
++        if try Self.exists(URL(fileURLWithPath: rootPathForBasePath(baseURL.path), isDirectory: true)) {
++            return true
++        }
++        return try Self.exists(baseURL.appendingPathComponent("Documents/importcompleted"))
++    }
++
++    private static func relocate(_ source: URL, to destination: URL) throws {
++        guard try !Self.exists(destination) else { throw CocoaError(.fileWriteFileExists) }
++        let status = source.withUnsafeFileSystemRepresentation { sourcePath in
++            destination.withUnsafeFileSystemRepresentation { destinationPath -> Int32 in
++                guard let sourcePath, let destinationPath else { return EINVAL }
++                #if canImport(Darwin)
++                let result = renamex_np(sourcePath, destinationPath, UInt32(RENAME_EXCL))
++                #else
++                let result = rename(sourcePath, destinationPath)
++                #endif
++                return result == 0 ? 0 : errno
+             }
+         }
+-        return false
++        if status != 0 {
++            throw POSIXError(POSIXErrorCode(rawValue: status) ?? .EIO)
++        }
+     }
+ }
+ 
+@@ -657,17 +720,28 @@ private struct NagramiXLaunchStorage {
+         
+         let baseAppBundleId = Bundle.main.bundleIdentifier!
+         let shareGroup = NagramiXSystemShareGroup.resolve(baseAppBundleId: baseAppBundleId)
++        let shareEnabled = Bundle.main.object(forInfoDictionaryKey: "NagramiXSystemShareGroup") != nil
+         let appGroupName = shareGroup?.identifier ?? "group.\(baseAppBundleId)"
+         let appGroupUrl: URL
+         do {
+             let standalone = Bundle.main.object(forInfoDictionaryKey: "NagramiXStandaloneStorage") as? Bool == true
+                 && (baseAppBundleId == "com.nagramix.ios" || baseAppBundleId.hasPrefix("com.nagramix.ios."))
+-            let storage = try NagramiXLaunchStorage.resolve(group: appGroupName, groupURL: shareGroup?.container, standalone: standalone) {
++            let privateAccessGroup = { BuildConfig.keychainAccessGroup(baseAppBundleId: baseAppBundleId) }
++            let prepareShareKeychain: ((String, Bool) throws -> Void)?
++            if shareEnabled {
++                prepareShareKeychain = { group, relocating in
++                    try PasscodeEnvironment.prepareShareKeychain(group: group, relocating: relocating, bundleIdentifier: baseAppBundleId,
++                                                                 privateAccessGroup: privateAccessGroup)
++                }
++            } else {
++                prepareShareKeychain = nil
++            }
++            let storage = try NagramiXLaunchStorage.resolve(group: appGroupName, groupURL: shareGroup?.container, standalone: standalone,
++                                                           prepareShareKeychain: prepareShareKeychain) {
+                 try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+             }
+-            try PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .mainApp, biometricKeychainService: walletBiometricKeychainService, appOnlyStorage: storage.sharedGroup == nil, privateBundleIdentifier: baseAppBundleId), privateAccessGroup: {
+-                BuildConfig.keychainAccessGroup(baseAppBundleId: baseAppBundleId)
+-            })
++            try PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .mainApp, biometricKeychainService: walletBiometricKeychainService, appOnlyStorage: storage.sharedGroup == nil, privateBundleIdentifier: baseAppBundleId,
++                                                                             relocatedStorage: storage.relocated), privateAccessGroup: privateAccessGroup)
+             if storage.sharedGroup != nil {
+                 NagramiXMediaSettings.publishOriginalVideosForSharing()
+             }
+@@ -1157,6 +1231,10 @@ private struct NagramiXLaunchStorage {
+             try resetWalletLocalSecrets()
+         })
+         self.accountManager = accountManager
++        if shareEnabled, !isUITest, let storage = self.launchStorage, let shareGroup {
++            let relocated = storage.sharedGroup == nil ? nil : storage.relocated
++            try? NagramiXShareStorage.publish(in: shareGroup.container, relocated: relocated)
++        }
+ 
+         telegramUIDeclareEncodables()
+         initializeAccountManagement()

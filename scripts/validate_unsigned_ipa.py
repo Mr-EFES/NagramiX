@@ -15,6 +15,7 @@ from pathlib import Path
 
 from fetch_upstream_submodules import PIN_135, load_plan, provenance_lines
 from release_version import is_release_version, parse_release_version
+from validate_share_extension import SHARING_GROUP_KEY, check_sharing_metadata
 
 ROOT = Path(__file__).resolve().parents[1]
 PUBLISHED_100_SOURCE = '4b839e78591eecd5349bfbc347aa8c61f351267a'
@@ -652,8 +653,25 @@ def main() -> None:
             require(info.get(key) == expected, f"Неверное значение {key}: {info.get(key)}")
         require(info.get("MinimumOSVersion") == "15.0", "Основное приложение не сохраняет поддержку iOS 15.0")
         if version_parts >= (1, 0, 4):
-            require(info.get("NagramiXStandaloneStorage") is True and not any(".appex/" in name for name in names),
-                    "Автономное хранилище требует IPA без расширений")
+            require(info.get("NagramiXStandaloneStorage") is True, "В IPA отсутствует локальное хранилище для автономного запуска")
+            extensions = {name.split('.appex/', 1)[0] + '.appex/' for name in names if '.appex/' in name}
+            if SHARING_GROUP_KEY in info:
+                require(len(extensions) == 1, "В IPA ожидается одно расширение «Поделиться»")
+                extension, = extensions
+                require(extension.startswith(prefix + 'PlugIns/') and extension.count('/') == 4,
+                        "Расширение «Поделиться» должно находиться в PlugIns")
+                share = plistlib.loads(archive.read(extension + 'Info.plist'))
+                check_sharing_metadata(info, share)
+                require(info[SHARING_GROUP_KEY] == share.get(SHARING_GROUP_KEY) == f'group.{expected_bundle_id}'
+                        and share.get('CFBundleShortVersionString') == args.version,
+                        "Версия или App Group расширения не совпадает с приложением")
+                program = share.get('CFBundleExecutable', '')
+                require(program and Path(program).name == program, "Недействительное имя исполняемого файла расширения")
+                with archive.open(extension + program) as executable:
+                    require(executable.read(8) == struct.pack('<II', 0xFEEDFACF, 0x0100000C),
+                            "Расширение не содержит двоичный файл ARM64")
+            else:
+                require(not extensions, "В автономном IPA без общей App Group не должно быть расширений")
         device_binary_count = validate_device_compatibility(archive)
         require(not any("_CodeSignature/" in name or name.endswith("embedded.mobileprovision") for name in names), "В IPA остались временные подписи/профили")
         with archive.open(prefix + info["CFBundleExecutable"]) as executable:

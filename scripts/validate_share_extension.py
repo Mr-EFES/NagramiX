@@ -5,13 +5,14 @@ from pathlib import Path
 import plistlib
 import struct
 import subprocess
+import sys
 import tempfile
 
 
 SUPPORTED_TYPES = ('public.text', 'public.url', 'public.image', 'public.movie', 'public.file-url', 'public.data')
 APPLICATION_BUNDLE_ID = 'com.nagramix.ios'
 SHARING_GROUP_KEY = 'NagramiXSystemShareGroup'
-SHARING_URL_SCHEME = 'nagramix-sharing'
+SHARING_URL_SCHEME = 'nagramix'
 
 
 def require(condition, message):
@@ -40,34 +41,37 @@ def verify_signing_metadata(app, extension_name, group):
         require(group in groups, f'{bundle.name} must declare the same App Group before re-signing')
 
 
+def check_sharing_metadata(info, share):
+    check_share_info(share)
+    require(info.get('CFBundleIdentifier') == APPLICATION_BUNDLE_ID and info.get('NagramiXStandaloneStorage') is True,
+            'The sharing package must keep the original app identity and its local storage fallback')
+    require(any(SHARING_URL_SCHEME in item.get('CFBundleURLSchemes', []) for item in info.get('CFBundleURLTypes', [])),
+            'The sharing package must register its own app handoff URL scheme')
+    require(share.get('CFBundleIdentifier') == f'{APPLICATION_BUNDLE_ID}.Share'
+            and share.get('CFBundlePackageType') == 'XPC!'
+            and share.get('CFBundleVersion') == info.get('CFBundleVersion')
+            and share.get('MinimumOSVersion') == info.get('MinimumOSVersion'),
+            'Share extension bundle, build and deployment target must match its containing app')
+
+
 def prepare_package(app, mode, signing_source=None):
     extensions = sorted(app.rglob('*.appex'))
     info = plistlib.loads((app / 'Info.plist').read_bytes())
     bundle_id = info.get('CFBundleIdentifier', '')
+    require(bundle_id == APPLICATION_BUNDLE_ID, f'IPA must use bundle ID {APPLICATION_BUNDLE_ID}')
     if mode == 'standalone':
-        require(bundle_id == APPLICATION_BUNDLE_ID, f'Standalone package must use bundle ID {APPLICATION_BUNDLE_ID}')
-        require(not extensions and info.get('NagramiXStandaloneStorage') is True,
+        require(not extensions and info.get('NagramiXStandaloneStorage') is True and SHARING_GROUP_KEY not in info,
                 'Standalone package must use standalone storage and contain no extensions')
         return
 
     require(len(extensions) == 1 and extensions[0].is_dir() and extensions[0].parent == app / 'PlugIns',
             'The sharing package must embed exactly one Share extension in PlugIns')
-    require(bundle_id == f'{APPLICATION_BUNDLE_ID}.sharing' and info.get('NagramiXStandaloneStorage') is False,
-            'The sharing package requires a distinct bundle ID and shared app storage')
-    url_types = info.get('CFBundleURLTypes', [])
-    require(any(SHARING_URL_SCHEME in url_type.get('CFBundleURLSchemes', []) for url_type in url_types),
-            'The sharing package must register its own app handoff URL scheme')
+    path = extensions[0] / 'Info.plist'
+    share = plistlib.loads(path.read_bytes())
+    check_sharing_metadata(info, share)
     group = f'group.{bundle_id}'
     if signing_source is not None:
         verify_signing_metadata(signing_source, extensions[0].name, group)
-    path = extensions[0] / 'Info.plist'
-    share = plistlib.loads(path.read_bytes())
-    check_share_info(share)
-    require(share.get('CFBundleIdentifier') == f'{bundle_id}.Share'
-            and share.get('CFBundlePackageType') == 'XPC!'
-            and share.get('CFBundleVersion') == info.get('CFBundleVersion')
-            and share.get('MinimumOSVersion') == info.get('MinimumOSVersion'),
-            'Share extension bundle, build and deployment target must match its containing app')
     program = share.get('CFBundleExecutable', '')
     require(bool(program) and Path(program).name == program, 'Share extension executable name is invalid')
     with (extensions[0] / program).open('rb') as binary:
@@ -91,15 +95,35 @@ def check_runtime(source, swiftc):
              source / 'submodules/TelegramUI/Sources/AppDelegate.swift']
     run([swiftc, '-frontend', '-parse', *paths])
     passcode_code = passcode.read_text()
+    settings_code = settings.read_text()
+    root_path = block((source / 'submodules/TelegramCore/Sources/Account/AccountManager.swift').read_text(), 'public func rootPathForBasePath')
+    group = block(settings_code, 'public struct NagramiXSystemShareGroup')
+    shared = block(settings_code, 'public struct NagramiXShareStorage')
+    launch = block(paths[-1].read_text(), 'private struct NagramiXLaunchStorage')
+    configuration = block(passcode_code, 'public struct PasscodeConfiguration')
+    environment = block(passcode_code, 'public final class PasscodeEnvironment')
     fixture = (Path(__file__).with_name('tests') / 'NagramiXSystemShareGroup.swift').read_text()
-    fixture = fixture.replace('// SHARE_GROUP', block(settings.read_text(), 'public struct NagramiXSystemShareGroup'))
-    fixture = fixture.replace('// PASSCODE_CONFIGURATION', block(passcode_code, 'public struct PasscodeConfiguration'))
+    fixture = fixture.replace('// SHARE_GROUP', group).replace('// SHARE_STORAGE', shared)
+    fixture = fixture.replace('// LAUNCH_STORAGE', launch).replace('// ROOT_PATH', root_path)
+    fixture = fixture.replace('// PASSCODE_CONFIGURATION', configuration)
     # Exercise the iOS private-group check even in a macOS host test.
-    fixture = fixture.replace('// PASSCODE_ENVIRONMENT', block(passcode_code, 'public final class PasscodeEnvironment')
-                              .replace('#if !os(macOS)', '#if true'))
+    fixture = fixture.replace('// PASSCODE_ENVIRONMENT', environment.replace('#if !os(macOS)', '#if true'))
     with tempfile.TemporaryDirectory(prefix='nagramix-share-resigning-') as name:
         for result in execute(swiftc, Path(name), 'NagramiXSystemShareGroup', fixture):
             print(result['mode'], result['output'])
+        if sys.platform == 'darwin':
+            native = Path(name) / 'ShareNativeStorage.swift'
+            errors = passcode.with_name('PasscodeCrypto.swift').read_text()
+            native.write_text('\n'.join([
+                'import Foundation\nimport Darwin\nimport Security\nimport LocalAuthentication',
+                root_path, group, shared, launch, configuration, environment,
+                block(errors, 'public enum PasscodeError'), block(passcode_code, 'protocol PasscodeStorage'),
+                '@available(macOS 10.15, *)\n' + block(passcode_code, 'final class PasscodeKeychain'),
+            ]))
+            sdk = run(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path']).stdout.strip()
+            run([swiftc, '-swift-version', '5', '-target', 'arm64-apple-ios15.0', '-sdk', sdk,
+                 '-module-cache-path', Path(name) / 'cache-ios', '-warnings-as-errors', '-typecheck', native])
+            print('Share launch storage and real Keychain calls type-checked with iPhoneOS SDK')
 
 
 def check_source(source, swiftc=None):
@@ -107,6 +131,7 @@ def check_source(source, swiftc=None):
     verify_stage_outputs(source, 'system-share-extension')
     verify_stage_outputs(source, 'system-share-resigning')
     verify_stage_outputs(source, 'system-share-handoff')
+    verify_stage_outputs(source, 'system-share-standard-id')
     build = (source / 'Telegram/BUILD').read_text()
 
     def rule(name):
@@ -137,11 +162,14 @@ def check_source(source, swiftc=None):
     assert 'appGroupIdentifier: shareGroup.identifier' in root and 'appGroupPath: appGroupUrl.path' in root
     assert 'appSpecificScheme: buildConfig.appSpecificUrlScheme' in root
     assert 'rootPathForBasePath(appGroupUrl.path)' in root
+    assert 'NagramiXShareStorage.open(in: shareGroup.container)' in root and 'relocatedStorage: storage.relocated' in root
     assert '.cancelRequest(withError:' in root and 'try! PasscodeEnvironment' not in root
     app = (source / 'submodules/TelegramUI/Sources/AppDelegate.swift').read_text()
     assert 'guard standalone else { return try shared() }' in app
     assert 'NagramiXSystemShareGroup.resolve(baseAppBundleId: baseAppBundleId)' in app
     assert 'privateBundleIdentifier: baseAppBundleId' in app
+    assert 'PasscodeEnvironment.prepareShareKeychain(' in app
+    assert app.index('self.accountManager = accountManager') < app.index('NagramiXShareStorage.publish(in: shareGroup.container')
     share = (source / 'submodules/TelegramUI/Components/ShareExtensionContext/Sources/ShareExtensionContext.swift').read_text()
     assert r'self.openUrl("\(self.initializationData.appSpecificScheme)://shareStory?session=\(sessionId)")' in share
     assert 'appSpecificScheme: self.initializationData.appSpecificScheme' in share

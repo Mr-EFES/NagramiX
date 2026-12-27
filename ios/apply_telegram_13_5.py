@@ -1804,6 +1804,23 @@ def apply(source):
             or shot_png['outputs'].keys() != {shot_scroll_path}):
         raise ValueError('Invalid long screenshot PNG option checkpoint')
 
+    share_standard_patch = PORT / 'system-share-standard-id.patch'
+    share_standard = json.loads(share_standard_patch.with_suffix('.json').read_text())
+    share_standard_inputs = {
+        path: share_resigning['outputs'][path] for path in (
+            'submodules/NagramiXMediaSettings/Sources/NagramiXMediaSettings.swift',
+            'submodules/PasscodeCore/Sources/Passcode.swift',
+            'submodules/TelegramUI/Sources/AppDelegate.swift',
+        )
+    }
+    share_standard_inputs['Telegram/Share/ShareRootController.swift'] = share_handoff['outputs']['Telegram/Share/ShareRootController.swift']
+    if (hashlib.sha256(share_standard_patch.read_bytes()).hexdigest() != share_standard['patch_sha256']
+            or share_standard['upstream_pin'] != plan['target_pin']
+            or share_standard['base_tree'] != shot_png['native_tree']
+            or share_standard['inputs'] != share_standard_inputs
+            or share_standard['outputs'].keys() != share_standard_inputs.keys()):
+        raise ValueError('Invalid standard system Share checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2732,6 +2749,14 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + shot_scroll_path, env=env)).hexdigest() != shot_png['outputs'][shot_scroll_path]:
             raise ValueError(f'Long screenshot PNG option output changed: {shot_scroll_path}')
         verify_source_tree(shot_png_patch, shot_png, env)
+        for path, digest in share_standard_inputs.items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Standard system Share input changed: {path}')
+        git('apply', '--cached', '--whitespace=error', str(share_standard_patch), env=env)
+        for path, digest in share_standard['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Standard system Share output changed: {path}')
+        verify_source_tree(share_standard_patch, share_standard, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

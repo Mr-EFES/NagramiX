@@ -7,8 +7,7 @@ TARGET_BUNDLE_ID="${3:?usage: package_unsigned_ipa.sh path/to/App.app output.ipa
 TARGET_VERSION="${4:?usage: package_unsigned_ipa.sh path/to/App.app output.ipa bundle.id version}"
 PACKAGE_MODE="${5:-standalone}"
 case "$PACKAGE_MODE" in
-  standalone) standalone_storage=true ;;
-  sharing) standalone_storage=false ;;
+  standalone|sharing) ;;
   *) echo "Unknown package mode: $PACKAGE_MODE" >&2; exit 1 ;;
 esac
 
@@ -30,7 +29,7 @@ find .nagramix-package/Payload/NagramiX.app -name 'embedded.mobileprovision' -ty
 # already have been compiled with the NagramiX configuration.
 /usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName NagramiX' .nagramix-package/Payload/NagramiX.app/Info.plist
 /usr/libexec/PlistBuddy -c 'Set :CFBundleName NagramiX' .nagramix-package/Payload/NagramiX.app/Info.plist
-/usr/libexec/PlistBuddy -c "Add :NagramiXStandaloneStorage bool $standalone_storage" .nagramix-package/Payload/NagramiX.app/Info.plist
+/usr/libexec/PlistBuddy -c 'Add :NagramiXStandaloneStorage bool true' .nagramix-package/Payload/NagramiX.app/Info.plist
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $TARGET_VERSION" .nagramix-package/Payload/NagramiX.app/Info.plist
 
 final_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' .nagramix-package/Payload/NagramiX.app/Info.plist)"

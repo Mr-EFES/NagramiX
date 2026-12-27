@@ -20,10 +20,10 @@ on:
         required: true
         default: false
       include_share_extension:
-        description: Отдельная тестовая установка с «Поделиться» (ID com.nagramix.ios.sharing, требуется App Groups)
+        description: Включить «Поделиться» в обычный IPA NagramiX (для расширения требуется подпись с App Groups)
         type: boolean
         required: false
-        default: false
+        default: true
       extended_patch_tests:
         description: Повторить длительные исторические тесты патчей перед SDK
         type: boolean
@@ -1021,19 +1021,15 @@ jobs:
 
       - name: Создать временные профили NagramiX для сборки
         env:
-          INCLUDE_SHARE_EXTENSION: ${{ inputs.include_share_extension && !inputs.publish_release }}
+          INCLUDE_SHARE_EXTENSION: ${{ inputs.include_share_extension }}
         shell: bash
         run: |
           mode=standalone
-          artifact_stem="NagramiX-${NAGRAMIX_VERSION}"
           if [[ "$INCLUDE_SHARE_EXTENSION" == true ]]; then
             mode=sharing
-            artifact_stem+="-share"
-            config="$RUNNER_TEMP/nagramix-configuration.json"
-            (umask 077; jq '.bundle_id += ".sharing" | .app_specific_url_scheme += "-sharing"' "$config" > "$config.sharing")
-            mv "$config.sharing" "$config"
           fi
           bundle_id="$(jq -er .bundle_id "$RUNNER_TEMP/nagramix-configuration.json")"
+          test "$bundle_id" = com.nagramix.ios
           python3 ios/generate_fake_profiles.py \
             --source-profiles Telegram-iOS/build-system/fake-codesigning/profiles \
             --source-certs Telegram-iOS/build-system/fake-codesigning/certs \
@@ -1044,7 +1040,7 @@ jobs:
             --bundle "$bundle_id"
           echo "NAGRAMIX_BUNDLE_ID=$bundle_id" >> "$GITHUB_ENV"
           echo "NAGRAMIX_PACKAGE_MODE=$mode" >> "$GITHUB_ENV"
-          echo "NAGRAMIX_ARTIFACT_STEM=$artifact_stem" >> "$GITHUB_ENV"
+          echo "NAGRAMIX_ARTIFACT_STEM=NagramiX-${NAGRAMIX_VERSION}" >> "$GITHUB_ENV"
 
       - name: Собрать нативное ARM64-приложение NagramiX без профилей
         working-directory: Telegram-iOS

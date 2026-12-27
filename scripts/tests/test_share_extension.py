@@ -32,8 +32,6 @@ class ShareExtensionTests(unittest.TestCase):
 
     def share_package(self):
         self.extension.mkdir(parents=True)
-        self.info['CFBundleIdentifier'] += '.sharing'
-        self.info['NagramiXStandaloneStorage'] = False
         self.info['CFBundleURLTypes'] = [{'CFBundleURLSchemes': ['telegram', SHARING_URL_SCHEME]}]
         self.write_info(self.app, self.info)
         self.share = {
@@ -64,21 +62,21 @@ class ShareExtensionTests(unittest.TestCase):
 
     def test_standalone_rejects_the_separate_sharing_bundle_id(self):
         self.write_info(self.app, {**self.info, 'CFBundleIdentifier': 'com.nagramix.ios.sharing'})
-        with self.assertRaisesRegex(SystemExit, r'Standalone package must use bundle ID com\.nagramix\.ios$'):
+        with self.assertRaisesRegex(SystemExit, r'IPA must use bundle ID com\.nagramix\.ios$'):
             prepare_package(self.app, 'standalone')
 
     def test_share_package_aligns_version_and_keeps_parent_identity(self):
         self.share_package()
         prepare_package(self.app, 'sharing')
         result = plistlib.loads((self.extension / 'Info.plist').read_bytes())
-        group = 'group.com.nagramix.ios.sharing'
+        group = 'group.com.nagramix.ios'
         self.assertEqual(result, {**self.share, 'CFBundleShortVersionString': '1.3.7', SHARING_GROUP_KEY: group})
         self.assertEqual(plistlib.loads((self.app / 'Info.plist').read_bytes()),
                          {**self.info, SHARING_GROUP_KEY: group})
 
     def test_sharing_artifact_requires_entitlements_in_both_executables(self):
         self.share_package()
-        group = 'group.com.nagramix.ios.sharing'
+        group = 'group.com.nagramix.ios'
 
         def codesign(command, **_):
             self.assertEqual(command[:5], ['/usr/bin/codesign', '--display', '--entitlements', '-', '--xml'])
@@ -91,12 +89,15 @@ class ShareExtensionTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, 'must declare the same App Group'):
                 prepare_package(self.app, 'sharing', signing_source=self.app)
 
-    def test_separate_share_build_requires_explicit_opt_in(self):
+    def test_normal_build_includes_share_with_the_standard_artifact_name(self):
         workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/build-unsigned-ipa.yml').read_text()
         setting = workflow.split('      include_share_extension:\n', 1)[1].split('      extended_patch_tests:', 1)[0]
-        self.assertIn('        default: false\n', setting)
-        self.assertIn('com.nagramix.ios.sharing', setting)
-        self.assertIn('INCLUDE_SHARE_EXTENSION: ${{ inputs.include_share_extension && !inputs.publish_release }}', workflow)
+        self.assertIn('        default: true\n', setting)
+        self.assertIn('INCLUDE_SHARE_EXTENSION: ${{ inputs.include_share_extension }}', workflow)
+        self.assertIn('test "$bundle_id" = com.nagramix.ios', workflow)
+        self.assertIn('NAGRAMIX_ARTIFACT_STEM=NagramiX-${NAGRAMIX_VERSION}', workflow)
+        self.assertNotIn('.bundle_id +=', workflow)
+        self.assertNotIn('artifact_stem+=', workflow)
 
     def test_share_requires_exactly_one_embedded_extension(self):
         with self.assertRaisesRegex(SystemExit, 'exactly one'):
@@ -106,17 +107,17 @@ class ShareExtensionTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, 'exactly one'):
             prepare_package(self.app, 'sharing')
 
-    def test_share_requires_its_own_shared_storage(self):
+    def test_share_keeps_the_app_identity_and_local_storage_fallback(self):
         self.share_package()
-        for key, wrong in [('CFBundleIdentifier', 'com.nagramix.ios'), ('NagramiXStandaloneStorage', True)]:
+        for key, wrong in [('CFBundleIdentifier', 'com.nagramix.ios.sharing'), ('NagramiXStandaloneStorage', False)]:
             with self.subTest(key=key):
                 self.write_info(self.app, {**self.info, key: wrong})
-                with self.assertRaisesRegex(SystemExit, 'shared app storage'):
+                with self.assertRaisesRegex(SystemExit, 'bundle ID|local storage fallback'):
                     prepare_package(self.app, 'sharing')
 
     def test_share_must_have_matching_identifier_and_build(self):
         self.share_package()
-        for key, wrong in [('CFBundleIdentifier', 'com.nagramix.ios.Share'), ('CFBundleVersion', '332')]:
+        for key, wrong in [('CFBundleIdentifier', 'com.nagramix.ios.sharing.Share'), ('CFBundleVersion', '332')]:
             with self.subTest(key=key):
                 self.write_info(self.extension, {**self.share, key: wrong})
                 with self.assertRaisesRegex(SystemExit, 'must match'):
