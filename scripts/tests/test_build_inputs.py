@@ -23,6 +23,14 @@ class BuildInputsTests(unittest.TestCase):
             with self.subTest(gate=gate), self.assertRaises(SystemExit):
                 checks.workflow_contract(self.workflow.replace(gate, gate.removeprefix('!inputs.sdk_checks_only && '), 1))
 
+    def test_sdk_checks_must_gate_both_parallel_jobs(self):
+        for job in ('preflight', 'source_checks'):
+            prefix = f'  {job}:\n'
+            for dependency in ('', '    needs: preflight\n'):
+                modified = self.workflow.replace(prefix + '    needs: apple_sdk_checks\n', prefix + dependency, 1)
+                with self.subTest(job=job, dependency=dependency), self.assertRaises(SystemExit):
+                    checks.workflow_contract(modified)
+
     def test_sdk_checks_must_gate_packaging(self):
         for original, replacement in (
             ('needs: [preflight, source_checks, apple_sdk_checks]', 'needs: [preflight, source_checks]'),

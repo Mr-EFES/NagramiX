@@ -24,7 +24,11 @@ def check_apple_sdk_mode(text):
     sdk = jobs.get('apple_sdk_checks', '')
     require(sdk.startswith("    if: ${{ inputs.sdk_checks_only || inputs.artifact_run_id == '' }}\n")
             and '    runs-on: xcode-27\n' in sdk and '\n    needs:' not in sdk,
-            'Итоговые проверки должны стартовать параллельно на Apple runner')
+            'Проверка Apple SDK должна запускаться первой без зависимостей')
+    for name in ('preflight', 'source_checks'):
+        require(jobs[name].startswith('    needs: apple_sdk_checks\n'
+                                      "    if: ${{ !inputs.sdk_checks_only && inputs.artifact_run_id == '' }}\n"),
+                'Задание должно ждать успешной проверки Apple SDK: ' + name)
     step_headers = re.findall(r'^      - (.+)$', sdk, re.M)
     expected = ['*owner', '*checkout', '&release_upstream', '*credentials', '*telegram', '*dependencies',
                 '*upstream_version', '*xcode', '*node', '*native_inputs', '&release_overlay',
