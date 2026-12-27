@@ -126,7 +126,9 @@ def validate(source, swiftc):
     prior = block(previous_bytes(source, SETTINGS).decode(), 'func item(presentationData:')
     switch_regex = r'^        case (?:let )?\.(\w+)[^\n]*:\n\s*return (ItemListSwitchItem\([^\n]*\))'
     switches = dict(re.findall(switch_regex, item, re.M))
-    assert len(switches) == 77 and 'privacyToggle' in switches
+    assert 'updated: arguments.updateBrowser' in switches['browser']
+    assert '.browser(settings.browser)' in ui
+    assert len(switches) == 78 and 'privacyToggle' in switches
     assert 'NagramiX.MessageDrafts.Settings' in switches['messageDrafts']
     assert 'profileBackgroundEffect' in switches and EFFECT_TITLE in switches['profileBackgroundEffect']
     assert 'NagramiX.ChatWallpaper.Title' in switches['animatedChatWallpaper']
@@ -144,7 +146,7 @@ def validate(source, swiftc):
     assert 'updated: arguments.updateShowScreenshot' in switches['showScreenshot']
     assert {key: value.replace(', icon: icon', '', 1) for key, value in switches.items()
             if key not in {'profileBackgroundEffect', 'animatedChatWallpaper', 'messageDrafts', 'squareAvatars',
-                           'translucentMessages', 'glassMessages', 'removePhotoMetadata', 'longScreenshot', 'showScreenshot', 'screenRecording'}} == dict(re.findall(switch_regex, prior, re.M))
+                           'translucentMessages', 'glassMessages', 'removePhotoMetadata', 'longScreenshot', 'showScreenshot', 'screenRecording', 'browser'}} == dict(re.findall(switch_regex, prior, re.M))
     assert all(f'.{case}' in glyphs for case in switches)
     privacy = block(glyphs, 'case let .privacyToggle(option, _)')
     assert set(re.findall(r'case \.(\w+):', privacy)) == {'storyReads', 'online', 'typing', 'readOnAction', 'screenshotBypass'}
@@ -160,7 +162,7 @@ def validate(source, swiftc):
         assert 'self.nagramiXConfiguredControllers()' in block(root, scenario)
     assert 'self.nagramiXConfiguredControllers()' in apply
     assert 'firstIndex(where: { $0 === self.chatListController })' in apply
-    assert all(f'available[.{tab}]' in bar for tab in ('contacts', 'calls', 'chats', 'news', 'settings'))
+    assert all(f'available[.{tab}]' in bar for tab in ('contacts', 'calls', 'chats', 'browser', 'news', 'settings'))
     assert 'newsAvailable: self.nagramiXShowNewsTab' in bar
     assert 'tabs.compactMap { available[$0] }' in bar
     assert 'append(' not in bar

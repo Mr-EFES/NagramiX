@@ -37,7 +37,7 @@ def stages():
                  'long-screenshot-scroll-capture', 'long-screenshot-png-option',
                  'system-share-standard-id', 'settings-undo-postbox', 'tab-order-row-insets', 'settings-cards',
                  'default-font', 'onboarding-transition-logo', 'settings-transfer-home', 'screen-recording', 'recording-recovery',
-                 'long-screenshot-live-rows'):
+                 'long-screenshot-live-rows', 'browser'):
         patch = PORT / (name + '.patch')
         plan = json.loads(patch.with_suffix('.json').read_text())
         assert plan['upstream_pin'] == previous['upstream_pin']

@@ -5,6 +5,7 @@ public struct NagramiXTabSettings {
     var hideContacts: Bool
     var hideCalls: Bool
     var hideNews: Bool
+    var browser = false
 }
 
 // ACTUAL_STATE
@@ -89,6 +90,31 @@ private final class Counter: @unchecked Sendable {
         draft.synchronize(unsaved)
         precondition(!draft.canApply)
 
+        let visibleKey = "nagramix.tabs.browser"
+        defaults.set(true, forKey: visibleKey)
+        let expanded: [NagramiXRootTab] = [.contacts, .calls, .chats, .browser, .news, .settings]
+        precondition(NagramiXTabOrder.current(in: defaults) == expanded)
+        var browserDraft = NagramiXTabOrderDraft(order: expanded)
+        precondition(!browserDraft.canReset)
+        browserDraft.move(from: 3, to: 0)
+        NagramiXTabOrder.apply(browserDraft.order, in: defaults, notifications: notifications)
+        defaults.set(false, forKey: visibleKey)
+        precondition(NagramiXTabOrder.current(in: defaults) == original)
+        NagramiXTabOrder.apply(moved, in: defaults, notifications: notifications)
+        defaults.set(true, forKey: visibleKey)
+        precondition(NagramiXTabOrder.current(in: defaults) == [.browser] + moved)
+        browserDraft.reset()
+        precondition(browserDraft.order == expanded)
+        NagramiXTabOrder.apply(browserDraft.order, in: defaults, notifications: notifications)
+        precondition(defaults.object(forKey: key) == nil)
+        for position in expanded.indices {
+            browserDraft.move(from: browserDraft.order.firstIndex(of: .browser)!, to: position)
+            for visible in [false, true] {
+                let settings = NagramiXTabSettings(hideContacts: true, hideCalls: true, hideNews: true, browser: visible)
+                let preview = NagramiXTabOrder.visible(browserDraft.order, settings: settings, newsAvailable: true)
+                precondition(preview == browserDraft.order.filter { $0 == .chats || $0 == .settings || ($0 == .browser && visible) })
+            }
+        }
         let orders: [[NagramiXRootTab]] = [
             // ALL_PERMUTATIONS
         ]

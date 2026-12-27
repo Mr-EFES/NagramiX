@@ -1946,6 +1946,35 @@ def apply(source):
             or live_rows['outputs'].keys() != {shot_scroll_path}):
         raise ValueError('Invalid long screenshot live rows checkpoint')
 
+    browser_patch = PORT / 'browser.patch'
+    browser_plan = json.loads(browser_patch.with_suffix('.json').read_text())
+    browser_catalog = PORT / 'browser-localization.json'
+    browser_labels = json.loads(browser_catalog.read_text())
+    browser_new = {'submodules/BrowserUI/Sources/NagramiXBrowser' + part + '.swift' for part in
+                   ('Home', 'Protection', 'Rules', 'Sheet')}
+    browser_paths = browser_new | {
+        'submodules/BrowserUI/BUILD', 'submodules/SettingsUI/BUILD',
+        'submodules/BrowserUI/Sources/BrowserScreen.swift', 'submodules/BrowserUI/Sources/BrowserWebContent.swift',
+        'submodules/SettingsUI/Sources/Data and Storage/WebBrowserItem.swift',
+        'submodules/SettingsUI/Sources/Data and Storage/WebBrowserSettingsController.swift',
+        'submodules/TelegramUI/Sources/TelegramRootController.swift',
+        'submodules/NagramiXCore/Sources/NagramiXTabOrder.swift', 'submodules/NagramiXCore/Sources/NagramiXTabSettings.swift',
+        'submodules/SettingsUI/Sources/NagramiXTabOrderController.swift',
+        'submodules/SettingsUI/Sources/NagramiXSettingsController.swift', transfer_controller,
+        'submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift'}
+    browser_keys = set('Open Search Blocking Block Base Tracking All Lists Rules Updates Ads Social Annoyances Security '
+                       'Group Download New Auto Accepted Skipped Enable Bypass Frequency Wifi Update Site '
+                       'Check UseRules NoScript OnePerLine'.split())
+    if (hashlib.sha256(browser_patch.read_bytes()).hexdigest() != browser_plan['patch_sha256']
+            or hashlib.sha256(browser_catalog.read_bytes()).hexdigest() != browser_plan['localization_sha256']
+            or browser_plan['upstream_pin'] != plan['target_pin'] or browser_plan['base_tree'] != live_rows['native_tree']
+            or browser_plan['inputs'].keys() != browser_paths or browser_plan['outputs'].keys() != browser_paths
+            or {k for k, v in browser_plan['inputs'].items() if v is None} != browser_new
+            or browser_labels.keys() != {'NagramiX.Browser.' + key for key in browser_keys}
+            or any(values.keys() != language_codes or not all(value.strip() for value in values.values())
+                   for values in browser_labels.values())):
+        raise ValueError('Invalid browser checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2955,6 +2984,18 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + shot_scroll_path, env=env)).hexdigest() != live_rows['outputs'][shot_scroll_path]:
             raise ValueError(f'Long screenshot live rows output changed: {shot_scroll_path}')
         verify_source_tree(live_rows_patch, live_rows, env)
+        for path, digest in browser_plan['inputs'].items():
+            if digest is None:
+                if git('ls-files', '--', path, env=env):
+                    raise ValueError(f'Browser path collision: {path}')
+            elif hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Browser input changed: {path}')
+        git('apply', '--cached', '--whitespace=error', str(browser_patch), env=env)
+        for path, digest in browser_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Browser output changed: {path}')
+        append_catalog_labels(browser_patch, browser_labels, env)
+        verify_source_tree(browser_patch, browser_plan, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

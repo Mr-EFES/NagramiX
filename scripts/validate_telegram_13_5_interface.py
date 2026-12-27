@@ -317,7 +317,9 @@ def validate(source, swiftc):
     from validate_settings_transfer_recovery import validate as validate_transfer_recovery
     validate_transfer_recovery(source, swiftc)
     from validate_telegram_13_5_tab_order import validate as validate_tab_order
+    from validate_telegram_13_5_browser import validate as validate_browser
     validate_tab_order(source, swiftc)
+    validate_browser(source, swiftc)
     from validate_settings_cards import validate as validate_cards
     validate_cards(source, swiftc)
     from validate_telegram_13_5_other_runtime import validate as validate_other_runtime

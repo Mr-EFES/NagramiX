@@ -452,7 +452,7 @@ func require(_ condition:Bool,_ message:String) { if !condition { print(message)
         expected['screenRecording'] = True
     if 'showScreenshot' in properties:
         expected['showScreenshot'] = True
-    for key in ('squareAvatars', 'glassMessages'):
+    for key in ('squareAvatars', 'glassMessages', 'browser'):
         if key in properties:
             expected[key] = False
     if 'translucentMessages' in properties:
