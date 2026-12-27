@@ -1,0 +1,59 @@
+diff --git a/submodules/SettingsUI/Sources/NagramiXTabOrderController.swift b/submodules/SettingsUI/Sources/NagramiXTabOrderController.swift
+index f674e79f677605aa1857ee0acb4371c98b5df7fd..fc2376c5b67b38bdf015f664cd97814745fa4bc1 100644
+--- a/submodules/SettingsUI/Sources/NagramiXTabOrderController.swift
++++ b/submodules/SettingsUI/Sources/NagramiXTabOrderController.swift
+@@ -46,6 +46,20 @@ private func nagramiXTabOrderPreviewEntries(_ entries: [ChatListNodeEntry]) -> [
+     }.prefix(4))
+ }
+ 
++private enum TabOrderRowLayout {
++    static let leadingInset: CGFloat = 22.0
++    static let iconSize = CGSize(width: 26.0, height: 26.0)
++    static let iconSpacing: CGFloat = 12.0
++    static let textInset = leadingInset + iconSize.width + iconSpacing
++    static let trailingInset: CGFloat = 8.0
++
++    static func textWidth(in rowWidth: CGFloat) -> CGFloat {
++        // Leave the trailing area to the native reorder control.
++        let reorderWidth: CGFloat = 64.0
++        return max(1.0, rowWidth - textInset - trailingInset - reorderWidth)
++    }
++}
++
+ final class NagramiXTabOrderController: ViewController, UITableViewDataSource, UITableViewDelegate {
+     private let context: AccountContext
+     private var presentation: PresentationData
+@@ -128,7 +142,8 @@ final class NagramiXTabOrderController: ViewController, UITableViewDataSource, U
+         self.tableView.allowsSelection = false
+         self.tableView.layer.cornerRadius = 20.0
+         self.tableView.clipsToBounds = true
+-        self.tableView.separatorInset = UIEdgeInsets(top: 0.0, left: 55.0, bottom: 0.0, right: 0.0)
++        self.tableView.separatorInsetReference = .fromCellEdges
++        self.tableView.separatorInset = UIEdgeInsets(top: 0.0, left: TabOrderRowLayout.textInset, bottom: 0.0, right: 0.0)
+         self.tableView.dataSource = self
+         self.tableView.delegate = self
+         self.tableView.setEditing(true, animated: false)
+@@ -413,7 +428,7 @@ final class NagramiXTabOrderController: ViewController, UITableViewDataSource, U
+         self.orderLabel.frame = CGRect(x: inset + 9.0, y: y, width: labelWidth, height: orderLabelHeight)
+         y += orderLabelHeight + 9.0
+         let font = Font.regular(self.presentation.listsFontSize.itemListBaseFontSize)
+-        let titleWidth = max(1.0, width - 112.0)
++        let titleWidth = TabOrderRowLayout.textWidth(in: width)
+         let maxTextHeight = self.draft.order.map { tab in
+             (tab.title(self.presentation.strings) as NSString).boundingRect(
+                 with: CGSize(width: titleWidth, height: .greatestFiniteMagnitude),
+@@ -464,7 +479,13 @@ final class NagramiXTabOrderController: ViewController, UITableViewDataSource, U
+         content.textProperties.color = theme.list.itemPrimaryTextColor
+         content.image = tab.icon
+         content.imageProperties.tintColor = highlighted ? theme.list.itemAccentColor : theme.list.itemPrimaryTextColor
+-        content.imageProperties.maximumSize = CGSize(width: 26.0, height: 26.0)
++        content.axesPreservingSuperviewLayoutMargins = []
++        content.directionalLayoutMargins = NSDirectionalEdgeInsets(
++            top: 0.0, leading: TabOrderRowLayout.leadingInset, bottom: 0.0, trailing: TabOrderRowLayout.trailingInset
++        )
++        content.imageProperties.maximumSize = TabOrderRowLayout.iconSize
++        content.imageProperties.reservedLayoutSize = TabOrderRowLayout.iconSize
++        content.imageToTextPadding = TabOrderRowLayout.iconSpacing
+         cell.contentConfiguration = content
+         cell.backgroundColor = highlighted ? theme.list.itemAccentColor.withAlphaComponent(0.14) : .clear
+         cell.tintColor = theme.list.itemAccentColor

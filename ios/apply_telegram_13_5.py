@@ -1831,6 +1831,15 @@ def apply(source):
             or undo_postbox['outputs'].keys() != {undo_store_path}):
         raise ValueError('Invalid settings undo Postbox checkpoint')
 
+    tab_insets_patch = PORT / 'tab-order-row-insets.patch'
+    tab_insets = json.loads(tab_insets_patch.with_suffix('.json').read_text())
+    if (hashlib.sha256(tab_insets_patch.read_bytes()).hexdigest() != tab_insets['patch_sha256']
+            or tab_insets['upstream_pin'] != plan['target_pin']
+            or tab_insets['base_tree'] != undo_postbox['native_tree']
+            or tab_insets['inputs'] != tab_preview_layout_plan['outputs']
+            or tab_insets['outputs'].keys() != {tab_news_screen}):
+        raise ValueError('Invalid tab order row insets checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2773,6 +2782,12 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + undo_store_path, env=env)).hexdigest() != undo_postbox['outputs'][undo_store_path]:
             raise ValueError(f'Settings undo Postbox output changed: {undo_store_path}')
         verify_source_tree(undo_postbox_patch, undo_postbox, env)
+        if hashlib.sha256(git('show', ':' + tab_news_screen, env=env)).hexdigest() != tab_insets['inputs'][tab_news_screen]:
+            raise ValueError(f'Tab order row insets input changed: {tab_news_screen}')
+        git('apply', '--cached', '--whitespace=error', str(tab_insets_patch), env=env)
+        if hashlib.sha256(git('show', ':' + tab_news_screen, env=env)).hexdigest() != tab_insets['outputs'][tab_news_screen]:
+            raise ValueError(f'Tab order row insets output changed: {tab_news_screen}')
+        verify_source_tree(tab_insets_patch, tab_insets, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

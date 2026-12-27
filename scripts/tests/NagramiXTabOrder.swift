@@ -8,6 +8,7 @@ public struct NagramiXTabSettings {
 }
 
 // ACTUAL_STATE
+// ROW_LAYOUT
 
 private final class Counter: @unchecked Sendable {
     private let lock = NSLock()
@@ -28,6 +29,15 @@ private final class Counter: @unchecked Sendable {
 
 @main private struct Probe {
     static func main() {
+        typealias Row = TabOrderRowLayout
+        precondition(Row.leadingInset == 22 && Row.iconSize == CGSize(width: 26, height: 26))
+        precondition(Row.textInset == 60 && Row.textInset - Row.leadingInset - Row.iconSize.width == Row.iconSpacing)
+        for width: CGFloat in [284, 339, 354, 394, 404, 732] {
+            let textEnd = Row.textInset + Row.textWidth(in: width)
+            precondition(textEnd > Row.textInset && textEnd + Row.trailingInset + 64 == width)
+        }
+        precondition(Row.textWidth(in: 1) == 1)
+
         let suite = "NagramiXTabOrderProbe." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }

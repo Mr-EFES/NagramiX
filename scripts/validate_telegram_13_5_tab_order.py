@@ -9,6 +9,7 @@ import re
 import subprocess
 import tempfile
 
+from album_editor import verify_stage_outputs
 from doh_empty_action_runtime import library
 from profile_background_effect import TITLE as EFFECT_TITLE, previous_bytes as before_profile_background
 from tab_order_settings import PORT, SCREEN, checked_plan, checked_preview_layout_plan, previous_bytes
@@ -173,7 +174,18 @@ def validate(source, swiftc):
     assert 'self.draft.reset()' in block(controller, '@objc private func resetTapped()')
     assert 'self.draft.move(' in block(controller, 'func tableView(_ tableView: UITableView, moveRowAt')
     assert controller.index('self.previewGlass.frame =') < controller.index('self.tableView.frame =') < controller.index('self.resetButton.frame =')
-    assert 'cell.showsReorderControl = true' in controller
+    insets = verify_stage_outputs(source, 'tab-order-row-insets')
+    assert insets['inputs'] == checked_preview_layout_plan()['outputs']
+    cell = block(controller, 'func tableView(_ tableView: UITableView, cellForRowAt')
+    assert 'cell.showsReorderControl = true' in cell
+    assert 'content.axesPreservingSuperviewLayoutMargins = []' in cell
+    assert 'leading: TabOrderRowLayout.leadingInset' in cell and 'trailing: TabOrderRowLayout.trailingInset' in cell
+    assert 'content.imageProperties.reservedLayoutSize = TabOrderRowLayout.iconSize' in cell
+    assert 'content.imageProperties.maximumSize = TabOrderRowLayout.iconSize' in cell
+    assert 'content.imageToTextPadding = TabOrderRowLayout.iconSpacing' in cell
+    assert 'self.tableView.separatorInsetReference = .fromCellEdges' in controller
+    assert 'left: TabOrderRowLayout.textInset, bottom: 0.0, right: 0.0' in controller
+    assert 'let titleWidth = TabOrderRowLayout.textWidth(in: width)' in block(controller, 'private func arrange()')
 
     paths = [path for path in plan['outputs'] if path.endswith('.swift')]
     subprocess.run([str(swiftc), '-frontend', '-parse', *[str(source / path) for path in paths]], check=True)
@@ -182,7 +194,9 @@ def validate(source, swiftc):
 
     permutations = list(itertools.permutations(('contacts', 'calls', 'chats', 'news', 'settings')))
     swift_orders = ',\n'.join('[' + ', '.join('.' + key for key in group) + ']' for group in permutations)
-    probe = (Path(__file__).with_name('tests') / 'NagramiXTabOrder.swift').read_text().replace('// ACTUAL_STATE', (source / CORE).read_text()).replace('// ALL_PERMUTATIONS', swift_orders)
+    probe = (Path(__file__).with_name('tests') / 'NagramiXTabOrder.swift').read_text()
+    probe = probe.replace('// ACTUAL_STATE', (source / CORE).read_text()).replace('// ALL_PERMUTATIONS', swift_orders)
+    probe = probe.replace('// ROW_LAYOUT', block(controller, 'private enum TabOrderRowLayout'))
     with tempfile.TemporaryDirectory(prefix='nagramix-tab-order-') as name:
         work = Path(name)
         runs = execute(swiftc, work, 'TabOrder', probe)
