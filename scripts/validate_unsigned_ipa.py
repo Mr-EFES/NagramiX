@@ -428,7 +428,8 @@ def expected_nagramix_catalogs(version: str | None = None, *, source_commit: str
                                  ('settings-transfer-typography-localization.json', ''), ('settings-import-preview-localization.json', ''),
                                  ('appearance-reset-localization.json', ''), ('settings-transfer-review-localization.json', ''),
                                  ('settings-import-undo-localization.json', ''),
-                                 ('long-screenshot-localization.json', ''), ('long-screenshot-capture-localization.json', '')]:
+                                 ('long-screenshot-localization.json', ''), ('long-screenshot-capture-localization.json', ''),
+                                 ('settings-transfer-home-localization.json', '')]:
             path = 'ios/upstream_13_5/' + filename
             if source_commit is None:
                 labels = json.loads((ROOT / path).read_bytes())
@@ -460,6 +461,11 @@ def validate_settings_localizations(archive: zipfile.ZipFile, prefix: str, versi
                                     *, source_commit: str | None = None, upstream_pin: str | None = None) -> int:
     """Проверить точные переводы текущего выпуска и прежний контракт пакетов."""
     catalogs = expected_nagramix_catalogs(version, source_commit=source_commit, upstream_pin=upstream_pin)
+    return validate_catalog_resources(archive, prefix, version, catalogs)
+
+
+def validate_catalog_resources(archive: zipfile.ZipFile, prefix: str, version: str | None,
+                               catalogs: dict[str, dict[str, str]]) -> int:
     resource_root = prefix + 'Frameworks/TelegramUIFramework.framework/NagramiXLocalization.bundle/'
     names = archive.namelist()
     if version is not None and parse_release_version(version) >= (0, 9, 0):

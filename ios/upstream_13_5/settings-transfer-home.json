@@ -1,0 +1,15 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "90c591ad562eb322459ac4db8cbdcc4098fae0fc",
+  "native_tree": "852414a86753025e473be570bd4f6328e0752f29",
+  "patch_sha256": "771c882e7ad6fdeac435f36670d44ffe60b2d4e99ff9a3198b7bf3db1882bbf2",
+  "localization_sha256": "f1ffc10f1f20da0e6736b28b613ce1a36b5d1addf174db47a2537c8d475ec3ae",
+  "inputs": {
+    "submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift": "0bef5beade9fb866f53b2470224f227c5564b927d8de45e8ceb40b50edd3de72",
+    "submodules/SettingsUI/Sources/NagramiXTransferHome.swift": null
+  },
+  "outputs": {
+    "submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift": "d669864decd634569d3b14a4aae1d90f0f9ed3e986ac780b2b5338b450b790a5",
+    "submodules/SettingsUI/Sources/NagramiXTransferHome.swift": "27d9eb8a498cb8046a2ab12a3ecb41e13c222f1777459d264c16f9a707afa2d3"
+  }
+}

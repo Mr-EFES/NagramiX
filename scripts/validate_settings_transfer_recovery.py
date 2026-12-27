@@ -15,6 +15,7 @@ from validate_quick_format import block
 
 SETTINGS = 'submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift'
 CONTROLLER = 'submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift'
+HOME = 'submodules/SettingsUI/Sources/NagramiXTransferHome.swift'
 GLYPHS = 'submodules/SettingsUI/Sources/NagramiXSettingsGlyph.swift'
 THEME = 'submodules/TelegramUIPreferences/Sources/PresentationThemeSettings.swift'
 PEERS = 'submodules/TelegramCore/Sources/TelegramEngine/Peers/'
@@ -47,12 +48,25 @@ def validate(source, swiftc):
     assert '\n        self.statusBar.statusBarStyle = presentation.theme.rootController.statusBarStyle.style' in init_controller
     assert '\n            self.statusBar.statusBarStyle = value.theme.rootController.statusBarStyle.style' in init_controller
     assert 'if self.isNodeLoaded { self.rebuild() }' in init_controller
-    home = block(controller, 'private func rebuild()').split('case .export:', 1)[0]
-    assert 'let actions = group("BackupActions")' in home
-    assert 'let info = group("Latest")' in home
-    assert 'row(localized("Export"), detail: chevron())' in home
-    assert 'row(localized("Import"), detail: chevron())' in home
-    assert 'folderBadge(' not in home
+    plan = verify_stage_outputs(source, 'settings-transfer-home')
+    assert plan['inputs'] == {CONTROLLER: stage_plan('default-font')['outputs'][CONTROLLER], HOME: None}
+    run([swiftc, '-frontend', '-parse', source / CONTROLLER, source / HOME])
+    assert 'case .home:\n            title = localized("Title")\n            buildHome()' in block(controller, 'private func rebuild()')
+    home = block(controller, 'private func buildHome()')
+    assert home.index('home.phones()') < home.index('homeHeading("Latest")') < home.index('homeHeading("BackupActions")')
+    assert home.index('home.tile(export: true') < home.index('home.tile(export: false') < home.index('home.notice(')
+    assert 'chevron()' not in home and 'folderBadge(' not in home
+    assert 'localized(key).uppercased(with: locale)' in block(controller, 'private func homeHeading(')
+    assert 'accessibilityTraits.insert(.header)' in block(controller, 'private func homeHeading(')
+    assert 'width - 32 < actions.minimumWidth ? .vertical : .horizontal' in block(controller, 'private func updateContentLayout(')
+    drawing = (source / HOME).read_text()
+    tile = block(drawing, 'func tile(')
+    assert 'body.isUserInteractionEnabled = false' in tile and 'for: .touchUpInside' in tile
+    assert 'control.isEnabled = enabled' in tile and 'control.accessibilityLabel = title.text' in tile
+    assert 'body.bottomAnchor.constraint(equalTo: control.bottomAnchor)' in tile
+    assert 'hint.setContentHuggingPriority(UILayoutPriority(249), for: .vertical)' in tile
+    assert 'arrow(from: export ? 18 : 42, to: export ? 42 : 18' in drawing
+    assert 'if let empty' in block(drawing, 'func latest(')
     assert 'metadataRow("Created", value: date(lastCopy.created))' in home
     assert 'metadataRow("Count", value: number(lastCopy.count))' in home
     assert 'metadataRow("Size", value: bytes(lastCopy.size))' in home
@@ -168,7 +182,7 @@ def validate(source, swiftc):
     assert 'nagramiXSettingsTransferUsesNightTheme(restored.settings.automaticThemeSwitchSetting' in restore
     assert 'return automaticThemeShouldSwitchNow(AutomaticThemeSwitchParameters(settings: settings)' in presentation
     assert 'theme = nagramiXPreserveWallpaperOnAppearanceImport' in restore
-    assert home.index('group("Latest")') < home.index('importHistory(last)')
+    assert home.index('homeHeading("Latest")') < home.index('importHistory(last)')
     assert 'localized("Undo.Before")' in comparison
     undo_confirmation = block(controller, 'private func confirmUndo(')
     assert 'preferredStyle: .alert' in undo_confirmation
@@ -410,6 +424,9 @@ def validate_date_layout(source, swiftc, controller):
     undo_catalog = catalog.with_name('settings-import-undo-localization.json')
     assert hashlib.sha256(undo_catalog.read_bytes()).hexdigest() == undo_plan['localization_sha256']
     labels.update(json.loads(undo_catalog.read_text()))
+    home_catalog = catalog.with_name('settings-transfer-home-localization.json')
+    assert hashlib.sha256(home_catalog.read_bytes()).hexdigest() == stage_plan('settings-transfer-home')['localization_sha256']
+    labels.update(json.loads(home_catalog.read_text()))
     prefix = 'NagramiX.SettingsTransfer.Review.'
     assert labels[prefix + 'Retry']['ru'] == 'Повторить сравнение'
     assert labels[prefix + 'Tone']['ru'] == 'Мелодия пока недоступна.\nПроверьте подключение и повторите попытку.'
@@ -447,21 +464,38 @@ def validate_date_layout(source, swiftc, controller):
         path.write_text('import Foundation\n' + block(controller, 'private func nagramiXSettingsTransferDate(') + '\n' + fixture)
         data = work / 'patterns.json'
         data.write_text(json.dumps(patterns))
+        drawing = (source / HOME).read_text()
+        home_test = (Path(__file__).with_name('tests') / 'NagramiXTransferHome.swift').read_text()
+        home_test = home_test.replace('// BUILD_HOME', block(controller, 'private func buildHome()'))
+        home_test = home_test.replace('// MINIMUM_WIDTH', block(drawing, 'static func minimumWidth('))
+        home_test = home_test.replace('// ACTION_GAP', next(line for line in drawing.splitlines() if 'static let gap:' in line))
+        home_path = work / 'Home.swift'
+        home_path.write_text(home_test)
         for mode, flags in [('debug', []), ('optimized', ['-O'])]:
             binary = work / mode
             run([swiftc, '-swift-version', '5', '-parse-as-library', '-warnings-as-errors',
                  '-module-cache-path', work / 'module-cache', *flags, path, '-o', binary])
             print(f'{mode}: {run([binary, data]).stdout.strip()}', flush=True)
+            run([swiftc, '-swift-version', '5', '-parse-as-library', '-warnings-as-errors',
+                 '-module-cache-path', work / 'module-cache', *flags, home_path, '-o', binary])
+            print(f'{mode}: {run([binary, home_catalog]).stdout.strip()}', flush=True)
 
 
 def validate_transfer_uikit(source, swiftc, controller):
     methods = '\n\n'.join(block(controller, 'private func ' + name + '(') for name in (
         'group', 'card', 'separator', 'transferFont', 'label', 'metadataRow', 'row', 'chevron', 'action', 'archiveSummary', 'resizeComparison',
+        'buildHome', 'homeHeading',
     ))
     harness = r'''
 import UIKit
 
 private let UIScreenPixel: CGFloat = 1.0 / 3.0
+private enum NagramiXTransferSection { static let allCases = Array(0 ..< 7) }
+private struct NagramiXSettingsTransferController {
+    enum Page { case export }
+    let context: Int
+    let page: Page
+}
 private enum Font {
     static func regular(_ size: CGFloat) -> UIFont { .systemFont(ofSize: size) }
     static func semibold(_ size: CGFloat) -> UIFont { .systemFont(ofSize: size, weight: .semibold) }
@@ -497,6 +531,18 @@ private final class SettingsTransferTypographyProbe: UIViewController {
     let scroll = UIScrollView()
     let selected: Set<Int> = [0]
     let busy = false
+    let context = 0
+    struct Store { var lastImport: Int? }
+    let store = Store()
+    struct Copy { let created: Date; let count: Int; let sectionCount: Int?; let size: Int }
+    var lastCopy: Copy?
+    var homeActions: (stack: UIStackView, minimumWidth: CGFloat)?
+    func date(_ value: Date) -> String { value.description }
+    func bytes(_ value: Int) -> String { String(value) }
+    func formatted(_ key: String, count: Int) -> String { key }
+    func importHistory(_ value: Int) {}
+    func push(_ value: NagramiXSettingsTransferController) {}
+    func pickArchive() {}
     func localized(_ key: String) -> String { key }
     func number(_ count: Int) -> String { String(count) }
 '''
@@ -512,7 +558,7 @@ private final class SettingsTransferTypographyProbe: UIViewController {
         path.write_text(harness + methods + '\n}\n\npublic enum ContainedViewLayoutTransition { case immediate }\n'
                         + title_api + '\n\n' + title_view + '\n')
         run([swiftc, '-swift-version', '5', '-parse-as-library', '-warnings-as-errors', '-typecheck',
-             '-sdk', sdk, '-target', 'arm64-apple-ios15.0', '-module-cache-path', work / 'module-cache', path])
+             '-sdk', sdk, '-target', 'arm64-apple-ios15.0', '-module-cache-path', work / 'module-cache', path, source / HOME])
         print('Settings transfer typography and layout type-checked with iPhoneOS UIKit', flush=True)
 
 

@@ -1,0 +1,346 @@
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift b/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
+index ed62e6a27712b2feb112d020563335b08e89e343..7cab8669458cc8d491227200e62cc88e58b3ead2 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
+@@ -49,6 +49,7 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+     private var contentSizeObserver: NSObjectProtocol?
+     private let scroll = UIScrollView()
+     private let content = UIStackView()
++    private var homeActions: (stack: UIStackView, minimumWidth: CGFloat)?
+     private let footer = UIStackView()
+     private let transferTitleView = NagramiXTransferNavigationTitleView(frame: .zero)
+ 
+@@ -129,6 +130,10 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+         let top = navigationLayout(layout: layout).navigationFrame.maxY
+         let bottom = max(layout.intrinsicInsets.bottom, layout.safeInsets.bottom)
+         let width = layout.size.width - layout.safeInsets.left - layout.safeInsets.right
++        if let actions = homeActions {
++            let axis: NSLayoutConstraint.Axis = width - 32 < actions.minimumWidth ? .vertical : .horizontal
++            if actions.stack.axis != axis { actions.stack.axis = axis }
++        }
+         if let (status, full, compact) = compactStatus {
+             let fits = ceil((full as NSString).size(withAttributes: [.font: status.font as Any]).width) <= width - 32
+             status.text = fits ? full : compact
+@@ -186,36 +191,13 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+         for view in content.arrangedSubviews + footer.arrangedSubviews { view.removeFromSuperview() }
+         stopSample()
+         compactStatus = nil
++        homeActions = nil
+         disclosures.removeAll()
+         displayNode.backgroundColor = list.blocksBackgroundColor
+         switch page {
+         case .home:
+             title = localized("Title")
+-            let actions = group("BackupActions")
+-            actions.addArrangedSubview(row(localized("Export"), detail: chevron()) { [weak self] in
+-                guard let self else { return }
+-                self.push(NagramiXSettingsTransferController(context: self.context, page: .export))
+-            })
+-            separator(in: actions)
+-            actions.addArrangedSubview(row(localized("Import"), detail: chevron()) { [weak self] in
+-                self?.pickArchive()
+-            })
+-
+-            let info = group("Latest")
+-            if let lastCopy {
+-                info.addArrangedSubview(metadataRow("Created", value: date(lastCopy.created)))
+-                separator(in: info)
+-                if let count = lastCopy.sectionCount {
+-                    info.addArrangedSubview(metadataRow("Review.Sections", value: formatted("Fraction", count: count)))
+-                    separator(in: info)
+-                }
+-                info.addArrangedSubview(metadataRow("Count", value: number(lastCopy.count)))
+-                separator(in: info)
+-                info.addArrangedSubview(metadataRow("Size", value: bytes(lastCopy.size)))
+-            } else {
+-                info.addArrangedSubview(row(localized("None")))
+-            }
+-            if let last = store.lastImport { importHistory(last) }
++            buildHome()
+         case let .undo(undo):
+             undoPreview(undo)
+         case .export:
+@@ -236,6 +218,63 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+         if let validLayout { updateContentLayout(validLayout, transition: .immediate) }
+     }
+ 
++    private func buildHome() {
++        let home = NagramiXTransferHome(primary: list.itemPrimaryTextColor,
++                                         accent: list.itemAccentColor, surface: list.itemBlocksBackgroundColor,
++                                         dark: presentation.theme.overallDarkAppearance)
++        content.addArrangedSubview(home.illustration(home.phones()))
++        let info = home.latest(
++            heading: homeHeading("Latest"),
++            empty: lastCopy == nil ? label(localized("None"), style: .headline) : nil,
++            hint: label(localized("Home.Empty"), secondary: true, style: .subheadline)
++        )
++        content.addArrangedSubview(info)
++        if let lastCopy {
++            info.addArrangedSubview(metadataRow("Created", value: date(lastCopy.created)))
++            separator(in: info)
++            if let count = lastCopy.sectionCount {
++                info.addArrangedSubview(metadataRow("Review.Sections", value: formatted("Fraction", count: count)))
++                separator(in: info)
++            }
++            info.addArrangedSubview(metadataRow("Count", value: number(lastCopy.count)))
++            separator(in: info)
++            info.addArrangedSubview(metadataRow("Size", value: bytes(lastCopy.size)))
++        }
++
++        let heading = homeHeading("BackupActions")
++        content.addArrangedSubview(heading)
++        content.setCustomSpacing(8, after: heading)
++        let exportTitle = label(localized("Home.Export"), style: .headline)
++        let importTitle = label(localized("Home.Import"), style: .headline)
++        let actions = UIStackView()
++        actions.spacing = NagramiXTransferHome.gap
++        actions.distribution = .fillEqually
++        actions.addArrangedSubview(home.tile(export: true, title: exportTitle, enabled: !busy,
++            hint: label(localized("Home.ExportHint"), secondary: true, style: .subheadline)) { [weak self] in
++            guard let self else { return }
++            self.push(NagramiXSettingsTransferController(context: self.context, page: .export))
++        })
++        actions.addArrangedSubview(home.tile(export: false, title: importTitle, enabled: !busy,
++            hint: label(localized("Home.ImportHint"), secondary: true, style: .subheadline)) { [weak self] in
++            self?.pickArchive()
++        })
++        homeActions = (actions, NagramiXTransferHome.minimumWidth(
++            titleWidth: max(exportTitle.intrinsicContentSize.width, importTitle.intrinsicContentSize.width),
++            fontSize: exportTitle.font.pointSize,
++            accessibility: traitCollection.preferredContentSizeCategory.isAccessibilityCategory
++        ))
++        content.addArrangedSubview(actions)
++        let note = localized("Home.Info").replacingOccurrences(of: "{total}", with: number(NagramiXTransferSection.allCases.count))
++        content.addArrangedSubview(home.notice(label(note, secondary: true, style: .subheadline)))
++        if let last = store.lastImport { importHistory(last) }
++    }
++
++    private func homeHeading(_ key: String) -> UILabel {
++        let heading = label(localized(key).uppercased(with: locale), secondary: true, style: .footnote)
++        heading.accessibilityTraits.insert(.header)
++        return heading
++    }
++
+     private func importHistory(_ last: NagramiXUndoReceipt) {
+         let rows = group("Undo.Last")
+         rows.addArrangedSubview(metadataRow("Undo.Date", value: date(last.created)))
+diff --git a/submodules/SettingsUI/Sources/NagramiXTransferHome.swift b/submodules/SettingsUI/Sources/NagramiXTransferHome.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..f15a9115300823fe03f08c7715b47e92c0c414db
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/NagramiXTransferHome.swift
+@@ -0,0 +1,214 @@
++import UIKit
++
++/// Home page only. Keep the chooser, ZIP review and undo screens on their native rows.
++@MainActor
++struct NagramiXTransferHome {
++    let primary: UIColor
++    let accent: UIColor
++    let surface: UIColor
++    let dark: Bool
++
++    static let gap: CGFloat = 12
++
++    // Allow long labels to wrap vertically, and stack the controls if their titles
++    // wouldn't fit on one line. The caller supplies the width inside the safe insets.
++    static func minimumWidth(titleWidth: CGFloat, fontSize: CGFloat, accessibility: Bool) -> CGFloat {
++        if accessibility { return .greatestFiniteMagnitude }
++        return 2 * max(136, ceil(titleWidth) + 24, ceil(fontSize * 8)) + gap
++    }
++
++    private func panel(_ view: UIView) {
++        view.backgroundColor = surface
++        view.layer.cornerRadius = 20
++        view.layer.cornerCurve = .continuous
++        view.layer.borderWidth = 0.75
++        view.layer.borderColor = (dark ? primary.withAlphaComponent(0.35) : accent.withAlphaComponent(0.3)).cgColor
++        view.clipsToBounds = true
++    }
++
++    func illustration(_ image: UIImage) -> UIImageView {
++        let view = UIImageView(image: image)
++        view.contentMode = .scaleAspectFit
++        view.isAccessibilityElement = false
++        view.heightAnchor.constraint(equalToConstant: image.size.height).isActive = true
++        return view
++    }
++
++    private func column(_ views: [UIView], inset: CGFloat, spacing: CGFloat) -> UIStackView {
++        let stack = UIStackView(arrangedSubviews: views)
++        stack.axis = .vertical
++        stack.spacing = spacing
++        stack.isLayoutMarginsRelativeArrangement = true
++        stack.insetsLayoutMarginsFromSafeArea = false
++        stack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: inset, leading: 12, bottom: inset, trailing: 12)
++        for case let text as UILabel in views {
++            if dark && text.textColor != primary { text.textColor = primary.withAlphaComponent(0.76) }
++            text.textAlignment = .center
++            text.setContentCompressionResistancePriority(.required, for: .vertical)
++        }
++        return stack
++    }
++
++    func latest(heading: UILabel, empty: UILabel?, hint: UILabel) -> UIStackView {
++        let card = UIStackView()
++        card.axis = .vertical
++        panel(card)
++        var views: [UIView] = [heading, illustration(archive(compact: empty == nil))]
++        if let empty {
++            views.append(empty)
++            views.append(hint)
++        }
++        card.addArrangedSubview(column(views, inset: 14, spacing: 8))
++        return card
++    }
++
++    func tile(export: Bool, title: UILabel, enabled: Bool, hint: UILabel, run: @escaping () -> Void) -> UIControl {
++        let control = TransferButton()
++        panel(control)
++        control.isEnabled = enabled
++        control.isAccessibilityElement = true
++        control.accessibilityLabel = title.text
++        control.accessibilityHint = hint.text
++        control.accessibilityTraits = enabled ? .button : [.button, .notEnabled]
++        control.addAction(UIAction { _ in run() }, for: .touchUpInside)
++        let body = column([illustration(folder(export: export)), title, hint], inset: 16, spacing: 7)
++        // Keep icons and titles on the same baseline when just one caption wraps.
++        hint.setContentHuggingPriority(UILayoutPriority(249), for: .vertical)
++        body.isUserInteractionEnabled = false
++        body.translatesAutoresizingMaskIntoConstraints = false
++        control.addSubview(body)
++        NSLayoutConstraint.activate([
++            body.leadingAnchor.constraint(equalTo: control.leadingAnchor),
++            body.trailingAnchor.constraint(equalTo: control.trailingAnchor),
++            body.topAnchor.constraint(equalTo: control.topAnchor),
++            body.bottomAnchor.constraint(equalTo: control.bottomAnchor)
++        ])
++        return control
++    }
++
++    func notice(_ label: UILabel) -> UIStackView {
++        let image = UIImageView(image: UIImage(systemName: "info.circle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20)))
++        image.contentMode = .center
++        image.tintColor = accent
++        image.isAccessibilityElement = false
++        return column([image, label], inset: 2, spacing: 8)
++    }
++
++    private final class TransferButton: UIControl {
++        override var isHighlighted: Bool {
++            didSet { alpha = isHighlighted ? 0.65 : 1 }
++        }
++    }
++
++    private func line(_ points: [CGPoint], _ color: UIColor, width: CGFloat = 2) {
++        guard let first = points.first else { return }
++        let path = UIBezierPath()
++        path.move(to: first)
++        for point in points.dropFirst() { path.addLine(to: point) }
++        path.lineWidth = width
++        path.lineJoinStyle = .round
++        path.lineCapStyle = .round
++        color.setStroke()
++        path.stroke()
++    }
++
++    private func arrow(from: CGFloat, to: CGFloat, y: CGFloat, width: CGFloat) {
++        let tail = to + (to > from ? -6 : 6)
++        line([CGPoint(x: from, y: y), CGPoint(x: to, y: y)], accent, width: width)
++        line([CGPoint(x: tail, y: y - 6), CGPoint(x: to, y: y), CGPoint(x: tail, y: y + 6)], accent, width: width)
++    }
++
++    func phones() -> UIImage {
++        UIGraphicsImageRenderer(size: CGSize(width: 114, height: 70)).image { _ in
++            for x: CGFloat in [1, 73] {
++                let ink = x == 1 ? primary.withAlphaComponent(0.78) : primary
++                let phone = UIBezierPath(roundedRect: CGRect(x: x, y: 1.5, width: 40, height: 67), cornerRadius: 9)
++                phone.lineWidth = 1.8
++                surface.setFill()
++                phone.fill()
++                ink.setStroke()
++                phone.stroke()
++                for y: CGFloat in [6, 64] {
++                    line([CGPoint(x: x + 15, y: y), CGPoint(x: x + 25, y: y)], ink, width: 1.6)
++                }
++                UIImage(systemName: "gearshape")?.withTintColor(ink, renderingMode: .alwaysOriginal)
++                    .draw(in: CGRect(x: x + 11, y: 26, width: 18, height: 18))
++            }
++            arrow(from: 47, to: 67, y: 27, width: 2.3)
++            arrow(from: 67, to: 47, y: 43, width: 2.3)
++        }
++    }
++
++    private func folder(export: Bool) -> UIImage {
++        UIGraphicsImageRenderer(size: CGSize(width: 44, height: 34)).image { _ in
++            line([CGPoint(x: 32, y: 13), CGPoint(x: 32, y: 9), CGPoint(x: 17, y: 9),
++                  CGPoint(x: 12, y: 4), CGPoint(x: 3, y: 4), CGPoint(x: 3, y: 31),
++                  CGPoint(x: 32, y: 31), CGPoint(x: 32, y: 27)], primary, width: 2.4)
++            arrow(from: export ? 18 : 42, to: export ? 42 : 18, y: 20, width: 2.6)
++        }
++    }
++
++    private func archive(compact: Bool) -> UIImage {
++        let size: CGFloat = compact ? 54 : 90
++        return UIGraphicsImageRenderer(size: CGSize(width: size * 1.1, height: size)).image { renderer in
++            let context = renderer.cgContext
++            context.scaleBy(x: size / 90, y: size / 90)
++            let white = UIColor.white
++            let blue = UIColor(red: 0.22, green: 0.58, blue: 0.88, alpha: 1)
++            let navy = UIColor(red: 0.09, green: 0.23, blue: 0.38, alpha: 1)
++            func glass(_ path: UIBezierPath, _ colors: [UIColor]) {
++                let bounds = path.bounds
++                context.saveGState()
++                path.addClip()
++                if let gradient = CGGradient(colorsSpace: nil, colors: colors.map { $0.cgColor } as CFArray, locations: nil) {
++                    context.drawLinearGradient(gradient, start: CGPoint(x: bounds.midX, y: bounds.minY),
++                                               end: CGPoint(x: bounds.midX, y: bounds.maxY), options: [])
++                }
++                context.restoreGState()
++                white.withAlphaComponent(0.55).setStroke()
++                path.lineWidth = 1
++                path.stroke()
++            }
++
++            // Rear pocket, folded ZIP sheet and translucent front lip.
++            glass(UIBezierPath(roundedRect: CGRect(x: 3, y: 26, width: 78, height: 54), cornerRadius: 8), [blue, navy])
++            let sheet = UIBezierPath()
++            sheet.move(to: CGPoint(x: 23, y: 54))
++            sheet.addLine(to: CGPoint(x: 23, y: 9))
++            sheet.addQuadCurve(to: CGPoint(x: 31, y: 1), controlPoint: CGPoint(x: 23, y: 1))
++            sheet.addLine(to: CGPoint(x: 59, y: 1))
++            sheet.addLine(to: CGPoint(x: 73, y: 15))
++            sheet.addLine(to: CGPoint(x: 73, y: 54))
++            sheet.close()
++            glass(sheet, [white, UIColor(red: 0.69, green: 0.81, blue: 0.94, alpha: 1)])
++            let fold = UIBezierPath()
++            fold.move(to: CGPoint(x: 59, y: 1))
++            fold.addLine(to: CGPoint(x: 59, y: 11))
++            fold.addQuadCurve(to: CGPoint(x: 63, y: 15), controlPoint: CGPoint(x: 59, y: 15))
++            fold.addLine(to: CGPoint(x: 73, y: 15))
++            fold.close()
++            glass(fold, [white, .lightGray])
++            for i in 0 ..< 11 {
++                navy.withAlphaComponent(0.75).setFill()
++                context.fill(CGRect(x: i.isMultiple(of: 2) ? 42 : 45, y: 2 + CGFloat(i * 2), width: 3, height: 2))
++            }
++            glass(UIBezierPath(roundedRect: CGRect(x: 41, y: 22, width: 8, height: 11), cornerRadius: 3), [blue, navy])
++            let front = UIBezierPath()
++            front.move(to: CGPoint(x: 2, y: 38))
++            front.addQuadCurve(to: CGPoint(x: 11, y: 28), controlPoint: CGPoint(x: 2, y: 28))
++            front.addLine(to: CGPoint(x: 28, y: 28))
++            front.addCurve(to: CGPoint(x: 45, y: 38), controlPoint1: CGPoint(x: 37, y: 28), controlPoint2: CGPoint(x: 36, y: 38))
++            front.addLine(to: CGPoint(x: 73, y: 38))
++            front.addQuadCurve(to: CGPoint(x: 82, y: 47), controlPoint: CGPoint(x: 82, y: 38))
++            front.addLine(to: CGPoint(x: 82, y: 75))
++            front.addQuadCurve(to: CGPoint(x: 74, y: 83), controlPoint: CGPoint(x: 82, y: 83))
++            front.addLine(to: CGPoint(x: 10, y: 83))
++            front.addQuadCurve(to: CGPoint(x: 2, y: 75), controlPoint: CGPoint(x: 2, y: 83))
++            front.close()
++            glass(front, [UIColor(red: 0.62, green: 0.86, blue: 1, alpha: 1), blue, navy])
++            glass(UIBezierPath(ovalIn: CGRect(x: 60, y: 51, width: 38, height: 38)), [white, blue, navy])
++            glass(UIBezierPath(ovalIn: CGRect(x: 63, y: 54, width: 32, height: 32)), [blue, navy])
++            line([CGPoint(x: 79, y: 61), CGPoint(x: 79, y: 70), CGPoint(x: 86, y: 70)], white, width: 2.6)
++        }
++    }
++}

@@ -12,7 +12,7 @@ import zipfile
 from validate_app_language_localization import strings
 from validate_unsigned_ipa import (
     PIN_135, PROXY_TIMEOUT_TITLE, PUBLISHED_100_SOURCE, RETIRED_135_SETTINGS,
-    expected_nagramix_catalogs, validate_settings_localizations,
+    expected_nagramix_catalogs, validate_catalog_resources, validate_settings_localizations,
 )
 from late_source_stages import LATE_SOURCE_STAGES
 from release_version import parse_release_version
@@ -452,7 +452,8 @@ class CatalogTests(unittest.TestCase):
                          'photo-metadata-localization.json', 'settings-transfer-typography-localization.json',
                          'settings-import-preview-localization.json', 'appearance-reset-localization.json',
                          'settings-transfer-review-localization.json', 'settings-import-undo-localization.json',
-                         'long-screenshot-localization.json', 'long-screenshot-capture-localization.json'):
+                         'long-screenshot-localization.json', 'long-screenshot-capture-localization.json',
+                         'settings-transfer-home-localization.json'):
             for key, translations in json.loads((port / filename).read_text()).items():
                 for code, value in translations.items():
                     expected[code][key] = value
@@ -482,6 +483,10 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(expected['ru']['NagramiX.SettingsTransfer.CopyDatePattern'], "d MMMM y 'года в' HH:mm")
         self.assertEqual(expected['ru']['NagramiX.SettingsTransfer.Export'], 'Экспортировать настройки')
         self.assertEqual(expected['ru']['NagramiX.SettingsTransfer.Import'], 'Импортировать настройки')
+        self.assertEqual(expected['ru']['NagramiX.SettingsTransfer.Home.Export'], 'Экспорт')
+        self.assertEqual(expected['ru']['NagramiX.SettingsTransfer.Home.Import'], 'Импорт')
+        self.assertEqual(expected['ru']['NagramiX.SettingsTransfer.Home.Info'],
+                         'В ZIP можно сохранить до {total} разделов.\nПри импорте изменятся только выбранные настройки.')
         self.assertEqual(expected['ru']['NagramiX.AlbumEditor.Edit'], 'Редактировать альбом')
         self.assertEqual(expected['ru']['NagramiX.AlbumEditor.Shuffle'], 'Перемешать')
         self.assertEqual(expected['ru']['NagramiX.AlbumEditor.ReorderHint'], 'Удержите и перетащите')
@@ -524,15 +529,18 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(expected['ru']['NagramiX.LongScreenshot.Menu'], 'Скриншот')
         self.assertEqual(expected['ru']['NagramiX.LongScreenshot.SavePhoto'], 'Сохранить в Фото')
         self.assertEqual(expected['ru']['NagramiX.LongScreenshot.SaveParts'], 'Сохранить в Фото частями')
-        self.assertTrue(all(len(values) == 926 for values in expected.values()))
+        self.assertTrue(all(len(values) == 932 for values in expected.values()))
         with self.archive(expected) as archive:
             self.assertEqual(validate_settings_localizations(archive, PREFIX, version, upstream_pin=PIN_135), 71)
+        # Only the ZIP changes between these cases. Reuse the exact catalogs
+        # just matched against all 71 languages by the full validator.
         for missing_key in ('NagramiX.Tabs.HideNewsAction', 'NagramiX.Archive.SaveFile', 'NagramiX.TabOrder.Reset',
                             'NagramiX.Settings.Profiles.BackgroundEffect', 'NagramiX.ChatWallpaper.Title',
                             'NagramiX.MessageDrafts.Tab', 'NagramiX.MessageDrafts.Settings',
                             'NagramiX.Storage.Title', 'NagramiX.Storage.Free', 'NagramiX.Icon.Ceramic',
                             'NagramiX.SettingsTransfer.Import', 'NagramiX.SettingsTransfer.BackupsHeader',
                             'NagramiX.SettingsTransfer.BackupActions', 'NagramiX.SettingsTransfer.CopyDatePattern',
+                            'NagramiX.SettingsTransfer.Home.ExportHint', 'NagramiX.SettingsTransfer.Home.Info',
                             'NagramiX.SettingsTransfer.Preview.Title', 'NagramiX.SettingsTransfer.Preview.Unchanged',
                             'NagramiX.SettingsTransfer.Review.Retry', 'NagramiX.SettingsTransfer.Review.Tone',
                             'NagramiX.SettingsTransfer.Undo.Action', 'NagramiX.SettingsTransfer.Undo.Return',
@@ -554,7 +562,7 @@ class CatalogTests(unittest.TestCase):
                     return True
 
                 with self.archive(expected, omit_key) as archive, self.assertRaises(SystemExit):
-                    validate_settings_localizations(archive, PREFIX, version, upstream_pin=PIN_135)
+                    validate_catalog_resources(archive, PREFIX, version, expected)
         with self.archive(self.bulk_catalogs) as archive, self.assertRaises(SystemExit):
             validate_settings_localizations(archive, PREFIX, version, upstream_pin=PIN_135)
 

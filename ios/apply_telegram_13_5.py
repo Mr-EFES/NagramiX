@@ -1877,6 +1877,25 @@ def apply(source):
             or set(logo_plan['outputs']) != {intro_controller}):
         raise ValueError('Invalid onboarding transition logo checkpoint')
 
+    home_patch = PORT / 'settings-transfer-home.patch'
+    home_plan = json.loads(home_patch.with_suffix('.json').read_text())
+    home_catalog = PORT / 'settings-transfer-home-localization.json'
+    home_labels = json.loads(home_catalog.read_text())
+    home_view = 'submodules/SettingsUI/Sources/NagramiXTransferHome.swift'
+    home_inputs = {transfer_controller: font_plan['outputs'][transfer_controller], home_view: None}
+    home_prefix = 'NagramiX.SettingsTransfer.Home.'
+    if (hashlib.sha256(home_patch.read_bytes()).hexdigest() != home_plan['patch_sha256']
+            or hashlib.sha256(home_catalog.read_bytes()).hexdigest() != home_plan['localization_sha256']
+            or home_plan['upstream_pin'] != plan['target_pin']
+            or home_plan['base_tree'] != logo_plan['native_tree']
+            or home_plan['inputs'] != home_inputs or home_plan['outputs'].keys() != home_inputs.keys()
+            or home_labels.keys() != {home_prefix + key for key in ('Export', 'Import', 'ExportHint', 'ImportHint', 'Empty', 'Info')}
+            or any(values.keys() != language_codes or not all(value.strip() for value in values.values())
+                   for values in home_labels.values())
+            or any(value.count('{total}') != 1 or len(value.splitlines()) != 2
+                   for value in home_labels[home_prefix + 'Info'].values())):
+        raise ValueError('Invalid settings transfer home checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2849,6 +2868,16 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + intro_controller, env=env)).hexdigest() != logo_plan['outputs'][intro_controller]:
             raise ValueError('Onboarding transition logo output changed')
         verify_source_tree(logo_patch, logo_plan, env)
+        if git('ls-files', '--', home_view, env=env):
+            raise ValueError(f'Settings transfer home view already exists: {home_view}')
+        if hashlib.sha256(git('show', ':' + transfer_controller, env=env)).hexdigest() != home_inputs[transfer_controller]:
+            raise ValueError('Settings transfer home input changed')
+        git('apply', '--cached', '--whitespace=error', str(home_patch), env=env)
+        for path, digest in home_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Settings transfer home output changed: {path}')
+        append_catalog_labels(home_patch, home_labels, env)
+        verify_source_tree(home_patch, home_plan, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
