@@ -1,0 +1,199 @@
+// Foundation-only harness for the production NXScreenRecording coordinator.
+// Apple callbacks are delivered explicitly, on demand, in adversarial orders.
+// It exercises the session state machine, not codecs or actual device capture.
+import Foundation
+
+enum RPRecordingErrorCode: Int { case activePhoneCall = -42, userDeclined = -1 }
+protocol RPScreenRecorderDelegate: AnyObject {}
+protocol CXCallObserverDelegate: AnyObject {}
+class RPPreviewViewController {}
+struct CXCall { let hasEnded: Bool }
+class CXCallObserver {
+    var calls = [CXCall]()
+    static var instance: CXCallObserver?
+    weak var delegate: CXCallObserverDelegate?
+    func setDelegate(_ value: CXCallObserverDelegate?, queue: DispatchQueue?) {
+        delegate = value
+        Self.instance = self
+    }
+}
+let AVAudioSessionInterruptionTypeKey = "kind"
+class AVAudioSession {
+    enum InterruptionType: UInt { case began = 1 }
+    static func sharedInstance() -> AVAudioSession { AVAudioSession() }
+    func requestRecordPermission(_ answer: (Bool) -> Void) { answer(true) }
+}
+struct UIScreen { static let main = UIScreen(); var isCaptured = false }
+enum UIBackgroundTaskIdentifier { case invalid, ongoing }
+class UIApplication {
+    enum State { case active, inactive, background }
+    static let shared = UIApplication()
+    var applicationState = State.active
+    var pending = 0
+    func beginBackgroundTask(withName: String, expirationHandler: @escaping () -> Void) -> UIBackgroundTaskIdentifier {
+        pending += 1
+        return .ongoing
+    }
+    func endBackgroundTask(_ task: UIBackgroundTaskIdentifier) { pending -= 1 }
+}
+class RPScreenRecorder {
+    static let instance = RPScreenRecorder()
+    static func shared() -> RPScreenRecorder { instance }
+    var isRecording = false, isAvailable = true, isMicrophoneEnabled = false
+    weak var delegate: RPScreenRecorderDelegate?
+    var onStart: ((Error?) -> Void)?
+    var onStop: ((Error?) -> Void)?
+    func startCapture(handler: @escaping (Int, Int, Error?) -> Void, completionHandler: @escaping (Error?) -> Void) {
+        onStart = completionHandler
+        onStop = nil
+    }
+    func stopCapture(_ callback: @escaping (Error?) -> Void) {
+        precondition(onStop == nil)
+        onStop = callback
+        isRecording = false
+    }
+}
+class NXRecordingSpool {
+    static var finishes = 0
+    static var lastTake: NXRecordingJournal?
+    let take: NXRecordingJournal
+    init(_ take: NXRecordingJournal) { self.take = take }
+    func append(_ buffer: Int, type: Int) -> Bool { true }
+    func setMicrophone(_ enabled: Bool) {}
+    func finish(_ done: @escaping (Bool) -> Void) {
+        Self.finishes += 1
+        Self.lastTake = take
+        try! Data("part".utf8).write(to: take.part(0))
+        done(true)
+    }
+}
+enum NXRecordingExport {
+    static let queue = DispatchQueue(label: "test")
+    static var exports = 0
+    static func assemble(_ take: NXRecordingJournal, completion: @escaping (Bool) -> Void) {
+        precondition(FileManager.default.fileExists(atPath: take.part(0).path))
+        exports += 1
+        completion(true)
+    }
+}
+class View {
+    var window: Int? = 1
+    var subviews = [View]()
+    func addSubview(_ view: View) { subviews.append(view) }
+    func removeFromSuperview() {}
+}
+enum Style { case dark, light }
+class NXRecordingMenu: View {}
+class NXRecordingBar: View {
+    init(strings: String) {}
+    var mic: (() -> Void)?
+    var stop: (() -> Void)?
+    var overrideUserInterfaceStyle = Style.dark
+    func microphone(enabled: Bool) {}
+    func update(seconds: Int) {}
+}
+class NXRecordingResult {
+    enum Presentation { case overFullScreen, crossDissolve }
+    var overrideUserInterfaceStyle = Style.dark
+    var modalPresentationStyle = Presentation.overFullScreen
+    var modalTransitionStyle = Presentation.crossDissolve
+    init(take: NXRecordingJournal, strings: String) {}
+}
+class Root {
+    var presentations = 0
+    func present(_ sheet: NXRecordingResult, animated: Bool, completion: () -> Void) {
+        presentations += 1
+        completion()
+    }
+}
+func isTopmostChatController(_ chat: ChatControllerImpl) -> Bool { true }
+class ChatControllerImpl {
+    enum Transition { case immediate }
+    var nxCanRecord = true
+    var nxRecordingPresenter: Root? = Root()
+    var nxRecordingRoot: URL? = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    var audioRecorderValue: Int?
+    var videoRecorderValue: Int?
+    var nagramiXRecordingBar: NXRecordingBar?
+    let presentationData = (strings: "en", theme: Theme())
+    struct Theme { var overallDarkAppearance = true }
+    var viewIfLoaded: View? = View()
+    var view: View { viewIfLoaded! }
+    func nxRecordingError() { preconditionFailure("unexpected recording error") }
+    func requestLayout(transition: Transition) {}
+}
+
+// NX_RECORDING_SESSION
+
+@main struct RecordingSessionTests {
+    enum Event: CaseIterable { case earlyCall, audioFirst, replayKitOnly, micAndBackground, manual, background }
+    static func wait(for condition: () -> Bool) {
+        let deadline = Date().addingTimeInterval(5)
+        while !condition() && Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        precondition(condition())
+    }
+    static func main() throws {
+        let chat = ChatControllerImpl()
+        let root = chat.nxRecordingRoot!
+        defer { try? FileManager.default.removeItem(at: root) }
+        let recorder = RPScreenRecorder.shared()
+        for (index, event) in Event.allCases.enumerated() {
+            NXScreenRecording.begin(in: chat)
+            let session = recorder.delegate as! NXScreenRecording
+            let observer = CXCallObserver.instance!
+            func phone() { session.callObserver(observer, callChanged: CXCall(hasEnded: false)) }
+            if event == .earlyCall { phone() }
+            recorder.isRecording = true
+            recorder.onStart?(nil)
+            if event == .earlyCall {
+                wait { recorder.onStop != nil }
+                precondition(chat.nagramiXRecordingBar == nil)
+            } else {
+                wait { chat.nagramiXRecordingBar != nil }
+            }
+            precondition(!recorder.isMicrophoneEnabled)
+            let expected: NXRecordingJournal.Reason
+            switch event {
+            case .earlyCall:
+                expected = .call
+            case .audioFirst:
+                session.interruption(Notification(name: Notification.Name("test"), userInfo: ["kind": UInt(1)]))
+                wait { recorder.onStop != nil }
+                phone()
+                expected = .call
+            case .replayKitOnly:
+                recorder.isRecording = false
+                session.screenRecorder(recorder, didStopRecordingWith: nil, error: NSError(domain: "RP", code: RPRecordingErrorCode.activePhoneCall.rawValue))
+                expected = .call
+            case .micAndBackground:
+                chat.nagramiXRecordingBar?.mic?()
+                wait { recorder.isMicrophoneEnabled }
+                phone()
+                session.backgrounded()
+                expected = .call
+            case .manual:
+                chat.nagramiXRecordingBar?.stop?()
+                expected = .stopped
+            case .background:
+                session.backgrounded()
+                expected = .interrupted
+            }
+            if event != .replayKitOnly {
+                wait { recorder.onStop != nil }
+                precondition(NXRecordingSpool.finishes == index + 1)
+                recorder.onStop?(nil)
+                recorder.onStop?(nil)
+            }
+            wait { !NXScreenRecording.busy && UIApplication.shared.pending == 0 }
+            precondition(!recorder.isMicrophoneEnabled && chat.nagramiXRecordingBar == nil)
+            precondition(NXRecordingSpool.finishes == index + 1 && NXRecordingExport.exports == index + 1)
+            precondition(chat.nxRecordingPresenter?.presentations == index + 1)
+            let list = try NXRecordingJournal.list(in: root)
+            precondition(list.count == index + 1 && list.allSatisfy { $0.wasShown })
+            precondition(NXRecordingSpool.lastTake?.reason == expected)
+        }
+        print("PASS: production coordinator with simulated call during startup, audio interruption, capture failure, microphone plus background, manual stop, background and duplicate callback")
+    }
+}

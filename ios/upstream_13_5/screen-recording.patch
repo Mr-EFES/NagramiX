@@ -1,0 +1,1400 @@
+diff --git a/submodules/NagramiXCore/Sources/NagramiXTabSettings.swift b/submodules/NagramiXCore/Sources/NagramiXTabSettings.swift
+index 50a6e483b653409ddf7385a64747cc64fcf79564..d318d9b78dc5d27a8be5adbdde606bb95313fa4d 100644
+--- a/submodules/NagramiXCore/Sources/NagramiXTabSettings.swift
++++ b/submodules/NagramiXCore/Sources/NagramiXTabSettings.swift
+@@ -162,4 +162,5 @@ public struct NagramiXTabSettings: Equatable {
+         static let previewMessages = "nagramix.messages.previewMessages"
+         static let longScreenshot = "nagramix.messages.longScreenshot"
++        static let screenRecording = "nagramix.messages.screenRecording"
+         static let saveTemporaryMessages = "nagramix.messages.saveTemporaryMessages"
+         static let replayViewOnce = "nagramix.messages.replayViewOnce"
+@@ -225,4 +226,5 @@ public struct NagramiXTabSettings: Equatable {
+     public var previewMessages: Bool
+     public var longScreenshot: Bool
++    public var screenRecording: Bool
+     public var saveTemporaryMessages: Bool
+     public var replayViewOnce: Bool
+@@ -286,4 +288,5 @@ public struct NagramiXTabSettings: Equatable {
+         previewMessages: Bool = true,
+         longScreenshot: Bool = true,
++        screenRecording: Bool = true,
+         saveTemporaryMessages: Bool = false,
+         replayViewOnce: Bool = false
+@@ -341,4 +344,5 @@ public struct NagramiXTabSettings: Equatable {
+         self.previewMessages = previewMessages
+         self.longScreenshot = longScreenshot
++        self.screenRecording = screenRecording
+         self.saveTemporaryMessages = saveTemporaryMessages
+         self.replayViewOnce = replayViewOnce
+@@ -436,4 +440,8 @@ public struct NagramiXTabSettings: Equatable {
+     }
+ 
++    public static var screenRecordingEnabled: Bool {
++        return UserDefaults.standard.object(forKey: Key.screenRecording) as? Bool ?? true
++    }
++
+     public static var longScreenshotEnabled: Bool {
+         return UserDefaults.standard.object(forKey: Key.longScreenshot) as? Bool ?? true
+@@ -509,4 +517,5 @@ public struct NagramiXTabSettings: Equatable {
+             previewMessages: defaults.object(forKey: Key.previewMessages) as? Bool ?? true,
+             longScreenshot: self.longScreenshotEnabled,
++            screenRecording: self.screenRecordingEnabled,
+             saveTemporaryMessages: defaults.bool(forKey: Key.saveTemporaryMessages) || defaults.bool(forKey: Key.replayViewOnce),
+             replayViewOnce: defaults.bool(forKey: Key.saveTemporaryMessages) || defaults.bool(forKey: Key.replayViewOnce)
+@@ -619,4 +628,5 @@ public struct NagramiXTabSettings: Equatable {
+         defaults.set(value.previewMessages, forKey: Key.previewMessages)
+         defaults.set(value.longScreenshot, forKey: Key.longScreenshot)
++        defaults.set(value.screenRecording, forKey: Key.screenRecording)
+         defaults.set(value.saveTemporaryMessages, forKey: Key.saveTemporaryMessages)
+         defaults.set(value.replayViewOnce, forKey: Key.replayViewOnce)
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsController.swift b/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
+index 285a9accdd9e26ba7e25d5652e56b527ca7de39b..ce52b5bbcf18560848e10bbe3c8d699c428a4055 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
+@@ -97,4 +97,5 @@ private struct NagramiXSettingsControllerArguments {
+     let updatePreviewMessages: (Bool) -> Void
+     let updateLongScreenshot: (Bool) -> Void
++    let updateScreenRecording: (Bool) -> Void
+     let updateSaveTemporaryMessages: (Bool) -> Void
+     let updateAnonymousStickers: (Bool) -> Void
+@@ -329,4 +330,5 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+     case previewMessages(Bool)
+     case longScreenshot(Bool)
++    case screenRecording(Bool)
+     case saveTemporaryMessages(Bool)
+     case temporaryMessagesInfo
+@@ -374,5 +376,5 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+                 .anonymousStickers, .stickersHeader, .stickerSizeHeader, .stickerSize, .showStickerTime, .stickerSizeInfo:
+             return .features
+-        case .sendSilently, .quickFormatting, .autoRevealSpoilers, .hideBlockedMessages, .antiCaps, .doubleTapEdit, .doubleTapEditInfo, .messagesHeader, .autoMuteNewChannels, .autoMuteNewChannelsInfo, .voiceAutoplay, .voiceAutoplayInfo, .previewMessages, .longScreenshot, .saveTemporaryMessages, .temporaryMessagesInfo, .showDeletedMessages, .showDeletedMessagesInfo, .deletedMessageLabel, .messageEditHistory, .messageEditHistoryInfo, .clearMessageArchive, .readAllLocally, .readAllOnServer, .messageArchiveInfo:
++        case .sendSilently, .quickFormatting, .autoRevealSpoilers, .hideBlockedMessages, .antiCaps, .doubleTapEdit, .doubleTapEditInfo, .messagesHeader, .autoMuteNewChannels, .autoMuteNewChannelsInfo, .voiceAutoplay, .voiceAutoplayInfo, .previewMessages, .longScreenshot, .screenRecording, .saveTemporaryMessages, .temporaryMessagesInfo, .showDeletedMessages, .showDeletedMessagesInfo, .deletedMessageLabel, .messageEditHistory, .messageEditHistoryInfo, .clearMessageArchive, .readAllLocally, .readAllOnServer, .messageArchiveInfo:
+             return .features
+         case .videoPlaybackHeader, .backgroundVideoPlayback, .backgroundVideoPlaybackInfo, .originalVideos, .roundVideo:
+@@ -413,5 +415,5 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case .callsHeader, .otherCallsHeader, .confirmOutgoingCalls, .skipCallRating, .forceTcpCalls, .forceTcpCallsInfo:
+             return NagramiXSettingsSection.calls.rawValue
+-        case .sendSilently, .quickFormatting, .autoRevealSpoilers, .hideBlockedMessages, .antiCaps, .doubleTapEdit, .doubleTapEditInfo, .messagesHeader, .autoMuteNewChannels, .autoMuteNewChannelsInfo, .voiceAutoplay, .voiceAutoplayInfo, .previewMessages, .longScreenshot, .saveTemporaryMessages, .temporaryMessagesInfo, .showDeletedMessages, .showDeletedMessagesInfo, .deletedMessageLabel, .messageEditHistory, .messageEditHistoryInfo, .clearMessageArchive, .readAllLocally, .readAllOnServer, .messageArchiveInfo:
++        case .sendSilently, .quickFormatting, .autoRevealSpoilers, .hideBlockedMessages, .antiCaps, .doubleTapEdit, .doubleTapEditInfo, .messagesHeader, .autoMuteNewChannels, .autoMuteNewChannelsInfo, .voiceAutoplay, .voiceAutoplayInfo, .previewMessages, .longScreenshot, .screenRecording, .saveTemporaryMessages, .temporaryMessagesInfo, .showDeletedMessages, .showDeletedMessagesInfo, .deletedMessageLabel, .messageEditHistory, .messageEditHistoryInfo, .clearMessageArchive, .readAllLocally, .readAllOnServer, .messageArchiveInfo:
+             return NagramiXSettingsSection.messages.rawValue
+         case .photosHeader, .highQualityPhotos, .removePhotoMetadata, .photoQualityHeader, .photoQuality, .photoQualityInfo:
+@@ -554,4 +556,5 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case .previewMessages: return 167
+         case .longScreenshot: return 177
++        case .screenRecording: return 179
+         case .saveTemporaryMessages: return 168
+         case .temporaryMessagesInfo: return 169
+@@ -685,6 +688,7 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+             case .previewMessages: return 370
+             case .longScreenshot: return 371
+-            case .saveTemporaryMessages: return 372
+-            case .temporaryMessagesInfo: return 373
++            case .screenRecording: return 372
++            case .saveTemporaryMessages: return 373
++            case .temporaryMessagesInfo: return 374
+             default: return entry.stableId * 10
+             }
+@@ -753,4 +757,5 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case .previewMessages: return .symbol("text.bubble", fallback: "bubble.left")
+         case .longScreenshot: return .symbol("rectangle.dashed", fallback: "camera")
++        case .screenRecording: return .symbol("record.circle", fallback: "video")
+         case .saveTemporaryMessages: return .symbol("hourglass", fallback: "timer")
+         case .showDeletedMessages: return .symbol("trash", fallback: "trash.circle")
+@@ -1054,4 +1059,6 @@ private enum NagramiXSettingsEntry: ItemListNodeEntry {
+         case let .longScreenshot(value):
+             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXLocalized("NagramiX.LongScreenshot.Title"), value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateLongScreenshot)
++        case let .screenRecording(value):
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXLocalized("NagramiX.ScreenRecording.Title"), value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateScreenRecording)
+         case let .saveTemporaryMessages(value):
+             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: presentationData.strings.nagramiXLocalized("NagramiX.Settings.Messages.Temporary"), value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: arguments.updateSaveTemporaryMessages)
+@@ -1271,4 +1278,5 @@ private extension NagramiXSettingsEntry {
+         case .previewMessages: return strings.nagramiXLocalized("NagramiX.Settings.Messages.Preview")
+         case .longScreenshot: return strings.nagramiXLocalized("NagramiX.LongScreenshot.Title")
++        case .screenRecording: return strings.nagramiXLocalized("NagramiX.ScreenRecording.Title")
+         case .saveTemporaryMessages: return strings.nagramiXLocalized("NagramiX.Settings.Messages.Temporary")
+         case .temporaryMessagesInfo: return strings.nagramiXLocalized("NagramiX.Settings.Messages.TemporaryInfo")
+@@ -1529,4 +1537,5 @@ private func nagramiXAllSettingsEntries(settings: NagramiXTabSettings, privacy:
+         .previewMessages(settings.previewMessages),
+         .longScreenshot(settings.longScreenshot),
++        .screenRecording(settings.screenRecording),
+         .saveTemporaryMessages(settings.saveTemporaryMessages),
+         .showDeletedMessages(settings.showDeletedMessages),
+@@ -1804,4 +1813,5 @@ public func nagramiXSettingsController(context: AccountContext) -> ViewControlle
+         updateShowDeletedMessages: { value in update { $0.showDeletedMessages = value } },
+         updatePreviewMessages: { value in update { $0.previewMessages = value } },
++        updateScreenRecording: { value in update { $0.screenRecording = value } },
+         updateLongScreenshot: { value in
+             update {
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift b/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
+index 7cab8669458cc8d491227200e62cc88e58b3ead2..431e385782895759da0028f0da27b8744f32a3ef 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift
+@@ -686,4 +686,5 @@ final class NagramiXSettingsTransferController: ViewController, UIDocumentPicker
+         case "messages.sendSilently": return strings.nagramiXSendSilently
+         case "messages.longScreenshot": return strings.nagramiXLocalized("NagramiX.LongScreenshot.Title")
++        case "messages.screenRecording": return strings.nagramiXLocalized("NagramiX.ScreenRecording.Title")
+         case "messages.previewMessages": return strings.nagramiXLocalized("NagramiX.Settings.Messages.Preview")
+         case "messages.showDeletedMessages": return strings.nagramiXDeletedMessages
+diff --git a/submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift b/submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift
+index a36bfb51d4ec6c447862f3bec7eb2721fa839e29..4fb33b7412fc31929bd435951effbd2e069429fe 100644
+--- a/submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift
++++ b/submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift
+@@ -27,5 +27,5 @@ enum NagramiXTransferPreferences {
+             + rules("fonts.selection.v1", .text) + rules("atmosphere.snowfall input.typingEffects", .dictionary),
+         .tabs: rules("tabs.wideBar tabs.hideContacts tabs.hideCalls tabs.hideNews", .bool) + rules("tabs.order", .array),
+-        .messages: rules("features.doubleTapEdit messages.disableVoiceAutoplay messages.autoMuteNewChannels messages.hideBlocked messages.antiCaps messages.autoRevealSpoilers messages.quickFormatting messages.sendSilently messages.previewMessages messages.longScreenshot messages.showDeletedMessages messages.editHistory messages.replayViewOnce messages.saveTemporaryMessages context.transcribe context.translate contextMenu.showForwardWithoutAuthor contextMenu.showBroadcastMessages contextMenu.showSelectByAuthor contextMenu.showScreenshot stickers.anonymous stickers.showTime", .bool)
++        .messages: rules("features.doubleTapEdit messages.disableVoiceAutoplay messages.autoMuteNewChannels messages.hideBlocked messages.antiCaps messages.autoRevealSpoilers messages.quickFormatting messages.sendSilently messages.previewMessages messages.longScreenshot messages.screenRecording messages.showDeletedMessages messages.editHistory messages.replayViewOnce messages.saveTemporaryMessages context.transcribe context.translate contextMenu.showForwardWithoutAuthor contextMenu.showBroadcastMessages contextMenu.showSelectByAuthor contextMenu.showScreenshot stickers.anonymous stickers.showTime", .bool)
+             + rules("messages.deletedMessageLabel", .text) + rules("stickers.size", .integer),
+         .privacy: rules("privacy.individual.v2 privacy.ghost.v1", .dictionary) + rules("privacy.messageReadMode.v1", .text)
+@@ -87,5 +87,5 @@ enum NagramiXTransferPreferences {
+ 
+     private static func compare(_ key: String, current: Any?, archived: Any?) -> [Difference] {
+-        if key == "messages.longScreenshot" || key == "contextMenu.showScreenshot" {
++        if key == "messages.screenRecording" || key == "messages.longScreenshot" || key == "contextMenu.showScreenshot" {
+             return [Difference(key: key, current: current as? Bool ?? true, archived: archived as? Bool ?? true)]
+         }
+diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
+index 586fcd7ef67046ac8595bf3a5dc8f2608974b636..c8aef819fc5efb410305b0fff2359e57cab1d163 100644
+--- a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
++++ b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
+@@ -1551,5 +1551,5 @@ extension ChatControllerImpl {
+                 })
+             } else {
+-                strongSelf.presentAttachmentMenu(subject: .default)
++                strongSelf.presentAttachmentMenu(subject: .default, recordingMenu: true)
+             }
+         }
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingJournal.swift b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingJournal.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..94aa52af6b6d2bfb941c426ee985b681e63fdead
+--- /dev/null
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingJournal.swift
+@@ -0,0 +1,94 @@
++import Foundation
++
++// Only the capture queue writes a take. The directory itself is the durable
++// transaction: no dependency on an in-memory list or on a final stop callback.
++struct NXRecordingJournal {
++    enum Reason: String { case running, stopped, call, interrupted }
++    let folder: URL
++    var movie: URL { folder.appendingPathComponent("Recording.mp4") }
++    var export: URL { folder.appendingPathComponent("Export.mp4") }
++    private var state: URL { folder.appendingPathComponent("state") }
++    var reason: Reason {
++        guard let data = try? String(contentsOf: state, encoding: .utf8) else { return .interrupted }
++        return Reason(rawValue: data) ?? .interrupted
++    }
++
++    static func begin(in root: URL) throws -> Self {
++        let take = Self(folder: root.appendingPathComponent(UUID().uuidString, isDirectory: true))
++        try FileManager.default.createDirectory(at: take.folder, withIntermediateDirectories: true)
++        try take.mark(.running)
++        return take
++    }
++
++    func mark(_ reason: Reason) throws {
++        try reason.rawValue.write(to: state, atomically: true, encoding: .utf8)
++    }
++
++    func part(_ index: Int) -> URL {
++        folder.appendingPathComponent(String(format: "%09d.mov", index))
++    }
++
++    func parts() throws -> [URL] {
++        try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
++            .filter { $0.pathExtension == "mov" }
++            .sorted { $0.lastPathComponent < $1.lastPathComponent }
++    }
++
++    static func list(in root: URL) throws -> [Self] {
++        let fm = FileManager.default
++        guard fm.fileExists(atPath: root.path) else { return [] }
++        let folders = try fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.creationDateKey])
++        return folders.filter { UUID(uuidString: $0.lastPathComponent) != nil }
++            .sorted { a, b in
++                func date(_ item: URL) -> Date {
++                    (try? item.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
++                }
++                return date(a) > date(b)
++            }.map(Self.init(folder:))
++    }
++
++    // Only retire source segments after a verified export was moved into place.
++    // A kill on either side of the rename leaves a recoverable representation.
++    func publish(verified: (URL) -> Bool, removeParts: Bool) throws {
++        guard verified(export) else { throw CocoaError(.fileReadCorruptFile) }
++        try FileManager.default.moveItem(at: export, to: movie)
++        if removeParts, let files = try? parts() {
++            for file in files { try? FileManager.default.removeItem(at: file) }
++        }
++    }
++}
++
++// One owner per ReplayKit session. CallKit, ReplayKit, AVAudioSession and
++// lifecycle notifications can all signal the *same* stop in either order.
++struct NXRecordingGate {
++    private(set) var reason: NXRecordingJournal.Reason = .running
++    private(set) var started = false
++    private(set) var stopped = false
++    private(set) var finalized = false
++
++    mutating func didStart() -> Bool {
++        guard !started else { return false }
++        started = true
++        return !stopped
++    }
++
++    mutating func stop(_ event: NXRecordingJournal.Reason) -> Bool {
++        guard !finalized else { return false }
++        if !stopped || (event == .call && reason == .interrupted) { reason = event }
++        guard !stopped else { return false }
++        stopped = true
++        return true
++    }
++
++    mutating func finish() -> Bool {
++        guard stopped, !finalized else { return false }
++        finalized = true
++        return true
++    }
++}
++
++extension NXRecordingJournal {
++    private var shown: URL { folder.appendingPathComponent("shown") }
++    var wasShown: Bool { FileManager.default.fileExists(atPath: shown.path) }
++    func markShown() { try? Data().write(to: shown, options: .atomic) }
++}
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingMedia.swift b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingMedia.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..0efc20980bf5c160dca1bdb0281b627e340115da
+--- /dev/null
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingMedia.swift
+@@ -0,0 +1,264 @@
++import Foundation
++import AVFoundation
++import ReplayKit
++import UIKit
++
++private enum NXRecordingError: Error { case noVideo, writer, unreadable, export }
++
++// ReplayKit owns a sample only for the duration of its callback. Consume it
++// synchronously, with back pressure, without queueing unbounded full-size frames.
++final class NXRecordingSpool {
++    private let queue = DispatchQueue(label: "NagramiX.Recording.Capture", qos: .userInitiated)
++    private let writers = DispatchGroup()
++    private let take: NXRecordingJournal
++    private var current: Segment?
++    private var number = 0
++    private var accepting = true
++    private var microphone = false
++    private var failed = false
++
++    init(_ take: NXRecordingJournal) {
++        self.take = take
++    }
++
++    private final class Segment {
++        let writer: AVAssetWriter
++        let video: AVAssetWriterInput
++        let app: AVAssetWriterInput
++        let mic: AVAssetWriterInput
++        let start: CMTime
++        let size: CGSize
++        let orientation: Int
++        var lastVideo = CMTime.invalid
++        var end: CMTime
++
++        init(url: URL, size: CGSize, orientation: Int, start: CMTime) throws {
++            self.size = size
++            self.orientation = orientation
++            self.start = start
++            self.end = start
++            writer = try AVAssetWriter(outputURL: url, fileType: .mov)
++            writer.movieFragmentInterval = CMTime(value: 1, timescale: 2)
++            video = AVAssetWriterInput(mediaType: .video, outputSettings: [
++                AVVideoCodecKey: AVVideoCodecType.h264,
++                AVVideoWidthKey: Int(size.width), AVVideoHeightKey: Int(size.height),
++                AVVideoCompressionPropertiesKey: [
++                    AVVideoAverageBitRateKey: 8_000_000, AVVideoMaxKeyFrameIntervalKey: 30,
++                    AVVideoAllowFrameReorderingKey: false
++                ]
++            ])
++            let angle: CGFloat
++            switch orientation {
++            case 3: angle = .pi
++            case 6: angle = .pi / 2
++            case 8: angle = -.pi / 2
++            default: angle = 0
++            }
++            video.transform = CGAffineTransform(rotationAngle: angle)
++            func audio(channels: Int) -> AVAssetWriterInput {
++                AVAssetWriterInput(mediaType: .audio, outputSettings: [
++                    AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44100,
++                    AVNumberOfChannelsKey: channels, AVEncoderBitRateKey: 64000 * channels
++                ])
++            }
++            app = audio(channels: 2)
++            mic = audio(channels: 1)
++            for input in [video, app, mic] {
++                input.expectsMediaDataInRealTime = true
++                guard writer.canAdd(input) else { throw NXRecordingError.writer }
++                writer.add(input)
++            }
++            guard writer.startWriting() else { throw NXRecordingError.writer }
++            writer.startSession(atSourceTime: start)
++        }
++    }
++
++    func setMicrophone(_ enabled: Bool) {
++        queue.sync { microphone = enabled }
++    }
++
++    // Seal a short first checkpoint, then rotate independently playable files.
++    // The old writer may drain while the new writer accepts the next frame.
++    func append(_ buffer: CMSampleBuffer, type: RPSampleBufferType) -> Bool {
++        queue.sync {
++            guard accepting, CMSampleBufferDataIsReady(buffer) else { return true }
++            let time = CMSampleBufferGetPresentationTimeStamp(buffer)
++            guard time.isNumeric else { return true }
++            do {
++                if type == .video {
++                    guard let image = CMSampleBufferGetImageBuffer(buffer) else { return true }
++                    let size = CGSize(width: CVPixelBufferGetWidth(image), height: CVPixelBufferGetHeight(image))
++                    let orientation = (CMGetAttachment(buffer, key: RPVideoSampleOrientationKey as CFString, attachmentModeOut: nil) as? NSNumber)?.intValue ?? current?.orientation ?? 1
++                    if let segment = current {
++                        guard size == segment.size, orientation == segment.orientation else {
++                            throw NXRecordingError.writer
++                        }
++                        if segment.lastVideo.isNumeric, CMTimeSubtract(time, segment.lastVideo).seconds < 1.0 / 31.0 { return true }
++                        if segment.lastVideo.isNumeric, CMTimeSubtract(time, segment.start).seconds >= (number == 1 ? 0.75 : 3.0) {
++                            seal(at: time)
++                        }
++                    }
++                    if current == nil {
++                        current = try Segment(url: take.part(number), size: size, orientation: orientation, start: time)
++                        number += 1
++                    }
++                }
++                guard let segment = current, time >= segment.start else { return true }
++                let input: AVAssetWriterInput
++                switch type {
++                case .video: input = segment.video
++                case .audioApp: input = segment.app
++                case .audioMic:
++                    guard microphone else { return true }
++                    input = segment.mic
++                @unknown default: return true
++                }
++                guard segment.writer.status == .writing else { throw NXRecordingError.writer }
++                guard input.isReadyForMoreMediaData else { return true }
++                guard input.append(buffer) else { throw NXRecordingError.writer }
++                if type == .video { segment.lastVideo = time }
++                let duration = CMSampleBufferGetDuration(buffer)
++                let step = duration.isNumeric && duration > .zero ? duration : CMTime(value: 1, timescale: 30)
++                segment.end = max(segment.end, CMTimeAdd(time, step))
++                return true
++            } catch {
++                accepting = false
++                return false
++            }
++        }
++    }
++
++    private func seal(at time: CMTime? = nil) {
++        guard let segment = current else { return }
++        current = nil
++        guard segment.writer.status == .writing, segment.lastVideo.isNumeric else {
++            if segment.writer.status == .writing { segment.writer.cancelWriting() }
++            failed = true
++            return
++        }
++        segment.writer.endSession(atSourceTime: time ?? segment.end)
++        for input in [segment.video, segment.app, segment.mic] { input.markAsFinished() }
++        writers.enter()
++        segment.writer.finishWriting {
++            self.queue.async {
++                if segment.writer.status != .completed { self.failed = true }
++                self.writers.leave()
++            }
++        }
++    }
++
++    func finish(_ done: @escaping (Bool) -> Void) {
++        queue.async {
++            self.accepting = false
++            self.seal()
++            self.writers.notify(queue: self.queue) { done(!self.failed) }
++        }
++    }
++}
++
++enum NXRecordingExport {
++    static let queue = DispatchQueue(label: "NagramiX.Recording.Export", qos: .userInitiated)
++
++    private static func video(_ url: URL, checkEnd: Bool = false) -> AVURLAsset? {
++        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
++        let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
++        guard asset.isPlayable, asset.duration.isNumeric, asset.duration > .zero,
++              let track = asset.tracks(withMediaType: .video).first,
++              let reader = try? AVAssetReader(asset: asset) else { return nil }
++        let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
++        guard reader.canAdd(output) else { return nil }
++        reader.add(output)
++        guard reader.startReading(), output.copyNextSampleBuffer() != nil else { return nil }
++        if checkEnd {
++            // Validate the compressed stream through EOF, including an incomplete
++            // last fragment after process termination. No full-size image decode.
++            while output.copyNextSampleBuffer() != nil {}
++            guard reader.status == .completed else { return nil }
++        } else {
++            reader.cancelReading()
++        }
++        return asset
++    }
++
++    // Re-entered on launch after termination at any point in capture/export.
++    // A broken trailing file must not invalidate earlier, finalized segments.
++    static func assemble(_ take: NXRecordingJournal, completion: @escaping (Bool) -> Void) {
++        queue.async {
++            do {
++                if video(take.movie) != nil { completion(true); return }
++                let parts = try take.parts()
++                let composition = AVMutableComposition()
++                guard let picture = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
++                    throw NXRecordingError.export
++                }
++                var sound = [AVMutableCompositionTrack]()
++                var cursor = CMTime.zero
++                var complete = true
++                for url in parts {
++                    guard let asset = video(url, checkEnd: url == parts.last), let source = asset.tracks(withMediaType: .video).first,
++                          source.timeRange.duration.isNumeric, source.timeRange.duration > .zero else {
++                        complete = false
++                        continue
++                    }
++                    if cursor == .zero { picture.preferredTransform = source.preferredTransform }
++                    let range = source.timeRange
++                    try picture.insertTimeRange(range, of: source, at: cursor)
++                    for (i, track) in asset.tracks(withMediaType: .audio).enumerated() {
++                        let clip = CMTimeRangeGetIntersection(range, otherRange: track.timeRange)
++                        guard clip.isValid, !clip.isEmpty, clip.duration > .zero else { continue }
++                        while sound.count <= i {
++                            guard let audio = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
++                                throw NXRecordingError.export
++                            }
++                            sound.append(audio)
++                        }
++                        try sound[i].insertTimeRange(clip, of: track, at: CMTimeAdd(cursor, CMTimeSubtract(clip.start, range.start)))
++                    }
++                    cursor = CMTimeAdd(cursor, range.duration)
++                }
++                guard cursor > .zero else { throw NXRecordingError.noVideo }
++                let expected = cursor.seconds
++                let intact = complete
++                let needsSound = !sound.isEmpty
++                let valid: (URL) -> Bool = { url in
++                    guard let file = video(url, checkEnd: true),
++                          let track = file.tracks(withMediaType: .video).first,
++                          !needsSound || !file.tracks(withMediaType: .audio).isEmpty else { return false }
++                    return abs(track.timeRange.duration.seconds - expected) < 0.25
++                }
++                if valid(take.export) {
++                    try take.publish(verified: valid, removeParts: intact)
++                    completion(true)
++                    return
++                }
++                if FileManager.default.fileExists(atPath: take.export.path) {
++                    try FileManager.default.removeItem(at: take.export)
++                }
++                let preset = sound.count > 1 ? AVAssetExportPresetHighestQuality : AVAssetExportPresetPassthrough
++                guard let job = AVAssetExportSession(asset: composition, presetName: preset) else {
++                    throw NXRecordingError.export
++                }
++                if sound.count > 1 {
++                    let mix = AVMutableAudioMix()
++                    mix.inputParameters = sound.map { track in
++                        let input = AVMutableAudioMixInputParameters(track: track)
++                        input.setVolume(0.8, at: .zero)
++                        return input
++                    }
++                    job.audioMix = mix
++                }
++                job.outputURL = take.export
++                job.outputFileType = .mp4
++                job.exportAsynchronously {
++                    queue.async {
++                        do {
++                            guard job.status == .completed else { throw NXRecordingError.export }
++                            try take.publish(verified: valid, removeParts: intact)
++                            completion(true)
++                        } catch { completion(false) }
++                    }
++                }
++            } catch { completion(false) }
++        }
++    }
++}
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..934437ce92f8d802ad0ef9c863fe65e8009060e4
+--- /dev/null
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift
+@@ -0,0 +1,413 @@
++import Foundation
++import UIKit
++import AVKit
++import AVFoundation
++import Photos
++import Display
++import AsyncDisplayKit
++import TelegramPresentationData
++import TelegramCore
++import AccountContext
++import ChatPresentationInterfaceState
++import AttachmentUI
++import NagramiXCore
++
++private func nxGlass(_ radius: CGFloat) -> UIVisualEffectView {
++    let surface = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
++    surface.layer.cornerRadius = radius
++    surface.layer.cornerCurve = .continuous
++    surface.clipsToBounds = true
++    surface.layer.borderWidth = 0.6
++    surface.layer.borderColor = UIColor.white.withAlphaComponent(0.24).cgColor
++    return surface
++}
++
++private func nxTime(_ seconds: Int) -> String {
++    if seconds >= 3600 { return String(format: "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60) }
++    return String(format: "%02d:%02d", seconds / 60, seconds % 60)
++}
++
++extension ChatControllerImpl {
++    func nagramiXPresentRecordingMenu(contacts: Bool) -> Bool {
++        guard nxCanRecord, !NXScreenRecording.busy, nxRecordingPresenter != nil,
++              let root = nxRecordingRoot, chatDisplayNode.frameForAttachmentButton() != nil else { return false }
++        let menu = NXRecordingMenu(frame: view.bounds)
++        menu.overrideUserInterfaceStyle = presentationData.theme.overallDarkAppearance ? .dark : .light
++        menu.anchor = { [weak self] in
++            guard let self, let rect = self.chatDisplayNode.frameForAttachmentButton() else { return nil }
++            return self.chatDisplayNode.view.convert(rect, to: self.view)
++        }
++        let strings = presentationData.strings
++        func tab(_ title: String, _ symbol: String, _ type: AttachmentButtonType) {
++            menu.add(title, symbol) { [weak self] in
++                self?.presentAttachmentMenu(subject: .default, preferredTab: type)
++            }
++        }
++        // Each shortcut opens the real attachment controller, which still
++        // exposes every other tab, bot, restriction and permission check.
++        tab(strings.Attachment_Gallery, "photo", .gallery)
++        tab(strings.Attachment_File, "doc", .file)
++        if contacts { tab(strings.Attachment_Contact, "person", .contact) }
++        let title = strings.nagramiXLocalized("NagramiX.ScreenRecording.Title")
++        menu.add(title, "record.circle") { [weak self] in
++            guard let self else { return }
++            self.view.endEditing(true)
++            NXScreenRecording.begin(in: self)
++        }
++        view.addSubview(menu)
++        let historyReady: ([NXRecordingJournal]) -> Void = { [weak self, weak menu] history in
++            guard let menu, menu.superview != nil else { return }
++            menu.add("\(title) (\(history.count))", "clock.arrow.circlepath") { [weak self] in
++                guard let self, let presenter = self.nxRecordingPresenter else { return }
++                let list = NXRecordingHistory(takes: history, chat: self)
++                let navigation = UINavigationController(rootViewController: list)
++                navigation.overrideUserInterfaceStyle = self.presentationData.theme.overallDarkAppearance ? .dark : .light
++                presenter.present(navigation, animated: true)
++            }
++        }
++        NXRecordingExport.queue.async {
++            guard let history = try? NXRecordingJournal.list(in: root), !history.isEmpty else { return }
++            DispatchQueue.main.async { historyReady(history) }
++        }
++        return true
++    }
++}
++
++final class NXRecordingMenu: UIView {
++    var anchor: (() -> CGRect?)?
++    private let glass = nxGlass(24)
++    private let scroll = UIScrollView()
++    private let rows = UIStackView()
++
++    override init(frame: CGRect) {
++        super.init(frame: frame)
++        autoresizingMask = [.flexibleWidth, .flexibleHeight]
++        accessibilityViewIsModal = true
++        let backdrop = UIControl(frame: bounds)
++        backdrop.autoresizingMask = [.flexibleWidth, .flexibleHeight]
++        backdrop.addAction(UIAction { [weak self] _ in self?.removeFromSuperview() }, for: .touchUpInside)
++        addSubview(backdrop)
++        addSubview(glass)
++        glass.contentView.addSubview(scroll)
++        rows.axis = .vertical
++        scroll.addSubview(rows)
++    }
++
++    required init?(coder: NSCoder) { fatalError() }
++
++    override func accessibilityPerformEscape() -> Bool { removeFromSuperview(); return true }
++
++    func add(_ title: String, _ symbol: String, _ action: @escaping () -> Void) {
++        var config = UIButton.Configuration.plain()
++        config.baseForegroundColor = .label
++        config.image = UIImage(systemName: symbol)
++        config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 17)
++        config.imagePadding = 12
++        config.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16)
++        config.title = title
++        config.titleLineBreakMode = .byWordWrapping
++        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
++            var attributes = incoming
++            attributes.font = UIFontMetrics.default.scaledFont(for: Font.regular(17))
++            return attributes
++        }
++        let button = UIButton(type: .system)
++        button.configuration = config
++        button.addAction(UIAction { [weak self] _ in
++            self?.removeFromSuperview()
++            action()
++        }, for: .touchUpInside)
++        button.contentHorizontalAlignment = .leading
++        button.heightAnchor.constraint(greaterThanOrEqualToConstant: 46).isActive = true
++        rows.addArrangedSubview(button)
++        setNeedsLayout()
++    }
++
++    override func layoutSubviews() {
++        super.layoutSubviews()
++        guard let source = anchor?() else { removeFromSuperview(); return }
++        let left = safeAreaInsets.left + 12
++        let right = bounds.width - safeAreaInsets.right - 12
++        let width = min(max(216, rows.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).width), max(1, right - left))
++        let top = safeAreaInsets.top + 6
++        let bottom = min(bounds.height - safeAreaInsets.bottom - 8, source.minY - 8)
++        let size = rows.systemLayoutSizeFitting(CGSize(width: width, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
++        let h = min(size.height + 16, max(48, bottom - top))
++        let x = min(max(left, source.minX), right - width)
++        glass.frame = CGRect(x: x, y: max(top, bottom - h), width: width, height: h)
++        scroll.frame = glass.bounds
++        rows.frame = CGRect(x: 0, y: 8, width: width, height: size.height)
++        scroll.contentSize = CGSize(width: width, height: size.height + 16)
++    }
++}
++
++final class NXRecordingBar: UIView {
++    var mic: (() -> Void)?
++    var stop: (() -> Void)?
++    private let glass = nxGlass(22)
++    private let dot = UIView()
++    private let time = UILabel()
++    private let sound = UIButton(type: .system)
++    private let finish = UIButton(type: .system)
++
++    init(strings: PresentationStrings) {
++        super.init(frame: .zero)
++        addSubview(glass)
++        dot.backgroundColor = .systemRed
++        dot.layer.cornerRadius = 5
++        time.font = .monospacedDigitSystemFont(ofSize: 16, weight: .medium)
++        time.adjustsFontSizeToFitWidth = true
++        time.minimumScaleFactor = 0.7
++        update(seconds: 0)
++        sound.accessibilityLabel = strings.PeerInfo_Permissions_Microphone
++        sound.addAction(UIAction { [weak self] _ in self?.mic?() }, for: .touchUpInside)
++        microphone(enabled: false)
++        finish.setTitle(" " + strings.nagramiXLocalized("NagramiX.ScreenRecording.Stop"), for: .normal)
++        finish.setImage(UIImage(systemName: "stop.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 26)), for: .normal)
++        finish.tintColor = .systemRed
++        finish.titleLabel?.font = Font.semibold(16)
++        finish.titleLabel?.numberOfLines = 0
++        finish.addAction(UIAction { [weak self] _ in self?.stop?() }, for: .touchUpInside)
++        for item in [dot, time, sound, finish] { glass.contentView.addSubview(item) }
++    }
++
++    required init?(coder: NSCoder) { fatalError() }
++
++    func microphone(enabled: Bool) {
++        sound.setImage(UIImage(systemName: enabled ? "mic.fill" : "mic.slash", withConfiguration: UIImage.SymbolConfiguration(pointSize: 21)), for: .normal)
++        sound.tintColor = enabled ? .systemBlue : .label
++        sound.accessibilityTraits = enabled ? [.button, .selected] : .button
++    }
++
++    func update(seconds: Int) { time.text = nxTime(seconds) }
++
++    func height(for width: CGFloat) -> CGFloat {
++        let fit = finish.titleLabel?.sizeThatFits(CGSize(width: max(45, width / 2 - 68), height: 200))
++        return max(44, (fit?.height ?? 20) + 10)
++    }
++
++    override func layoutSubviews() {
++        super.layoutSubviews()
++        glass.frame = bounds
++        dot.frame = CGRect(x: 14, y: bounds.midY - 5, width: 10, height: 10)
++        time.frame = CGRect(x: 31, y: 0, width: max(1, bounds.midX - 56), height: bounds.height)
++        sound.frame = CGRect(x: bounds.midX - 24, y: 0, width: 48, height: bounds.height)
++        finish.frame = CGRect(x: bounds.midX + 24, y: 0, width: max(44, bounds.midX - 32), height: bounds.height)
++    }
++}
++
++private final class NXRecordingHistory: UITableViewController {
++    private var takes: [NXRecordingJournal]
++    private weak var chat: ChatControllerImpl?
++
++    init(takes: [NXRecordingJournal], chat: ChatControllerImpl) {
++        self.takes = takes
++        self.chat = chat
++        super.init(style: .insetGrouped)
++        title = chat.presentationData.strings.nagramiXLocalized("NagramiX.ScreenRecording.Title")
++        navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .close, target: self, action: #selector(close))
++    }
++
++    required init?(coder: NSCoder) { fatalError() }
++    @objc private func close() { dismiss(animated: true) }
++
++    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { takes.count }
++
++    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
++        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
++        let take = takes[indexPath.row]
++        let date = (try? take.folder.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
++        cell.textLabel?.text = DateFormatter.localizedString(from: date, dateStyle: .medium, timeStyle: .medium)
++        cell.textLabel?.font = Font.regular(16)
++        cell.imageView?.image = UIImage(systemName: FileManager.default.fileExists(atPath: take.movie.path) ? "play.circle" : "arrow.clockwise.circle")
++        return cell
++    }
++
++    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
++        let take = takes[indexPath.row]
++        dismiss(animated: true) { [weak chat] in
++            if let chat { NXScreenRecording.open(take, in: chat) }
++        }
++    }
++
++    override func tableView(_ tableView: UITableView, commit editingStyle: UITableViewCell.EditingStyle, forRowAt indexPath: IndexPath) {
++        guard editingStyle == .delete, let chat else { return }
++        let take = takes[indexPath.row]
++        let strings = chat.presentationData.strings
++        let alert = UIAlertController(title: strings.Common_Delete + "?", message: nil, preferredStyle: .alert)
++        alert.addAction(UIAlertAction(title: strings.Common_Cancel, style: .cancel))
++        alert.addAction(UIAlertAction(title: strings.Common_Delete, style: .destructive) { [weak self] _ in
++            guard let self, NXScreenRecording.delete(take) else { return }
++            self.takes.remove(at: indexPath.row)
++            tableView.deleteRows(at: [indexPath], with: .automatic)
++        })
++        present(alert, animated: true)
++    }
++}
++
++final class NXRecordingResult: UIViewController {
++    private let take: NXRecordingJournal
++    private let strings: PresentationStrings
++    private let save = UIButton(type: .system)
++    private let scroll = UIScrollView()
++    private let stack = UIStackView()
++    private let glass = nxGlass(28)
++
++    init(take: NXRecordingJournal, strings: PresentationStrings) {
++        self.take = take
++        self.strings = strings
++        super.init(nibName: nil, bundle: nil)
++    }
++
++    required init?(coder: NSCoder) { fatalError() }
++
++    override func viewDidLoad() {
++        super.viewDidLoad()
++        view.backgroundColor = UIColor.black.withAlphaComponent(0.35)
++        view.addSubview(glass)
++        glass.contentView.addSubview(scroll)
++        stack.axis = .vertical
++        stack.spacing = 12
++        scroll.addSubview(stack)
++
++        let top = UIView()
++        let check = UIImageView(image: UIImage(systemName: "checkmark.circle.fill"))
++        check.tintColor = .systemBlue
++        let close = UIButton(type: .close)
++        close.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) }, for: .touchUpInside)
++        top.addSubview(check)
++        top.addSubview(close)
++        check.translatesAutoresizingMaskIntoConstraints = false
++        close.translatesAutoresizingMaskIntoConstraints = false
++        NSLayoutConstraint.activate([
++            top.heightAnchor.constraint(equalToConstant: 54),
++            check.centerXAnchor.constraint(equalTo: top.centerXAnchor),
++            check.centerYAnchor.constraint(equalTo: top.centerYAnchor),
++            check.widthAnchor.constraint(equalToConstant: 52), check.heightAnchor.constraint(equalToConstant: 52),
++            close.topAnchor.constraint(equalTo: top.topAnchor),
++            close.trailingAnchor.constraint(equalTo: top.trailingAnchor),
++            close.widthAnchor.constraint(equalToConstant: 44), close.heightAnchor.constraint(equalToConstant: 44)
++        ])
++        stack.addArrangedSubview(top)
++        func label(_ text: String, heading: Bool) {
++            let item = UILabel()
++            item.text = text
++            item.font = UIFontMetrics.default.scaledFont(for: heading ? Font.semibold(22) : Font.regular(16))
++            item.numberOfLines = 0
++            item.textAlignment = .center
++            item.textColor = heading ? .label : .secondaryLabel
++            stack.addArrangedSubview(item)
++        }
++        label(strings.nagramiXLocalized("NagramiX.ScreenRecording.Saved"), heading: true)
++        let local = strings.nagramiXLocalized("NagramiX.ScreenRecording.Local")
++        let subtitle: String
++        switch take.reason {
++        case .call: subtitle = strings.nagramiXLocalized("NagramiX.ScreenRecording.Call") + "\n" + local
++        case .running, .interrupted: subtitle = strings.nagramiXLocalized("NagramiX.ScreenRecording.Interrupted") + "\n" + local
++        case .stopped: subtitle = local
++        }
++        label(subtitle, heading: false)
++
++        let play = UIButton(type: .system)
++        play.backgroundColor = .tertiarySystemFill
++        play.layer.cornerRadius = 16
++        play.setImage(UIImage(systemName: "play.circle.fill"), for: .normal)
++        play.tintColor = .label
++        play.titleLabel?.font = Font.regular(17)
++        play.heightAnchor.constraint(equalToConstant: 74).isActive = true
++        play.addAction(UIAction { [weak self] _ in self?.preview() }, for: .touchUpInside)
++        stack.addArrangedSubview(play)
++        let movie = take.movie
++        NXRecordingExport.queue.async { [weak play] in
++            let asset = AVURLAsset(url: movie)
++            let generator = AVAssetImageGenerator(asset: asset)
++            generator.appliesPreferredTrackTransform = true
++            generator.maximumSize = CGSize(width: 240, height: 240)
++            let image = try? generator.copyCGImage(at: .zero, actualTime: nil)
++            let seconds = asset.duration.seconds
++            DispatchQueue.main.async {
++                guard let play else { return }
++                if let image {
++                    let preview = UIGraphicsImageRenderer(size: CGSize(width: 90, height: 54)).image { _ in
++                        let rect = CGRect(x: 0, y: 0, width: 90, height: 54)
++                        UIBezierPath(roundedRect: rect, cornerRadius: 9).addClip()
++                        let frame = UIImage(cgImage: image)
++                        let scale = max(rect.width / frame.size.width, rect.height / frame.size.height)
++                        let size = CGSize(width: frame.size.width * scale, height: frame.size.height * scale)
++                        frame.draw(in: CGRect(x: 45 - size.width / 2, y: 27 - size.height / 2, width: size.width, height: size.height))
++                        UIImage(systemName: "play.fill")?.withTintColor(.white).draw(in: CGRect(x: 38, y: 19, width: 14, height: 16))
++                    }
++                    play.setImage(preview.withRenderingMode(.alwaysOriginal), for: .normal)
++                }
++                play.setTitle("    " + nxTime(seconds.isFinite ? Int(seconds) : 0) + " · MP4", for: .normal)
++            }
++        }
++
++        save.setTitle(strings.nagramiXLocalized("NagramiX.LongScreenshot.SavePhoto"), for: .normal)
++        save.titleLabel?.font = Font.semibold(17)
++        save.titleLabel?.numberOfLines = 0
++        save.setTitleColor(.white, for: .normal)
++        save.backgroundColor = .systemBlue
++        save.layer.cornerRadius = 24
++        save.heightAnchor.constraint(greaterThanOrEqualToConstant: 48).isActive = true
++        save.addAction(UIAction { [weak self] _ in self?.saveVideo() }, for: .touchUpInside)
++        stack.addArrangedSubview(save)
++        let share = UIButton(type: .system)
++        share.setImage(UIImage(systemName: "square.and.arrow.up"), for: .normal)
++        share.setTitle("  " + strings.Share_Title, for: .normal)
++        share.titleLabel?.font = Font.regular(17)
++        share.titleLabel?.numberOfLines = 0
++        share.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
++        share.addAction(UIAction { [weak self, weak share] _ in
++            guard let self, let share else { return }
++            let controller = UIActivityViewController(activityItems: [self.take.movie], applicationActivities: nil)
++            controller.popoverPresentationController?.sourceView = share
++            controller.popoverPresentationController?.sourceRect = share.bounds
++            self.present(controller, animated: true)
++        }, for: .touchUpInside)
++        stack.addArrangedSubview(share)
++    }
++
++    override func viewDidLayoutSubviews() {
++        super.viewDidLayoutSubviews()
++        let rect = view.bounds.inset(by: view.safeAreaInsets).insetBy(dx: 12, dy: 8)
++        let width = min(rect.width, 440)
++        let size = stack.systemLayoutSizeFitting(CGSize(width: width - 32, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
++        let height = min(rect.height, size.height + 28)
++        glass.frame = CGRect(x: rect.midX - width / 2, y: rect.maxY - height, width: width, height: height)
++        scroll.frame = glass.bounds
++        stack.frame = CGRect(x: 16, y: 16, width: width - 32, height: size.height)
++        scroll.contentSize = CGSize(width: width, height: size.height + 28)
++    }
++
++    private func preview() {
++        let player = AVPlayerViewController()
++        player.player = AVPlayer(url: take.movie)
++        present(player, animated: true) { player.player?.play() }
++    }
++
++    private func saveVideo() {
++        save.isEnabled = false
++        let url = take.movie
++        func completed(_ success: Bool) {
++            DispatchQueue.main.async { [weak self] in
++                guard let self else { return }
++                if success {
++                    self.save.setTitle(self.strings.Gallery_VideoSaved, for: .normal)
++                } else {
++                    self.save.isEnabled = true
++                    let alert = UIAlertController(title: self.strings.Login_UnknownError,
++                        message: self.strings.nagramiXLocalized("NagramiX.ScreenRecording.Local"), preferredStyle: .alert)
++                    alert.addAction(UIAlertAction(title: self.strings.Common_OK, style: .default))
++                    self.present(alert, animated: true)
++                }
++            }
++        }
++        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
++            guard status == .authorized || status == .limited else { completed(false); return }
++            PHPhotoLibrary.shared().performChanges({
++                PHAssetCreationRequest.forAsset().addResource(with: .video, fileURL: url, options: nil)
++            }, completionHandler: { success, _ in completed(success) })
++        }
++    }
++}
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXScreenRecording.swift b/submodules/TelegramUI/Sources/Chat/NagramiXScreenRecording.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..4ccc7396d587831539a27167e4e5fc2db1989b2d
+--- /dev/null
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXScreenRecording.swift
+@@ -0,0 +1,370 @@
++import Foundation
++import UIKit
++import AVFoundation
++import CallKit
++import ReplayKit
++import Display
++import AsyncDisplayKit
++import TelegramCore
++import TelegramPresentationData
++import AccountContext
++import ChatPresentationInterfaceState
++import NagramiXCore
++
++extension ChatControllerImpl {
++    var nxCanRecord: Bool {
++        guard isNodeLoaded, !nagramiXReadHistoryDisabled, !nagramiXHiddenChatSession,
++              presentationInterfaceState.mode == .standard(.default),
++              !presentationInterfaceState.copyProtectionEnabled,
++              !presentationInterfaceState.myCopyProtectionEnabled,
++              let peer = chatLocation.peerId, !peer.isVerificationCodes,
++              peer.namespace != Namespaces.Peer.SecretChat,
++              NagramiXTabSettings.screenRecordingEnabled else { return false }
++        switch subject {
++        case nil, .message?: return true
++        default: return false
++        }
++    }
++
++    var nxRecordingRoot: URL? {
++        guard let id = chatLocation.peerId else { return nil }
++        return URL(fileURLWithPath: context.account.basePath, isDirectory: true)
++            .appendingPathComponent("screen-recordings", isDirectory: true)
++            .appendingPathComponent(String(id.toInt64()), isDirectory: true)
++    }
++
++    var nxRecordingPresenter: UIViewController? {
++        guard UIApplication.shared.applicationState == .active, isTopmostChatController(self),
++              traceVisibility(), let root = viewIfLoaded?.window?.rootViewController,
++              root.presentedViewController == nil else { return nil }
++        return root
++    }
++
++    func nxRecordingError() {
++        let strings = presentationData.strings
++        let alert = UIAlertController(title: strings.nagramiXLocalized("NagramiX.ScreenRecording.Title"),
++                                      message: strings.Login_UnknownError, preferredStyle: .alert)
++        alert.addAction(UIAlertAction(title: strings.Common_OK, style: .default))
++        nxRecordingPresenter?.present(alert, animated: true)
++    }
++}
++
++final class NXRecordingWatch: NSObject {
++    private weak var chat: ChatControllerImpl?
++
++    init(chat: ChatControllerImpl) {
++        self.chat = chat
++        super.init()
++        NotificationCenter.default.addObserver(self, selector: #selector(returned), name: UIApplication.didBecomeActiveNotification, object: nil)
++    }
++
++    @objc private func returned() {
++        if let chat { NXScreenRecording.recoverIfNeeded(in: chat) }
++    }
++
++    deinit { NotificationCenter.default.removeObserver(self) }
++}
++
++// ReplayKit is process-wide. Only an explicit tap in the foreground may create
++// a capture. Reopening an interrupted take only reads files, never starts capture.
++final class NXScreenRecording: NSObject, RPScreenRecorderDelegate, CXCallObserverDelegate {
++    private static var owner: NXScreenRecording?
++    private static var exporting = Set<URL>()
++    private static var offered = Set<URL>()
++    static var busy: Bool { owner != nil }
++
++    private weak var chat: ChatControllerImpl?
++    private let take: NXRecordingJournal
++    private let spool: NXRecordingSpool
++    private let recorder = RPScreenRecorder.shared()
++    private let calls = CXCallObserver()
++    private var gate = NXRecordingGate()
++    private var clock: Foundation.Timer?
++    private var background = UIBackgroundTaskIdentifier.invalid
++    private var micOn = false
++    private var startedAt = 0.0
++    private var startResolved = false
++    private var declined = false
++    private var captureClosed = false
++    private var mediaClosed = false
++
++    private init(chat: ChatControllerImpl, take: NXRecordingJournal) {
++        self.chat = chat
++        self.take = take
++        self.spool = NXRecordingSpool(take)
++        super.init()
++    }
++
++    static func delete(_ take: NXRecordingJournal) -> Bool {
++        guard owner?.take.folder != take.folder, !exporting.contains(take.folder) else { return false }
++        do {
++            try FileManager.default.removeItem(at: take.folder)
++            offered.remove(take.folder)
++            return true
++        } catch { return false }
++    }
++
++    static func begin(in chat: ChatControllerImpl) {
++        guard !busy, chat.nxCanRecord, chat.nxRecordingPresenter != nil,
++              chat.audioRecorderValue == nil, chat.videoRecorderValue == nil,
++              let root = chat.nxRecordingRoot, RPScreenRecorder.shared().isAvailable,
++              !RPScreenRecorder.shared().isRecording, !UIScreen.main.isCaptured,
++              !CXCallObserver().calls.contains(where: { !$0.hasEnded }) else {
++            chat.nxRecordingError()
++            return
++        }
++        do {
++            let session = NXScreenRecording(chat: chat, take: try .begin(in: root))
++            owner = session
++            session.start()
++        } catch { chat.nxRecordingError() }
++    }
++
++    private func start() {
++        var url = take.folder
++        var attributes = URLResourceValues()
++        attributes.isExcludedFromBackup = true
++        try? url.setResourceValues(attributes)
++        calls.setDelegate(self, queue: .main)
++        let center = NotificationCenter.default
++        center.addObserver(self, selector: #selector(interruption(_:)), name: AVAudioSession.interruptionNotification, object: nil)
++        center.addObserver(self, selector: #selector(backgrounded), name: UIApplication.didEnterBackgroundNotification, object: nil)
++        center.addObserver(self, selector: #selector(inactive), name: UIApplication.willResignActiveNotification, object: nil)
++        center.addObserver(self, selector: #selector(active), name: UIApplication.didBecomeActiveNotification, object: nil)
++        recorder.delegate = self
++        recorder.isMicrophoneEnabled = false
++        recorder.startCapture(handler: { [weak self] buffer, type, error in
++            guard let self else { return }
++            if let error {
++                self.captureError(error)
++            } else if !self.spool.append(buffer, type: type) {
++                DispatchQueue.main.async { self.stop(.interrupted) }
++            }
++        }, completionHandler: { [weak self] error in
++            DispatchQueue.main.async {
++                guard let self, NXScreenRecording.owner === self else { return }
++                self.startResolved = true
++                if let error {
++                    self.captureClosed = true
++                    self.declined = (error as NSError).code == RPRecordingErrorCode.userDeclined.rawValue
++                    self.stop(self.reason(for: error))
++                    self.completeIfReady()
++                } else if self.gate.didStart() {
++                    guard let chat = self.chat, chat.nxCanRecord, chat.viewIfLoaded?.window != nil,
++                          UIApplication.shared.applicationState != .background, !self.hasCall else {
++                        self.stop(self.hasCall ? .call : .interrupted)
++                        return
++                    }
++                    self.installBar(in: chat)
++                } else {
++                    self.closeCapture()
++                }
++            }
++        })
++    }
++
++    private var hasCall: Bool { calls.calls.contains(where: { !$0.hasEnded }) }
++
++    private func reason(for error: Error?) -> NXRecordingJournal.Reason {
++        if hasCall || (error as NSError?)?.code == RPRecordingErrorCode.activePhoneCall.rawValue { return .call }
++        return .interrupted
++    }
++
++    private func captureError(_ error: Error?) {
++        DispatchQueue.main.async { [weak self] in
++            guard let self else { return }
++            self.stop(self.reason(for: error))
++        }
++    }
++
++    func screenRecorder(_ screenRecorder: RPScreenRecorder, didStopRecordingWith previewViewController: RPPreviewViewController?, error: Error?) {
++        captureError(error)
++    }
++
++    func callObserver(_ callObserver: CXCallObserver, callChanged call: CXCall) {
++        if !call.hasEnded { stop(.call) }
++    }
++
++    @objc private func interruption(_ notification: Notification) {
++        guard let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
++              AVAudioSession.InterruptionType(rawValue: raw) == .began else { return }
++        captureError(nil)
++    }
++
++    @objc private func inactive() {
++        // A system consent dialog can also deactivate the app during start.
++        if hasCall { stop(.call) }
++    }
++
++    @objc private func backgrounded() { stop(hasCall ? .call : .interrupted) }
++
++    @objc private func active() {
++        if gate.stopped {
++            if startResolved && !recorder.isRecording { captureClosed = true }
++            completeIfReady()
++        } else if gate.started, !recorder.isRecording {
++            stop(.interrupted)
++        }
++    }
++
++    static func leave(_ chat: ChatControllerImpl) {
++        if let current = owner, current.chat === chat {
++            current.stop(current.hasCall ? .call : .stopped)
++        }
++        chat.viewIfLoaded?.subviews.compactMap { $0 as? NXRecordingMenu }.forEach { $0.removeFromSuperview() }
++    }
++
++    private func installBar(in chat: ChatControllerImpl) {
++        let bar = NXRecordingBar(strings: chat.presentationData.strings)
++        bar.overrideUserInterfaceStyle = chat.presentationData.theme.overallDarkAppearance ? .dark : .light
++        bar.stop = { [weak self] in self?.stop(.stopped) }
++        bar.mic = { [weak self] in self?.toggleMicrophone() }
++        chat.nagramiXRecordingBar = bar
++        chat.view.addSubview(bar)
++        chat.requestLayout(transition: .immediate)
++        startedAt = ProcessInfo.processInfo.systemUptime
++        let timer = Foundation.Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
++            guard let self else { return }
++            guard let chat = self.chat, chat.nxCanRecord, chat.viewIfLoaded?.window != nil,
++                  isTopmostChatController(chat), chat.audioRecorderValue == nil, chat.videoRecorderValue == nil else {
++                self.stop(.interrupted)
++                return
++            }
++            if self.hasCall { self.stop(.call); return }
++            if !self.recorder.isRecording && UIApplication.shared.applicationState == .active {
++                self.stop(.interrupted)
++                return
++            }
++            chat.nagramiXRecordingBar?.update(seconds: Int(ProcessInfo.processInfo.systemUptime - self.startedAt))
++        }
++        clock = timer
++        RunLoop.main.add(timer, forMode: .common)
++    }
++
++    private func toggleMicrophone() {
++        guard !gate.stopped else { return }
++        if micOn {
++            applyMicrophone(false)
++        } else {
++            AVAudioSession.sharedInstance().requestRecordPermission { [weak self] granted in
++                DispatchQueue.main.async {
++                    guard let self, !self.gate.stopped else { return }
++                    if granted { self.applyMicrophone(true) } else { self.chat?.nxRecordingError() }
++                }
++            }
++        }
++    }
++
++    private func applyMicrophone(_ enabled: Bool) {
++        recorder.isMicrophoneEnabled = enabled
++        micOn = recorder.isMicrophoneEnabled && enabled
++        spool.setMicrophone(micOn)
++        chat?.nagramiXRecordingBar?.microphone(enabled: micOn)
++    }
++
++    private func stop(_ event: NXRecordingJournal.Reason) {
++        guard Self.owner === self else { return }
++        let previous = gate.reason
++        let first = gate.stop(event)
++        if previous != gate.reason { try? take.mark(gate.reason) }
++        guard first else { return }
++        clock?.invalidate()
++        clock = nil
++        chat?.nagramiXRecordingBar?.removeFromSuperview()
++        chat?.nagramiXRecordingBar = nil
++        chat?.requestLayout(transition: .immediate)
++        background = UIApplication.shared.beginBackgroundTask(withName: "NagramiX.Recording") { [weak self] in
++            self?.endBackground()
++        }
++        // Never wait on ReplayKit's completion before sealing our own files.
++        spool.finish { [self] clean in
++            DispatchQueue.main.async {
++                if !clean, self.gate.reason == .stopped { try? self.take.mark(.interrupted) }
++                self.mediaClosed = true
++                self.completeIfReady()
++            }
++        }
++        if startResolved { closeCapture() }
++    }
++
++    private func closeCapture() {
++        if micOn { applyMicrophone(false) }
++        guard !captureClosed, recorder.isRecording else {
++            captureClosed = true
++            completeIfReady()
++            return
++        }
++        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
++            guard let self, !self.recorder.isRecording else { return }
++            self.captureClosed = true
++            self.completeIfReady()
++        }
++        recorder.stopCapture { [weak self] _ in
++            DispatchQueue.main.async {
++                guard let self, Self.owner === self else { return }
++                self.captureClosed = true
++                self.completeIfReady()
++            }
++        }
++    }
++
++    private func endBackground() {
++        if background != .invalid {
++            UIApplication.shared.endBackgroundTask(background)
++            background = .invalid
++        }
++    }
++
++    private func completeIfReady() {
++        guard mediaClosed, captureClosed, gate.finish() else { return }
++        NotificationCenter.default.removeObserver(self)
++        calls.setDelegate(nil, queue: nil)
++        if recorder.delegate === self { recorder.delegate = nil }
++        Self.owner = nil
++        if let files = try? take.parts(), files.isEmpty {
++            try? FileManager.default.removeItem(at: take.folder)
++            if !declined { chat?.nxRecordingError() }
++            endBackground()
++            return
++        }
++        Self.open(take, in: chat) { [self] in endBackground() }
++    }
++
++    static func recoverIfNeeded(in chat: ChatControllerImpl) {
++        DispatchQueue.main.async { [weak chat] in
++            guard let chat, chat.nxCanRecord, chat.nxRecordingPresenter != nil, !busy,
++                  let root = chat.nxRecordingRoot else { return }
++            NXRecordingExport.queue.async {
++                let pending = (try? NXRecordingJournal.list(in: root))?.filter { !$0.wasShown } ?? []
++                DispatchQueue.main.async { [weak chat] in
++                    guard let chat, chat.nxRecordingPresenter != nil, !busy, chat.nxRecordingRoot == root,
++                          let take = pending.first(where: { !offered.contains($0.folder) && !exporting.contains($0.folder) }) else { return }
++                    open(take, in: chat)
++                }
++            }
++        }
++    }
++
++    static func open(_ take: NXRecordingJournal, in chat: ChatControllerImpl?, done: @escaping () -> Void = {}) {
++        guard exporting.insert(take.folder).inserted else { done(); return }
++        NXRecordingExport.assemble(take) { [weak chat] success in
++            DispatchQueue.main.async {
++                exporting.remove(take.folder)
++                done()
++                guard let chat, !busy, chat.nxRecordingRoot?.path == take.folder.deletingLastPathComponent().path else { return }
++                func show() {
++                    guard let root = chat.nxRecordingPresenter, !busy, chat.nxCanRecord else { return }
++                    offered.insert(take.folder)
++                    if success {
++                        let sheet = NXRecordingResult(take: take, strings: chat.presentationData.strings)
++                        sheet.overrideUserInterfaceStyle = chat.presentationData.theme.overallDarkAppearance ? .dark : .light
++                        sheet.modalPresentationStyle = .overFullScreen
++                        sheet.modalTransitionStyle = .crossDissolve
++                        root.present(sheet, animated: true) { take.markShown() }
++                    } else { chat.nxRecordingError() }
++                }
++                show() // An inactive app retries on didBecomeActive or the next chat visit.
++            }
++        }
++    }
++}
+diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/TelegramUI/Sources/ChatController.swift
+index f0d348ab392b19cddb0828ebbd0a96ba772eccd6..c344a926da2abca190a28b8d95cdb95266b27ac7 100644
+--- a/submodules/TelegramUI/Sources/ChatController.swift
++++ b/submodules/TelegramUI/Sources/ChatController.swift
+@@ -601,4 +601,6 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+     
+     var screenCaptureManager: ScreenCaptureDetectionManager?
++    var nagramiXRecordingWatch: NXRecordingWatch?
++    var nagramiXRecordingBar: NXRecordingBar?
+     private var nagramiXLongShot: NagramiXLongShotBridge?
+     
+@@ -8213,4 +8215,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+         self.nagramiXLongShot = NagramiXLongShotBridge(chat: self)
+         guard !self.nagramiXConcealLockedChat() else { return }
++        if self.nxCanRecord {
++            self.nagramiXRecordingWatch = NXRecordingWatch(chat: self)
++            NXScreenRecording.recoverIfNeeded(in: self)
++        }
+         if self.nagramiXHiddenChatSession {
+             NotificationCenter.default.addObserver(self, selector: #selector(self.nagramiXHiddenChatResignActive(_:)), name: UIApplication.willResignActiveNotification, object: nil)
+@@ -8682,4 +8688,6 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+     override public func viewWillDisappear(_ animated: Bool) {
+         super.viewWillDisappear(animated)
++        self.nagramiXRecordingWatch = nil
++        NXScreenRecording.leave(self)
+         self.nagramiXLongShot?.invalidate()
+         self.nagramiXLongShot = nil
+@@ -8945,5 +8953,12 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+                 
+         var navigationBarTransition = transition
+-        self.chatDisplayNode.containerLayoutUpdated(layout, navigationBarHeight: self.navigationLayout(layout: layout).navigationFrame.maxY, transition: transition, listViewTransaction: { updateSizeAndInsets, additionalScrollDistance, scrollToTop, completion in
++        var chatTop = self.navigationLayout(layout: layout).navigationFrame.maxY
++        if let bar = self.nagramiXRecordingBar {
++            let width = max(0, layout.size.width - layout.safeInsets.left - layout.safeInsets.right - 28)
++            let height = bar.height(for: width)
++            bar.frame = CGRect(x: layout.safeInsets.left + 14, y: chatTop + 4, width: width, height: height)
++            chatTop += height + 8
++        }
++        self.chatDisplayNode.containerLayoutUpdated(layout, navigationBarHeight: chatTop, transition: transition, listViewTransaction: { updateSizeAndInsets, additionalScrollDistance, scrollToTop, completion in
+             self.chatDisplayNode.historyNode.updateLayout(transition: transition, updateSizeAndInsets: updateSizeAndInsets, additionalScrollDistance: additionalScrollDistance, scrollToTop: scrollToTop, completion: completion)
+         }, updateExtraNavigationBarBackgroundHeight: { value, hitTestSlop, extraNavigationTransition in
+diff --git a/submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift b/submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift
+index 7a9defdf3e03c75a131bfad6cbfd3b8361d1ea77..3894c44d508de28772e98307196147239f4b5496 100644
+--- a/submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift
++++ b/submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift
+@@ -317,5 +317,5 @@ extension ChatControllerImpl {
+     }
+ 
+-    func presentAttachmentMenu(subject: AttachMenuSubject, attachmentOnly: Bool = false) {
++    func presentAttachmentMenu(subject: AttachMenuSubject, attachmentOnly: Bool = false, recordingMenu: Bool = false, preferredTab: AttachmentButtonType? = nil) {
+         Task { @MainActor [weak self] in
+             guard let self else {
+@@ -549,4 +549,9 @@ extension ChatControllerImpl {
+             let presentationData = self.presentationData
+             
++            if recordingMenu, !isEditingMessage, case .default = subject,
++               self.nagramiXPresentRecordingMenu(contacts: availableButtons.contains(.contact)) {
++                return
++            }
++
+             var isScheduledMessages = false
+             if case .scheduledMessages = self.presentationInterfaceState.subject {
+@@ -692,4 +697,7 @@ extension ChatControllerImpl {
+                 }
+                 
++                if case .default = subject, !isEditingMessage, let preferredTab, buttons.contains(preferredTab) {
++                    initialButton = preferredTab
++                }
+                 guard let initialButton = initialButton else {
+                     if case let .bot(botId, botPayload, botJustInstalled) = subject {

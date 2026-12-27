@@ -8,6 +8,7 @@ import tempfile
 import subprocess
 
 from article_media_delivery import validate as validate_article
+from album_editor import previous_bytes as before_album, verify_stage_outputs
 import validate_attachment_caption_preservation as captions
 from validate_attachment_edit_identity import validate_identity
 from validate_attachment_edit_roundtrip import STAGE, validate_roundtrip
@@ -185,7 +186,9 @@ def validate_expanded_input(source, editor):
 
 def validate_picker_caption_draft(source, swiftc, work):
     plan = checked_picker_draft_plan()
-    current = (source / PICKER_MENU).read_bytes()
+    verify_stage_outputs(source, 'screen-recording')
+    final = (source / PICKER_MENU).read_bytes()
+    current = before_album(source, PICKER_MENU, final)
     assert hashlib.sha256(current).hexdigest() == plan['outputs'][PICKER_MENU]
     node = (source / (UI + 'Sources/ChatControllerNode.swift')).read_text()
     panel = (source / (UI + 'Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift')).read_text()
@@ -200,8 +203,9 @@ def validate_picker_caption_draft(source, swiftc, work):
         text = block(data.decode(), 'private func sendAttachmentPreparedMediaMessages(')
         return block(text, 'let prepared = selection |> map').split('map ', 1)[1]
 
+    assert caption_map(final) == caption_map(current)
     fixture = (Path(__file__).with_name('tests') / 'NagramiXPickerCaptionDraft.swift').read_text()
-    code = fixture.replace('/* PREVIOUS CAPTION MAP */', caption_map(previous)).replace('/* FIXED CAPTION MAP */', caption_map(current))
+    code = fixture.replace('/* PREVIOUS CAPTION MAP */', caption_map(previous)).replace('/* FIXED CAPTION MAP */', caption_map(final))
     for result in execute(swiftc, work, 'PickerCaptionDraft', code):
         print(result['mode'], result['output'], flush=True)
 

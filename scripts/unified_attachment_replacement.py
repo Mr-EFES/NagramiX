@@ -54,10 +54,11 @@ def checked_picker_draft_plan():
 def peel(source, env, paths=None):
     plan = checked_plan()
     paths = plan['outputs'].keys() if paths is None else paths
-    peel_stages(source, env, paths, [(checked_picker_draft_plan(), PICKER_DRAFT_PATCH)])
     peel_profile_background(source, env, set(paths) - checked_tab_order_plan()['outputs'].keys())
     peel_article(source, env, paths)
     peel_retained_audio(source, env, paths)
+    # Later menu changes (including recording) must be reversed before the draft.
+    peel_stages(source, env, paths, [(checked_picker_draft_plan(), PICKER_DRAFT_PATCH)])
     peel_tab_order(source, env, paths)
     selected = set(paths) & plan['outputs'].keys()
 

@@ -457,6 +457,56 @@ def validate_screenshot_png(code, swiftc, folder):
         print(f'{mode} Single PNG: dimensions, chunk CRCs and every pixel across 20,001 scanlines passed', flush=True)
 
 
+def validate_recording(source, swiftc, folder):
+    from album_editor import verify_stage_outputs
+    from settings_header_contract import check
+    plan = verify_stage_outputs(source, 'screen-recording')
+    catalog = ROOT / 'ios/upstream_13_5/screen-recording-localization.json'
+    assert hashlib.sha256(catalog.read_bytes()).hexdigest() == plan['localization_sha256']
+    labels = json.loads(catalog.read_text())
+    assert len(labels) == 6 and all(len(values) == 71 and all(values.values()) for values in labels.values())
+    ui = source / UI
+    controller = (ui / 'ChatController.swift').read_text()
+    menu = (ui / 'ChatControllerOpenAttachmentMenu.swift').read_text()
+    assert 'if recordingMenu, !isEditingMessage, case .default = subject' in menu
+    assert 'buttons.contains(preferredTab)' in menu
+    assert 'NXScreenRecording.leave(self)' in controller and 'NXScreenRecording.recoverIfNeeded(in: self)' in controller
+    assert 'chatTop += height + 8' in controller
+    check((source / 'submodules/SettingsUI/Sources/NagramiXSettingsController.swift').read_text())
+    journal, media, capture, controls = [ui / 'Chat' / ('NagramiX' + name + '.swift') for name in
+                                         ('RecordingJournal', 'RecordingMedia', 'ScreenRecording', 'RecordingUI')]
+    code = capture.read_text()
+    assert code.count('.startCapture(') == 1
+    assert 'recorder.isMicrophoneEnabled = false' in code and 'guard !busy, chat.nxCanRecord' in code
+    assert 'stop(.call)' in block(code, 'func callObserver(')
+    assert 'AVAudioSession.interruptionNotification' in code and 'RPRecordingErrorCode.activePhoneCall' in code
+    assert 'spool.finish' in block(code, 'private func stop(')
+    assert 'startCapture(' not in block(code, 'static func recoverIfNeeded(')
+    assert 'requestAuthorization(for: .addOnly)' in controls.read_text()
+    assert 'UIActivityViewController(activityItems: [self.take.movie]' in controls.read_text()
+    assert 'try take.publish(verified: valid' in media.read_text()
+    run([swiftc, '-frontend', '-parse', journal, media, capture, controls])
+    fixture = (ROOT / 'scripts/tests/NagramiXRecordingRecovery.swift').read_text()
+    for result in execute(swiftc, folder, 'RecordingRecovery', journal.read_text() + '\n' + fixture):
+        print(result['mode'], result['output'], flush=True)
+    # Bypass only Objective-C notification registration. Inject the same events
+    # directly, leaving real session, journal and finalization methods intact.
+    session = block(code, 'final class NXScreenRecording:')
+    session = '\n'.join(line for line in session.splitlines()
+                        if not line.strip().startswith(('let center = NotificationCenter.default', 'center.addObserver(')))
+    session = session.replace('@objc private func', 'func')
+    harness = (ROOT / 'scripts/tests/NagramiXRecordingSession.swift').read_text()
+    session_test = journal.read_text() + '\n' + harness.replace('// NX_RECORDING_SESSION', session)
+    for result in execute(swiftc, folder, 'RecordingSession', session_test):
+        print(result['mode'], result['output'], flush=True)
+    if sys.platform == 'darwin':
+        sdk = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip()
+        run([swiftc, '-swift-version', '5', '-parse-as-library', '-warnings-as-errors', '-typecheck',
+             '-sdk', sdk, '-target', 'arm64-apple-ios15.0', '-module-cache-path', folder / 'ios-cache',
+             journal, media])
+        print('Screen capture spool and export type-checked with iPhoneOS SDK', flush=True)
+
+
 def validate_long_screenshot(source, swiftc, folder):
     from album_editor import verify_stage_outputs
     plan = verify_stage_outputs(source, 'long-screenshot')
@@ -578,7 +628,7 @@ def validate_preferences(source, swiftc, folder):
     code += '\n' + (source / 'submodules/NagramiXCore/Sources/NagramiXTabSettings.swift').read_text().replace('import NagramiXMediaSettings\n', '')
     settings = (source / 'submodules/SettingsUI/Sources/NagramiXSettingsController.swift').read_text()
     code += '\nprivate func update(_ body: (inout NagramiXTabSettings) -> Void) { NagramiXTabSettings.update(body) }\n'
-    for callback in ('updateLongScreenshot', 'updateShowScreenshot'):
+    for callback in ('updateLongScreenshot', 'updateShowScreenshot', 'updateScreenRecording'):
         closure = block(settings, callback + ': {').split(': ', 1)[1]
         code += f'private let {callback}: (Bool) -> Void = {closure}\n'
     code += r'''
@@ -586,6 +636,16 @@ def validate_preferences(source, swiftc, folder):
     static func main() {
         let defaults=UserDefaults.standard
         let keys=["nagramix.messages.previewMessages","nagramix.messages.saveTemporaryMessages","nagramix.messages.replayViewOnce","nagramix.messages.longScreenshot","nagramix.contextMenu.showScreenshot"]
+        let recording = "nagramix.messages.screenRecording"
+        defaults.removeObject(forKey: recording)
+        precondition(NagramiXTabSettings.current.screenRecording && NagramiXTabSettings.screenRecordingEnabled)
+        updateScreenRecording(false)
+        updateLongScreenshot(false)
+        precondition(!NagramiXTabSettings.current.screenRecording && !NagramiXTabSettings.screenRecordingEnabled)
+        updateScreenRecording(true)
+        precondition(!NagramiXTabSettings.longScreenshotEnabled && NagramiXTabSettings.screenRecordingEnabled)
+        updateLongScreenshot(true)
+        defaults.removeObject(forKey: recording)
         for key in keys { defaults.removeObject(forKey:key) }
         precondition(NagramiXTabSettings.current.previewMessages)
         precondition(NagramiXTabSettings.current.longScreenshot && NagramiXTabSettings.longScreenshotEnabled)
@@ -707,6 +767,7 @@ def validate(source, swiftc):
         'PAGE', 'ENGINE_MEDIA', 'RICH_ATTRIBUTE', 'TEXT_ATTRIBUTE', 'POSTBOX_MESSAGE', 'ENGINE_ALIAS', 'RICH_TEXT')}
     texts[archive_tests.ARCHIVE] = (source / archive_tests.ARCHIVE).read_text()
     with tempfile.TemporaryDirectory(prefix='reply-13-5-messages-') as tmp:
+        validate_recording(source, swiftc, Path(tmp))
         validate_long_screenshot(source, swiftc, Path(tmp))
         validate_preferences(source, swiftc, Path(tmp))
         validate_preview_actions(source, swiftc, Path(tmp))

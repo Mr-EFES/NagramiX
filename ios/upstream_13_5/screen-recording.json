@@ -1,0 +1,33 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "852414a86753025e473be570bd4f6328e0752f29",
+  "native_tree": "38a0b02c13ed5c51ef36a31a1019c0eaa83c4711",
+  "patch_sha256": "a2a75da4b2f49b64b8b86d3e4f9243bda2349e2a5340116358b430e2cdd03bee",
+  "localization_sha256": "5453bf95482c3868f75c40ab7aa34c7e7241f4744d9cbac8a9178991fbcca236",
+  "inputs": {
+    "submodules/NagramiXCore/Sources/NagramiXTabSettings.swift": "0cf02119dfe238ee21a38356c3eac5c7e8712561d0b34ed30cfa2d718ad50916",
+    "submodules/SettingsUI/Sources/NagramiXSettingsController.swift": "b4ea5110873cb26bdb34fad4eb0140953b0b9f8f58e37d6d6f64d0ecb2a55b49",
+    "submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift": "d669864decd634569d3b14a4aae1d90f0f9ed3e986ac780b2b5338b450b790a5",
+    "submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift": "b44e88653d511c35d55a30a7043fc46f97c8df21f44d1d9921c55f87c0d62ec2",
+    "submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift": "08e5af42c4a75067b7710d95945af0cd6ef088259f24f348f1acb59d8c6ed61f",
+    "submodules/TelegramUI/Sources/Chat/NagramiXRecordingJournal.swift": null,
+    "submodules/TelegramUI/Sources/Chat/NagramiXRecordingMedia.swift": null,
+    "submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift": null,
+    "submodules/TelegramUI/Sources/Chat/NagramiXScreenRecording.swift": null,
+    "submodules/TelegramUI/Sources/ChatController.swift": "92cc0f276e3869286b763c06f7ee3ee46584437a583f6af1f66609864e549704",
+    "submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift": "1ebe4f1307a1ef6a3fff2350a6f0d62d5343de67bbd8c3d5d02d2db948d4e6ae"
+  },
+  "outputs": {
+    "submodules/NagramiXCore/Sources/NagramiXTabSettings.swift": "52a001e1b0894812f617324449f02f2fb648db033fcf7a74154ad3faebace5d7",
+    "submodules/SettingsUI/Sources/NagramiXSettingsController.swift": "ab78a664cf48c95c4c3422d1dfa2e0b6b3db0a43ce0bcb91c01d6920dbe9d737",
+    "submodules/SettingsUI/Sources/NagramiXSettingsTransferController.swift": "4e8122964a163531e59ce1551e74937f509e67306ce786c9b1859f576f21a900",
+    "submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift": "ef167aa265e97998583686b9fcf7f471574c5af10b2e744d5ab2b15a16a8b5ab",
+    "submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift": "2eaf11a72d8bbf9882d516534b4ff20c2ace5873bc8a89bb8df9173dcd68ca76",
+    "submodules/TelegramUI/Sources/Chat/NagramiXRecordingJournal.swift": "d2c633d2bdb8fb40004c8a0e912cae4c44557b843f5b03539fb7e8ce04a6ec80",
+    "submodules/TelegramUI/Sources/Chat/NagramiXRecordingMedia.swift": "1a50f68442ad7635f86c4079cc1bb7e6c2a803702f2b68007c9a2ad355334625",
+    "submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift": "80181948047ee49fa41fddf8e4c8ce79ca4c3e2f1ff92bb0151ad2e6b12620b1",
+    "submodules/TelegramUI/Sources/Chat/NagramiXScreenRecording.swift": "48ec3c5f151230f9a02944ef688f66cb9f8b2b5450b2e09ef4d80dc1aa96f5b9",
+    "submodules/TelegramUI/Sources/ChatController.swift": "f0169d50646e76d95db7334a7b284f6144612abac30ed1a0566f953a6aebc076",
+    "submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift": "be48a9a9c2592573b459e1b511d374d4b709fb380019e5a700498e0534ca5bfb"
+  }
+}

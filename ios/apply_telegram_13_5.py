@@ -1896,6 +1896,32 @@ def apply(source):
                    for value in home_labels[home_prefix + 'Info'].values())):
         raise ValueError('Invalid settings transfer home checkpoint')
 
+    recording_patch = PORT / 'screen-recording.patch'
+    recording_plan = json.loads(recording_patch.with_suffix('.json').read_text())
+    recording_catalog = PORT / 'screen-recording-localization.json'
+    recording_labels = json.loads(recording_catalog.read_text())
+    recording_ui = 'submodules/TelegramUI/Sources/'
+    recording_new = {recording_ui + 'Chat/NagramiX' + name + '.swift' for name in
+                     ('RecordingJournal', 'RecordingMedia', 'RecordingUI', 'ScreenRecording')}
+    recording_paths = recording_new | {
+        recording_ui + 'Chat/ChatControllerLoadDisplayNode.swift', recording_ui + 'ChatController.swift',
+        recording_ui + 'ChatControllerOpenAttachmentMenu.swift', 'submodules/NagramiXCore/Sources/NagramiXTabSettings.swift',
+        'submodules/SettingsUI/Sources/NagramiXSettingsController.swift', transfer_controller,
+        'submodules/SettingsUI/Sources/NagramiXTransferPreferences.swift'}
+    recording_keys = {'NagramiX.ScreenRecording.' + key for key in
+                      ('Title', 'Stop', 'Saved', 'Call', 'Local', 'Interrupted')}
+    if (hashlib.sha256(recording_patch.read_bytes()).hexdigest() != recording_plan['patch_sha256']
+            or hashlib.sha256(recording_catalog.read_bytes()).hexdigest() != recording_plan['localization_sha256']
+            or recording_plan['upstream_pin'] != plan['target_pin']
+            or recording_plan['base_tree'] != home_plan['native_tree']
+            or recording_plan['inputs'].keys() != recording_paths or recording_plan['outputs'].keys() != recording_paths
+            or {k for k, v in recording_plan['inputs'].items() if v is None} != recording_new
+            or recording_plan['inputs'][transfer_controller] != home_plan['outputs'][transfer_controller]
+            or recording_labels.keys() != recording_keys
+            or any(values.keys() != language_codes or not all(value.strip() for value in values.values())
+                   for values in recording_labels.values())):
+        raise ValueError('Invalid screen recording checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2878,6 +2904,18 @@ def apply(source):
                 raise ValueError(f'Settings transfer home output changed: {path}')
         append_catalog_labels(home_patch, home_labels, env)
         verify_source_tree(home_patch, home_plan, env)
+        for path, digest in recording_plan['inputs'].items():
+            if digest is None:
+                if git('ls-files', '--', path, env=env):
+                    raise ValueError(f'Unexpected recording source: {path}')
+            elif hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Screen recording input changed: {path}')
+        git('apply', '--cached', '--whitespace=error', str(recording_patch), env=env)
+        for path, digest in recording_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Screen recording output changed: {path}')
+        append_catalog_labels(recording_patch, recording_labels, env)
+        verify_source_tree(recording_patch, recording_plan, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
