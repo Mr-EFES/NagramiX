@@ -253,12 +253,15 @@ class AVAssetExportSession {
     let take = try NXRecordingJournal.begin(in: root)
     try take.mark(.call)
     for i in [0, 1] { try Data("recording".utf8).write(to: take.reserve(i)) }
+    let segments = try take.parts()
+    precondition(take.contiguous(segments), "Enumerated parts must match reserved recording indices")
     for available in [false, true] {
       let sem = DispatchSemaphore(value: 0)
       AVURLAsset.reads = []
       AVURLAsset.tail = available
       NXRecordingExport.assemble(take) { success in
-        precondition(success && take.isPartial != available)
+        precondition(success, "Recording export failed with readable tail = \(available)")
+        precondition(take.isPartial != available, "Unexpected partial status with readable tail = \(available)")
         let bytes = try! String(contentsOf: take.movie, encoding: .utf8)
         precondition(bytes == (available ? "2" : "1"))
         precondition(AVURLAsset.reads.contains("000000001.mov"))

@@ -1996,6 +1996,16 @@ def apply(source):
             or capture_plan['outputs'].keys() != {recording_session}):
         raise ValueError('Invalid recording recovery capture checkpoint')
 
+    segment_paths_patch = PORT / 'recording-segment-paths.patch'
+    segment_paths = json.loads(segment_paths_patch.with_suffix('.json').read_text())
+    recording_journal = recording_ui + 'Chat/NagramiXRecordingJournal.swift'
+    if (hashlib.sha256(segment_paths_patch.read_bytes()).hexdigest() != segment_paths['patch_sha256']
+            or segment_paths['upstream_pin'] != plan['target_pin']
+            or segment_paths['base_tree'] != capture_plan['native_tree']
+            or segment_paths['inputs'] != {recording_journal: recovery_plan['outputs'][recording_journal]}
+            or segment_paths['outputs'].keys() != {recording_journal}):
+        raise ValueError('Invalid recording segment paths checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3026,6 +3036,10 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + recording_session, env=env)).hexdigest() != capture_plan['outputs'][recording_session]:
             raise ValueError('Recording recovery capture output changed')
         verify_source_tree(recording_capture_patch, capture_plan, env)
+        git('apply', '--cached', '--whitespace=error', str(segment_paths_patch), env=env)
+        if hashlib.sha256(git('show', ':' + recording_journal, env=env)).hexdigest() != segment_paths['outputs'][recording_journal]:
+            raise ValueError('Recording segment paths output changed')
+        verify_source_tree(segment_paths_patch, segment_paths, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

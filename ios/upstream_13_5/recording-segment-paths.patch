@@ -1,0 +1,23 @@
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingJournal.swift b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingJournal.swift
+index 4d1d3d85caf49dc2cb1afcd29bb443ea28797598..e1a8e6b3e4e7b8bdfcddce0a7d4151ffd3dc4efb 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingJournal.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingJournal.swift
+@@ -44,7 +44,17 @@ struct NXRecordingJournal {
+     }
+ 
+     func contiguous(_ files: [URL]) -> Bool {
+-        guard !files.isEmpty, files.enumerated().allSatisfy({ part($0.offset) == $0.element }) else { return false }
++        // A directory listing can return URLs with a different base or a
++        // resolved parent. Keep the take boundary and the exact segment order.
++        guard !files.isEmpty else { return false }
++        let directory = folder.resolvingSymlinksInPath().path
++        for (index, file) in files.enumerated() {
++            let reserved = part(index)
++            guard file.isFileURL, file.lastPathComponent == reserved.lastPathComponent,
++                  file.path == reserved.path || file.deletingLastPathComponent().resolvingSymlinksInPath().path == directory else {
++                return false
++            }
++        }
+         if !FileManager.default.fileExists(atPath: expected.path) { return true }
+         guard let count = try? String(contentsOf: expected, encoding: .utf8) else { return false }
+         return Int(count) == files.count
