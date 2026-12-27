@@ -1986,6 +1986,16 @@ def apply(source):
             or browser_recovery['outputs'].keys() != recovery_paths):
         raise ValueError('Invalid browser recovery checkpoint')
 
+    recording_capture_patch = PORT / 'recording-recovery-capture.patch'
+    capture_plan = json.loads(recording_capture_patch.with_suffix('.json').read_text())
+    recording_session = recording_ui + 'Chat/NagramiXScreenRecording.swift'
+    if (hashlib.sha256(recording_capture_patch.read_bytes()).hexdigest() != capture_plan['patch_sha256']
+            or capture_plan['upstream_pin'] != plan['target_pin']
+            or capture_plan['base_tree'] != browser_recovery['native_tree']
+            or capture_plan['inputs'] != {recording_session: recovery_plan['outputs'][recording_session]}
+            or capture_plan['outputs'].keys() != {recording_session}):
+        raise ValueError('Invalid recording recovery capture checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3012,6 +3022,10 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Browser recovery output changed: {path}')
         verify_source_tree(browser_recovery_patch, browser_recovery, env)
+        git('apply', '--cached', '--whitespace=error', str(recording_capture_patch), env=env)
+        if hashlib.sha256(git('show', ':' + recording_session, env=env)).hexdigest() != capture_plan['outputs'][recording_session]:
+            raise ValueError('Recording recovery capture output changed')
+        verify_source_tree(recording_capture_patch, capture_plan, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

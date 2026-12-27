@@ -1,0 +1,13 @@
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXScreenRecording.swift b/submodules/TelegramUI/Sources/Chat/NagramiXScreenRecording.swift
+index eabf148fe76aa9f2fa05b8bb61173b656cc5d3ca..219afe85465578066ce8ad7439b5a81aa7cbc34e 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXScreenRecording.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXScreenRecording.swift
+@@ -399,7 +399,7 @@ final class NXScreenRecording: NSObject, RPScreenRecorderDelegate, CXCallObserve
+         DispatchQueue.main.async { [weak chat] in
+             guard let chat, chat.nxCanRecord, chat.nxRecordingPresenter != nil, !busy,
+                   let root = chat.nxRecordingRoot else { return }
+-            NXRecordingExport.queue.async {
++            NXRecordingExport.queue.async { [weak chat] in
+                 let pending = (try? NXRecordingJournal.list(in: root))?.filter { !$0.wasShown } ?? []
+                 DispatchQueue.main.async { [weak chat] in
+                     guard let chat, chat.nxRecordingPresenter != nil, !busy, chat.nxRecordingRoot == root,

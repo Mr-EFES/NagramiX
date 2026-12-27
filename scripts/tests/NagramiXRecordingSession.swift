@@ -133,6 +133,24 @@ class ChatControllerImpl {
 // NX_RECORDING_SESSION
 
 @main struct RecordingSessionTests {
+    final class RecoveryProbe {
+        weak var chat: ChatControllerImpl?
+        var enqueued = false
+    }
+
+    static func checkClosingChatDuringRecovery() {
+        let probe = RecoveryProbe()
+        NXRecordingExport.queue.suspend()
+        defer { NXRecordingExport.queue.resume() }
+        var chat: ChatControllerImpl? = ChatControllerImpl()
+        probe.chat = chat
+        NXScreenRecording.recoverIfNeeded(in: chat!)
+        DispatchQueue.main.async { probe.enqueued = true }
+        wait { probe.enqueued }
+        chat = nil
+        precondition(probe.chat == nil, "Pending recording recovery retained a closed chat")
+    }
+
     enum Event: CaseIterable { case earlyCall, audioFirst, replayKitOnly, micAndBackground, manual, background }
     static func wait(for condition: () -> Bool) {
         let deadline = Date().addingTimeInterval(5)
@@ -142,6 +160,7 @@ class ChatControllerImpl {
         precondition(condition())
     }
     static func main() throws {
+        checkClosingChatDuringRecovery()
         let chat = ChatControllerImpl()
         let root = chat.nxRecordingRoot!
         defer { try? FileManager.default.removeItem(at: root) }
