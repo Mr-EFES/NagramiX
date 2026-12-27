@@ -3,6 +3,7 @@
 import argparse
 import json
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 
@@ -41,6 +42,21 @@ def check_browser_routes(swiftc, root, modules, home, sheet):
     subprocess.run([str(swiftc), '-swift-version', '5', '-warnings-as-errors', '-typecheck', str(route)], check=True)
 
 
+def browser_changes(home, sheet):
+    """Type-check the actual UI mutations against update(completion:change:)."""
+    calls = []
+    for source, expected in ((home, 9), (sheet, 1)):
+        assert not re.search(r'\bservice\.update\s*\{', source), 'Pass change: explicitly'
+        changes = re.findall(r'\bservice\.update\(change: \{.*?\}\)$', source, re.M | re.S)
+        assert len(changes) == expected, 'Missing browser preference update'
+        calls.extend(changes)
+    return '\n'.join([
+        'private func checkBrowserChanges(service: NagramiXBrowserProtection, id: Int, group: Int,',
+        '    item: NXSubscription, host: String, hosts: [String], site: String, value: Bool, on: Bool) {',
+        *calls, '}',
+    ])
+
+
 def validate(source, swiftc):
     plan = verify_stage_outputs(source, 'browser')
     verify_stage_outputs(source, 'browser-recovery')
@@ -69,9 +85,11 @@ def validate(source, swiftc):
     runtime = service[service.index('private func removeCompiled'):service.index('extension NagramiXBrowserProtection {')]
     fixture = (Path(__file__).with_name('tests') / 'NagramiXBrowserRules.swift').read_text()
     with tempfile.TemporaryDirectory() as name:
-        check_browser_routes(swiftc, Path(name), modules, (browser / 'NagramiXBrowserHome.swift').read_text(),
-                             (browser / 'NagramiXBrowserSheet.swift').read_text())
-        code = '\n'.join([rules, 'private let ruleQueue = DispatchQueue(label: "test.browser")', runtime, fixture])
+        home = (browser / 'NagramiXBrowserHome.swift').read_text()
+        sheet = (browser / 'NagramiXBrowserSheet.swift').read_text()
+        check_browser_routes(swiftc, Path(name), modules, home, sheet)
+        code = '\n'.join([rules, 'private let ruleQueue = DispatchQueue(label: "test.browser")', runtime,
+                          browser_changes(home, sheet), fixture])
         for result in execute(swiftc, Path(name), 'BrowserChecks', code):
             print(result['mode'], result['output'], flush=True)
 

@@ -2006,6 +2006,16 @@ def apply(source):
             or segment_paths['outputs'].keys() != {recording_journal}):
         raise ValueError('Invalid recording segment paths checkpoint')
 
+    update_labels_patch = PORT / 'browser-update-labels.patch'
+    update_labels = json.loads(update_labels_patch.with_suffix('.json').read_text())
+    browser_views = {'submodules/BrowserUI/Sources/NagramiXBrowser' + part + '.swift' for part in ('Home', 'Sheet')}
+    if (hashlib.sha256(update_labels_patch.read_bytes()).hexdigest() != update_labels['patch_sha256']
+            or update_labels['upstream_pin'] != plan['target_pin']
+            or update_labels['base_tree'] != segment_paths['native_tree']
+            or update_labels['inputs'] != {path: browser_recovery['outputs'][path] for path in browser_views}
+            or update_labels['outputs'].keys() != browser_views):
+        raise ValueError('Invalid browser update labels checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3040,6 +3050,11 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + recording_journal, env=env)).hexdigest() != segment_paths['outputs'][recording_journal]:
             raise ValueError('Recording segment paths output changed')
         verify_source_tree(segment_paths_patch, segment_paths, env)
+        git('apply', '--cached', '--whitespace=error', str(update_labels_patch), env=env)
+        for path, digest in update_labels['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Browser update labels output changed: {path}')
+        verify_source_tree(update_labels_patch, update_labels, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

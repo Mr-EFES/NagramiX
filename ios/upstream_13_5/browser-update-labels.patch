@@ -1,0 +1,111 @@
+diff --git a/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift b/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift
+index 0132b21752be1425161da7203cd16355030ab79c..e0045bf64e52c623f5ce7bb7aba49be827f4b38f 100644
+--- a/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift
++++ b/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift
+@@ -459,7 +459,7 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+         }
+         let on = !settings.disabledGroups.contains(4) && settings.catalog.contains { $0.groupId == 4 && settings.ids.contains($0.filterId) }
+         row(main, category(4), value: on, change: { owner, value in
+-            owner.service.update { $0.setGroup(4, on: value) }
++            owner.service.update(change: { $0.setGroup(4, on: value) })
+         })
+         row(main, strings.nagramiXLocalized("NagramiX.Browser.All"), accent: true, action: { $0.open(.catalog) })
+         let actions = group(strings.Attachment_Manage)
+@@ -527,7 +527,7 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+     }
+ 
+     private func toggle(_ id: Int, group: Int, on: Bool) {
+-        service.update { state in
++        service.update(change: { state in
+             if on {
+                 state.disabledGroups.remove(group)
+                 state.ids.insert(id)
+@@ -535,14 +535,14 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+             } else {
+                 state.ids.remove(id)
+             }
+-        }
++        })
+     }
+ 
+     private func filters(_ id: Int) {
+         title = category(id)
+         let active = !settings.disabledGroups.contains(id) && (id != 4 || settings.catalog.contains { $0.groupId == id && settings.ids.contains($0.filterId) })
+         row(group(), strings.nagramiXLocalized("NagramiX.Browser.Group"), value: active, change: { owner, value in
+-            owner.service.update { $0.setGroup(id, on: value) }
++            owner.service.update(change: { $0.setGroup(id, on: value) })
+         })
+         let entries = settings.catalog.filter { $0.groupId == id }
+         let sections = [entries.filter { $0.filterId < 100 }, entries.filter { $0.filterId >= 100 }]
+@@ -581,9 +581,9 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+             let list = group()
+             row(list, item.name, detail: item.url.flatMap { URL(string: $0)?.host } ?? strings.AttachmentMenu_File, value: item.enabled,
+                 change: { owner, value in
+-                    owner.service.update { state in
++                    owner.service.update(change: { state in
+                         if let index = state.subscriptions.firstIndex(where: { $0.id == item.id }) { state.subscriptions[index].enabled = value }
+-                    }
++                    })
+                 })
+             if item.url != nil {
+                 row(list, strings.nagramiXLocalized("NagramiX.Browser.Auto"), value: item.automatic, change: { owner, value in
+@@ -596,7 +596,7 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+                 var choices: [(String, () -> Void)] = []
+                 if item.url != nil { choices.append((owner.strings.Application_Update, { [weak owner] in owner?.service.update(manual: item.id) })) }
+                 choices.append((owner.strings.Common_Delete, { [weak owner] in
+-                    owner?.service.update { $0.subscriptions.removeAll { $0.id == item.id } }
++                    owner?.service.update(change: { $0.subscriptions.removeAll { $0.id == item.id } })
+                 }))
+                 owner.sheet(item.name, choices, destructive: owner.strings.Common_Delete)
+             })
+@@ -668,7 +668,7 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+             }
+         }
+         row(group(), strings.nagramiXLocalized("NagramiX.Browser.UseRules"), value: settings.useCustom, change: { owner, value in
+-            owner.service.update { $0.useCustom = value }
++            owner.service.update(change: { $0.useCustom = value })
+         })
+         editor.backgroundColor = data.theme.list.itemBlocksBackgroundColor
+         editor.textColor = data.theme.list.itemPrimaryTextColor
+@@ -697,14 +697,14 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+             alert.addAction(UIAlertAction(title: owner.strings.Common_Cancel, style: .cancel))
+             alert.addAction(UIAlertAction(title: owner.strings.VoiceOver_Common_Add, style: .default) { [weak owner, weak alert] _ in
+                 guard let host = NXBrowserInput.domain(alert?.textFields?.first?.text ?? "") else { owner?.errorAlert(); return }
+-                owner?.service.update { $0.exceptions.insert(host) }
++                owner?.service.update(change: { $0.exceptions.insert(host) })
+             })
+             owner.present(alert, animated: true)
+         })
+         for host in settings.exceptions.sorted() {
+             row(card, host, icon: "globe", trailingIcon: "ellipsis.circle", enabled: !service.busy, action: { owner in
+                 owner.sheet(host, [(owner.strings.nagramiXLocalized("NagramiX.Browser.Enable"), { [weak owner] in
+-                    owner?.service.update { $0.exceptions.remove(host) }
++                    owner?.service.update(change: { $0.exceptions.remove(host) })
+                 })])
+             })
+         }
+@@ -759,7 +759,7 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+                     let lines = input.split(whereSeparator: \.isNewline)
+                     let hosts = lines.compactMap { NXBrowserInput.domain(String($0)) }
+                     guard !hosts.isEmpty, hosts.count == lines.count else { self.errorAlert(); return }
+-                    self.service.update { $0.exceptions.formUnion(hosts) }
++                    self.service.update(change: { $0.exceptions.formUnion(hosts) })
+                 }
+             }
+         }
+diff --git a/submodules/BrowserUI/Sources/NagramiXBrowserSheet.swift b/submodules/BrowserUI/Sources/NagramiXBrowserSheet.swift
+index 53294de5f61e0b5301de92fce30343ef0abf9cc3..52134c97ec8e8322723436cd7da34af9b99a9700 100644
+--- a/submodules/BrowserUI/Sources/NagramiXBrowserSheet.swift
++++ b/submodules/BrowserUI/Sources/NagramiXBrowserSheet.swift
+@@ -106,9 +106,9 @@ final class NXBrowserSheet: UIViewController {
+             toggle.addAction(UIAction { [weak self] _ in
+                 guard let self else { return }
+                 let on = self.toggle.isOn
+-                self.service.update { state in
++                self.service.update(change: { state in
+                     if on { state.exceptions.remove(site) } else { state.exceptions.insert(site) }
+-                }
++                })
+             }, for: .valueChanged)
+             let row = UIStackView(arrangedSubviews: [label, toggle])
+             row.spacing = 12
