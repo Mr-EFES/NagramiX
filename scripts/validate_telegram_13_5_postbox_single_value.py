@@ -3,10 +3,12 @@
 import argparse
 import json
 from pathlib import Path
+import resource
 import subprocess
 import tempfile
 
 from postbox_single_value_crash import previous_sources, source_contract
+from validate_quick_format import block
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -28,8 +30,25 @@ def host_support(source, work, swiftc):
     comparator = comparator[comparator.index('func mdb_cmp_memn('):]
     logging = (source / 'submodules/Postbox/Sources/PostboxLogging.swift').read_text()
     (work / 'Support.swift').write_text(logging + '\n' + comparator)
-    (work / 'Tests.swift').write_text(
-        (ROOT / 'scripts/tests/NagramiXPostboxSingleValue.swift').read_text())
+    settings = (source / 'submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift').read_text()
+    engine = (source / 'submodules/TelegramCore/Sources/TelegramEngine/Utils/EnginePostboxCoding.swift').read_text()
+    aliases = [line for line in engine.splitlines() if line.startswith((
+        'public typealias EngineAdaptedPostboxEncoder = ', 'public typealias EngineAdaptedPostboxDecoder = ',
+    ))]
+    assert len(aliases) == 2
+    probes = '''
+fileprivate typealias PresentationThemeSettings = UndoThemeProbe
+fileprivate typealias TelegramWallpaperNativeCodable = UndoWallpaperProbe
+fileprivate typealias NagramiXChatVideoWallpaper = UndoValueProbe
+fileprivate typealias MediaInputSettings = UndoValueProbe
+fileprivate typealias InAppNotificationSettings = UndoValueProbe
+fileprivate typealias GlobalNotificationSettingsSet = UndoValueProbe
+'''
+    native = '\n\n'.join([*aliases, probes, block(settings, 'fileprivate struct NagramiXUndoPostbox<'),
+                           block(settings, 'fileprivate struct NagramiXUndoState:')])
+    undo_fixture = (ROOT / 'scripts/tests/NagramiXSettingsUndoPostbox.swift').read_text()
+    (work / 'Tests.swift').write_text((ROOT / 'scripts/tests/NagramiXPostboxSingleValue.swift').read_text()
+                                      + '\n' + undo_fixture.replace('// SETTINGS_UNDO_TYPES', native))
 
 
 def validate(source, swiftc, report=None):
@@ -79,6 +98,16 @@ def validate(source, swiftc, report=None):
                             or 'AdaptedPostboxEncoder.swift:94' in test.stderr), test.stderr
                 else:
                     assert test.returncode == 0, test.stderr[-2000:]
+                    assert 'Settings undo passed native theme and image wallpapers' in test.stdout
+                    for scenario in ('undo-theme-crash', 'undo-wallpaper-crash'):
+                        legacy_undo = subprocess.run(
+                            [binary, scenario], capture_output=True, text=True, timeout=30,
+                            preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_CORE, (0, 0)),
+                        )
+                        assert legacy_undo.returncode in [-4, -5, -6], legacy_undo.stderr[-2000:]
+                        assert f'SETTINGS_UNDO_JSON_REPRO {scenario}' in legacy_undo.stdout
+                        assert mode == 'optimized' or 'AdaptedPostboxEncoder.swift:15' in legacy_undo.stderr
+                    print(mode, 'reproduced both legacy settings undo traps before confirming native Postbox round trips', flush=True)
         assert len({row['legacy_hex'] for row in results}) == 1, 'Existing keyed/array bytes changed'
     result = {
         'native_tree': plan['native_tree'], 'runs': results,

@@ -156,6 +156,13 @@ def validate(source, swiftc):
     assert all(call not in preview_store for call in ('archive.write', 'storeLocal(', '.restore(', '.apply(', '.fetch('))
     assert apply_archive.index('try await store.restore(') < apply_archive.index('await store.preview(archive)') < apply_archive.index('notice(localized("Review.Applied"))')
     restore = block(settings, '    func restore(_ archive:')
+    verify_stage_outputs(source, 'settings-undo-postbox')
+    undo_state = block(settings, 'fileprivate struct NagramiXUndoState:')
+    assert 'let theme: NagramiXUndoPostbox<PresentationThemeSettings>?' in undo_state
+    assert 'let appearanceWallpapers: [Int64: NagramiXUndoPostbox<TelegramWallpaperNativeCodable>]?' in undo_state
+    assert 'theme: expectedTheme.map { NagramiXUndoPostbox($0) }' in restore
+    assert 'NagramiXUndoPostbox(TelegramWallpaperNativeCodable($0))' in restore
+    assert 'state.theme?.value' in block(settings, '    private func eligible(')
     assert restore.index('nagramiXSettingsTransferUsesNightTheme(') < restore.index('nagramiXPlaceTransferredWallpaper(')
     assert 'on: native, useNight: useNight, wallpaperOnly: restored == nil' in restore
     assert 'nagramiXSettingsTransferUsesNightTheme(restored.settings.automaticThemeSwitchSetting' in restore

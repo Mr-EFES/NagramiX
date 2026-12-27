@@ -1821,6 +1821,16 @@ def apply(source):
             or share_standard['outputs'].keys() != share_standard_inputs.keys()):
         raise ValueError('Invalid standard system Share checkpoint')
 
+    undo_postbox_patch = PORT / 'settings-undo-postbox.patch'
+    undo_postbox = json.loads(undo_postbox_patch.with_suffix('.json').read_text())
+    undo_store_path = 'submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift'
+    if (hashlib.sha256(undo_postbox_patch.read_bytes()).hexdigest() != undo_postbox['patch_sha256']
+            or undo_postbox['upstream_pin'] != plan['target_pin']
+            or undo_postbox['base_tree'] != share_standard['native_tree']
+            or undo_postbox['inputs'] != {undo_store_path: undo['outputs'][undo_store_path]}
+            or undo_postbox['outputs'].keys() != {undo_store_path}):
+        raise ValueError('Invalid settings undo Postbox checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2757,6 +2767,12 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Standard system Share output changed: {path}')
         verify_source_tree(share_standard_patch, share_standard, env)
+        if hashlib.sha256(git('show', ':' + undo_store_path, env=env)).hexdigest() != undo_postbox['inputs'][undo_store_path]:
+            raise ValueError(f'Settings undo Postbox input changed: {undo_store_path}')
+        git('apply', '--cached', '--whitespace=error', str(undo_postbox_patch), env=env)
+        if hashlib.sha256(git('show', ':' + undo_store_path, env=env)).hexdigest() != undo_postbox['outputs'][undo_store_path]:
+            raise ValueError(f'Settings undo Postbox output changed: {undo_store_path}')
+        verify_source_tree(undo_postbox_patch, undo_postbox, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

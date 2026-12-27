@@ -59,6 +59,10 @@ struct ScalarFallback: Decodable {
             _ = try AdaptedPostboxEncoder().encode(DateEntry(date: Date(timeIntervalSinceReferenceDate: 12)))
             return
         }
+        if mode == "undo-theme-crash" || mode == "undo-wallpaper-crash" {
+            try reproduceUndoEncodingTrap(mode: mode)
+            return
+        }
 
         var count = 0
         func check(_ condition: Bool, _ why: String) {
@@ -133,5 +137,6 @@ struct ScalarFallback: Decodable {
         let entry = try AdaptedPostboxDecoder().decode(DateEntry.self, from: date)
         check(entry.date.timeIntervalSinceReferenceDate == 3, "Foundation single-value encoding no longer traps")
         print("Postbox scalar checks: \(count)")
+        try checkSettingsUndoSnapshot()
     }
 }

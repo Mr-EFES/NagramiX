@@ -1,0 +1,98 @@
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift b/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift
+index c42e98d06613cc7cdeb8a7c072ea94858f0f6ada..13844a9b66de3151d799a06fde1bd0b739c572ea 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsTransferStore.swift
+@@ -133,12 +133,33 @@ struct NagramiXLastSettingsCopy: Codable {
+     }
+ }
+ 
++// Native theme and wallpaper values can contain RawObjectData, which only Postbox can encode.
++// Keep those values as Postbox bytes inside the JSON undo state.
++fileprivate struct NagramiXUndoPostbox<Value: Codable>: Codable {
++    let value: Value
++
++    init(_ value: Value) {
++        self.value = value
++    }
++
++    init(from decoder: Decoder) throws {
++        let data = try decoder.singleValueContainer().decode(Data.self)
++        self.value = try EngineAdaptedPostboxDecoder().decode(Value.self, from: data)
++    }
++
++    func encode(to encoder: Encoder) throws {
++        let data = try EngineAdaptedPostboxEncoder().encode(self.value)
++        var container = encoder.singleValueContainer()
++        try container.encode(data)
++    }
++}
++
+ // Compare the values actually applied (including remapped Telegram resources),
+ // not the incoming ZIP's foreign theme or ringtone identifiers.
+ fileprivate struct NagramiXUndoState: Codable {
+     let preferences: [String: [String: Data]]
+-    let theme: PresentationThemeSettings?
+-    let appearanceWallpapers: [Int64: TelegramWallpaperNativeCodable]?
++    let theme: NagramiXUndoPostbox<PresentationThemeSettings>?
++    let appearanceWallpapers: [Int64: NagramiXUndoPostbox<TelegramWallpaperNativeCodable>]?
+     let icon: String?
+     let wallpaperEnabled: Bool?
+     let video: NagramiXChatVideoWallpaper?
+@@ -199,7 +220,7 @@ final class NagramiXSettingsTransferStore {
+         let theme = shared.entries[ApplicationSpecificSharedDataKeys.presentationThemeSettings]?.get(PresentationThemeSettings.self) ?? .defaultSettings
+         var sections = receipt.sections
+         if sections.contains(.appearance) {
+-            guard let expected = state.theme else { throw NagramiXTransferError.invalidArchive }
++            guard let expected = state.theme?.value else { throw NagramiXTransferError.invalidArchive }
+             if !(expected.withUpdatedThemeSpecificChatWallpapers([:]) == theme.withUpdatedThemeSpecificChatWallpapers([:]))
+                 || context.sharedContext.applicationBindings.getAlternateIconName() != state.icon {
+                 sections.remove(.appearance)
+@@ -207,7 +228,7 @@ final class NagramiXSettingsTransferStore {
+         }
+         if sections.contains(.wallpapers) {
+             let config = NagramiXChatWallpaperSettings.configuration()
+-            if state.theme?.themeSpecificChatWallpapers != theme.themeSpecificChatWallpapers
++            if state.theme?.value.themeSpecificChatWallpapers != theme.themeSpecificChatWallpapers
+                 || config.enabled != state.wallpaperEnabled || config.video != state.video {
+                 sections.remove(.wallpapers)
+             }
+@@ -1020,14 +1041,14 @@ final class NagramiXSettingsTransferStore {
+                 let receipt = NagramiXUndoReceipt(id: generation, account: account, created: created, sections: selected)
+                 let (snapshot, _) = try await export(selected, in: directory, created: created)
+                 var expectedTheme = restored?.settings
+-                var appearanceWallpapers: [Int64: TelegramWallpaperNativeCodable]?
++                var appearanceWallpapers: [Int64: NagramiXUndoPostbox<TelegramWallpaperNativeCodable>]?
+                 if restored != nil || restoredWallpapers != nil {
+                     let shared = try await Self.first(manager.sharedData(keys: [ApplicationSpecificSharedDataKeys.presentationThemeSettings]))
+                     let current = shared.entries[ApplicationSpecificSharedDataKeys.presentationThemeSettings]?.get(PresentationThemeSettings.self) ?? .defaultSettings
+                     if let restoredWallpapers {
+                         expectedTheme = (expectedTheme ?? current).withUpdatedThemeSpecificChatWallpapers(restoredWallpapers)
+                     } else if let restored {
+-                        appearanceWallpapers = current.themeSpecificChatWallpapers.mapValues { TelegramWallpaperNativeCodable($0) }
++                        appearanceWallpapers = current.themeSpecificChatWallpapers.mapValues { NagramiXUndoPostbox(TelegramWallpaperNativeCodable($0)) }
+                         expectedTheme = nagramiXPreserveWallpaperOnAppearanceImport(current: current, imported: restored.settings,
+                             indices: restored.indices, visible: context.sharedContext.currentPresentationData.with { $0 }.chatWallpaper, useNight: useNight)
+                     }
+@@ -1036,7 +1057,7 @@ final class NagramiXSettingsTransferStore {
+                 for section in selected {
+                     preferences[section.rawValue] = archive.manifest.sections[section.rawValue]?.preferences
+                 }
+-                let state = NagramiXUndoState(preferences: preferences, theme: expectedTheme,
++                let state = NagramiXUndoState(preferences: preferences, theme: expectedTheme.map { NagramiXUndoPostbox($0) },
+                     appearanceWallpapers: appearanceWallpapers, icon: appearance?.icon,
+                     wallpaperEnabled: wallpapers?.enabled, video: stagedVideo?.0, calls: calls, recording: recording,
+                     inApp: restoredSounds?.inApp, global: restoredSounds?.global)
+@@ -1073,10 +1094,10 @@ final class NagramiXSettingsTransferStore {
+                         // Appearance-only imports carry the old visible wallpaper to
+                         // the new theme. Drop only these carryovers if still intact.
+                         if let undo, let originals = undo.state.appearanceWallpapers,
+-                           undo.state.theme?.themeSpecificChatWallpapers == current.themeSpecificChatWallpapers {
++                           undo.state.theme?.value.themeSpecificChatWallpapers == current.themeSpecificChatWallpapers {
+                             theme.themeSpecificChatWallpapers = [:]
+-                            for (index, wallpaper) in originals {
+-                                theme.themeSpecificChatWallpapers[restored?.indices[index] ?? index] = wallpaper.value
++                            for (index, savedWallpaper) in originals {
++                                theme.themeSpecificChatWallpapers[restored?.indices[index] ?? index] = savedWallpaper.value.value
+                             }
+                         }
+                     }
