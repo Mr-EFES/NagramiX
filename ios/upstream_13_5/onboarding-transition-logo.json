@@ -1,0 +1,12 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "f69b3a31c74340ed4166ce1fa9482705d1b65bb5",
+  "native_tree": "90c591ad562eb322459ac4db8cbdcc4098fae0fc",
+  "patch_sha256": "e1351ea7cea3a0e0588b696af57903b8e9140f31c77d787d3165714cafe06b9d",
+  "inputs": {
+    "submodules/RMIntro/Sources/platform/ios/RMIntroViewController.m": "92e12b7af4ca26807c1725b7ae20a0df3d73b648914cf1d7cff35da7bffe0f80"
+  },
+  "outputs": {
+    "submodules/RMIntro/Sources/platform/ios/RMIntroViewController.m": "33a6586386c8711bb95ed3e2bc97a5dfa0426cd379e8da06728f87591af7594b"
+  }
+}

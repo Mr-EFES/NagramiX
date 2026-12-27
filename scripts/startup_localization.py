@@ -6,6 +6,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from album_editor import peel, verify_stage_outputs
+
 ROOT = Path(__file__).resolve().parents[1]
 PATHS = {
     'submodules/RMIntro/PublicHeaders/RMIntro/RMIntroViewController.h',
@@ -27,8 +29,11 @@ def checked_plan():
 
 def source_contract(source):
     plan = checked_plan()
+    logo = verify_stage_outputs(source, 'onboarding-transition-logo')
+    assert logo['inputs'] == {path: plan['outputs'][path] for path in logo['outputs']}
     for path, digest in plan['outputs'].items():
-        assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
+        if path not in logo['outputs']:
+            assert hashlib.sha256((source / path).read_bytes()).hexdigest() == digest, path
     return plan
 
 
@@ -43,6 +48,9 @@ def previous_sources(source):
         for path in sorted(PATHS):
             blob = git('hash-object', '-w', '--no-filters', '--', path).decode().strip()
             git('update-index', '--add', '--cacheinfo', '100644', blob, path)
+        peel(source, env, PATHS)
+        for path, digest in plan['outputs'].items():
+            assert hashlib.sha256(git('show', ':' + path)).hexdigest() == digest, path
         git('apply', '--cached', '--reverse', '--whitespace=nowarn', ROOT / 'ios/upstream_13_5/startup-localization.patch')
         previous = {path: git('show', ':' + path) for path in PATHS}
         for path, data in previous.items():

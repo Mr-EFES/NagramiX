@@ -1,0 +1,62 @@
+diff --git a/submodules/RMIntro/Sources/platform/ios/RMIntroViewController.m b/submodules/RMIntro/Sources/platform/ios/RMIntroViewController.m
+index cb0e3e8de1e224ae73d68d3b67a49ae1e63c4194..1135fdf4d93851562592ab0b6fd32766221ff94f 100644
+--- a/submodules/RMIntro/Sources/platform/ios/RMIntroViewController.m
++++ b/submodules/RMIntro/Sources/platform/ios/RMIntroViewController.m
+@@ -290,6 +290,15 @@ typedef enum {
+     } completion:nil];
+ }
+ 
++- (UIImageView *)nagramiXLogoViewWithFrame:(CGRect)frame
++{
++    UIImageView *artwork = [[UIImageView alloc] initWithFrame:frame];
++    artwork.image = NagramiXOnboardingImage(0);
++    artwork.contentMode = UIViewContentModeScaleAspectFit;
++    artwork.userInteractionEnabled = false;
++    return artwork;
++}
++
+ - (void)loadGL
+ {
+     if (_isOpenGLLoaded) { return; }
+@@ -369,15 +378,12 @@ typedef enum {
+     }
+ #endif
+ 
+-    UIImage *nagramiXLogo = NagramiXOnboardingImage(0);
+-    if (_glkView != nil && nagramiXLogo != nil)
++    if (_glkView != nil)
+     {
+-        UIImageView *artwork = [[UIImageView alloc] initWithImage:nagramiXLogo];
+-        artwork.frame = _glkView.bounds;
+-        artwork.contentMode = UIViewContentModeScaleAspectFit;
++        UIImageView *artwork = [self nagramiXLogoViewWithFrame:_glkView.bounds];
++        // Keep the underlying renderer covered even if the asset is unavailable.
+         artwork.backgroundColor = _backgroundColor;
+         artwork.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+-        artwork.userInteractionEnabled = false;
+         [_glkView addSubview:artwork];
+     }
+ }
+@@ -473,17 +479,11 @@ typedef enum {
+ }
+ 
+ - (UIView *)createAnimationSnapshot {
+-#if TARGET_OS_MACCATALYST
+-    // Catalyst: no GLKView snapshot; snapshot the static logo view instead.
+-    UIView *snapshotView = [_glkView snapshotViewAfterScreenUpdates:false];
+-    snapshotView.frame = _glkView.frame;
+-    return snapshotView;
+-#else
+-    UIImage *image = _glkView.snapshot;
+-    UIImageView *imageView = [[UIImageView alloc] initWithFrame:_glkView.frame];
+-    imageView.image = image;
+-    return imageView;
+-#endif
++    // GLKView.snapshot omits the UIKit artwork above the legacy renderer.
++    if (_glkView == nil) {
++        return nil;
++    }
++    return [self nagramiXLogoViewWithFrame:_glkView.frame];
+ }
+ 
+ - (UIView *)createTextSnapshot {

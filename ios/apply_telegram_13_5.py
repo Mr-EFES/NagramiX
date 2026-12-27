@@ -1867,6 +1867,16 @@ def apply(source):
             or font_plan['inputs'] != font_inputs or font_plan['outputs'].keys() != font_inputs.keys()):
         raise ValueError('Invalid default font checkpoint')
 
+    logo_patch = PORT / 'onboarding-transition-logo.patch'
+    logo_plan = json.loads(logo_patch.with_suffix('.json').read_text())
+    intro_controller = 'submodules/RMIntro/Sources/platform/ios/RMIntroViewController.m'
+    if (hashlib.sha256(logo_patch.read_bytes()).hexdigest() != logo_plan['patch_sha256']
+            or logo_plan['upstream_pin'] != plan['target_pin']
+            or logo_plan['base_tree'] != font_plan['native_tree']
+            or logo_plan['inputs'] != {intro_controller: startup_plan['outputs'][intro_controller]}
+            or set(logo_plan['outputs']) != {intro_controller}):
+        raise ValueError('Invalid onboarding transition logo checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2833,6 +2843,12 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Default font output changed: {path}')
         verify_source_tree(font_patch, font_plan, env)
+        if hashlib.sha256(git('show', ':' + intro_controller, env=env)).hexdigest() != logo_plan['inputs'][intro_controller]:
+            raise ValueError('Onboarding transition logo input changed')
+        git('apply', '--cached', '--whitespace=error', str(logo_patch), env=env)
+        if hashlib.sha256(git('show', ':' + intro_controller, env=env)).hexdigest() != logo_plan['outputs'][intro_controller]:
+            raise ValueError('Onboarding transition logo output changed')
+        verify_source_tree(logo_patch, logo_plan, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Check real startup localization routing; UIKit/storage/server packs are IO models."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import tempfile
 
-from startup_localization import source_contract, previous_sources
+from startup_localization import previous_sources
 from validate_local_copy_delivery import execute
 from validate_quick_format import block
 
@@ -16,6 +17,39 @@ SPLASH = 'submodules/AuthorizationUI/Sources/AuthorizationSequenceSplashControll
 SEQUENCE = 'submodules/AuthorizationUI/Sources/AuthorizationSequenceController.swift'
 OBJC = 'submodules/RMIntro/Sources/platform/ios/RMIntroViewController.m'
 HEADER = 'submodules/RMIntro/PublicHeaders/RMIntro/RMIntroViewController.h'
+PHONE = 'submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift'
+
+
+def transition_logo(intro):
+    snapshot = block(intro, '- (UIView *)createAnimationSnapshot')
+    assert '_glkView.snapshot' not in snapshot and 'snapshotViewAfterScreenUpdates' not in snapshot, 'Legacy intro snapshot'
+    assert 'return [self nagramiXLogoViewWithFrame:_glkView.frame];' in snapshot
+    live = block(intro, '- (void)loadGL')
+    assert '[self nagramiXLogoViewWithFrame:_glkView.bounds]' in live and '[_glkView addSubview:artwork]' in live
+    assert 'artwork.backgroundColor = _backgroundColor;' in live
+    logo = block(intro, '- (UIImageView *)nagramiXLogoViewWithFrame:')
+    assert 'artwork.image = NagramiXOnboardingImage(0);' in logo
+    assert 'artwork.contentMode = UIViewContentModeScaleAspectFit;' in logo
+
+
+def check_onboarding(source, previous):
+    transition_logo((source / OBJC).read_text())
+    try:
+        transition_logo(previous)
+    except AssertionError as error:
+        assert str(error) == 'Legacy intro snapshot'
+    else:
+        raise AssertionError('Accepted the original Telegram renderer during phone entry')
+    assert 'self.controller.createAnimationSnapshot()' in (source / SPLASH).read_text()
+    phone = (source / PHONE).read_text()
+    assert 'self.view.insertSubview(animationSnapshot, at: 0)' in phone
+    assert 'self.animationNode.image = NagramiXOnboardingImage(6)' in phone
+    images = (source / OBJC).with_name('NagramiXOnboardingArtwork.m').read_text()
+    assert '@"NagramiXOnboardingLogo", @"NagramiXOnboardingPhone"' in images and 'images[index == 6 ? 1 : 0]' in images
+    manifest = json.loads((ROOT / 'ios/Resources/Onboarding/manifest.json').read_text())
+    for name in ('NagramiXOnboardingLogo.png', 'NagramiXOnboardingPhone.png'):
+        resource = source / 'Telegram/Telegram-iOS/Resources/NagramiXOnboarding' / name
+        assert hashlib.sha256(resource.read_bytes()).hexdigest() == manifest[name]['sha256'], name
 
 
 def catalog(path):
@@ -66,8 +100,8 @@ def fixture(source):
 
 
 def validate(source, swiftc):
-    source_contract(source)
     before = previous_sources(source)
+    check_onboarding(source, before[OBJC].decode())
     current = (source / SPLASH).read_text()
     for marker in ('    private func activateDefaultLocalization()', '    private func activateLocalization(_ code: String)'):
         assert block(before[SPLASH].decode(), marker) == block(current, marker), 'Saved language activation/persistence changed'
@@ -96,6 +130,7 @@ def validate(source, swiftc):
             else:
                 os.environ['XDG_CONFIG_HOME'] = old_config
     report = {'runs': results, 'exact_267_source_rejected': rejected_original, 'saved_activation_body_unchanged': True,
+              'onboarding_logo_and_phone_verified': True, 'legacy_snapshot_rejected': True,
               'source_paths': 4, 'scope': 'Actual catalog resolver/init/caller/VoiceOver/activation read; real Foundation bundle IO and RU/EN product copy. Other server packs, AccountManager and UIKit are bounded models; full Apple SDK/iPhone pending.'}
     print('startup localization', json.dumps(report), flush=True)
     return report
