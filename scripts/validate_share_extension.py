@@ -9,6 +9,7 @@ import tempfile
 
 
 SUPPORTED_TYPES = ('public.text', 'public.url', 'public.image', 'public.movie', 'public.file-url', 'public.data')
+APPLICATION_BUNDLE_ID = 'com.nagramix.ios'
 SHARING_GROUP_KEY = 'NagramiXSystemShareGroup'
 SHARING_URL_SCHEME = 'nagramix-sharing'
 
@@ -42,15 +43,16 @@ def verify_signing_metadata(app, extension_name, group):
 def prepare_package(app, mode, signing_source=None):
     extensions = sorted(app.rglob('*.appex'))
     info = plistlib.loads((app / 'Info.plist').read_bytes())
+    bundle_id = info.get('CFBundleIdentifier', '')
     if mode == 'standalone':
+        require(bundle_id == APPLICATION_BUNDLE_ID, f'Standalone package must use bundle ID {APPLICATION_BUNDLE_ID}')
         require(not extensions and info.get('NagramiXStandaloneStorage') is True,
                 'Standalone package must use standalone storage and contain no extensions')
         return
 
     require(len(extensions) == 1 and extensions[0].is_dir() and extensions[0].parent == app / 'PlugIns',
             'The sharing package must embed exactly one Share extension in PlugIns')
-    bundle_id = info.get('CFBundleIdentifier', '')
-    require(bundle_id == 'com.nagramix.ios.sharing' and info.get('NagramiXStandaloneStorage') is False,
+    require(bundle_id == f'{APPLICATION_BUNDLE_ID}.sharing' and info.get('NagramiXStandaloneStorage') is False,
             'The sharing package requires a distinct bundle ID and shared app storage')
     url_types = info.get('CFBundleURLTypes', [])
     require(any(SHARING_URL_SCHEME in url_type.get('CFBundleURLSchemes', []) for url_type in url_types),

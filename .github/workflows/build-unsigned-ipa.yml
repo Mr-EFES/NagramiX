@@ -20,10 +20,10 @@ on:
         required: true
         default: false
       include_share_extension:
-        description: Включить меню «Поделиться» в тестовый IPA (требуется подпись с App Groups)
+        description: Отдельная тестовая установка с «Поделиться» (ID com.nagramix.ios.sharing, требуется App Groups)
         type: boolean
         required: false
-        default: true
+        default: false
       extended_patch_tests:
         description: Повторить длительные исторические тесты патчей перед SDK
         type: boolean

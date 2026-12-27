@@ -62,6 +62,11 @@ class ShareExtensionTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, 'contain no extensions'):
             prepare_package(self.app, 'standalone')
 
+    def test_standalone_rejects_the_separate_sharing_bundle_id(self):
+        self.write_info(self.app, {**self.info, 'CFBundleIdentifier': 'com.nagramix.ios.sharing'})
+        with self.assertRaisesRegex(SystemExit, r'Standalone package must use bundle ID com\.nagramix\.ios$'):
+            prepare_package(self.app, 'standalone')
+
     def test_share_package_aligns_version_and_keeps_parent_identity(self):
         self.share_package()
         prepare_package(self.app, 'sharing')
@@ -86,10 +91,11 @@ class ShareExtensionTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, 'must declare the same App Group'):
                 prepare_package(self.app, 'sharing', signing_source=self.app)
 
-    def test_next_test_build_includes_share_and_release_keeps_current_flavor(self):
+    def test_separate_share_build_requires_explicit_opt_in(self):
         workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/build-unsigned-ipa.yml').read_text()
         setting = workflow.split('      include_share_extension:\n', 1)[1].split('      extended_patch_tests:', 1)[0]
-        self.assertIn('        default: true\n', setting)
+        self.assertIn('        default: false\n', setting)
+        self.assertIn('com.nagramix.ios.sharing', setting)
         self.assertIn('INCLUDE_SHARE_EXTENSION: ${{ inputs.include_share_extension && !inputs.publish_release }}', workflow)
 
     def test_share_requires_exactly_one_embedded_extension(self):
