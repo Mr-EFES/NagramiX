@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 U = 'submodules/SettingsUI/Sources/NagramiXRoundQualityController.swift'
 
 
-def fixture(source):
+def fixture(source, tests='NagramiXRoundHorizontalTests.swift'):
     text = (source / U).read_text()
     boundary = (ROOT / 'scripts/tests/NagramiXRoundTitleBoundary.swift').read_text()
     boundary = boundary.replace('let first:Anchor,relation:String,second:Anchor?,constant:CGFloat',
@@ -28,4 +28,4 @@ def fixture(source):
         values = strings(path)
         catalogs.append([values[k] for k in ['NagramiX.UI.c60a0633cc8464f5', 'NagramiX.UI.71abc1e1f08e63a5', 'NagramiX.Settings.Downloads.Maximum']])
     code += '\nlet actualTitles = try! JSONDecoder().decode([[String]].self, from: ' + json.dumps(json.dumps(catalogs, ensure_ascii=False), ensure_ascii=False) + '.data(using: .utf8)!)\n'
-    return code + (ROOT / 'scripts/tests/NagramiXRoundHorizontalTests.swift').read_text()
+    return code + (ROOT / 'scripts/tests' / tests).read_text()

@@ -31,7 +31,7 @@ struct FixtureData {func with(_ f:(PresentationData)->PresentationData)->Present
 struct SharedContext {let currentPresentationData=FixtureData()}
 struct AccountContext {let sharedContext=SharedContext()}
 final class ASDisplayNode {let view=UIView();var backgroundColor:UIColor?{get{view.backgroundColor}set{view.backgroundColor=newValue}}}
-struct ContainerViewLayout {let size:CGSize;let intrinsicInsets:UIEdgeInsets}
+struct ContainerViewLayout {let size:CGSize;let intrinsicInsets:UIEdgeInsets;let safeInsets:UIEdgeInsets}
 enum ContainedViewLayoutTransition {case immediate}
 struct NavigationLayout {let navigationFrame:CGRect}
 class ViewController:UIViewController {
@@ -65,7 +65,9 @@ def check(source,swiftc,folder):
         p=subprocess.run(common+[str(a) for a in args],capture_output=True,text=True,timeout=180)
         if p.returncode:save_failed_fixture(page,'horizontal-page-api','iphoneos','typecheck',p)
         assert p.returncode==0,p.stdout+p.stderr
-    run(['-emit-module','-module-name','NagramiXCore','-emit-module-path',folder/'NagramiXCore.swiftmodule',source/G])
+    cards=source/'submodules/NagramiXCore/Sources/NagramiXSettingsCards.swift'
+    core=[source/G]+([cards] if cards.is_file() else [])
+    run(['-emit-module','-module-name','NagramiXCore','-emit-module-path',folder/'NagramiXCore.swiftmodule',*core])
     run(['-emit-module','-module-name','NagramiXMediaSettings','-emit-module-path',folder/'NagramiXMediaSettings.swiftmodule',source/M])
     run(['-typecheck','-I',folder,page])
     report['complete_page_uikit']='passed: entire actual page, scroll/layout guides, button, table, glass fallback and bitrate. Real public Core/MediaSettings modules and UIKit; Telegram presentation/Texture/controller/account/camera capability are explicit hosts.'

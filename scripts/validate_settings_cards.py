@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Check inset settings cards, provider routes and the new video option rows."""
+import argparse
+from pathlib import Path
+import subprocess
+import tempfile
+
+from album_editor import previous_bytes, verify_stage_outputs
+from round_quality_compact_runtime import fixture as controls
+from round_quality_horizontal_apple import check as check_apple
+from round_quality_horizontal_runtime import fixture as horizontal
+from validate_local_copy_delivery import execute
+from validate_quick_format import block
+
+CARDS = 'submodules/NagramiXCore/Sources/NagramiXSettingsCards.swift'
+TRANSLATION = 'submodules/TranslateUI/Sources/NagramiXTranslationPreferences.swift'
+SPEECH = 'submodules/NagramiXTranscription/Sources/Preferences.swift'
+VIDEO = 'submodules/SettingsUI/Sources/NagramiXRoundQualityController.swift'
+
+
+def validate(source, swiftc):
+    plan = verify_stage_outputs(source, 'settings-cards')
+    assert set(plan['outputs']) == {CARDS, TRANSLATION, SPEECH, VIDEO}
+    subprocess.run([swiftc, '-frontend', '-parse', *(source / path for path in plan['outputs'])], check=True)
+    cards = (source / CARDS).read_text()
+
+    for path in (TRANSLATION, SPEECH, VIDEO):
+        raw = (source / path).read_bytes()
+        page = raw.decode()
+        prior = previous_bytes(source, path, raw).decode()
+        assert 'NagramiXSettingsCards.makeTable()' in page
+        assert 'NagramiXSettingsCards.frame(size: layout.size, safeInsets: layout.safeInsets)' in page
+        cell = block(page, 'func tableView(_ tableView: UITableView, cellForRowAt')
+        assert cell.count('NagramiXSettingsCards.style(cell, at:') == 1
+        if path == VIDEO:
+            assert '.checkmark' in block(page, 'private func configure(_ cell:')
+            assert 'self.select(section, index: indexPath.row)' in page
+            assert 'UIVisualEffectView' not in page and 'adjustsFontSizeToFitWidth' not in page
+            unchanged = ['private final class NagramiXRoundBitRateCell:', 'private func select(',
+                         'private func options(', 'private func commit(', 'private func updateBitRate(']
+        else:
+            assert 'if case .settings = self.page' in cell and 'style: .insetGrouped' in page
+            assert '.checkmark' in cell and 'UISwitch()' in cell
+            unchanged = ['func tableView(_ tableView: UITableView, didSelectRowAt', 'private func toggleChanged(',
+                         'private func makeSections(' if path == SPEECH else 'private func providerRow(']
+        for marker in unchanged:
+            assert block(page, marker) == block(prior, marker), (path, marker)
+
+    with tempfile.TemporaryDirectory(prefix='settings-cards-') as name:
+        work = Path(name)
+        quality = horizontal(source, 'NagramiXSettingsCards.swift')
+        quality = quality.replace('final class CALayer {', 'final class CALayer { var maskedCorners: CACornerMask = []\n')
+        quality = quality.replace('class UITableViewCell:UIView {', '''class UITableViewCell:UIView {
+            var layoutMargins = UIEdgeInsets()
+            var preservesSuperviewLayoutMargins = true''')
+        quality = quality.replace('// CARDS', cards.replace('import UIKit', '').replace('public ', ''))
+        for label, probe in [('SettingsCards', quality), ('RoundCardRows', controls(source, 'NagramiXRoundCardRows.swift'))]:
+            for result in execute(swiftc, work, label, probe):
+                print(result['mode'], result['output'], flush=True)
+        print(check_apple(source, swiftc, work / 'apple'), flush=True)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--source', type=Path, required=True)
+    parser.add_argument('--swiftc', type=Path, required=True)
+    args = parser.parse_args()
+    validate(args.source, args.swiftc)

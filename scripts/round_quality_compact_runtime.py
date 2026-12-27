@@ -5,7 +5,7 @@ from round_editor_quality_runtime import clean
 from round_bitrate_levels_runtime import U,M,G
 ROOT=Path(__file__).resolve().parents[1]
 
-def fixture(source):
+def fixture(source, tests='NagramiXRoundCompactTests.swift'):
     text=(source/U).read_text()
     model=clean((source/M).read_text()).replace('self.read(from: .standard)','self.read(from: fixtureDefaults)').replace('UserDefaults = .standard','UserDefaults = fixtureDefaults')
     code='''import Foundation
@@ -38,5 +38,5 @@ final class Page {
     for anchor in ['    private func supports(', '    private func shouldShowCinematic(', '    private func options(', '    func numberOfSections(', '    func tableView(_ tableView: UITableView, numberOfRowsInSection', '    func tableView(_ tableView: UITableView, titleForHeaderInSection', '    private func refreshVisibleRows(', '    private func commit(', '    private func updateBitRate(', '    func tableView(_ tableView: UITableView, didSelectRowAt', '    private func select(']:
         code+='\n'+clean(block(text,anchor)).replace('private ','')+'\n'
     code=code.replace('private ','')
-    code+='}\n'+(ROOT/'scripts/tests/NagramiXRoundCompactTests.swift').read_text()
+    code+='}\n'+(ROOT/'scripts/tests'/tests).read_text()
     return code

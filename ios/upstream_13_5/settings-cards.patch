@@ -1,0 +1,562 @@
+diff --git a/submodules/NagramiXCore/Sources/NagramiXSettingsCards.swift b/submodules/NagramiXCore/Sources/NagramiXSettingsCards.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..d26a9b316f13fc10ea35e8e4769e5971f3a279b3
+--- /dev/null
++++ b/submodules/NagramiXCore/Sources/NagramiXSettingsCards.swift
+@@ -0,0 +1,50 @@
++import UIKit
++
++/// Keep the gutters independent of UIKit's adaptive inset-grouped table style.
++public enum NagramiXSettingsCards {
++    private static let inset: CGFloat = 16.0
++
++    public static func frame(size: CGSize, safeInsets: UIEdgeInsets) -> CGRect {
++        let left = safeInsets.left + inset
++        let right = safeInsets.right + inset
++        return CGRect(x: left, y: 0, width: max(0, size.width - left - right), height: size.height)
++    }
++
++    @MainActor public static func makeTable() -> UITableView {
++        let table = UITableView(frame: .zero, style: .grouped)
++        table.insetsContentViewsToSafeArea = false
++        table.cellLayoutMarginsFollowReadableWidth = false
++        table.separatorStyle = .none
++        table.layoutMargins = UIEdgeInsets(top: 0, left: inset, bottom: 0, right: inset)
++        return table
++    }
++
++    /// Called once per newly created row, including after a provider adds a settings row.
++    @MainActor public static func style(_ cell: UITableViewCell, at path: IndexPath, in table: UITableView) {
++        let last = path.row == table.numberOfRows(inSection: path.section) - 1
++        var corners: CACornerMask = []
++        if path.row == 0 { corners.formUnion([.layerMinXMinYCorner, .layerMaxXMinYCorner]) }
++        if last { corners.formUnion([.layerMinXMaxYCorner, .layerMaxXMaxYCorner]) }
++        cell.layer.maskedCorners = corners
++        cell.layer.cornerCurve = .continuous
++        cell.layer.cornerRadius = corners.isEmpty ? 0 : 20
++        cell.clipsToBounds = true
++        cell.preservesSuperviewLayoutMargins = false
++        cell.layoutMargins.left = inset
++        cell.layoutMargins.right = inset
++
++        if !last {
++            let line = UIView()
++            line.backgroundColor = table.separatorColor
++            line.isUserInteractionEnabled = false
++            line.translatesAutoresizingMaskIntoConstraints = false
++            cell.addSubview(line)
++            NSLayoutConstraint.activate([
++                line.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: inset),
++                line.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -inset),
++                line.bottomAnchor.constraint(equalTo: cell.bottomAnchor),
++                line.heightAnchor.constraint(equalToConstant: 1.0 / max(1.0, table.traitCollection.displayScale))
++            ])
++        }
++    }
++}
+diff --git a/submodules/NagramiXTranscription/Sources/Preferences.swift b/submodules/NagramiXTranscription/Sources/Preferences.swift
+index 724a8931844e5712766be9dcc18309e3852f8700..87d5630c212293c4a43ec3f8fce170b853380e98 100644
+--- a/submodules/NagramiXTranscription/Sources/Preferences.swift
++++ b/submodules/NagramiXTranscription/Sources/Preferences.swift
+@@ -17,11 +17,11 @@ public final class NagramiXTranscriptionSettingsController: ViewController, UITa
+     private enum Action { case temperature, automatic, localFallback, provider(NagramiXTranscriptionProvider), open(Page, String), language(String), model(NagramiXWhisperModel), key, account, voskModel(String), voskLanguage(String), wheel, cloudConsent, website(String), license }
+     private let context: AccountContext
+     private let presentationData: PresentationData
+-    private let table = UITableView(frame: .zero, style: .insetGrouped)
++    private let table: UITableView
+     private let keyField = UITextField()
+     private let accountField = UITextField()
+     private let picker = UIPickerView()
+-    private var page: Page = .settings
++    private let page: Page
+     private var observers: [NSObjectProtocol] = []
+     private let premiumDisposable = MetaDisposable()
+     private var isPremium = false
+@@ -106,7 +106,16 @@ public final class NagramiXTranscriptionSettingsController: ViewController, UITa
+     private static func geminiSupportsTemperature(_ model: String) -> Bool {
+         return ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro", "gemini-3.1-flash-lite"].contains(model)
+     }
+-    public init(context: AccountContext) {
++    public convenience init(context: AccountContext) {
++        self.init(context: context, page: .settings)
++    }
++    private init(context: AccountContext, page: Page) {
++        self.page = page
++        if case .settings = page {
++            self.table = NagramiXSettingsCards.makeTable()
++        } else {
++            self.table = UITableView(frame: .zero, style: .insetGrouped)
++        }
+         self.context = context; self.presentationData = context.sharedContext.currentPresentationData.with { $0 }
+         super.init(navigationBarPresentationData: NavigationBarPresentationData(presentationData: self.presentationData))
+         self.title = self.presentationData.strings.nagramiXUILocalized("Расшифровка")
+@@ -150,13 +159,18 @@ public final class NagramiXTranscriptionSettingsController: ViewController, UITa
+     }
+     public override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
+         super.containerLayoutUpdated(layout, transition: transition)
+-        self.table.frame = CGRect(origin: .zero, size: layout.size)
++        if case .settings = self.page {
++            self.table.frame = NagramiXSettingsCards.frame(size: layout.size, safeInsets: layout.safeInsets)
++        } else {
++            self.table.frame = CGRect(origin: .zero, size: layout.size)
++        }
+         self.table.contentInset.top = self.navigationLayout(layout: layout).navigationFrame.maxY
+         self.table.contentInset.bottom = max(layout.intrinsicInsets.bottom, layout.inputHeight ?? 0)
+         self.table.scrollIndicatorInsets = self.table.contentInset
+     }
+     private func show(_ page: Page, _ title: String, selectedModel: String? = nil) -> NagramiXTranscriptionSettingsController {
+-        let controller = NagramiXTranscriptionSettingsController(context: self.context); controller.page = page; controller.title = title
++        let controller = NagramiXTranscriptionSettingsController(context: self.context, page: page)
++        controller.title = title
+         if case let .credential(provider) = page {
+             controller.keyField.text = NagramiXTranscriptionKeys.read(provider)
+             if provider == .cloudflare {
+@@ -321,7 +335,7 @@ public final class NagramiXTranscriptionSettingsController: ViewController, UITa
+     public func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
+         guard let text = self.sections[section].0 else { return nil }
+         let view = UITableViewHeaderFooterView(reuseIdentifier:nil); var config = UIListContentConfiguration.groupedHeader()
+-        config.text = text; config.textProperties.font = Font.regular(self.presentationData.listsFontSize.itemListBaseHeaderFontSize)
++        config.text = text.uppercased(); config.textProperties.font = Font.regular(self.presentationData.listsFontSize.itemListBaseHeaderFontSize)
+         config.textProperties.color = self.presentationData.theme.list.sectionHeaderTextColor; config.textProperties.numberOfLines = 0
+         view.contentConfiguration = config; return view
+     }
+@@ -397,6 +411,9 @@ public final class NagramiXTranscriptionSettingsController: ViewController, UITa
+             if case .whisper = self.page { cell.accessoryType = .disclosureIndicator }
+             else { cell.textLabel?.font = Font.regular(self.presentationData.listsFontSize.itemListBaseHeaderFontSize); cell.selectionStyle = .none }
+         }
++        if case .settings = self.page {
++            NagramiXSettingsCards.style(cell, at: path, in: tableView)
++        }
+         return cell
+     }
+     @objc private func temperatureChanged(_ sender: UISlider) {
+diff --git a/submodules/SettingsUI/Sources/NagramiXRoundQualityController.swift b/submodules/SettingsUI/Sources/NagramiXRoundQualityController.swift
+index 30c62215d5421a19e6f182c2f5838c841e1101d2..2ec52bd3a27e15a37151b73ee3957af976dde67e 100644
+--- a/submodules/SettingsUI/Sources/NagramiXRoundQualityController.swift
++++ b/submodules/SettingsUI/Sources/NagramiXRoundQualityController.swift
+@@ -144,6 +144,13 @@ private final class NagramiXRoundBitRateCell: UITableViewCell {
+ 
+ private enum NagramiXRoundQualitySection: Int {
+     case quality, frameRate, bitRate, codec, cinematic
++
++    var usesCheckmarkRows: Bool {
++        switch self {
++        case .frameRate, .codec, .cinematic: return true
++        case .quality, .bitRate: return false
++        }
++    }
+ }
+ 
+ private struct NagramiXRoundSegmentOption {
+@@ -168,97 +175,52 @@ private struct NagramiXRoundQualityRowLayout {
+ }
+ 
+ private final class NagramiXRoundSegmentButton: UIButton {
+-    private let surface: UIVisualEffectView
+     private let nameLabel = UILabel()
+     private let detailLabel = UILabel()
+-    private let checkView = UIImageView(image: UIImage(systemName: "checkmark"))
+-    private let horizontalInset: CGFloat
+-    private let markWidth: CGFloat
+-    private let markGap: CGFloat
++    private let normalColor: UIColor
++    private let accentColor: UIColor
++    private let horizontalInset: CGFloat = 4
+     var pressed: (() -> Void)?
+ 
+-    init(presentationData: PresentationData, singleLineLabels: Bool = false) {
+-        self.horizontalInset = singleLineLabels ? 4 : 8
+-        self.markWidth = singleLineLabels ? 14 : 16
+-        self.markGap = singleLineLabels ? 3 : 4
+-        if #available(iOS 26.0, *) {
+-            let effect = UIGlassEffect(style: .clear)
+-            effect.isInteractive = false
+-            self.surface = UIVisualEffectView(effect: effect)
+-        } else {
+-            self.surface = UIVisualEffectView(effect: UIBlurEffect(style: presentationData.theme.overallDarkAppearance ? .systemUltraThinMaterialDark : .systemUltraThinMaterialLight))
+-        }
++    init(presentationData: PresentationData) {
++        self.normalColor = presentationData.theme.list.itemPrimaryTextColor
++        self.accentColor = presentationData.theme.list.itemAccentColor
+         super.init(frame: .zero)
+         self.isAccessibilityElement = true
+-        self.surface.isUserInteractionEnabled = false
+-        self.surface.accessibilityElementsHidden = true
+-        self.surface.clipsToBounds = true
+-        self.surface.layer.cornerCurve = .continuous
+-        self.surface.layer.borderWidth = 0.7
+-        self.surface.layer.borderColor = presentationData.theme.list.itemAccentColor.withAlphaComponent(0.35).cgColor
+-        self.surface.contentView.backgroundColor = presentationData.theme.list.itemAccentColor.withAlphaComponent(0.14)
+-        self.addSubview(self.surface)
+-        self.surface.translatesAutoresizingMaskIntoConstraints = false
+         let labels = UIStackView(arrangedSubviews: [self.nameLabel, self.detailLabel])
+         labels.axis = .vertical
+         labels.spacing = 3
+         labels.isUserInteractionEnabled = false
+         labels.accessibilityElementsHidden = true
+         self.addSubview(labels)
+-        self.addSubview(self.checkView)
+         labels.translatesAutoresizingMaskIntoConstraints = false
+-        self.checkView.translatesAutoresizingMaskIntoConstraints = false
+-        self.checkView.isUserInteractionEnabled = false
+-        self.checkView.isAccessibilityElement = false
+-        self.checkView.contentMode = .scaleAspectFit
+-        self.checkView.tintColor = presentationData.theme.list.itemAccentColor
+-        self.checkView.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
+-        self.nameLabel.font = singleLineLabels ? Font.semibold(presentationData.listsFontSize.itemListBaseFontSize) : Font.regular(presentationData.listsFontSize.itemListBaseFontSize)
+-        self.nameLabel.textColor = presentationData.theme.list.itemPrimaryTextColor
++        self.nameLabel.font = Font.semibold(presentationData.listsFontSize.itemListBaseFontSize)
+         self.detailLabel.font = Font.regular(floor(presentationData.listsFontSize.itemListBaseFontSize * 13.0 / 17.0))
+         self.detailLabel.textColor = presentationData.theme.list.itemSecondaryTextColor
+         for label in [self.nameLabel, self.detailLabel] {
+-            label.numberOfLines = singleLineLabels ? 1 : 0
++            label.numberOfLines = 1
+             label.textAlignment = .center
+             label.adjustsFontForContentSizeCategory = true
+             label.setContentCompressionResistancePriority(.required, for: .vertical)
+-            if singleLineLabels {
+-                label.setContentCompressionResistancePriority(.required, for: .horizontal)
+-            }
++            label.setContentCompressionResistancePriority(.required, for: .horizontal)
+         }
+-        if singleLineLabels { labels.alignment = .center }
+-        var constraints = [
+-            self.surface.leadingAnchor.constraint(equalTo: self.leadingAnchor),
+-            self.surface.trailingAnchor.constraint(equalTo: self.trailingAnchor),
+-            self.surface.topAnchor.constraint(equalTo: self.topAnchor),
+-            self.surface.bottomAnchor.constraint(equalTo: self.bottomAnchor),
++        labels.alignment = .center
++        NSLayoutConstraint.activate([
+             labels.leadingAnchor.constraint(equalTo: self.leadingAnchor, constant: self.horizontalInset),
++            labels.trailingAnchor.constraint(equalTo: self.trailingAnchor, constant: -self.horizontalInset),
+             labels.topAnchor.constraint(equalTo: self.topAnchor, constant: 12),
+             labels.bottomAnchor.constraint(equalTo: self.bottomAnchor, constant: -12),
+-            self.checkView.widthAnchor.constraint(equalToConstant: self.markWidth),
+-            self.checkView.heightAnchor.constraint(equalToConstant: 20),
+             self.heightAnchor.constraint(greaterThanOrEqualToConstant: 52)
+-        ]
+-        constraints += [
+-            labels.trailingAnchor.constraint(equalTo: self.checkView.leadingAnchor, constant: -self.markGap),
+-            self.checkView.trailingAnchor.constraint(equalTo: self.trailingAnchor, constant: -self.horizontalInset),
+-            self.checkView.centerYAnchor.constraint(equalTo: self.centerYAnchor)
+-        ]
+-        NSLayoutConstraint.activate(constraints)
++        ])
+         self.addTarget(self, action: #selector(tapped), for: .touchUpInside)
+     }
+     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+ 
+     var minimumUnwrappedWidth: CGFloat {
+-        // The complete text and the separate centered check use the same gutter in every state.
+         return max(self.nameLabel.intrinsicContentSize.width,
+-                   self.detailLabel.intrinsicContentSize.width) + self.horizontalInset * 2 + self.markWidth + self.markGap
++                   self.detailLabel.intrinsicContentSize.width) + self.horizontalInset * 2
+     }
+ 
+-    override func layoutSubviews() {
+-        super.layoutSubviews()
+-        self.surface.layer.cornerRadius = min(20, self.bounds.height * 0.5)
+-    }
+     override var isHighlighted: Bool {
+         didSet { self.alpha = self.isEnabled ? (self.isHighlighted ? 0.65 : 1) : 0.4 }
+     }
+@@ -269,8 +231,7 @@ private final class NagramiXRoundSegmentButton: UIButton {
+         self.isEnabled = option.enabled
+         self.isSelected = option.selected
+         self.alpha = option.enabled ? 1 : 0.4
+-        self.surface.isHidden = !option.selected
+-        self.checkView.alpha = option.selected ? 1 : 0
++        self.nameLabel.textColor = option.selected ? self.accentColor : self.normalColor
+         self.accessibilityLabel = option.title
+         self.accessibilityValue = option.subtitle
+         self.accessibilityTraits = .button
+@@ -286,17 +247,16 @@ private final class NagramiXRoundSegmentButton: UIButton {
+ private final class NagramiXRoundSegmentCell: UITableViewCell {
+     private let buttons: [NagramiXRoundSegmentButton]
+     private let row: UIStackView
+-    private let qualityScroll: UIScrollView?
++    private let qualityScroll = UIScrollView()
+     private var qualityWidth: NSLayoutConstraint?
+     private var selectedQualityIndex: Int?
+     private var revealSelectedQuality = false
+     private var separators: [UIView] = []
+     var changed: ((Int) -> Void)?
+ 
+-    init(presentationData: PresentationData, count: Int, qualityLayout: Bool = false) {
+-        self.buttons = (0 ..< count).map { _ in NagramiXRoundSegmentButton(presentationData: presentationData, singleLineLabels: qualityLayout) }
++    init(presentationData: PresentationData, count: Int) {
++        self.buttons = (0 ..< count).map { _ in NagramiXRoundSegmentButton(presentationData: presentationData) }
+         self.row = UIStackView(arrangedSubviews: self.buttons)
+-        self.qualityScroll = qualityLayout ? UIScrollView() : nil
+         super.init(style: .default, reuseIdentifier: nil)
+         self.selectionStyle = .none
+         self.backgroundColor = presentationData.theme.list.itemBlocksBackgroundColor
+@@ -306,37 +266,28 @@ private final class NagramiXRoundSegmentCell: UITableViewCell {
+         row.distribution = .fillEqually
+         row.spacing = 1
+         row.translatesAutoresizingMaskIntoConstraints = false
+-        if let scroll = self.qualityScroll {
+-            scroll.contentInsetAdjustmentBehavior = .never
+-            scroll.bounces = false
+-            scroll.isDirectionalLockEnabled = true
+-            scroll.showsVerticalScrollIndicator = false
+-            scroll.translatesAutoresizingMaskIntoConstraints = false
+-            self.contentView.addSubview(scroll)
+-            scroll.addSubview(row)
+-            let width = row.widthAnchor.constraint(equalToConstant: 1)
+-            self.qualityWidth = width
+-            NSLayoutConstraint.activate([
+-                scroll.leadingAnchor.constraint(equalTo: self.contentView.leadingAnchor, constant: 4),
+-                scroll.trailingAnchor.constraint(equalTo: self.contentView.trailingAnchor, constant: -4),
+-                scroll.topAnchor.constraint(equalTo: self.contentView.topAnchor, constant: 4),
+-                scroll.bottomAnchor.constraint(equalTo: self.contentView.bottomAnchor, constant: -4),
+-                row.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
+-                row.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
+-                row.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+-                row.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+-                row.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor),
+-                width
+-            ])
+-        } else {
+-            self.contentView.addSubview(row)
+-            NSLayoutConstraint.activate([
+-                row.leadingAnchor.constraint(equalTo: self.contentView.leadingAnchor, constant: 4),
+-                row.trailingAnchor.constraint(equalTo: self.contentView.trailingAnchor, constant: -4),
+-                row.topAnchor.constraint(equalTo: self.contentView.topAnchor, constant: 4),
+-                row.bottomAnchor.constraint(equalTo: self.contentView.bottomAnchor, constant: -4)
+-            ])
+-        }
++        let scroll = self.qualityScroll
++        scroll.contentInsetAdjustmentBehavior = .never
++        scroll.bounces = false
++        scroll.isDirectionalLockEnabled = true
++        scroll.showsVerticalScrollIndicator = false
++        scroll.translatesAutoresizingMaskIntoConstraints = false
++        self.contentView.addSubview(scroll)
++        scroll.addSubview(row)
++        let width = row.widthAnchor.constraint(equalToConstant: 1)
++        self.qualityWidth = width
++        NSLayoutConstraint.activate([
++            scroll.leadingAnchor.constraint(equalTo: self.contentView.leadingAnchor, constant: 4),
++            scroll.trailingAnchor.constraint(equalTo: self.contentView.trailingAnchor, constant: -4),
++            scroll.topAnchor.constraint(equalTo: self.contentView.topAnchor, constant: 4),
++            scroll.bottomAnchor.constraint(equalTo: self.contentView.bottomAnchor, constant: -4),
++            row.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
++            row.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
++            row.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
++            row.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
++            row.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor),
++            width
++        ])
+         for (index, button) in self.buttons.enumerated() {
+             button.pressed = { [weak self] in self?.changed?(index) }
+             if index > 0 {
+@@ -359,7 +310,8 @@ private final class NagramiXRoundSegmentCell: UITableViewCell {
+     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+ 
+     private func updateRowLayout(for availableWidth: CGFloat) {
+-        guard let scroll = self.qualityScroll, let width = self.qualityWidth, availableWidth > 0 else { return }
++        guard let width = self.qualityWidth, availableWidth > 0 else { return }
++        let scroll = self.qualityScroll
+         let minimum = self.buttons.map { $0.minimumUnwrappedWidth }.max() ?? 0
+         let layout = NagramiXRoundQualityRowLayout(availableWidth: availableWidth, minimumOptionWidth: minimum, count: self.buttons.count)
+         scroll.isScrollEnabled = layout.scrolls
+@@ -380,7 +332,8 @@ private final class NagramiXRoundSegmentCell: UITableViewCell {
+     override func layoutSubviews() {
+         super.layoutSubviews()
+         self.updateRowLayout(for: self.contentView.bounds.width)
+-        if self.revealSelectedQuality, let scroll = self.qualityScroll, let index = self.selectedQualityIndex {
++        if self.revealSelectedQuality, let index = self.selectedQualityIndex {
++            let scroll = self.qualityScroll
+             scroll.layoutIfNeeded()
+             let rect = self.buttons[index].frame
+             if rect.width > 0 {
+@@ -394,7 +347,7 @@ private final class NagramiXRoundSegmentCell: UITableViewCell {
+         precondition(options.count == self.buttons.count)
+         for (button, option) in zip(self.buttons, options) { button.update(option) }
+         let selected = options.firstIndex { $0.selected }
+-        if self.qualityScroll != nil, self.selectedQualityIndex != selected {
++        if self.selectedQualityIndex != selected {
+             self.selectedQualityIndex = selected
+             self.revealSelectedQuality = true
+             self.setNeedsLayout()
+@@ -404,7 +357,7 @@ private final class NagramiXRoundSegmentCell: UITableViewCell {
+ }
+ 
+ final class NagramiXRoundQualityController: ViewController, UITableViewDataSource, UITableViewDelegate {
+-    private let table = UITableView(frame: .zero, style: .insetGrouped)
++    private let table = NagramiXSettingsCards.makeTable()
+     private let presentationData: PresentationData
+     private let changed: () -> Void
+     private var showsCinematic = false
+@@ -450,11 +403,11 @@ final class NagramiXRoundQualityController: ViewController, UITableViewDataSourc
+         super.containerLayoutUpdated(layout, transition: transition)
+         let navigationBarHeight = self.navigationLayout(layout: layout).navigationFrame.maxY
+         let previousWidth = self.table.bounds.width
+-        self.table.frame = CGRect(origin: .zero, size: layout.size)
++        self.table.frame = NagramiXSettingsCards.frame(size: layout.size, safeInsets: layout.safeInsets)
+         self.table.contentInset.top = navigationBarHeight
+         self.table.contentInset.bottom = layout.intrinsicInsets.bottom
+         self.table.scrollIndicatorInsets = self.table.contentInset
+-        if previousWidth != layout.size.width {
++        if previousWidth != self.table.bounds.width {
+             UIView.performWithoutAnimation { self.table.reloadData() }
+         }
+     }
+@@ -492,7 +445,9 @@ final class NagramiXRoundQualityController: ViewController, UITableViewDataSourc
+     }
+     func numberOfSections(in tableView: UITableView) -> Int { return self.showsCinematic ? 5 : 4 }
+     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+-        return 1
++        guard let section = NagramiXRoundQualitySection(rawValue: section) else { return 0 }
++        guard section.usesCheckmarkRows else { return 1 }
++        return self.options(section, value: NagramiXRoundVideoSettings.current).count
+     }
+     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+         return [self.presentationData.strings.nagramiXUILocalized("КАЧЕСТВО"), self.presentationData.strings.nagramiXUILocalized("ЧАСТОТА КАДРОВ"), self.presentationData.strings.nagramiXUILocalized("БИТРЕЙТ"), self.presentationData.strings.nagramiXUILocalized("КОДЕК"), self.presentationData.strings.nagramiXUILocalized("КИНОЭФФЕКТ")][section].uppercased()
+@@ -510,24 +465,49 @@ final class NagramiXRoundQualityController: ViewController, UITableViewDataSourc
+     }
+     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+         let section = NagramiXRoundQualitySection(rawValue: indexPath.section)!
+-        if section == .bitRate {
+-            let cell = NagramiXRoundBitRateCell(presentationData: self.presentationData)
+-            cell.changed = { [weak self] bitRate in self?.updateBitRate(bitRate) }
+-            self.configure(cell, at: indexPath)
+-            return cell
++        let cell: UITableViewCell
++        switch section {
++        case .bitRate:
++            let slider = NagramiXRoundBitRateCell(presentationData: self.presentationData)
++            slider.changed = { [weak self] bitRate in self?.updateBitRate(bitRate) }
++            cell = slider
++        case .quality:
++            let quality = NagramiXRoundSegmentCell(presentationData: self.presentationData, count: NagramiXRoundVideoSettings.Quality.allCases.count)
++            quality.changed = { [weak self] index in self?.select(.quality, index: index) }
++            cell = quality
++        case .frameRate, .codec, .cinematic:
++            cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
++            cell.backgroundColor = self.presentationData.theme.list.itemBlocksBackgroundColor
++            cell.tintColor = self.presentationData.theme.list.itemAccentColor
++            cell.textLabel?.font = Font.regular(self.presentationData.listsFontSize.itemListBaseFontSize)
++            cell.textLabel?.textColor = self.presentationData.theme.list.itemPrimaryTextColor
++            cell.textLabel?.numberOfLines = 0
++            cell.detailTextLabel?.font = Font.regular(self.presentationData.listsFontSize.itemListBaseHeaderFontSize)
++            cell.detailTextLabel?.textColor = self.presentationData.theme.list.itemSecondaryTextColor
++            cell.detailTextLabel?.numberOfLines = 0
+         }
+-        let count = self.options(section, value: NagramiXRoundVideoSettings.current).count
+-        let cell = NagramiXRoundSegmentCell(presentationData: self.presentationData, count: count, qualityLayout: section == .quality)
+-        cell.changed = { [weak self] index in self?.select(section, index: index) }
+         self.configure(cell, at: indexPath)
++        NagramiXSettingsCards.style(cell, at: indexPath, in: tableView)
+         return cell
+     }
+     private func configure(_ cell: UITableViewCell, at indexPath: IndexPath) {
+         let value = NagramiXRoundVideoSettings.current
+         if let cell = cell as? NagramiXRoundBitRateCell { cell.update(value); return }
+-        guard let section = NagramiXRoundQualitySection(rawValue: indexPath.section), let cell = cell as? NagramiXRoundSegmentCell else { return }
+-        let availableWidth = max(0, self.table.bounds.width - self.table.layoutMargins.left - self.table.layoutMargins.right)
+-        cell.update(self.options(section, value: value), availableWidth: availableWidth)
++        guard let section = NagramiXRoundQualitySection(rawValue: indexPath.section) else { return }
++        let options = self.options(section, value: value)
++        if let cell = cell as? NagramiXRoundSegmentCell {
++            cell.update(options, availableWidth: self.table.bounds.width)
++        } else if section.usesCheckmarkRows, options.indices.contains(indexPath.row) {
++            let option = options[indexPath.row]
++            cell.textLabel?.text = option.title
++            cell.detailTextLabel?.text = option.subtitle
++            cell.accessoryType = option.selected ? .checkmark : .none
++            cell.isUserInteractionEnabled = option.enabled
++            cell.contentView.alpha = option.enabled ? 1 : 0.4
++            cell.accessibilityTraits = .button
++            if option.selected { cell.accessibilityTraits.insert(.selected) }
++            if !option.enabled { cell.accessibilityTraits.insert(.notEnabled) }
++        }
+     }
+     private func refreshVisibleRows() {
+         for path in self.table.indexPathsForVisibleRows ?? [] {
+@@ -563,6 +543,8 @@ final class NagramiXRoundQualityController: ViewController, UITableViewDataSourc
+     }
+     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+         tableView.deselectRow(at: indexPath, animated: false)
++        guard let section = NagramiXRoundQualitySection(rawValue: indexPath.section), section.usesCheckmarkRows else { return }
++        self.select(section, index: indexPath.row)
+     }
+     private func select(_ section: NagramiXRoundQualitySection, index: Int) {
+         var value = NagramiXRoundVideoSettings.current
+diff --git a/submodules/TranslateUI/Sources/NagramiXTranslationPreferences.swift b/submodules/TranslateUI/Sources/NagramiXTranslationPreferences.swift
+index ce94b0a29ba834b3db2fde1a2bdc8d105d2ca8d8..18ab68cfc0de2998b6970093548e1b0a1db71ddd 100644
+--- a/submodules/TranslateUI/Sources/NagramiXTranslationPreferences.swift
++++ b/submodules/TranslateUI/Sources/NagramiXTranslationPreferences.swift
+@@ -15,10 +15,10 @@ public final class NagramiXTranslationSettingsController: ViewController, UITabl
+     }
+     private let context: AccountContext
+     private let presentationData: PresentationData
+-    private let table = UITableView(frame: .zero, style: .insetGrouped)
++    private let table: UITableView
+     private let search = UISearchBar()
+     private let languageSearchHeader = NagramiXLanguageSearchHeader()
+-    private var page: Page = .settings
++    private let page: Page
+     private var observer: NSObjectProtocol?
+     private let premiumDisposable = MetaDisposable()
+     private var isPremium: Bool?
+@@ -43,7 +43,16 @@ public final class NagramiXTranslationSettingsController: ViewController, UITabl
+         }.sorted { self.languageTitle($0).localizedStandardCompare(self.languageTitle($1)) == .orderedAscending }
+     }
+ 
+-    public init(context: AccountContext) {
++    public convenience init(context: AccountContext) {
++        self.init(context: context, page: .settings)
++    }
++    private init(context: AccountContext, page: Page) {
++        self.page = page
++        if case .settings = page {
++            self.table = NagramiXSettingsCards.makeTable()
++        } else {
++            self.table = UITableView(frame: .zero, style: .insetGrouped)
++        }
+         self.context = context
+         self.presentationData = context.sharedContext.currentPresentationData.with { $0 }
+         super.init(navigationBarPresentationData: NavigationBarPresentationData(presentationData: self.presentationData))
+@@ -117,15 +126,18 @@ public final class NagramiXTranslationSettingsController: ViewController, UITabl
+     }
+     public override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
+         super.containerLayoutUpdated(layout, transition: transition)
+-        self.table.frame = CGRect(origin: .zero, size: layout.size)
++        if case .settings = self.page {
++            self.table.frame = NagramiXSettingsCards.frame(size: layout.size, safeInsets: layout.safeInsets)
++        } else {
++            self.table.frame = CGRect(origin: .zero, size: layout.size)
++        }
+         self.table.contentInset.top = self.navigationLayout(layout: layout).navigationFrame.maxY
+         self.table.contentInset.bottom = max(layout.intrinsicInsets.bottom, layout.inputHeight ?? 0)
+         self.table.scrollIndicatorInsets = self.table.contentInset
+         self.updateLanguageSearchLayout()
+     }
+     private func show(_ page: Page, title: String) {
+-        let controller = NagramiXTranslationSettingsController(context: self.context)
+-        controller.page = page
++        let controller = NagramiXTranslationSettingsController(context: self.context, page: page)
+         controller.title = self.presentationData.strings.nagramiXUILocalized(title)
+         if case let .credential(provider) = page { controller.configureFields(provider) }
+         self.push(controller)
+@@ -164,7 +176,7 @@ public final class NagramiXTranslationSettingsController: ViewController, UITabl
+         guard let text = self.tableView(tableView, titleForHeaderInSection: section) else { return nil }
+         let header = UITableViewHeaderFooterView(reuseIdentifier: nil)
+         var content = UIListContentConfiguration.groupedHeader()
+-        content.text = text
++        content.text = text.uppercased()
+         content.textProperties.font = Font.regular(self.presentationData.listsFontSize.itemListBaseHeaderFontSize)
+         content.textProperties.color = self.presentationData.theme.list.sectionHeaderTextColor
+         content.textProperties.numberOfLines = 0
+@@ -280,6 +292,9 @@ public final class NagramiXTranslationSettingsController: ViewController, UITabl
+                 cell.accessoryType = .disclosureIndicator
+             } else { self.configureTemperature(cell, provider: provider) }
+         }
++        if case .settings = self.page {
++            NagramiXSettingsCards.style(cell, at: indexPath, in: tableView)
++        }
+         return cell
+     }
+     private func providerRow(section: Int, row: Int) -> (NagramiXTranslationProvider, Bool)? {

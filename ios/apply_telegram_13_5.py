@@ -1840,6 +1840,20 @@ def apply(source):
             or tab_insets['outputs'].keys() != {tab_news_screen}):
         raise ValueError('Invalid tab order row insets checkpoint')
 
+    cards_patch = PORT / 'settings-cards.patch'
+    cards = json.loads(cards_patch.with_suffix('.json').read_text())
+    cards_helper = 'submodules/NagramiXCore/Sources/NagramiXSettingsCards.swift'
+    speech_prefs = 'submodules/NagramiXTranscription/Sources/Preferences.swift'
+    cards_inputs = {cards_helper: None, speech_prefs: speech_plan['outputs'][speech_prefs]}
+    for path in ('submodules/TranslateUI/Sources/NagramiXTranslationPreferences.swift',
+                 'submodules/SettingsUI/Sources/NagramiXRoundQualityController.swift'):
+        cards_inputs[path] = hashlib.sha256((OVERLAY.parent / templates[path]['template']).read_bytes()).hexdigest()
+    if (hashlib.sha256(cards_patch.read_bytes()).hexdigest() != cards['patch_sha256']
+            or cards['upstream_pin'] != plan['target_pin']
+            or cards['base_tree'] != tab_insets['native_tree']
+            or cards['inputs'] != cards_inputs or cards['outputs'].keys() != cards_inputs.keys()):
+        raise ValueError('Invalid settings cards checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2788,6 +2802,16 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + tab_news_screen, env=env)).hexdigest() != tab_insets['outputs'][tab_news_screen]:
             raise ValueError(f'Tab order row insets output changed: {tab_news_screen}')
         verify_source_tree(tab_insets_patch, tab_insets, env)
+        if git('ls-files', '--', cards_helper, env=env):
+            raise ValueError(f'Settings cards helper already exists: {cards_helper}')
+        for path, digest in cards_inputs.items():
+            if digest is not None and hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Settings cards input changed: {path}')
+        git('apply', '--cached', '--whitespace=error', str(cards_patch), env=env)
+        for path, digest in cards['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Settings cards output changed: {path}')
+        verify_source_tree(cards_patch, cards, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
