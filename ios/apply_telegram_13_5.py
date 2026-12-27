@@ -1975,6 +1975,17 @@ def apply(source):
                    for values in browser_labels.values())):
         raise ValueError('Invalid browser checkpoint')
 
+    browser_recovery_patch = PORT / 'browser-recovery.patch'
+    browser_recovery = json.loads(browser_recovery_patch.with_suffix('.json').read_text())
+    recovery_paths = {'submodules/BrowserUI/Sources/NagramiXBrowser' + part + '.swift'
+                      for part in ('Home', 'Protection', 'Rules', 'Sheet')}
+    if (hashlib.sha256(browser_recovery_patch.read_bytes()).hexdigest() != browser_recovery['patch_sha256']
+            or browser_recovery['upstream_pin'] != plan['target_pin']
+            or browser_recovery['base_tree'] != browser_plan['native_tree']
+            or browser_recovery['inputs'] != {path: browser_plan['outputs'][path] for path in recovery_paths}
+            or browser_recovery['outputs'].keys() != recovery_paths):
+        raise ValueError('Invalid browser recovery checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -2996,6 +3007,11 @@ def apply(source):
                 raise ValueError(f'Browser output changed: {path}')
         append_catalog_labels(browser_patch, browser_labels, env)
         verify_source_tree(browser_patch, browser_plan, env)
+        git('apply', '--cached', '--whitespace=error', str(browser_recovery_patch), env=env)
+        for path, digest in browser_recovery['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Browser recovery output changed: {path}')
+        verify_source_tree(browser_recovery_patch, browser_recovery, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

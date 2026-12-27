@@ -9,10 +9,41 @@ import tempfile
 from album_editor import PORT, verify_stage_outputs
 from validate_local_copy_delivery import execute
 from validate_localization_standard import strings
+from validate_quick_format import block
+
+
+def check_browser_routes(swiftc, root, modules, home, sheet):
+    """Compile the entry points and list typography against the pinned declarations."""
+    factory = home[home.index('public func nagramiXBrowserSettings'):home.index('private enum NXFile')]
+    constructors = home[home.index('    public convenience init(context:'):home.index('        self.context = context')]
+    presentation = (modules / 'TelegramPresentationData/Sources/PresentationData.swift').read_text()
+    sizes = (modules / 'TelegramUIPreferences/Sources/PresentationThemeSettings.swift').read_text()
+    items = (modules / 'ItemListUI/Sources/ItemListItem.swift').read_text()
+    font_members = [line for line in block(presentation, 'public final class PresentationData:').splitlines()
+                    if 'public let ' in line and line.endswith(': PresentationFontSize')]
+    sheet_size = next(line for line in sheet.splitlines() if 'let size = data.' in line)
+    assert 'import ItemListUI' in home and 'import ItemListUI' in sheet
+    route = root / 'BrowserRoutes.swift'
+    route.write_text('\n'.join([
+        'import Foundation', block(sizes, 'public enum PresentationFontSize:'),
+        'public extension PresentationFontSize {', block(items, 'var itemListBaseFontSize: CGFloat'), '}',
+        'struct PresentationData {', *font_members, '}',
+        'struct BrowserFonts {', 'let data: PresentationData', block(home, 'private var scale: CGFloat'),
+        'func sheetSize() -> CGFloat {', sheet_size, 'return size', '}', '}',
+        'public class AccountContext {}', 'public class ViewController {}', factory,
+        'public final class NagramiXBrowserHome: ViewController {', constructors,
+        '        super.init()', '    }', '}',
+        'func openBrowser(_ context: AccountContext) {',
+        '    _ = NagramiXBrowserHome(context: context, tab: false)',
+        '    _ = NagramiXBrowserHome(context: context, tab: true)',
+        '    _ = nagramiXBrowserSettings(context: context)', '}',
+    ]))
+    subprocess.run([str(swiftc), '-swift-version', '5', '-warnings-as-errors', '-typecheck', str(route)], check=True)
 
 
 def validate(source, swiftc):
     plan = verify_stage_outputs(source, 'browser')
+    verify_stage_outputs(source, 'browser-recovery')
     swift = [str(source / path) for path in plan['outputs'] if path.endswith('.swift')]
     subprocess.run([str(swiftc), '-frontend', '-parse', *swift], check=True)
     modules = source / 'submodules'
@@ -35,10 +66,12 @@ def validate(source, swiftc):
             assert catalog[key] == values[language], (key, language)
     rules = (browser / 'NagramiXBrowserRules.swift').read_text()
     service = (browser / 'NagramiXBrowserProtection.swift').read_text()
-    transaction = service[service.index('private func removeCompiled'):service.index('public final class NagramiXBrowserProtection')]
+    runtime = service[service.index('private func removeCompiled'):service.index('extension NagramiXBrowserProtection {')]
     fixture = (Path(__file__).with_name('tests') / 'NagramiXBrowserRules.swift').read_text()
     with tempfile.TemporaryDirectory() as name:
-        code = '\n'.join([rules, 'private let ruleQueue = DispatchQueue(label: "test.browser")', transaction, fixture])
+        check_browser_routes(swiftc, Path(name), modules, (browser / 'NagramiXBrowserHome.swift').read_text(),
+                             (browser / 'NagramiXBrowserSheet.swift').read_text())
+        code = '\n'.join([rules, 'private let ruleQueue = DispatchQueue(label: "test.browser")', runtime, fixture])
         for result in execute(swiftc, Path(name), 'BrowserChecks', code):
             print(result['mode'], result['output'], flush=True)
 

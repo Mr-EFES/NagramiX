@@ -1,5 +1,40 @@
-// The production converter and transaction are compiled into this file by
+// The production converter, transaction and startup path are compiled into this file by
 // validate_telegram_13_5_browser.py. No live network, WebKit or user data.
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+public enum NoError: Error {}
+public struct Signal<V, E: Error> {}
+private final class ValuePromise<T> {
+    init(_ initial: T, ignoreRepeated: Bool) {}
+    func get() -> Signal<T, NoError> { Signal() }
+    func set(_ value: T) {}
+}
+#if os(Linux)
+private final class NSHashTable<T: AnyObject> {
+    static func weakObjects() -> NSHashTable<T> { NSHashTable<T>() }
+    var allObjects = [T]()
+    func add(_ value: T) { allObjects.append(value) }
+}
+#endif
+final class WKWebView: NSObject {
+    var configuration: WKWebView { self }
+    var userContentController: WKWebView { self }
+    var url: URL?
+    var rules = [String]()
+    var loadedWith: [String]?
+    var reloadCount = 0
+    fileprivate func add(_ list: WKContentRuleList) { rules.append(list.identifier) }
+    fileprivate func remove(_ list: WKContentRuleList) { rules.removeAll { $0 == list.identifier } }
+    func load(_ request: URLRequest) {
+        precondition(loadedWith == nil)
+        url = request.url
+        loadedWith = rules
+    }
+    func reload() { reloadCount += 1 }
+}
+
 private func fetchList(_ address: String, wifi: Bool, completion: @escaping (Data?) -> Void) {
     preconditionFailure("An offline edit tried to fetch a list")
 }
@@ -13,9 +48,14 @@ private final class WKContentRuleListStore {
     static func `default`() -> WKContentRuleListStore { store }
     var remaining = 1
     var compiled = [String: WKContentRuleList]()
+    var evicted = Set<String>()
+
+    func lookUpContentRuleList(forIdentifier name: String, completionHandler: (WKContentRuleList?, Error?) -> Void) {
+        completionHandler(compiled[name], nil)
+    }
 
     func removeContentRuleList(forIdentifier name: String, completionHandler: (Error?) -> Void) {
-        precondition(compiled.removeValue(forKey: name) != nil)
+        precondition(compiled.removeValue(forKey: name) != nil || evicted.remove(name) != nil)
         completionHandler(nil)
     }
 
@@ -31,11 +71,76 @@ private final class WKContentRuleListStore {
     }
 }
 
+extension NagramiXBrowserProtection {
+    fileprivate static func startupChecks(folder: URL) {
+        let store = WKContentRuleListStore.store
+        store.remaining = 12
+        store.compiled.removeAll()
+        var defaults = NXBrowserPreferences()
+        defaults.automatic = false
+        try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("settings.json")
+        try! JSONEncoder().encode(defaults).write(to: file)
+        let initial = NagramiXBrowserProtection(folder: folder)
+        initial.prepare {
+            precondition(!initial.busy && !initial.failed && initial.settings.compiled.count == 1)
+            initial.update(completion: { saved in
+                let old = initial.settings.compiled
+                precondition(saved && old.count == 2 && initial.settings.catalog.isEmpty)
+                // iOS retained only one of the two compiled batches.
+                store.compiled[old[0]] = nil
+                store.evicted.insert(old[0])
+                let restored = NagramiXBrowserProtection(folder: folder)
+                let first = WKWebView()
+                let second = WKWebView()
+                restored.attach(first, request: URLRequest(url: URL(string: "https://example.org/")!))
+                restored.attach(second, request: URLRequest(url: URL(string: "https://another.example.org/")!))
+                precondition(first.loadedWith == nil && second.loadedWith == nil)
+                restored.prepare {
+                    let ids = restored.settings.compiled
+                    precondition(!restored.failed && ids.count == 2 && Set(ids).isDisjoint(with: old))
+                    precondition(first.loadedWith == ids && second.loadedWith == ids && store.evicted.isEmpty)
+                    precondition(restored.settings.compiledFormat == NXRuleSet.format)
+                    restored.update(completion: { success in
+                        precondition(success && first.reloadCount == 1 && second.reloadCount == 0)
+                        precondition(first.rules == restored.settings.compiled && first.rules == second.rules)
+                        let cached = NagramiXBrowserProtection(folder: folder)
+                        let remaining = store.remaining
+                        cached.prepare {
+                            precondition(cached.settings.compiled == restored.settings.compiled && store.remaining == remaining)
+                            try! FileManager.default.removeItem(at: folder)
+                            print("Offline startup, local edits, partial cache recovery, first loads, scoped reload and warm cache passed")
+                            exit(0)
+                        }
+                    }) { $0.exceptions.insert("example.org") }
+                }
+            }) { $0.custom = String(repeating: "||ad.test^\n", count: 30000) }
+        }
+    }
+}
+
 @main private struct BrowserChecks {
     static func main() throws {
         precondition(NXBrowserInput.address(" example.org/path ")?.absoluteString == "https://example.org/path")
         precondition(NXBrowserInput.address("http://example.org")?.scheme == "http")
         precondition(NXBrowserInput.address("file:///private") == nil)
+        for invalid in ["alice:secret@example.org/path", "user:pass@localhost", "https://", "data:text/html,test",
+                        "javascript:alert(1)", "https://a:b@example.org", "https://example.org/a b"] {
+            precondition(NXBrowserInput.address(invalid) == nil)
+        }
+        precondition(NXBrowserInput.address("C++ language")?.absoluteString.hasSuffix("q=C%2B%2B%20language") == true)
+        var history = NXBrowserHistory()
+        precondition(history.move(forward: false) == nil && !history.canGoForward)
+        history.record("a")
+        history.record("b")
+        history.record("b")
+        precondition(history.move(forward: false) == "a" && !history.canGoBack && history.canGoForward)
+        precondition(history.move(forward: true) == "b" && !history.canGoForward)
+        precondition(history.move(forward: false) == "a")
+        history.record("c")
+        precondition(history.entries == ["a", "c"] && !history.canGoForward)
+        for i in 1...21 { history.record(String(i)) }
+        precondition(history.entries.count == 20 && history.entries.first == "2" && history.current == "21")
         let search = NXBrowserInput.address("кофе & чай")!
         let query = URLComponents(url: search, resolvingAgainstBaseURL: false)!.queryItems!
         precondition(query.count == 1 && query[0].value == "кофе & чай")
@@ -67,6 +172,22 @@ private final class WKContentRuleListStore {
         var initial = NXRuleSet()
         try initial.read(NXFilter.initialRules.values.flatMap { $0 }.joined(separator: "\n"))
         precondition(initial.skipped == 0 && initial.count == 12)
+        var mixed = NXRuleSet()
+        try mixed.read("""
+        ||ad.example.org^$script,subdocument
+        ||api.example.org^$xmlhttprequest
+        ||ad.example.org^$third-party,~third-party
+        ||ad.example.org^$domain=example.org,domain=~other.org
+        example.org##.-1
+        """)
+        precondition(mixed.count == 2 && mixed.skipped == 3 && mixed.blocks.count == 3)
+        let encoded = try mixed.batches(exceptions: [])
+        let children = try JSONSerialization.jsonObject(with: Data(encoded[0].utf8)) as! [[String: [String: Any]]]
+        let triggers = children.map { $0["trigger"]! }
+        precondition(triggers[0]["resource-type"] as? [String] == ["script"] && triggers[0]["load-context"] == nil)
+        precondition(triggers[1]["resource-type"] as? [String] == ["document"])
+        precondition(triggers[1]["load-context"] as? [String] == ["child-frame"])
+        precondition(triggers[2]["resource-type"] as? [String] == ["fetch"] && triggers[2]["load-context"] == nil)
         var rules = NXRuleSet()
         try rules.read("""
         [Adblock Plus 2.0]
@@ -127,7 +248,7 @@ private final class WKContentRuleListStore {
                 precondition((try? Data(contentsOf: path)) == before)
                 try! FileManager.default.removeItem(at: folder)
                 print("Search, HTTPS, groups, rules, per-batch exceptions and rollback after partial compilation passed")
-                exit(0)
+                NagramiXBrowserProtection.startupChecks(folder: folder)
             }
         }
         dispatchMain()

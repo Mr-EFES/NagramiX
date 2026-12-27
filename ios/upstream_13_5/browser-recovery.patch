@@ -1,0 +1,446 @@
+diff --git a/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift b/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift
+index 2b9f4f4c1dbf63d474d061940937303e0f80278e..0132b21752be1425161da7203cd16355030ab79c 100644
+--- a/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift
++++ b/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift
+@@ -43,16 +43,15 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+     private var exportFolder: URL?
+     private var searchResults: UIStackView?
+     private var translated = [String: [String: String]]()
+-    private var history: [String] = []
+-    private var cursor = 0
++    private var history = NXBrowserHistory()
+     private let homeBar = UIStackView()
+-    private var scale: CGFloat { data.fontSize.itemListBaseFontSize }
++    private var scale: CGFloat { data.listsFontSize.itemListBaseFontSize }
+ 
+     public convenience init(context: AccountContext, tab: Bool) {
+         self.init(context: context, screen: .home(tab))
+     }
+ 
+-    private init(context: AccountContext, screen: NXPage) {
++    fileprivate init(context: AccountContext, screen: NXPage) {
+         self.context = context
+         self.screen = screen
+         self.data = context.sharedContext.currentPresentationData.with { $0 }
+@@ -372,8 +371,7 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+         guard let url = NXBrowserInput.address(address) else { errorAlert(); return }
+         query.resignFirstResponder()
+         if remember {
+-            history = Array((history.prefix(cursor) + [url.absoluteString]).suffix(20))
+-            cursor = history.count
++            history.record(url.absoluteString)
+         }
+         if homeBar.superview != nil { homeToolbar() }
+         push(BrowserScreen(context: context, subject: .webPage(url: url.absoluteString)))
+@@ -390,23 +388,21 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+             view.addAction(UIAction { [weak self] _ in if let self { tap(self) } }, for: .touchUpInside)
+             homeBar.addArrangedSubview(view)
+         }
+-        button("chevron.backward", strings.Common_Back, cursor > 0) { owner in
+-            owner.cursor -= 1
+-            owner.visit(owner.history[owner.cursor], remember: false)
++        button("chevron.backward", strings.Common_Back, history.canGoBack) { owner in
++            if let address = owner.history.move(forward: false) { owner.visit(address, remember: false) }
+         }
+-        button("chevron.forward", strings.VoiceOver_Browser_Forward, cursor + 1 < history.count) { owner in
+-            owner.cursor += 1
+-            owner.visit(owner.history[owner.cursor], remember: false)
++        button("chevron.forward", strings.VoiceOver_Browser_Forward, history.canGoForward) { owner in
++            if let address = owner.history.move(forward: true) { owner.visit(address, remember: false) }
+         }
+-        button("square.and.arrow.up", strings.WebBrowser_Share, !history.isEmpty) { owner in
+-            guard let url = URL(string: owner.history[min(owner.cursor, owner.history.count - 1)]) else { return }
++        button("square.and.arrow.up", strings.WebBrowser_Share, history.current != nil) { owner in
++            guard let address = owner.history.current, let url = URL(string: address) else { return }
+             let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+             sheet.popoverPresentationController?.sourceView = owner.homeBar
+             sheet.popoverPresentationController?.sourceRect = owner.homeBar.bounds
+             owner.present(sheet, animated: true)
+         }
+-        button("square.on.square", strings.WebBrowser_AddressBar_RecentlyVisited, !history.isEmpty) { owner in
+-            let actions = owner.history.reversed().map { url in (url, { [weak owner] in owner?.visit(url); return () }) }
++        button("square.on.square", strings.WebBrowser_AddressBar_RecentlyVisited, history.current != nil) { owner in
++            let actions = owner.history.entries.reversed().map { url in (url, { [weak owner] in owner?.visit(url); return () }) }
+             owner.sheet(owner.strings.WebBrowser_AddressBar_RecentlyVisited, actions)
+         }
+         button("ellipsis", strings.Common_More, true) { owner in owner.showProtection() }
+diff --git a/submodules/BrowserUI/Sources/NagramiXBrowserProtection.swift b/submodules/BrowserUI/Sources/NagramiXBrowserProtection.swift
+index 765a85181612f99cc5a87635b44fcb0c66d1eece..4f34b5e94a64bbaa1034eb66804f0c3069120acc 100644
+--- a/submodules/BrowserUI/Sources/NagramiXBrowserProtection.swift
++++ b/submodules/BrowserUI/Sources/NagramiXBrowserProtection.swift
+@@ -94,7 +94,10 @@ private final class NXListUpdate {
+         ruleQueue.async {
+             do {
+                 try FileManager.default.createDirectory(at: self.folder, withIntermediateDirectories: true)
+-                if self.refresh || self.state.catalog.isEmpty {
++                // Local edits and cold restoration must work before the first
++                // successful catalog download. Only a new remote choice needs it.
++                let requiresCatalog = self.state.catalog.isEmpty && self.state.ids.contains { NXFilter.initialRules[$0] == nil }
++                if self.refresh || (requiresCatalog && !self.rebuild) {
+                     fetchList(NXFilter.catalogURL, wifi: self.state.wifiOnly) { data in
+                         guard let data, let catalog = try? NXFilter.catalog(data) else { self.fail(); return }
+                         self.state.catalog = catalog
+@@ -118,10 +121,12 @@ private final class NXListUpdate {
+ 
+     private func fetchNext() {
+         while let id = remaining.popLast() {
+-            if staged[id] != nil { continue }
++            if staged[id] != nil || state.starterRules(for: id) != nil { continue }
+             let subscription = state.subscriptions.first { $0.id == id }
+             let exists = state.installed[id].map { FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path) } ?? false
+             guard !exists || manual == id || (refresh && (subscription?.automatic ?? true)) else { continue }
++            // A missing cache must not hold incoming navigation for network I/O.
++            guard !rebuild else { fail(); return }
+             guard let address = subscription?.url ?? state.catalog.first(where: { String($0.filterId) == id })?.url else {
+                 fail()
+                 return
+@@ -140,6 +145,10 @@ private final class NXListUpdate {
+         do {
+             var rules = NXRuleSet()
+             for id in state.active {
++                if let initial = state.starterRules(for: id) {
++                    try rules.read(initial.joined(separator: "\n"))
++                    continue
++                }
+                 let bytes: Data
+                 if let data = staged[id] {
+                     bytes = data
+@@ -165,7 +174,8 @@ private final class NXListUpdate {
+             }
+             staged.removeAll()
+             if refresh { state.updated = Date() }
+-            if !rebuild && state.installed == original.installed && original.active == state.active &&
++            if !rebuild && original.compiledFormat == NXRuleSet.format && state.catalog.isEmpty == original.catalog.isEmpty &&
++                state.installed == original.installed && original.active == state.active &&
+                 original.exceptions == state.exceptions && original.custom == state.custom && original.useCustom == state.useCustom {
+                 persist()
+                 return
+@@ -178,6 +188,7 @@ private final class NXListUpdate {
+     private func compileNext() {
+         guard let json = pending.popLast() else {
+             state.compiled = compiled.map(\.identifier)
++            state.compiledFormat = NXRuleSet.format
+             ruleQueue.async { self.persist() }
+             return
+         }
+@@ -220,7 +231,7 @@ public final class NagramiXBrowserProtection {
+     private let enabledValue: ValuePromise<Bool>
+     public var enabled: Signal<Bool, NoError> { enabledValue.get() }
+     private(set) var settings: NXBrowserPreferences
+-    private(set) var busy = false
++    private(set) var busy = true
+     private(set) var failed = false
+     static let changed = Notification.Name("NagramiX.Browser.Changed")
+     private var current: [WKContentRuleList] = []
+@@ -230,8 +241,8 @@ public final class NagramiXBrowserProtection {
+     private var lastAttempt: Date?
+     private var timer: Foundation.Timer?
+ 
+-    private init() {
+-        folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("NagramiXBrowser")
++    private init(folder: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("NagramiXBrowser")) {
++        self.folder = folder
+         let path = folder.appendingPathComponent("settings.json")
+         settings = (try? JSONDecoder().decode(NXBrowserPreferences.self, from: Data(contentsOf: path))) ?? NXBrowserPreferences()
+         enabledValue = ValuePromise(settings.enabled, ignoreRepeated: true)
+@@ -253,37 +264,29 @@ public final class NagramiXBrowserProtection {
+             }
+             return
+         }
+-        if settings.enabled, settings.catalog.isEmpty, settings.compiled.isEmpty {
+-            var starter = NXRuleSet()
+-            let lines = settings.ids.sorted().flatMap { NXFilter.initialRules[$0] ?? [] }
+-            if (try? starter.read(lines.joined(separator: "\n"))) != nil,
+-               let batch = try? starter.batches(exceptions: settings.exceptions).first {
+-                WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "nx.browser.starter", encodedContentRuleList: batch) { [weak self] list, _ in
+-                    if let list { self?.current = [list] }
+-                    self?.finishRestore(rebuild: false)
+-                }
+-                return
+-            }
++        if current.count != settings.compiled.count || settings.compiledFormat != NXRuleSet.format {
++            // Keep every pending first navigation queued until all local batches
++            // have been rebuilt. This also installs starter rules on first use.
++            update(rebuild: true, completion: { [weak self] _ in self?.finishRestore() })
++        } else {
++            finishRestore()
+         }
+-        finishRestore(rebuild: current.count != settings.compiled.count)
+     }
+ 
+-    private func finishRestore(rebuild: Bool) {
++    private func finishRestore() {
+         restored = true
++        busy = false
+         let callbacks = waiters
+         waiters.removeAll()
+         callbacks.forEach { $0() }
+-        if rebuild {
+-            update(rebuild: true)
+-        } else {
+-            checkUpdates()
+-        }
++        notify()
++        checkUpdates()
+     }
+ 
+     private func checkUpdates() {
+-        guard settings.enabled, !busy, settings.catalog.isEmpty || settings.automatic,
++        guard settings.enabled, !busy, settings.automatic,
+               lastAttempt.map({ Date().timeIntervalSince($0) > 900 }) ?? true,
+-              settings.updated.map({ Date().timeIntervalSince($0) >= Double(settings.interval) * 3600 }) ?? true else { return }
++              failed || (settings.updated.map({ Date().timeIntervalSince($0) >= Double(settings.interval) * 3600 }) ?? true) else { return }
+         update(refresh: true)
+     }
+ 
+@@ -310,14 +313,14 @@ public final class NagramiXBrowserProtection {
+             settings = next
+             if toggled { install(current, reload: true) }
+             notify()
+-            if toggled && settings.enabled { prepare() }
++            if settings.enabled { checkUpdates() }
+         } catch { failed = true; notify() }
+     }
+ 
+     func update(refresh: Bool = false, manual: String? = nil, staged: [String: Data] = [:],
+                 rebuild: Bool = false, completion: ((Bool) -> Void)? = nil,
+                 change: (inout NXBrowserPreferences) -> Void = { _ in }) {
+-        guard !busy, restored else { completion?(false); return }
++        guard (rebuild ? !restored : (restored && !busy)) else { completion?(false); return }
+         busy = true
+         if refresh { lastAttempt = Date() }
+         failed = false
+@@ -326,23 +329,25 @@ public final class NagramiXBrowserProtection {
+         notify()
+         NXListUpdate(folder: folder, state: next, previous: settings, refresh: refresh, manual: manual, staged: staged, rebuild: rebuild) { [weak self] result, lists in
+             guard let self else { return }
+-            self.busy = false
++            self.busy = rebuild
+             if let result {
+                 let old = self.settings.compiled
++                let hosts = self.settings.exceptions.symmetricDifference(result.exceptions)
+                 self.settings = result
+-                if old != result.compiled || rebuild || self.current.contains(where: { $0.identifier == "nx.browser.starter" }) {
+-                    self.install(lists, reload: !refresh && !rebuild)
++                if old != result.compiled || rebuild {
++                    self.install(lists, reload: !refresh && !rebuild, changedHosts: hosts)
+                     removeCompiled(old.filter { !result.compiled.contains($0) })
+                 }
+             } else {
+                 self.failed = true
++                if rebuild { self.settings.compiledFormat = nil }
+             }
+-            self.notify()
++            if !rebuild { self.notify() }
+             completion?(result != nil)
+         }.start()
+     }
+ 
+-    private func install(_ lists: [WKContentRuleList], reload: Bool) {
++    private func install(_ lists: [WKContentRuleList], reload: Bool, changedHosts: Set<String> = []) {
+         let old = current
+         current = lists
+         var seen = Set<ObjectIdentifier>()
+@@ -352,7 +357,10 @@ public final class NagramiXBrowserProtection {
+                 old.forEach { controller.remove($0) }
+                 if settings.enabled { lists.forEach { controller.add($0) } }
+             }
+-            if reload, view.url?.scheme?.hasPrefix("http") == true { view.reload() }
++            if reload, let url = view.url, url.scheme == "https" || url.scheme == "http",
++               changedHosts.isEmpty || changedHosts.contains(url.host?.lowercased() ?? "") {
++                view.reload()
++            }
+         }
+     }
+ 
+diff --git a/submodules/BrowserUI/Sources/NagramiXBrowserRules.swift b/submodules/BrowserUI/Sources/NagramiXBrowserRules.swift
+index 2b02366f252dd2311ce8ad70eac7462ecbc85654..bc5daf0f7ed91f6f9723b8734ba52df8c7412ab3 100644
+--- a/submodules/BrowserUI/Sources/NagramiXBrowserRules.swift
++++ b/submodules/BrowserUI/Sources/NagramiXBrowserRules.swift
+@@ -7,15 +7,26 @@ enum NXBrowserInput {
+     static func address(_ raw: String) -> URL? {
+         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+         guard !text.isEmpty else { return nil }
+-        if !text.contains(where: { $0.isWhitespace }), text.contains(".") || text.contains("://"),
+-           let url = URL(string: text.contains("://") ? text : defaultScheme + text),
+-           ["https", "http"].contains(url.scheme?.lowercased() ?? ""), url.host != nil,
+-           url.user == nil, url.password == nil {
++        let explicit = text.contains("://")
++        let single = !text.contains(where: { $0.isWhitespace })
++        let prefix = text.prefix { $0 != ":" }.lowercased()
++        if text.contains(":"), ["javascript", "data", "file", "mailto", "tel", "blob", "about"].contains(prefix) {
++            return nil
++        }
++        // Never send rejected addresses or credentials to a search provider.
++        if single && (explicit || text.contains(".")) {
++            guard let url = URL(string: explicit ? text : defaultScheme + text),
++                  ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
++                  let host = url.host, !host.isEmpty, url.user == nil, url.password == nil else { return nil }
+             return url
+         }
+-        guard !text.contains("://") else { return nil }
++        let authority = text.prefix { $0 != "/" && $0 != "?" && $0 != "#" }
++        guard !explicit, !(authority.contains(":") && authority.contains("@")) else { return nil }
+         var search = URLComponents(string: "https://duckduckgo.com/")
+         search?.queryItems = [URLQueryItem(name: "q", value: text)]
++        // Form-style query parsers interpret a literal plus as a space.
++        let query = search?.percentEncodedQuery
++        search?.percentEncodedQuery = query?.replacingOccurrences(of: "+", with: "%2B")
+         return search?.url
+     }
+ 
+@@ -44,6 +55,29 @@ enum NXBrowserInput {
+     }
+ }
+ 
++struct NXBrowserHistory {
++    private(set) var entries = [String]()
++    private var cursor = -1
++    var current: String? { entries.indices.contains(cursor) ? entries[cursor] : nil }
++    var canGoBack: Bool { cursor > 0 }
++    var canGoForward: Bool { cursor + 1 < entries.count }
++
++    mutating func record(_ address: String) {
++        guard address != current else { return }
++        entries.removeSubrange((cursor + 1)..<entries.count)
++        entries.append(address)
++        if entries.count > 20 { entries.removeFirst() }
++        cursor = entries.count - 1
++    }
++
++    mutating func move(forward: Bool) -> String? {
++        let next = cursor + (forward ? 1 : -1)
++        guard entries.indices.contains(next) else { return nil }
++        cursor = next
++        return current
++    }
++}
++
+ struct NXFilter: Codable, Equatable {
+     let filterId: Int
+     let groupId: Int
+@@ -97,6 +131,14 @@ struct NXBrowserPreferences: Codable {
+     var catalog = [NXFilter]()
+     var installed = [String: String]() // list ID -> immutable file name
+     var compiled = [String]()
++    // Older snapshots can still supply the source lists, but need the current converter.
++    var compiledFormat: Int?
++
++    func starterRules(for id: String) -> [String]? {
++        guard catalog.isEmpty, let number = Int(id) else { return nil }
++        return NXFilter.initialRules[number]
++    }
++
+     var disabledLists: Set<Int> {
+         Set(catalog.filter { disabledGroups.contains($0.groupId) }.map(\.filterId))
+     }
+@@ -118,6 +160,7 @@ struct NXBrowserPreferences: Codable {
+ }
+ 
+ struct NXRuleSet {
++    static let format = 2
+     struct Rule: Encodable {
+         let trigger: Trigger
+         let action: Action
+@@ -128,9 +171,10 @@ struct NXRuleSet {
+         var excluded: [String]?
+         var load: [String]?
+         var resources: [String]?
++        var contexts: [String]?
+         enum CodingKeys: String, CodingKey {
+             case pattern = "url-filter", domains = "if-domain", excluded = "unless-domain"
+-            case load = "load-type", resources = "resource-type"
++            case load = "load-type", resources = "resource-type", contexts = "load-context"
+         }
+     }
+     struct Action: Encodable {
+@@ -141,7 +185,7 @@ struct NXRuleSet {
+     private var allows = [Rule]()
+     private(set) var skipped = 0
+     private(set) var examples = [String]()
+-    var count: Int { blocks.count + allows.count }
++    private(set) var count = 0
+ 
+     mutating func read(_ text: String) throws {
+         for raw in text.split(whereSeparator: \.isNewline) {
+@@ -152,11 +196,28 @@ struct NXRuleSet {
+                 if examples.count < 50 { examples.append(String(line.prefix(200))) }
+                 continue
+             }
+-            if rule.action.type == "ignore-previous-rules" { allows.append(rule) } else { blocks.append(rule) }
+-            guard count <= 400000, allows.count < 20000 else { throw CocoaError(.fileReadTooLarge) }
++            // The context applies to the whole trigger. Keep non-frame types
++            // separate so a mixed rule still matches scripts in the main page.
++            if let resources = rule.trigger.resources, resources.contains("document"), resources.count > 1 {
++                var other = rule.trigger
++                other.resources = resources.filter { $0 != "document" }
++                other.contexts = nil
++                append(Rule(trigger: other, action: rule.action))
++                var frame = rule.trigger
++                frame.resources = ["document"]
++                append(Rule(trigger: frame, action: rule.action))
++            } else {
++                append(rule)
++            }
++            count += 1
++            guard blocks.count + allows.count <= 400000, allows.count < 20000 else { throw CocoaError(.fileReadTooLarge) }
+         }
+     }
+ 
++    private mutating func append(_ rule: Rule) {
++        if rule.action.type == "ignore-previous-rules" { allows.append(rule) } else { blocks.append(rule) }
++    }
++
+     func batches(exceptions: Set<String>) throws -> [String] {
+         var tail = allows
+         if !exceptions.isEmpty {
+@@ -172,7 +233,7 @@ struct NXRuleSet {
+ 
+     private static let types: [String: String] = [
+         "image": "image", "script": "script", "stylesheet": "style-sheet", "media": "media",
+-        "font": "font", "xmlhttprequest": "raw", "subdocument": "document", "other": "other"
++        "font": "font", "xmlhttprequest": "fetch", "subdocument": "document", "other": "other"
+     ]
+ 
+     private static func domains(_ values: [String], trigger: inout Trigger) -> Bool {
+@@ -197,6 +258,8 @@ struct NXRuleSet {
+             guard selector.first == "." || selector.first == "#", selector.count > 1,
+                   selector.dropFirst().allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }),
+                   selector.dropFirst().first?.isNumber == false else { return nil }
++            let name = selector.dropFirst()
++            if name.first == "-", name.count == 1 || name.dropFirst().first?.isNumber == true { return nil }
+             let prefix = line[..<split.lowerBound]
+             if !prefix.isEmpty && !domains(prefix.components(separatedBy: ","), trigger: &trigger) { return nil }
+             return Rule(trigger: trigger, action: Action(type: "css-display-none", selector: selector))
+@@ -208,11 +271,16 @@ struct NXRuleSet {
+         if pieces.count == 2 {
+             for option in pieces[1].components(separatedBy: ",") {
+                 if option == "third-party" || option == "~third-party" {
++                    guard trigger.load == nil else { return nil }
+                     trigger.load = [option == "third-party" ? "third-party" : "first-party"]
+                 } else if option.hasPrefix("domain=") {
+-                    guard domains(String(option.dropFirst(7)).components(separatedBy: "|"), trigger: &trigger) else { return nil }
++                    guard trigger.domains == nil, trigger.excluded == nil,
++                          domains(String(option.dropFirst(7)).components(separatedBy: "|"), trigger: &trigger) else { return nil }
+                 } else if let type = types[option] {
+-                    trigger.resources = (trigger.resources ?? []) + [type]
++                    if type == "document" { trigger.contexts = ["child-frame"] }
++                    if trigger.resources?.contains(type) != true {
++                        trigger.resources = (trigger.resources ?? []) + [type]
++                    }
+                 } else if option != "all" { return nil }
+             }
+         }
+diff --git a/submodules/BrowserUI/Sources/NagramiXBrowserSheet.swift b/submodules/BrowserUI/Sources/NagramiXBrowserSheet.swift
+index 9f4e98cc1c72caf58c3dcef34df082fadd83ef5e..53294de5f61e0b5301de92fce30343ef0abf9cc3 100644
+--- a/submodules/BrowserUI/Sources/NagramiXBrowserSheet.swift
++++ b/submodules/BrowserUI/Sources/NagramiXBrowserSheet.swift
+@@ -56,7 +56,7 @@ final class NXBrowserSheet: UIViewController {
+     override func viewDidLoad() {
+         super.viewDidLoad()
+         let list = data.theme.list
+-        let size = data.fontSize.itemListBaseFontSize
++        let size = data.listsFontSize.itemListBaseFontSize
+         let scroll = UIScrollView()
+         scroll.translatesAutoresizingMaskIntoConstraints = false
+         let stack = UIStackView()
