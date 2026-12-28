@@ -1,0 +1,465 @@
+diff --git a/submodules/AttachmentUI/Sources/AttachmentController.swift b/submodules/AttachmentUI/Sources/AttachmentController.swift
+index f22e4094a6ea8c3dccfe972988f2632692bc1d1f..45eb67db82be3b06cdf9adec6e5c6cad6cea0e6e 100644
+--- a/submodules/AttachmentUI/Sources/AttachmentController.swift
++++ b/submodules/AttachmentUI/Sources/AttachmentController.swift
+@@ -20,6 +20,11 @@ import ComponentFlow
+ import GlassBackgroundComponent
+ import TextFormat
+ 
++public enum AttachmentRecordingAction {
++    case start
++    case history
++}
++
+ public enum AttachmentButtonType: Equatable {
+     case gallery
+     case file
+@@ -34,6 +39,7 @@ public enum AttachmentButtonType: Equatable {
+     case sticker
+     case emoji
+     case audio
++    case screenRecording
+     case link
+     case richText
+     case standalone
+@@ -66,6 +72,8 @@ public enum AttachmentButtonType: Equatable {
+             return "emoji"
+         case .audio:
+             return "audio"
++        case .screenRecording:
++            return "screenRecording"
+         case .link:
+             return "link"
+         case .richText:
+@@ -155,6 +163,9 @@ public enum AttachmentButtonType: Equatable {
+             } else {
+                 return false
+             }
++        case .screenRecording:
++            if case .screenRecording = rhs { return true }
++            return false
+         case .link:
+             if case .link = rhs {
+                 return true
+@@ -750,6 +761,19 @@ public class AttachmentController: ViewController, MinimizableController {
+                 }
+             }
+ 
++            self.panel.recordingAction = { [weak self] action in
++                guard let self, !self.isDismissing, let current = self.currentControllers.last,
++                      let handler = self.controller?.recordingAction else { return }
++                // Respect the active picker's discard confirmation. The chat must
++                // be visible again before ReplayKit can ask for consent.
++                current.requestDismiss { [weak self, weak current] in
++                    guard let self, !self.isDismissing, let current, self.currentControllers.last === current else { return }
++                    self.controller?.dismiss(animated: true) {
++                        DispatchQueue.main.async { handler(action) }
++                    }
++                }
++            }
++
+             self.panel.selectionChanged = { [weak self] type in
+                 if let strongSelf = self {
+                     return strongSelf.switchToController(type)
+@@ -1745,6 +1769,8 @@ public class AttachmentController: ViewController, MinimizableController {
+         }
+     }
+ 
++    public var recordingAction: ((AttachmentRecordingAction) -> Void)?
++
+     public var requestController: (AttachmentButtonType, @escaping (AttachmentContainable?, AttachmentMediaPickerContext?) -> Void) -> Bool = { _, completion in
+         completion(nil, nil)
+         return true
+diff --git a/submodules/AttachmentUI/Sources/AttachmentPanel.swift b/submodules/AttachmentUI/Sources/AttachmentPanel.swift
+index 4caab38c968a6490ea9ab30bce9932e333955a37..f9e7c8b5a27054f28032e87bb615037e35b0d26d 100644
+--- a/submodules/AttachmentUI/Sources/AttachmentPanel.swift
++++ b/submodules/AttachmentUI/Sources/AttachmentPanel.swift
+@@ -146,6 +146,10 @@ private final class IconComponent: Component {
+                             self?.image = image
+                         }
+                     }).strict()
++                } else if component.name == "record.circle" {
++                    let configuration = UIImage.SymbolConfiguration(pointSize: 24.0, weight: .regular)
++                    self.image = UIImage(systemName: component.name, withConfiguration: configuration)?.withRenderingMode(.alwaysTemplate)
++                    self.tintColor = component.tintColor
+                 } else {
+                     if let tintColor = component.tintColor {
+                         self.image = generateTintedImage(image: UIImage(bundleImageName: component.name), color: tintColor, backgroundColor: nil)
+@@ -303,6 +307,9 @@ private final class AttachButtonComponent: CombinedComponent {
+                 name = strings.Attachment_Audio
+                 animationName = "TabAudio"
+                 imageName = ""
++            case .screenRecording:
++                name = strings.nagramiXLocalized("NagramiX.ScreenRecording.Button")
++                imageName = "record.circle"
+             case .link:
+                 name = strings.Attachment_Link
+                 imageName = "Chat/Attach Menu/Link"
+@@ -1091,6 +1098,26 @@ private final class AttachmentPanelScrollNode: ASScrollNode {
+     }
+ }
+ 
++// A recording is an explicit action, never a tab selected by scrubbing the lens.
++private struct AttachmentRecordingTouch {
++    private let started: TimeInterval
++    private var cancelled = false
++
++    init?(itemId: AnyHashable, time: TimeInterval) {
++        guard itemId == AnyHashable(AttachmentButtonType.screenRecording.key) else { return nil }
++        self.started = time
++    }
++
++    mutating func moved(by delta: CGPoint) {
++        if delta.x * delta.x + delta.y * delta.y > 100.0 { self.cancelled = true }
++    }
++
++    func action(at time: TimeInterval) -> AttachmentRecordingAction? {
++        guard !self.cancelled else { return nil }
++        return time - self.started >= 0.5 ? .history : .start
++    }
++}
++
+ final class AttachmentPanel: ASDisplayNode, ASScrollViewDelegate, ASGestureRecognizerDelegate {
+     enum Style {
+         case glass
+@@ -1140,7 +1167,7 @@ final class AttachmentPanel: ASDisplayNode, ASScrollViewDelegate, ASGestureRecog
+     private var tabAccessibilityElements: [AnyHashable: AttachmentPanelTabAccessibilityElement] = [:]
+ 
+     private var tabSelectionRecognizer: TabSelectionRecognizer?
+-    private var selectionGestureState: (startX: CGFloat, currentX: CGFloat, itemId: AnyHashable, isLifted: Bool)?
++    private var selectionGestureState: (startX: CGFloat, currentX: CGFloat, itemId: AnyHashable, isLifted: Bool, recording: AttachmentRecordingTouch?)?
+     private var lensIsLifted = false
+ 
+     private var textInputPanelNode: AttachmentTextInputPanelNode?
+@@ -1197,6 +1224,7 @@ final class AttachmentPanel: ASDisplayNode, ASScrollViewDelegate, ASGestureRecog
+     var fromMenu: Bool = false
+     var isStandalone: Bool = false
+ 
++    var recordingAction: (AttachmentRecordingAction) -> Void = { _ in }
+     var selectionChanged: (AttachmentButtonType) -> Bool = { _ in return false }
+     var longPressed: (AttachmentButtonType) -> Void = { _ in }
+ 
+@@ -1771,6 +1799,10 @@ final class AttachmentPanel: ASDisplayNode, ASScrollViewDelegate, ASGestureRecog
+     }
+ 
+     private func selectButton(at index: Int, type: AttachmentButtonType, buttonCount: Int) -> Bool {
++        if type == .screenRecording {
++            self.recordingAction(.start)
++            return true
++        }
+         var result = false
+         self.selectionOverrideIndex = index
+         if self.selectionChanged(type) {
+@@ -2087,13 +2119,16 @@ final class AttachmentPanel: ASDisplayNode, ASScrollViewDelegate, ASGestureRecog
+         case .began:
+             if let itemId = self.item(at: location), let itemView = self.itemViews[itemId] {
+                 let startX = itemView.frame.minX
+-                self.selectionGestureState = (startX, startX, itemId, !self.scrollNode.view.isScrollEnabled)
++                let recording = AttachmentRecordingTouch(itemId: itemId, time: CACurrentMediaTime())
++                self.selectionGestureState = (startX, startX, itemId, !self.scrollNode.view.isScrollEnabled, recording)
+ 
+                 self.requestLayout(transition: .animated(duration: 0.4, curve: .spring))
+             }
+         case .changed:
+             if var selectionGestureState = self.selectionGestureState {
+-                selectionGestureState.currentX = selectionGestureState.startX + recognizer.translation(in: self.view).x
++                let delta = recognizer.translation(in: self.view)
++                selectionGestureState.recording?.moved(by: delta)
++                selectionGestureState.currentX = selectionGestureState.startX + delta.x
+                 if let itemId = self.item(at: location) {
+                     selectionGestureState.itemId = itemId
+                 }
+@@ -2125,7 +2160,11 @@ final class AttachmentPanel: ASDisplayNode, ASScrollViewDelegate, ASGestureRecog
+                     let button = self.buttons[index]
+                     self.skipLensUpdate = true
+                     self.selectionOverrideIndex = index
+-                    if self.selectionChanged(button) {
++                    if button == .screenRecording {
++                        if let action = selectionGestureState.recording?.action(at: CACurrentMediaTime()) {
++                            self.recordingAction(action)
++                        }
++                    } else if self.selectionChanged(button) {
+                         self.selectedIndex = index
+                         if self.buttons.count > 5, let button = self.itemViews[button.key] {
+                             let transition = ComponentTransition.spring(duration: 0.4)
+@@ -2297,7 +2336,9 @@ final class AttachmentPanel: ASDisplayNode, ASScrollViewDelegate, ASGestureRecog
+                     action: { [weak self] in
+                         let _ = self?.selectButton(at: i, type: type, buttonCount: buttons.count)
+                     }, longPressAction: { [weak self] in
+-                        if let strongSelf = self, i == strongSelf.selectedIndex {
++                        if type == .screenRecording {
++                            self?.recordingAction(.history)
++                        } else if let strongSelf = self, i == strongSelf.selectedIndex {
+                             strongSelf.longPressed(type)
+                         }
+                     })
+@@ -2359,6 +2400,8 @@ final class AttachmentPanel: ASDisplayNode, ASScrollViewDelegate, ASGestureRecog
+                 accessibilityTitle = "Emoji"
+             case .audio:
+                 accessibilityTitle = self.presentationData.strings.Attachment_Audio
++            case .screenRecording:
++                accessibilityTitle = self.presentationData.strings.nagramiXLocalized("NagramiX.ScreenRecording.Title")
+             case .link:
+                 accessibilityTitle = self.presentationData.strings.Attachment_Link
+             case let .app(bot):
+@@ -2377,6 +2420,15 @@ final class AttachmentPanel: ASDisplayNode, ASScrollViewDelegate, ASGestureRecog
+                 tabElement = AttachmentPanelTabAccessibilityElement(accessibilityContainer: self.scrollNode.view)
+                 self.tabAccessibilityElements[type.key] = tabElement
+             }
++            if type == .screenRecording {
++                tabElement.accessibilityCustomActions = [
++                    UIAccessibilityCustomAction(name: self.presentationData.strings.Stats_GroupTopPoster_History) { [weak self] _ in
++                        guard let self else { return false }
++                        self.recordingAction(.history)
++                        return true
++                    }
++                ]
++            }
+             tabElement.accessibilityLabel = accessibilityTitle
+             tabElement.accessibilityTraits = i == self.selectedIndex ? [.button, .selected] : .button
+             tabElement.activate = { [weak self] in
+diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
+index c8aef819fc5efb410305b0fff2359e57cab1d163..98ecd0404708c7b1fc07e26ccac32db96c135558 100644
+--- a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
++++ b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
+@@ -1550,7 +1550,7 @@ extension ChatControllerImpl {
+                     strongSelf.presentAttachmentMenu(subject: .edit(mediaOptions: editMediaOptions, mediaReference: originalMediaReference))
+                 })
+             } else {
+-                strongSelf.presentAttachmentMenu(subject: .default, recordingMenu: true)
++                strongSelf.presentAttachmentMenu(subject: .default, includeScreenRecording: true)
+             }
+         }
+         self.chatDisplayNode.paste = { [weak self] data in
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift
+index 8563cdb2cbe751fcc9d80bd41a9a469509123ea4..7b47f8d7fc6324c31a9ab9a4f31c0ed58eb3364c 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift
+@@ -28,116 +28,28 @@ private func nxTime(_ seconds: Int) -> String {
+ }
+ 
+ extension ChatControllerImpl {
+-    func nagramiXPresentRecordingMenu(contacts: Bool) -> Bool {
+-        guard nxCanRecord, !NXScreenRecording.busy, nxRecordingPresenter != nil,
+-              let root = nxRecordingRoot, chatDisplayNode.frameForAttachmentButton() != nil else { return false }
+-        let menu = NXRecordingMenu(frame: view.bounds)
+-        menu.overrideUserInterfaceStyle = presentationData.theme.overallDarkAppearance ? .dark : .light
+-        menu.anchor = { [weak self] in
+-            guard let self, let rect = self.chatDisplayNode.frameForAttachmentButton() else { return nil }
+-            return self.chatDisplayNode.view.convert(rect, to: self.view)
+-        }
+-        let strings = presentationData.strings
+-        func tab(_ title: String, _ symbol: String, _ type: AttachmentButtonType) {
+-            menu.add(title, symbol) { [weak self] in
+-                self?.presentAttachmentMenu(subject: .default, preferredTab: type)
+-            }
+-        }
+-        // Each shortcut opens the real attachment controller, which still
+-        // exposes every other tab, bot, restriction and permission check.
+-        tab(strings.Attachment_Gallery, "photo", .gallery)
+-        tab(strings.Attachment_File, "doc", .file)
+-        if contacts { tab(strings.Attachment_Contact, "person", .contact) }
+-        let title = strings.nagramiXLocalized("NagramiX.ScreenRecording.Title")
+-        menu.add(title, "record.circle") { [weak self] in
+-            guard let self else { return }
+-            self.view.endEditing(true)
++    func nxPerformRecordingAction(_ action: AttachmentRecordingAction) {
++        guard self.attachmentController == nil, nxCanRecord, !NXScreenRecording.busy,
++              presentationInterfaceState.interfaceState.editMessage == nil,
++              nxRecordingPresenter != nil, let root = nxRecordingRoot else { return }
++        view.endEditing(true)
++        switch action {
++        case .start:
+             NXScreenRecording.begin(in: self)
+-        }
+-        view.addSubview(menu)
+-        let historyReady: ([NXRecordingJournal]) -> Void = { [weak self, weak menu] history in
+-            guard let menu, menu.superview != nil else { return }
+-            menu.add("\(title) (\(history.count))", "clock.arrow.circlepath") { [weak self] in
+-                guard let self, let presenter = self.nxRecordingPresenter else { return }
+-                let list = NXRecordingHistory(takes: history, chat: self)
+-                let navigation = UINavigationController(rootViewController: list)
+-                navigation.overrideUserInterfaceStyle = self.presentationData.theme.overallDarkAppearance ? .dark : .light
+-                presenter.present(navigation, animated: true)
++        case .history:
++            NXRecordingExport.queue.async { [weak self] in
++                let history = try? NXRecordingJournal.list(in: root)
++                DispatchQueue.main.async { [weak self] in
++                    guard let self, self.nxCanRecord, !NXScreenRecording.busy, self.nxRecordingRoot == root,
++                          let presenter = self.nxRecordingPresenter else { return }
++                    guard let history else { self.nxRecordingError(); return }
++                    let list = NXRecordingHistory(takes: history, chat: self)
++                    let navigation = UINavigationController(rootViewController: list)
++                    navigation.overrideUserInterfaceStyle = self.presentationData.theme.overallDarkAppearance ? .dark : .light
++                    presenter.present(navigation, animated: true)
++                }
+             }
+         }
+-        NXRecordingExport.queue.async {
+-            guard let history = try? NXRecordingJournal.list(in: root), !history.isEmpty else { return }
+-            DispatchQueue.main.async { historyReady(history) }
+-        }
+-        return true
+-    }
+-}
+-
+-final class NXRecordingMenu: UIView {
+-    var anchor: (() -> CGRect?)?
+-    private let glass = nxGlass(24)
+-    private let scroll = UIScrollView()
+-    private let rows = UIStackView()
+-
+-    override init(frame: CGRect) {
+-        super.init(frame: frame)
+-        autoresizingMask = [.flexibleWidth, .flexibleHeight]
+-        accessibilityViewIsModal = true
+-        let backdrop = UIControl(frame: bounds)
+-        backdrop.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+-        backdrop.addAction(UIAction { [weak self] _ in self?.removeFromSuperview() }, for: .touchUpInside)
+-        addSubview(backdrop)
+-        addSubview(glass)
+-        glass.contentView.addSubview(scroll)
+-        rows.axis = .vertical
+-        scroll.addSubview(rows)
+-    }
+-
+-    required init?(coder: NSCoder) { fatalError() }
+-
+-    override func accessibilityPerformEscape() -> Bool { removeFromSuperview(); return true }
+-
+-    func add(_ title: String, _ symbol: String, _ action: @escaping () -> Void) {
+-        var config = UIButton.Configuration.plain()
+-        config.baseForegroundColor = .label
+-        config.image = UIImage(systemName: symbol)
+-        config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 17)
+-        config.imagePadding = 12
+-        config.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16)
+-        config.title = title
+-        config.titleLineBreakMode = .byWordWrapping
+-        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+-            var attributes = incoming
+-            attributes.font = UIFontMetrics.default.scaledFont(for: Font.regular(17))
+-            return attributes
+-        }
+-        let button = UIButton(type: .system)
+-        button.configuration = config
+-        button.addAction(UIAction { [weak self] _ in
+-            self?.removeFromSuperview()
+-            action()
+-        }, for: .touchUpInside)
+-        button.contentHorizontalAlignment = .leading
+-        button.heightAnchor.constraint(greaterThanOrEqualToConstant: 46).isActive = true
+-        rows.addArrangedSubview(button)
+-        setNeedsLayout()
+-    }
+-
+-    override func layoutSubviews() {
+-        super.layoutSubviews()
+-        guard let source = anchor?() else { removeFromSuperview(); return }
+-        let left = safeAreaInsets.left + 12
+-        let right = bounds.width - safeAreaInsets.right - 12
+-        let width = min(max(216, rows.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).width), max(1, right - left))
+-        let top = safeAreaInsets.top + 6
+-        let bottom = min(bounds.height - safeAreaInsets.bottom - 8, source.minY - 8)
+-        let size = rows.systemLayoutSizeFitting(CGSize(width: width, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
+-        let h = min(size.height + 16, max(48, bottom - top))
+-        let x = min(max(left, source.minX), right - width)
+-        glass.frame = CGRect(x: x, y: max(top, bottom - h), width: width, height: h)
+-        scroll.frame = glass.bounds
+-        rows.frame = CGRect(x: 0, y: 8, width: width, height: size.height)
+-        scroll.contentSize = CGSize(width: width, height: size.height + 16)
+     }
+ }
+ 
+@@ -239,7 +151,16 @@ private final class NXRecordingHistory: UITableViewController {
+     required init?(coder: NSCoder) { fatalError() }
+     @objc private func close() { dismiss(animated: true) }
+ 
+-    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { takes.count }
++    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
++        if takes.isEmpty {
++            let empty = UILabel()
++            empty.text = chat?.presentationData.strings.SharedMedia_SearchNoResults
++            empty.textAlignment = .center
++            empty.textColor = .secondaryLabel
++            tableView.backgroundView = empty
++        }
++        return takes.count
++    }
+ 
+     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+         let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXScreenRecording.swift b/submodules/TelegramUI/Sources/Chat/NagramiXScreenRecording.swift
+index 219afe85465578066ce8ad7439b5a81aa7cbc34e..bf578bb575cdf90ac919a845c21114a383c61a49 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXScreenRecording.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXScreenRecording.swift
+@@ -230,7 +230,6 @@ final class NXScreenRecording: NSObject, RPScreenRecorderDelegate, CXCallObserve
+         if let current = owner, current.chat === chat {
+             current.stop(current.hasCall ? .call : .stopped)
+         }
+-        chat.viewIfLoaded?.subviews.compactMap { $0 as? NXRecordingMenu }.forEach { $0.removeFromSuperview() }
+     }
+ 
+     private func installBar(in chat: ChatControllerImpl) {
+diff --git a/submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift b/submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift
+index 3894c44d508de28772e98307196147239f4b5496..6068f277558900e311fb6463cff5b45b1a6df1c4 100644
+--- a/submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift
++++ b/submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift
+@@ -316,7 +316,7 @@ extension ChatControllerImpl {
+         case gift
+     }
+ 
+-    func presentAttachmentMenu(subject: AttachMenuSubject, attachmentOnly: Bool = false, recordingMenu: Bool = false, preferredTab: AttachmentButtonType? = nil) {
++    func presentAttachmentMenu(subject: AttachMenuSubject, attachmentOnly: Bool = false, includeScreenRecording: Bool = false) {
+         Task { @MainActor [weak self] in
+             guard let self else {
+                 return
+@@ -548,11 +548,6 @@ extension ChatControllerImpl {
+             
+             let presentationData = self.presentationData
+             
+-            if recordingMenu, !isEditingMessage, case .default = subject,
+-               self.nagramiXPresentRecordingMenu(contacts: availableButtons.contains(.contact)) {
+-                return
+-            }
+-
+             var isScheduledMessages = false
+             if case .scheduledMessages = self.presentationInterfaceState.subject {
+                 isScheduledMessages = true
+@@ -682,7 +677,8 @@ extension ChatControllerImpl {
+                     return
+                 }
+                 
+-                var (buttons, allButtons, initialButton) = buttonsAndInitialButton
++                var buttons = buttonsAndInitialButton.0
++                let allButtons = buttonsAndInitialButton.1
+                 if !isEditingMessage {
+                     if !premiumGiftOptions.isEmpty {
+                         buttons.insert(.gift, at: 1)
+@@ -696,10 +692,11 @@ extension ChatControllerImpl {
+                     buttons.insert(.richText, at: firstBotIndex)
+                 }
+                 
+-                if case .default = subject, !isEditingMessage, let preferredTab, buttons.contains(preferredTab) {
+-                    initialButton = preferredTab
++                if includeScreenRecording, !attachmentOnly, !isEditingMessage, case .default = subject,
++                   strongSelf.nxCanRecord, !NXScreenRecording.busy, let audioIndex = buttons.firstIndex(of: .audio) {
++                    buttons.insert(.screenRecording, at: audioIndex + 1)
+                 }
+-                guard let initialButton = initialButton else {
++                guard let initialButton = buttonsAndInitialButton.2 else {
+                     if case let .bot(botId, botPayload, botJustInstalled) = subject {
+                         if let button = allButtons.first(where: { button in
+                             if case let .app(bot) = button, bot.peer.id == botId {
+@@ -751,6 +748,11 @@ extension ChatControllerImpl {
+                 
+                 let attachmentController = AttachmentController(context: strongSelf.context, updatedPresentationData: strongSelf.updatedPresentationData, style: .glass, chatLocation: strongSelf.chatLocation, isScheduledMessages: isScheduledMessages, isEditingMessage: isEditingMessage, buttons: buttons, initialButton: initialButton, customEmojiAvailable: strongSelf.presentationInterfaceState.customEmojiAvailable)
+                 attachmentController.attachmentButton = strongSelf.chatDisplayNode.getAttachmentButton()
++                if buttons.contains(.screenRecording) {
++                    attachmentController.recordingAction = { [weak self] action in
++                        self?.nxPerformRecordingAction(action)
++                    }
++                }
+                 attachmentController.shouldMinimizeOnSwipe = { [weak attachmentController] button in
+                     if case .app = button {
+                         attachmentController?.convertToStandalone()

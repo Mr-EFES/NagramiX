@@ -457,6 +457,54 @@ def validate_screenshot_png(code, swiftc, folder):
         print(f'{mode} Single PNG: dimensions, chunk CRCs and every pixel across 20,001 scanlines passed', flush=True)
 
 
+def validate_recording_attachment(source, swiftc, folder):
+    from album_editor import PORT, verify_stage_outputs
+    plan = verify_stage_outputs(source, 'attachment-recording')
+    catalog = PORT / 'attachment-recording-localization.json'
+    assert hashlib.sha256(catalog.read_bytes()).hexdigest() == plan['localization_sha256']
+    labels = json.loads(catalog.read_text())['NagramiX.ScreenRecording.Button']
+    assert len(labels) == 71 and labels['ru'] == 'Запись'
+    for language, value in labels.items():
+        path = source / f'submodules/NagramiXCore/Resources/{language}.lproj/Localizable.strings'
+        assert f'"NagramiX.ScreenRecording.Button" = "{value}";' in path.read_text()
+    files = {Path(path).name: (source / path).read_text() for path in plan['outputs']}
+    run([swiftc, '-frontend', '-parse', *(source / path for path in plan['outputs'])])
+    controller = files['AttachmentController.swift']
+    panel = files['AttachmentPanel.swift']
+    menu = files['ChatControllerOpenAttachmentMenu.swift']
+    controls = files['NagramiXRecordingUI.swift']
+    assert 'presentAttachmentMenu(subject: .default, includeScreenRecording: true)' in files['ChatControllerLoadDisplayNode.swift']
+    assert not any(token in text for text in files.values()
+                   for token in ('NXRecordingMenu', 'nagramiXPresentRecordingMenu', 'preferredTab'))
+    assert 'case .default:\n                        initialButton = .gallery' in menu
+    assert 'guard let initialButton = buttonsAndInitialButton.2' in menu
+    assert 'buttons: buttons, initialButton: initialButton' in menu and menu.count('buttons.insert(.screenRecording') == 1
+    assert 'self?.nxPerformRecordingAction(action)' in block(menu, 'if buttons.contains(.screenRecording)')
+    assert 'strings.nagramiXLocalized("NagramiX.ScreenRecording.Button")' in panel and 'imageName = "record.circle"' in panel
+    assert 'accessibilityTitle = self.presentationData.strings.nagramiXLocalized("NagramiX.ScreenRecording.Title")' in panel
+    assert 'self.recordingAction(.start)' in block(panel, 'private func selectButton(')
+    assert 'selectionGestureState.recording?.action' in block(panel, 'private func onTabSelectionGesture(')
+    assert 'self.selectionGestureState = nil' in block(panel, 'func scrollViewWillBeginDragging(')
+    handler = block(controls, 'func nxPerformRecordingAction(')
+    assert 'nxCanRecord' in handler and 'nxRecordingPresenter' in handler and 'NXScreenRecording.begin(in: self)' in handler
+    history = handler.split('case .history:')[1]
+    assert 'NXRecordingJournal.list(in: root)' in history and 'NXRecordingHistory(' in history and '.begin(' not in history
+
+    fixture = (ROOT / 'scripts/tests/NagramiXRecordingAttachment.swift').read_text()
+    for key, code in {
+        'BUTTON_TYPES': block(controller, 'public enum AttachmentRecordingAction') + '\n' +
+                        block(controller, 'public enum AttachmentButtonType:'),
+        'RECORDING_TOUCH': block(panel, 'private struct AttachmentRecordingTouch'),
+        'INSERT_RECORDING': block(menu, 'if includeScreenRecording,'),
+        'PANEL_ACTION': block(panel, 'var recordingAction:'),
+        'CONTROLLER_ACTION': next(line for line in controller.splitlines() if 'public var recordingAction:' in line),
+        'HANDLE_ACTION': block(controller, 'self.panel.recordingAction ='),
+    }.items():
+        fixture = fixture.replace('// ' + key, code)
+    for result in execute(swiftc, folder, 'RecordingAttachment', fixture):
+        print(result['mode'], result['output'], flush=True)
+
+
 def validate_recording(source, swiftc, folder):
     from album_editor import verify_stage_outputs
     from settings_header_contract import check
@@ -474,9 +522,7 @@ def validate_recording(source, swiftc, folder):
     assert all(set(values) == languages and all(s.strip() for s in values.values()) for values in warnings.values())
     ui = source / UI
     controller = (ui / 'ChatController.swift').read_text()
-    menu = (ui / 'ChatControllerOpenAttachmentMenu.swift').read_text()
-    assert 'if recordingMenu, !isEditingMessage, case .default = subject' in menu
-    assert 'buttons.contains(preferredTab)' in menu
+    validate_recording_attachment(source, swiftc, folder)
     assert 'NXScreenRecording.leave(self)' in controller and 'NXScreenRecording.recoverIfNeeded(in: self)' in controller
     assert 'chatTop += height + 8' in controller
     check((source / 'submodules/SettingsUI/Sources/NagramiXSettingsController.swift').read_text())

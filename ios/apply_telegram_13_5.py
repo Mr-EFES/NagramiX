@@ -2075,6 +2075,30 @@ def apply(source):
             or language_cards['outputs'].keys() != language_card_inputs.keys()):
         raise ValueError('Invalid translation and transcription cards checkpoint')
 
+    attachment_recording_patch = PORT / 'attachment-recording.patch'
+    attachment_recording = json.loads(attachment_recording_patch.with_suffix('.json').read_text())
+    attachment_catalog = PORT / 'attachment-recording-localization.json'
+    attachment_labels = json.loads(attachment_catalog.read_text())
+    attachment_inputs = {
+        'submodules/AttachmentUI/Sources/AttachmentController.swift': '87496d7f1c0f4b9d0ebb0152160ba1504e54f6b96694716fa8b37986f8bcfe75',
+        'submodules/AttachmentUI/Sources/AttachmentPanel.swift': '352da49864f73678023dba0c39831de257d135731575a65c174965cef1b848c6',
+        recording_session: capture_plan['outputs'][recording_session],
+    }
+    for path, stage in [('Chat/ChatControllerLoadDisplayNode.swift', recording_plan),
+                        ('ChatControllerOpenAttachmentMenu.swift', recording_plan),
+                        ('Chat/NagramiXRecordingUI.swift', recovery_plan)]:
+        attachment_inputs[recording_ui + path] = stage['outputs'][recording_ui + path]
+    if (hashlib.sha256(attachment_recording_patch.read_bytes()).hexdigest() != attachment_recording['patch_sha256']
+            or hashlib.sha256(attachment_catalog.read_bytes()).hexdigest() != attachment_recording['localization_sha256']
+            or attachment_recording['upstream_pin'] != plan['target_pin']
+            or attachment_recording['base_tree'] != language_cards['native_tree']
+            or attachment_recording['inputs'] != attachment_inputs
+            or attachment_recording['outputs'].keys() != attachment_inputs.keys()
+            or attachment_labels.keys() != {'NagramiX.ScreenRecording.Button'}
+            or any(values.keys() != language_codes or not all(value.strip() for value in values.values())
+                   for values in attachment_labels.values())):
+        raise ValueError('Invalid attachment recording checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3147,6 +3171,15 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Translation or transcription card output changed: {path}')
         verify_source_tree(language_cards_patch, language_cards, env)
+        for path, digest in attachment_inputs.items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Attachment recording input changed: {path}')
+        git('apply', '--cached', '--whitespace=error', str(attachment_recording_patch), env=env)
+        for path, digest in attachment_recording['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Attachment recording output changed: {path}')
+        append_catalog_labels(attachment_recording_patch, attachment_labels, env)
+        verify_source_tree(attachment_recording_patch, attachment_recording, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

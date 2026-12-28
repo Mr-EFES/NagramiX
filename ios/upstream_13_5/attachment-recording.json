@@ -1,0 +1,23 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "0fd4340f943ae6064ce5e04dadda865057a141fd",
+  "native_tree": "cc5a07249bb96680075bfa02f1d0d4b1722017a6",
+  "patch_sha256": "48097e2398532889b3af03f51c457be8477932db107e923db87c16b3025d92ae",
+  "localization_sha256": "a1c550cfd6aadb2c6dbf39aeb8b2203114d9fddf28fee26138c5a2fc7f62961f",
+  "inputs": {
+    "submodules/AttachmentUI/Sources/AttachmentController.swift": "87496d7f1c0f4b9d0ebb0152160ba1504e54f6b96694716fa8b37986f8bcfe75",
+    "submodules/AttachmentUI/Sources/AttachmentPanel.swift": "352da49864f73678023dba0c39831de257d135731575a65c174965cef1b848c6",
+    "submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift": "2eaf11a72d8bbf9882d516534b4ff20c2ace5873bc8a89bb8df9173dcd68ca76",
+    "submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift": "df4e9eb19f3529c1980b491cede2802de7e39be6aeb19b791ebf2aa8c53c88cf",
+    "submodules/TelegramUI/Sources/Chat/NagramiXScreenRecording.swift": "38b6a91afd729fa1ca41128dff236652fef3ae719e93b160d39d44d9ff1cc138",
+    "submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift": "be48a9a9c2592573b459e1b511d374d4b709fb380019e5a700498e0534ca5bfb"
+  },
+  "outputs": {
+    "submodules/AttachmentUI/Sources/AttachmentController.swift": "bede65bd2637f5ce492550ae71d7a10e0bf33cdc126dd9a0f726ab35a617f11b",
+    "submodules/AttachmentUI/Sources/AttachmentPanel.swift": "3d70548065874cee19c8f5cbb9efa804cbeac5a1b2d01ac1883045c944726e8b",
+    "submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift": "d8d31c662c7905defd0de601def26537f5b09d46c99ba2f193e1e307c7e28328",
+    "submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift": "1cd1a83c1be8e0ab29a7a29ae30ca50f9ff58d7e897082ae81f8f44456a413ab",
+    "submodules/TelegramUI/Sources/Chat/NagramiXScreenRecording.swift": "6d47b2add5e250b767eb14f1d65c0c5f1de43464c6e08f0365041b16dc3ebe99",
+    "submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift": "04a041fdf4fd0275f265108ef8a8cce770fd3528421a047d63b04a2a4d8245fe"
+  }
+}

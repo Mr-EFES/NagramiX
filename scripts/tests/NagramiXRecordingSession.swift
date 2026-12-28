@@ -87,7 +87,6 @@ class View {
     func removeFromSuperview() {}
 }
 enum Style { case dark, light }
-class NXRecordingMenu: View {}
 class NXRecordingBar: View {
     init(strings: String) {}
     var mic: (() -> Void)?
