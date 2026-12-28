@@ -1,0 +1,17 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "4fd506defe205728b99d2d636cff1e1970dcd386",
+  "native_tree": "dcc9435efbe7e3714772d90d8b4f068e9410d3db",
+  "patch_sha256": "6c1af65e792ba4dc402eca00911905e87d55c4bffa586edba686f572eb6e0e41",
+  "localization_sha256": "01810f0227f269ad95ee66f0f548ccd767102ebbf8a4e6e198c087c76d5d1102",
+  "inputs": {
+    "submodules/BrowserUI/Sources/NagramiXBrowserHome.swift": "fae04b1f65634d146a6ddd82aeb678bd6847aaf75aff879a9a8844e2120083f6",
+    "submodules/BrowserUI/Sources/NagramiXBrowserProtection.swift": "89e7dae69ee5278987d833ee540d5ca8b9bf93224d2e2e7bf51a70a8f5896562",
+    "submodules/BrowserUI/Sources/NagramiXBrowserRules.swift": "c6d655aaa5bcfd77978e19ca8ef090362cb84f537b2b778c6ac020a1a0f378f4"
+  },
+  "outputs": {
+    "submodules/BrowserUI/Sources/NagramiXBrowserHome.swift": "3622dc118a4e7787a16a84325174aadf0bcc8f956f1f82a22e2f2f136b913f0e",
+    "submodules/BrowserUI/Sources/NagramiXBrowserProtection.swift": "06d4679781822f8dcd8ae9d030d089bb7e726b753a73c1c7177f547403d54b98",
+    "submodules/BrowserUI/Sources/NagramiXBrowserRules.swift": "54179e7e17ab465b632d89ab902e2c2a2d4d59db43922e6334199637fc68e6cf"
+  }
+}

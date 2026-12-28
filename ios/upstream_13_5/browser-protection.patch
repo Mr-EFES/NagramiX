@@ -1,0 +1,1166 @@
+diff --git a/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift b/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift
+index 9c9ad66f2441aff0326aff1ebbce307e8cbaf56f..e46c117f8490d2df214574aed710e34d2912c5b2 100644
+--- a/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift
++++ b/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift
+@@ -17,10 +17,10 @@ public func nagramiXBrowserSettings(context: AccountContext) -> ViewController {
+ 
+ private enum NXPage {
+-    case home(Bool), protection, catalog, group(Int), lists, add, rules, exceptions, updates
++    case home(Bool), protection, catalog, group(Int), lists, add, skipped([String]), rules, exceptions, updates
+ }
+ 
+ private enum NXFile { case filter, rules, exceptions }
+ 
+-public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UIDocumentPickerDelegate {
++public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UIDocumentPickerDelegate, UITextViewDelegate {
+     private let context: AccountContext
+     private let screen: NXPage
+@@ -37,4 +37,10 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+     private let editor = UITextView()
+     private var reading: NXFile = .filter
++    private enum Section: Int { case active, catalog, management }
++    private var section = Section.catalog
++    private var fromFile = false
++    private var filename: String?
++    private var ruleError: Int?
++    private var invalidAddress = false
+     private var fileData: Data?
+     private var verified: (Data, NXRuleSet)?
+@@ -59,7 +65,8 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+         super.init(navigationBarPresentationData: NavigationBarPresentationData(presentationData: data))
+         if case .rules = screen { editor.text = settings.custom }
++        editor.delegate = self
+         query.delegate = self
+         nameField.delegate = self
+-        query.addTarget(self, action: #selector(edited), for: .editingChanged)
++        query.addTarget(self, action: #selector(edited(_:)), for: .editingChanged)
+         applyTheme(data)
+         changes.set((context.sharedContext.presentationData |> deliverOnMainQueue).start(next: { [weak self] value in
+@@ -121,9 +128,14 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+         service.prepare()
+         switch screen {
+-        case .catalog, .group: loadFilterNames()
++        case .protection, .catalog, .group: loadFilterNames()
+         default: break
+         }
+     }
+ 
++    public override func viewDidAppear(_ animated: Bool) {
++        super.viewDidAppear(animated)
++        if case .catalog = screen, (query.text ?? "").isEmpty { query.becomeFirstResponder() }
++    }
++
+     public override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
+         super.containerLayoutUpdated(layout, transition: transition)
+@@ -147,4 +159,5 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+         let responder = [query as UIView, nameField, editor].first { $0.isFirstResponder }
+         let offset = scroll.contentOffset
++        searchResults = nil
+         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+         displayNode.backgroundColor = data.theme.list.blocksBackgroundColor
+@@ -154,11 +167,4 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+             home(tab)
+         } else {
+-            if service.busy || checking {
+-                let indicator = UIActivityIndicatorView(style: .medium)
+-                indicator.startAnimating()
+-                stack.addArrangedSubview(indicator)
+-            } else if service.failed {
+-                row(group(), strings.Browser_ErrorTitle, detail: strings.Application_Update, action: { $0.service.update(refresh: true) })
+-            }
+             switch screen {
+             case .home: break
+@@ -168,11 +174,22 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+             case .lists: lists()
+             case .add: addList()
++            case let .skipped(lines):
++                title = strings.nagramiXLocalized("NagramiX.Browser.Skipped")
++                let card = group()
++                for line in lines { row(card, line) }
+             case .rules: rules()
+             case .exceptions: exceptions()
+             case .updates: updates()
+             }
++            if service.failed && !service.refreshFailed && !service.busy && settings.enabled {
++                row(group(), strings.Browser_ErrorTitle, icon: "exclamationmark.circle", destructive: true)
++            }
+         }
+         if let responder, responder.window != nil { responder.becomeFirstResponder() }
+-        scroll.contentOffset = offset
++        if case .home = screen { scroll.contentOffset = offset }
++        else if offset.y != 0 {
++            scroll.layoutIfNeeded()
++            scroll.contentOffset = CGPoint(x: 0, y: min(offset.y, max(0, scroll.contentSize.height - scroll.bounds.height)))
++        }
+     }
+ 
+@@ -190,7 +207,12 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+     }
+ 
+-    private func group(_ header: String? = nil) -> UIStackView {
++    private func group(_ header: String? = nil, in parent: UIStackView? = nil) -> UIStackView {
++        let stack = parent ?? self.stack
+         if let header {
+-            let view = label(header.uppercased(), size: scale * 0.78, secondary: true)
++            let view = label("", size: scale * 0.78, secondary: true)
++            let style = NSMutableParagraphStyle()
++            style.headIndent = 14
++            style.firstLineHeadIndent = 14
++            view.attributedText = NSAttributedString(string: header.uppercased(), attributes: [.paragraphStyle: style])
+             view.accessibilityTraits = .header
+             stack.addArrangedSubview(view)
+@@ -207,15 +229,28 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+     }
+ 
++    private func separate(_ card: UIStackView, inset: CGFloat = 15) {
++        guard !card.arrangedSubviews.isEmpty else { return }
++        let container = UIView()
++        let line = UIView()
++        line.backgroundColor = data.theme.list.itemBlocksSeparatorColor
++        container.addSubview(line)
++        line.translatesAutoresizingMaskIntoConstraints = false
++        NSLayoutConstraint.activate([
++            line.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: inset),
++            line.trailingAnchor.constraint(equalTo: container.trailingAnchor),
++            line.topAnchor.constraint(equalTo: container.topAnchor),
++            line.bottomAnchor.constraint(equalTo: container.bottomAnchor),
++            line.heightAnchor.constraint(equalToConstant: UIScreenPixel)
++        ])
++        card.addArrangedSubview(container)
++    }
++
+     private typealias Tap = (NagramiXBrowserHome) -> Void
+     private func row(_ card: UIStackView, _ text: String, detail: String? = nil, icon: String? = nil, value: Bool? = nil,
+-                     count: Int? = nil, trailingIcon: String? = nil, centered: Bool = false,
+-                     enabled: Bool = true, accent: Bool = false, change: ((NagramiXBrowserHome, Bool) -> Void)? = nil,
++                     count: String? = nil, trailingIcon: String? = nil, centered: Bool = false,
++                     enabled: Bool = true, accent: Bool = false, warning: Bool = false, destructive: Bool = false,
++                     deferred: Bool = false, change: ((NagramiXBrowserHome, Bool) -> Void)? = nil,
+                      action: Tap? = nil) {
+-        if !card.arrangedSubviews.isEmpty {
+-            let line = UIView()
+-            line.backgroundColor = data.theme.list.itemBlocksSeparatorColor
+-            line.heightAnchor.constraint(equalToConstant: UIScreenPixel).isActive = true
+-            card.addArrangedSubview(line)
+-        }
++        separate(card, inset: icon == nil ? 15 : 49)
+         let button = UIControl()
+         let content = UIStackView()
+@@ -228,6 +263,7 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+             let glyph = UIImageView(image: UIImage(systemName: icon))
+             glyph.contentMode = .scaleAspectFit
+-            glyph.tintColor = color
++            glyph.tintColor = icon == "magnifyingglass" ? data.theme.list.itemSecondaryTextColor : color
+             glyph.widthAnchor.constraint(equalToConstant: 23).isActive = true
++            glyph.heightAnchor.constraint(equalToConstant: 23).isActive = true
+             content.addArrangedSubview(glyph)
+         }
+@@ -235,12 +271,22 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+         copy.axis = .vertical
+         copy.spacing = 3
+-        let primary = label(text)
++        copy.setContentHuggingPriority(.defaultLow, for: .horizontal)
++        copy.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
++        let primary = label(text, secondary: icon == "magnifyingglass")
++        primary.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+         if accent { primary.textColor = color }
++        if destructive { primary.textColor = data.theme.list.itemDestructiveColor }
+         if centered { primary.textAlignment = .center }
+         copy.addArrangedSubview(primary)
+-        if let detail { copy.addArrangedSubview(label(detail, size: scale * 0.84, secondary: true)) }
++        if let detail, !detail.isEmpty {
++            let subtitle = label(detail, size: scale * 0.84, secondary: true)
++            subtitle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
++            if warning { subtitle.textColor = data.theme.list.itemDestructiveColor }
++            copy.addArrangedSubview(subtitle)
++        }
+         content.addArrangedSubview(copy)
+         if let count {
+-            let number = label(String(count), secondary: true)
++            let number = label(count, size: scale * 0.9, secondary: true)
++            number.setContentHuggingPriority(.required, for: .horizontal)
+             number.setContentCompressionResistancePriority(.required, for: .horizontal)
+             content.addArrangedSubview(number)
+@@ -252,13 +298,21 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+             toggle.isOn = value
+             toggle.isEnabled = allowed
+-            toggle.accessibilityLabel = text
++            toggle.accessibilityLabel = [text, detail].compactMap { $0 }.joined(separator: ", ")
++            toggle.setContentHuggingPriority(.required, for: .horizontal)
+             toggle.setContentCompressionResistancePriority(.required, for: .horizontal)
+             toggle.addAction(UIAction { [weak self, weak toggle] _ in
+                 guard let self, let toggle else { return }
+-                change(self, toggle.isOn)
++                let requested = toggle.isOn
++                if deferred { toggle.setOn(value, animated: false) }
++                change(self, requested)
+             }, for: .valueChanged)
+             content.addArrangedSubview(toggle)
+-        } else if !centered, let symbol = trailingIcon ?? (action == nil ? nil : "chevron.forward") {
++            if action == nil { copy.accessibilityElementsHidden = true }
++        } else if !centered, icon != "magnifyingglass", let symbol = trailingIcon ?? (action == nil ? nil : "chevron.forward") {
+             let glyph = UIImageView(image: UIImage(systemName: symbol))
++            glyph.contentMode = .scaleAspectFit
++            let side: CGFloat = trailingIcon == nil ? 10 : 20
++            glyph.widthAnchor.constraint(equalToConstant: side).isActive = true
++            glyph.heightAnchor.constraint(equalToConstant: trailingIcon == nil ? 15 : 20).isActive = true
+             glyph.tintColor = trailingIcon == nil ? data.theme.list.itemSecondaryTextColor : color
+             glyph.setContentCompressionResistancePriority(.required, for: .horizontal)
+@@ -266,9 +320,27 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+         }
+         if let action {
+-            content.isUserInteractionEnabled = false
+-            button.isAccessibilityElement = true
+-            button.accessibilityTraits = .button
+-            button.accessibilityLabel = [text, detail, count.map(String.init)].compactMap { $0 }.joined(separator: ", ")
+-            button.addAction(UIAction { [weak self] _ in if let self { action(self) } }, for: .touchUpInside)
++            // The active-list row opens its group. Its switch is a separate target.
++            content.isUserInteractionEnabled = value != nil
++            if value != nil {
++                let tap = UIButton(type: .custom)
++                copy.addSubview(tap)
++                tap.translatesAutoresizingMaskIntoConstraints = false
++                NSLayoutConstraint.activate([
++                    tap.leadingAnchor.constraint(equalTo: copy.leadingAnchor),
++                    tap.trailingAnchor.constraint(equalTo: copy.trailingAnchor),
++                    tap.centerYAnchor.constraint(equalTo: copy.centerYAnchor),
++                    tap.heightAnchor.constraint(equalTo: button.heightAnchor)
++                ])
++                tap.addAction(UIAction { [weak self] _ in if let self { action(self) } }, for: .touchUpInside)
++                tap.accessibilityLabel = text
++                copy.arrangedSubviews.forEach { $0.accessibilityElementsHidden = true }
++            } else {
++                button.isAccessibilityElement = true
++                button.accessibilityTraits = .button
++                button.accessibilityLabel = [text, detail, count].compactMap { $0 }.joined(separator: ", ")
++            }
++            if value == nil {
++                button.addAction(UIAction { [weak self] _ in if let self { action(self) } }, for: .touchUpInside)
++            }
+         }
+         button.isEnabled = enabled
+@@ -284,18 +356,22 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+     }
+ 
+-    private func field(_ input: UITextField, hint: String, symbol: String, address: Bool = false) {
++    private func field(_ input: UITextField, hint: String, symbol: String, address: Bool = false, in card: UIStackView? = nil) {
+         let glyph = UIImageView(image: UIImage(systemName: symbol))
+-        glyph.frame = CGRect(x: 0, y: 0, width: 43, height: 40)
++        let padding = UIView(frame: CGRect(x: 0, y: 0, width: 45, height: 40))
++        padding.widthAnchor.constraint(equalToConstant: 45).isActive = true
++        padding.heightAnchor.constraint(equalToConstant: 40).isActive = true
++        glyph.frame = padding.bounds
++        padding.addSubview(glyph)
+         glyph.contentMode = .center
+         glyph.tintColor = data.theme.list.itemSecondaryTextColor
+-        input.leftView = glyph
++        input.leftView = padding
+         input.leftViewMode = .always
+         input.clearButtonMode = .whileEditing
+         input.keyboardType = address ? .URL : .default
+-        input.returnKeyType = .go
++        input.returnKeyType = symbol == "magnifyingglass" ? .search : .done
+         input.autocapitalizationType = .none
+         input.autocorrectionType = .no
+         input.backgroundColor = data.theme.list.itemBlocksBackgroundColor
+-        input.layer.cornerRadius = 23
++        input.layer.cornerRadius = card == nil ? 23 : 0
+         input.textColor = data.theme.list.itemPrimaryTextColor
+         input.attributedPlaceholder = NSAttributedString(string: hint, attributes: [.foregroundColor: data.theme.list.itemSecondaryTextColor])
+@@ -310,5 +386,6 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+             constraint.isActive = true
+         }
+-        stack.addArrangedSubview(input)
++        if let card { separate(card); card.addArrangedSubview(input) }
++        else { stack.addArrangedSubview(input) }
+     }
+ 
+@@ -409,20 +486,32 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+     public func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+         if case .home = screen { visit(textField.text ?? "") }
++        if case .add = screen, textField === query, !fromFile { checkList() }
+         textField.resignFirstResponder()
+         return true
+     }
+ 
+-    @objc private func edited() {
+-        if case .catalog = screen { renderCatalog() }
+-        if case .add = screen {
+-            verified = nil
+-            checkIndex += 1
+-            checking = false
+-            navigationItem.rightBarButtonItem?.isEnabled = false
+-            if let searchResults { searchResults.isHidden = true }
+-            if stack.arrangedSubviews.first is UIActivityIndicatorView { changed() }
++    @objc private func edited(_ sender: UITextField) {
++        switch screen {
++        case .catalog: renderResults()
++        case .group(7): renderResults(languageOnly: true)
++        case .add:
++            if sender === query {
++                let interrupted = checking
++                resetCheck()
++                navigationItem.rightBarButtonItem?.isEnabled = false
++                searchResults?.isHidden = true
++                if interrupted { changed() }
++            }
++        default: break
+         }
+     }
+ 
++    private func resetCheck() {
++        checkIndex += 1
++        verified = nil
++        checking = false
++        invalidAddress = false
++    }
++
+     private func errorAlert(_ detail: String? = nil) {
+         let alert = UIAlertController(title: strings.Browser_ErrorTitle, message: detail, preferredStyle: .alert)
+@@ -442,28 +531,138 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+     }
+ 
++    private func segments(_ titles: [String], selected: Int, change: @escaping (NagramiXBrowserHome, Int) -> Void) {
++        let bar = UIStackView()
++        bar.distribution = .fillEqually
++        bar.backgroundColor = data.theme.list.itemBlocksBackgroundColor
++        bar.isLayoutMarginsRelativeArrangement = true
++        bar.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)
++        bar.layer.cornerRadius = 23
++        stack.addArrangedSubview(bar)
++        for (index, text) in titles.enumerated() {
++            let item = UIControl()
++            let chosen = index == selected
++            let caption = label(text, size: scale * 0.88, secondary: !chosen)
++            caption.textAlignment = .center
++            caption.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
++            if chosen {
++                item.layer.cornerRadius = 19
++                item.backgroundColor = data.theme.list.itemAccentColor
++                caption.textColor = data.theme.list.itemCheckColors.foregroundColor
++                caption.font = Font.semibold(scale * 0.88)
++            }
++            item.addSubview(caption)
++            caption.translatesAutoresizingMaskIntoConstraints = false
++            NSLayoutConstraint.activate([
++                caption.leadingAnchor.constraint(equalTo: item.leadingAnchor, constant: 4),
++                caption.trailingAnchor.constraint(equalTo: item.trailingAnchor, constant: -4),
++                caption.topAnchor.constraint(equalTo: item.topAnchor, constant: 7),
++                caption.bottomAnchor.constraint(equalTo: item.bottomAnchor, constant: -7),
++                item.heightAnchor.constraint(greaterThanOrEqualToConstant: 38)
++            ])
++            item.isAccessibilityElement = true
++            item.accessibilityLabel = text
++            item.accessibilityTraits = chosen ? [.button, .selected] : .button
++            item.addAction(UIAction { [weak self] _ in if let self, !chosen { change(self, index) } }, for: .touchUpInside)
++            bar.addArrangedSubview(item)
++        }
++    }
++
++    private func summary(_ active: Int, _ total: Int) -> String {
++        String(format: strings.nagramiXLocalized("NagramiX.Browser.FilterCount"), String(active), String(total))
++    }
++
++    private var filterTitle: String { strings.nagramiXLocalized("NagramiX.Browser.Filters") + " AdGuard" }
++    private var loading: String { strings.nagramiXLocalized("NagramiX.UI.db491ef5033fe069") }
++    private var retry: String { strings.nagramiXLocalized("NagramiX.Archive.Storage.Retry") }
++    private var importTitle: String { strings.nagramiXLocalized("NagramiX.Browser.ImportFile") }
++
+     private func protection() {
+         title = strings.nagramiXLocalized("NagramiX.Browser.Blocking")
+-        row(group(), strings.nagramiXLocalized("NagramiX.Browser.Block"), value: settings.enabled, change: { owner, value in
+-            owner.service.setOptions { $0.enabled = value }
+-        })
+-        let main = group("AdGuard")
+-        for (id, name) in [(2, strings.nagramiXLocalized("NagramiX.Browser.Base")),
+-                           (1, Locale(identifier: strings.primaryComponent.languageCode).localizedString(forLanguageCode: "ru")?.capitalized ?? "RU"),
+-                           (3, strings.nagramiXLocalized("NagramiX.Browser.Tracking"))] {
+-            let group = id == 1 ? 7 : id == 2 ? 1 : 2
+-            row(main, name, value: settings.ids.contains(id) && !settings.disabledGroups.contains(group), change: { owner, value in
+-                owner.toggle(id, group: group, on: value)
+-            })
++        let groups = (1...7).map { settings.group($0) }
++        let count = groups.reduce(0) { $0 + $1.count }
++        let detail = settings.catalog.isEmpty ? (service.busy ? loading : strings.VoiceOver_Common_On) : summary(count, settings.catalog.count)
++        row(group(), strings.nagramiXLocalized("NagramiX.Browser.Block"),
++            detail: settings.enabled ? detail : strings.VoiceOver_Common_Off, icon: settings.enabled ? "checkmark.shield" : "shield",
++            value: settings.enabled, change: { owner, value in owner.service.setOptions { $0.enabled = value } })
++        segments([strings.nagramiXLocalized("NagramiX.Browser.Active"), strings.nagramiXLocalized("NagramiX.Browser.Catalog"),
++                  strings.Attachment_Manage], selected: section.rawValue) { owner, index in
++            guard let next = Section(rawValue: index) else { return }
++            owner.section = next
++            owner.scroll.contentOffset = .zero
++            owner.changed()
++        }
++        switch section {
++        case .active:
++            if count > 0 {
++                let card = group()
++                for state in groups where state.enabled {
++                    for filter in state.entries where state.selected.contains(filter.filterId) {
++                        row(card, filterName(filter), detail: category(filter.groupId), icon: activeIcon(filter), value: true,
++                            deferred: true, change: { $0.select(filter, on: $1) }, action: { $0.open(.group(filter.groupId)) })
++                    }
++                }
++            } else {
++                row(group(), service.busy ? loading : strings.nagramiXLocalized("NagramiX.Browser.SelectFilters"),
++                    icon: "line.3.horizontal.decrease.circle", action: { owner in
++                        owner.section = .catalog
++                        owner.changed()
++                    })
++            }
++            newFilter()
++        case .catalog:
++            row(group(), strings.nagramiXLocalized("NagramiX.Browser.FilterSearch"), icon: "magnifyingglass", action: { $0.open(.catalog) })
++            let card = group(filterTitle)
++            for (index, state) in groups.enumerated() {
++                let id = index + 1
++                row(card, category(id), icon: groupIcon(id), count: "\(state.count) / \(state.entries.count)",
++                    enabled: !state.entries.isEmpty, action: { $0.open(.group(id)) })
++            }
++            if settings.catalog.isEmpty || service.refreshFailed {
++                row(group(), service.refreshFailed ? retry : strings.Application_Update, centered: true,
++                    enabled: !service.busy, accent: true, action: { $0.service.update(refresh: true) })
++            }
++            newFilter()
++        case .management:
++            let card = group(strings.Settings_Title)
++            row(card, strings.nagramiXLocalized("NagramiX.Browser.Lists"), detail: strings.nagramiXLocalized("NagramiX.Browser.ListsDetail"),
++                icon: "list.bullet.rectangle", action: { $0.open(.lists) })
++            row(card, strings.nagramiXLocalized("NagramiX.Browser.Rules"), detail: strings.nagramiXLocalized("NagramiX.Browser.RulesDetail"),
++                icon: "square.and.pencil", action: { $0.open(.rules) })
++            row(card, strings.Notifications_ExceptionsTitle, detail: strings.nagramiXLocalized("NagramiX.Browser.SitesDetail"),
++                icon: "globe", action: { $0.open(.exceptions) })
++            row(group(strings.nagramiXLocalized("NagramiX.Browser.UpdatesHeader")), strings.nagramiXLocalized("NagramiX.Browser.Updates"),
++                detail: strings.nagramiXLocalized("NagramiX.Browser.Frequency") + " · " + strings.nagramiXLocalized("NagramiX.Browser.Sources"),
++                icon: "arrow.triangle.2.circlepath", action: { $0.open(.updates) })
++            newFilter(importFile: true)
++        }
++        if !settings.enabled {
++            for item in stack.arrangedSubviews.dropFirst() {
++                item.alpha = 0.44
++                item.isUserInteractionEnabled = false
++                item.accessibilityElementsHidden = true
++            }
++        }
++    }
++
++    private func newFilter(importFile: Bool = false) {
++        let card = group()
++        row(card, strings.nagramiXLocalized("NagramiX.Browser.New"), icon: "plus", accent: true, action: { $0.open(.add) })
++        if importFile { row(card, importTitle, icon: "doc", accent: true, action: { $0.pick(.filter) }) }
++    }
++
++    private func groupIcon(_ id: Int) -> String {
++        ["megaphone", "lock", "person.2", "exclamationmark.circle", "shield", "ellipsis.circle", "globe"][id - 1]
++    }
++
++    private func activeIcon(_ filter: NXFilter) -> String {
++        switch filter.filterId {
++        case 2: return "list.bullet.rectangle"
++        case 11: return "iphone"
++        case 3: return "eye.slash"
++        case 258: return "network"
++        case 18: return "circle.grid.2x2"
++        case 19: return "rectangle.on.rectangle.slash"
++        default: return groupIcon(filter.groupId)
+         }
+-        let on = !settings.disabledGroups.contains(4) && settings.catalog.contains { $0.groupId == 4 && settings.ids.contains($0.filterId) }
+-        row(main, category(4), value: on, change: { owner, value in
+-            owner.service.update(change: { $0.setGroup(4, on: value) })
+-        })
+-        row(main, strings.nagramiXLocalized("NagramiX.Browser.All"), accent: true, action: { $0.open(.catalog) })
+-        let actions = group(strings.Attachment_Manage)
+-        row(actions, strings.nagramiXLocalized("NagramiX.Browser.Lists"), action: { $0.open(.lists) })
+-        row(actions, strings.nagramiXLocalized("NagramiX.Browser.Rules"), action: { $0.open(.rules) })
+-        row(actions, strings.Notifications_ExceptionsTitle, action: { $0.open(.exceptions) })
+-        row(actions, strings.nagramiXLocalized("NagramiX.Browser.Updates"), action: { $0.open(.updates) })
+     }
+ 
+@@ -482,28 +681,37 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+     private func catalog() {
+         title = strings.nagramiXLocalized("NagramiX.Browser.All")
+-        field(query, hint: strings.Common_Search, symbol: "magnifyingglass")
+-        searchResults = group("AdGuard")
+-        renderCatalog()
+-        row(group(), strings.nagramiXLocalized("NagramiX.Browser.New"), icon: "plus", accent: true, action: { $0.open(.add) })
+-    }
+-
+-    private func renderCatalog() {
+-        guard let card = searchResults else { return }
+-        card.arrangedSubviews.forEach { $0.removeFromSuperview() }
+-        let text = (query.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+-        if text.isEmpty {
+-            let icons = ["megaphone", "lock", "person.2", "exclamationmark.circle", "shield", "ellipsis.circle", "globe"]
+-            for id in 1...7 {
+-                let count = settings.catalog.filter { $0.groupId == id }.count
+-                row(card, category(id), icon: icons[id - 1], count: count, action: { $0.open(.group(id)) })
++        field(query, hint: strings.nagramiXLocalized("NagramiX.Browser.FilterSearch"), symbol: "magnifyingglass")
++        resultStack()
++        renderResults()
++    }
++
++    private func resultStack() {
++        let results = UIStackView()
++        results.axis = .vertical
++        results.spacing = 16
++        stack.addArrangedSubview(results)
++        searchResults = results
++    }
++
++    private func renderResults(languageOnly: Bool = false) {
++        guard let results = searchResults else { return }
++        results.arrangedSubviews.forEach { $0.removeFromSuperview() }
++        let term = (query.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
++        let groups = languageOnly ? [7] : Array(1...7)
++        for id in groups {
++            let state = settings.group(id)
++            let items = state.entries.filter { item in
++                let localized = translated[String(item.filterId)]
++                return term.isEmpty || [filterName(item), item.name, localized?["description"] ?? "", item.description, category(id)]
++                    .contains { $0.localizedCaseInsensitiveContains(term) }
+             }
+-        } else {
+-            for item in settings.catalog where filterName(item).localizedCaseInsensitiveContains(text) ||
+-                item.name.localizedCaseInsensitiveContains(text) || category(item.groupId).localizedCaseInsensitiveContains(text) {
+-                filterRow(card, item)
++            if languageOnly && term.isEmpty { sections(state, in: results) }
++            else if !items.isEmpty {
++                let card = group(category(id), in: results)
++                for item in items { filterRow(card, item, state: state) }
+             }
+         }
+-        if settings.catalog.isEmpty && !service.busy {
+-            row(card, strings.Application_Update, accent: true, action: { $0.service.update(refresh: true) })
++        if results.arrangedSubviews.isEmpty {
++            row(group(in: results), service.busy ? loading : strings.SharedMedia_SearchNoResults)
+         }
+     }
+@@ -525,100 +733,172 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+     }
+ 
+-    private func toggle(_ id: Int, group: Int, on: Bool) {
+-        service.update(change: { state in
+-            if on {
+-                state.disabledGroups.remove(group)
+-                state.ids.insert(id)
+-                if id == 2 { state.ids.remove(101) }
+-            } else {
+-                state.ids.remove(id)
+-            }
++    private func select(_ filter: NXFilter, on: Bool) {
++        guard !service.busy else { return }
++        switch settings.selection(filter, on: on) {
++        case .unavailable: return
++        case .apply: apply(filter, on: on, confirmed: false)
++        case .confirmDownload: downloadAlert(filter)
++        }
++    }
++
++    private func downloadAlert(_ filter: NXFilter, retrying: Bool = false) {
++        let alsoGroup = !settings.group(filter.groupId).enabled
++        let name = filterName(filter)
++        let detail = alsoGroup
++            ? String(format: strings.nagramiXLocalized("NagramiX.Browser.EnableBoth"), name, category(filter.groupId))
++            : String(format: strings.nagramiXLocalized("NagramiX.Browser.EnableAfter"), name)
++        let title = retrying ? strings.nagramiXLocalized("NagramiX.Browser.DownloadFailed") : strings.nagramiXLocalized("NagramiX.Browser.DownloadAsk")
++        let alert = UIAlertController(title: title, message: retrying ? name : detail, preferredStyle: .alert)
++        alert.addAction(UIAlertAction(title: strings.Common_Cancel, style: .cancel))
++        alert.addAction(UIAlertAction(title: retrying ? retry : strings.WebApp_Download_Download, style: .default) { [weak self] _ in
++            self?.apply(filter, on: true, confirmed: true)
+         })
++        present(alert, animated: true)
++    }
++
++    private func apply(_ filter: NXFilter, on: Bool, confirmed: Bool) {
++        service.select(filter, on: on, confirmed: confirmed) { [weak self] ok in
++            guard let self, !ok, self.view.window != nil else { return }
++            if confirmed { self.downloadAlert(filter, retrying: true) }
++            else { self.errorAlert(self.filterName(filter)) }
++        }
+     }
+ 
+     private func filters(_ id: Int) {
+         title = category(id)
+-        let active = !settings.disabledGroups.contains(id) && (id != 4 || settings.catalog.contains { $0.groupId == id && settings.ids.contains($0.filterId) })
+-        row(group(), strings.nagramiXLocalized("NagramiX.Browser.Group"), value: active, change: { owner, value in
+-            owner.service.update(change: { $0.setGroup(id, on: value) })
+-        })
+-        let entries = settings.catalog.filter { $0.groupId == id }
+-        let sections = [entries.filter { $0.filterId < 100 }, entries.filter { $0.filterId >= 100 }]
+-        for (i, section) in sections.enumerated() where !section.isEmpty {
+-            let card = group(i == 0 ? "AdGuard" : category(6))
+-            for item in section { filterRow(card, item) }
++        let state = settings.group(id)
++        let detail: String
++        if state.installed.isEmpty { detail = strings.nagramiXLocalized("NagramiX.Browser.EmptyGroup") }
++        else if state.paused { detail = strings.nagramiXLocalized("NagramiX.Browser.Paused") + " · \(state.selected.count) / \(state.entries.count)" }
++        else if state.enabled && state.selected.isEmpty { detail = strings.nagramiXLocalized("NagramiX.Browser.SelectFilters") }
++        else { detail = summary(state.count, state.entries.count) }
++        row(group(), strings.nagramiXLocalized("NagramiX.Browser.Group"), detail: detail, value: state.enabled,
++            enabled: !state.installed.isEmpty, deferred: true, change: { owner, value in
++                owner.service.update(change: { $0.setGroup(id, on: value) })
++            })
++        if id == 7 {
++            field(query, hint: strings.nagramiXLocalized("NagramiX.UI.d6a6918a4bca9d5f"), symbol: "magnifyingglass")
++            resultStack()
++            renderResults(languageOnly: true)
++        } else {
++            sections(state, in: stack)
+         }
+     }
+ 
+-    private func filterRow(_ card: UIStackView, _ item: NXFilter) {
+-        let id = item.filterId
+-        let text = filterName(item)
+-        let description = translated[String(id)]?["description"] ?? item.description
+-        if id == 101 && settings.ids.contains(2) {
+-            row(card, text, detail: "✓ " + strings.nagramiXLocalized("NagramiX.Browser.Base"), value: false, enabled: false, change: { _, _ in })
+-        } else if settings.installed[String(id)] != nil || settings.ids.contains(id) {
+-            row(card, text, detail: description, value: settings.ids.contains(id), enabled: !settings.disabledGroups.contains(item.groupId),
+-                change: { owner, value in owner.toggle(id, group: item.groupId, on: value) })
+-        } else {
+-            row(card, text, detail: description, trailingIcon: "icloud.and.arrow.down", enabled: !service.busy && !settings.disabledGroups.contains(item.groupId), action: { owner in
+-                let panel = NXBrowserSheet(data: owner.data, heading: text, detail: description,
+-                    action: owner.strings.nagramiXLocalized("NagramiX.Browser.Download")) { [weak owner] in
+-                    owner?.toggle(id, group: item.groupId, on: true)
+-                }
+-                owner.present(panel, animated: true)
+-            })
++    private func sections(_ state: NXBrowserPreferences.Group, in parent: UIStackView) {
++        for official in [true, false] {
++            let items = state.entries.filter { ($0.filterId < 100) == official }
++            guard !items.isEmpty else { continue }
++            let card = group(official ? "AdGuard" : strings.nagramiXLocalized("NagramiX.Browser.OtherFilters"), in: parent)
++            for item in items { filterRow(card, item, state: state) }
+         }
+     }
+ 
++    private func filterRow(_ card: UIStackView, _ item: NXFilter, state: NXBrowserPreferences.Group) {
++        let id = item.filterId
++        let bundled = id == 101 && state.selected.contains(2)
++        let chosen = state.selected.contains(id)
++        let detail: String
++        if service.pendingFilter == id { detail = loading }
++        else if bundled { detail = "✓ " + strings.nagramiXLocalized("NagramiX.Browser.Base") }
++        else if !chosen && state.installed.contains(id) { detail = strings.nagramiXLocalized("NagramiX.Browser.Downloaded") }
++        else { detail = translated[String(id)]?["description"] ?? item.description }
++        row(card, filterName(item), detail: detail, value: chosen, enabled: !bundled && !state.paused && service.pendingFilter != id,
++            warning: item.groupId == 6 && !chosen && !state.installed.contains(id), deferred: true,
++            change: { $0.select(item, on: $1) })
++    }
++
+     private func lists() {
+         title = strings.nagramiXLocalized("NagramiX.Browser.Lists")
+-        let card = group()
+-        row(card, strings.TextFormat_AddLinkTitle, icon: "link", accent: true, action: { $0.open(.add) })
+-        row(card, strings.nagramiXLocalized("NagramiX.SettingsTransfer.Home.Import"), icon: "doc", accent: true, action: { $0.pick(.filter) })
+-        for item in settings.subscriptions {
+-            let list = group()
+-            row(list, item.name, detail: item.url.flatMap { URL(string: $0)?.host } ?? strings.AttachmentMenu_File, value: item.enabled,
+-                change: { owner, value in
+-                    owner.service.update(change: { state in
+-                        if let index = state.subscriptions.firstIndex(where: { $0.id == item.id }) { state.subscriptions[index].enabled = value }
++        newFilter(importFile: true)
++        if settings.subscriptions.isEmpty {
++            let empty = label(strings.nagramiXLocalized("NagramiX.Browser.NoLists"), secondary: true)
++            empty.textAlignment = .center
++            stack.addArrangedSubview(empty)
++        }
++        for remote in [true, false] {
++            let items = settings.subscriptions.filter { ($0.url != nil) == remote }
++            let heading = remote ? strings.nagramiXLocalized("NagramiX.Browser.Subscriptions") : strings.nagramiXLocalized("NagramiX.Browser.FromFile")
++            for (index, item) in items.enumerated() {
++                let list = group(index == 0 ? heading : nil)
++                row(list, item.name, detail: item.url.flatMap { URL(string: $0)?.host } ?? item.filename ?? strings.AttachmentMenu_File,
++                    value: item.enabled, deferred: true, change: { owner, value in
++                        owner.service.update(change: { state in
++                            if let index = state.subscriptions.firstIndex(where: { $0.id == item.id }) { state.subscriptions[index].enabled = value }
++                        })
+                     })
+-                })
+-            if item.url != nil {
+-                row(list, strings.nagramiXLocalized("NagramiX.Browser.Auto"), value: item.automatic, change: { owner, value in
+-                    owner.service.setOptions { state in
+-                        if let index = state.subscriptions.firstIndex(where: { $0.id == item.id }) { state.subscriptions[index].automatic = value }
+-                    }
+-                })
++                if remote {
++                    row(list, strings.nagramiXLocalized("NagramiX.Browser.Auto"), value: item.automatic, change: { owner, value in
++                        owner.service.setOptions { state in
++                            if let index = state.subscriptions.firstIndex(where: { $0.id == item.id }) { state.subscriptions[index].automatic = value }
++                        }
++                    })
++                    row(list, strings.Common_More, enabled: !service.busy, accent: true, action: { owner in
++                        owner.sheet(item.name, [
++                            (owner.strings.Application_Update, { [weak owner] in owner?.service.update(manual: item.id) }),
++                            (owner.strings.Common_Delete, { [weak owner] in owner?.deleteFilter(item) })
++                        ], destructive: owner.strings.Common_Delete)
++                    })
++                } else {
++                    row(list, strings.Common_Delete, centered: true, enabled: !service.busy, destructive: true, action: { $0.deleteFilter(item) })
++                }
+             }
+-            row(list, strings.Common_More, enabled: !service.busy, action: { owner in
+-                var choices: [(String, () -> Void)] = []
+-                if item.url != nil { choices.append((owner.strings.Application_Update, { [weak owner] in owner?.service.update(manual: item.id) })) }
+-                choices.append((owner.strings.Common_Delete, { [weak owner] in
+-                    owner?.service.update(change: { $0.subscriptions.removeAll { $0.id == item.id } })
+-                }))
+-                owner.sheet(item.name, choices, destructive: owner.strings.Common_Delete)
+-            })
+         }
+     }
+ 
++    private func deleteFilter(_ item: NXSubscription) {
++        let alert = UIAlertController(title: strings.nagramiXLocalized("NagramiX.Browser.DeleteAsk"), message: item.filename ?? item.name,
++                                      preferredStyle: .alert)
++        alert.addAction(UIAlertAction(title: strings.Common_Cancel, style: .cancel))
++        alert.addAction(UIAlertAction(title: strings.Common_Delete, style: .destructive) { [weak self] _ in
++            self?.service.update(change: { $0.subscriptions.removeAll { $0.id == item.id } })
++        })
++        present(alert, animated: true)
++    }
++
+     private func addList() {
+         title = strings.nagramiXLocalized("NagramiX.Browser.New")
+-        navAction(strings.VoiceOver_Common_Add, enabled: (verified?.1.count ?? 0) > 0) { $0.confirmList() }
+-        if fileData == nil { field(query, hint: strings.TextFormat_AddLinkPlaceholder, symbol: "link", address: true) }
+-        field(nameField, hint: strings.Checkout_Name, symbol: "textformat")
+-        if fileData == nil {
++        let save = localReplacement == nil ? strings.VoiceOver_Common_Add : strings.CreatePoll_Media_Replace
++        navAction(save, enabled: (verified?.1.count ?? 0) > 0) { $0.confirmList() }
++        segments([strings.nagramiXLocalized("NagramiX.Browser.ByLink"), strings.nagramiXLocalized("NagramiX.Browser.FromFile")],
++                 selected: fromFile ? 1 : 0) { owner, index in
++            owner.view.endEditing(true)
++            owner.resetCheck()
++            owner.fromFile = index == 1
++            if owner.fromFile && owner.fileData != nil {
++                owner.checkList()
++            } else {
++                owner.changed()
++                if owner.fromFile { owner.pick(.filter) }
++            }
++        }
++        let form = group()
++        if fromFile {
++            row(form, filename ?? strings.nagramiXLocalized("NagramiX.SettingsTransfer.Review.ChooseFile"), icon: "doc",
++                enabled: !checking, accent: true, action: { $0.pick(.filter) })
++        } else {
++            field(query, hint: strings.TextFormat_AddLinkPlaceholder, symbol: "link", address: true, in: form)
++        }
++        field(nameField, hint: strings.Checkout_Name, symbol: "textformat", in: form)
++        if !fromFile {
+             row(group(), strings.nagramiXLocalized("NagramiX.Browser.Auto"), value: subscribe, change: { $0.subscribe = $1 })
+         }
+-        row(group(), strings.nagramiXLocalized("NagramiX.Browser.Check"), centered: true, enabled: !checking, accent: true, action: { $0.checkList() })
++        if !fromFile || verified == nil {
++            row(group(), checking ? loading : strings.nagramiXLocalized("NagramiX.Browser.Check"),
++                centered: true, enabled: !checking && (!fromFile || fileData != nil), accent: true, action: { $0.checkList() })
++        }
++        if invalidAddress {
++            let warning = group()
++            searchResults = warning
++            let example = URL(string: "https://example.org/filter.txt")
++            row(warning, strings.Browser_ErrorTitle, detail: example?.absoluteString, icon: "exclamationmark.circle", warning: true)
++        }
+         if let (_, result) = verified {
+             let resultView = group()
+             searchResults = resultView
+-            row(resultView, strings.nagramiXLocalized("NagramiX.Browser.Accepted"), count: result.count, trailingIcon: "checkmark")
+-            row(resultView, strings.nagramiXLocalized("NagramiX.Browser.Skipped"), count: result.skipped, enabled: result.skipped > 0, action: { owner in
+-                let alert = UIAlertController(title: owner.strings.nagramiXLocalized("NagramiX.Browser.Skipped"),
+-                    message: owner.verified?.1.examples.joined(separator: "\n"), preferredStyle: .alert)
+-                alert.addAction(UIAlertAction(title: owner.strings.Common_OK, style: .default))
+-                owner.present(alert, animated: true)
+-            })
++            row(resultView, strings.nagramiXLocalized("NagramiX.Browser.Accepted"), icon: result.count > 0 ? "checkmark.circle" : "exclamationmark.circle",
++                count: String(result.count), destructive: result.count == 0)
++            row(resultView, strings.nagramiXLocalized("NagramiX.Browser.Skipped"), count: String(result.skipped),
++                enabled: result.skipped > 0, action: { $0.open(.skipped(result.examples)) })
+         }
+         stack.addArrangedSubview(label(strings.nagramiXLocalized("NagramiX.Browser.NoScript"), size: scale * 0.85, secondary: true))
+@@ -626,13 +906,12 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+ 
+     private func checkList() {
+-        let address = NXBrowserInput.subscription(query.text ?? "")
+-        guard address != nil || fileData != nil else { errorAlert(); return }
++        let address = fromFile ? nil : NXBrowserInput.subscription(query.text ?? "")
+         view.endEditing(true)
+-        checkIndex += 1
++        resetCheck()
++        guard address != nil || (fromFile && fileData != nil) else { invalidAddress = true; changed(); return }
+         let revision = checkIndex
+         checking = true
+-        verified = nil
+         changed()
+-        NagramiXBrowserProtection.check(url: address, file: fileData, wifi: settings.wifiOnly) { [weak self] bytes, result in
++        NagramiXBrowserProtection.check(url: address, file: fromFile ? fileData : nil, wifi: settings.wifiOnly) { [weak self] bytes, result in
+             guard let self, revision == self.checkIndex else { return }
+             self.checking = false
+@@ -642,23 +921,60 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+     }
+ 
++    private var localReplacement: NXSubscription? {
++        guard fromFile, let filename else { return nil }
++        return settings.subscriptions.first { $0.url == nil && $0.filename == filename }
++    }
++
+     private func confirmList() {
+         guard let (bytes, result) = verified, result.count > 0 else { return }
+-        let url = NXBrowserInput.subscription(query.text ?? "")
++        let url = fromFile ? nil : NXBrowserInput.subscription(query.text ?? "")
++        guard fromFile || url != nil else { return }
+         let name = (nameField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+-        let item = NXSubscription(id: UUID().uuidString, name: name.isEmpty ? (url?.host ?? strings.AttachmentMenu_File) : name,
+-            url: url?.absoluteString, enabled: true, automatic: url != nil && subscribe)
++        let previous = localReplacement
++        let fallback = url?.host ?? previous?.name ?? filename ?? strings.AttachmentMenu_File
++        let item = NXSubscription(id: previous?.id ?? UUID().uuidString, name: name.isEmpty ? fallback : name,
++            url: url?.absoluteString, enabled: previous?.enabled ?? true, automatic: url != nil && subscribe, filename: fromFile ? filename : nil)
+         service.update(staged: [item.id: bytes], completion: { [weak self] ok in
+             if ok { self?.dismiss() } else { self?.errorAlert() }
+-        }) { $0.subscriptions.append(item) }
++        }) { state in
++            if let index = state.subscriptions.firstIndex(where: { $0.id == item.id }) {
++                state.subscriptions[index] = item
++            } else {
++                state.subscriptions.append(item)
++            }
++        }
++    }
++
++    public func textViewDidChange(_ textView: UITextView) {
++        guard case .rules = screen else { return }
++        checkIndex += 1
++        checking = false
++        if ruleError != nil {
++            editor.textStorage.removeAttribute(.foregroundColor, range: NSRange(location: 0, length: editor.textStorage.length))
++            editor.textColor = data.theme.list.itemPrimaryTextColor
++            editor.layer.borderWidth = 0
++            ruleError = nil
++            searchResults?.isHidden = true
++        }
++        navigationItem.rightBarButtonItem?.isEnabled = !service.busy
+     }
+ 
+     private func rules() {
+         title = strings.nagramiXLocalized("NagramiX.Browser.Rules")
+-        navAction(strings.Common_Save) { owner in
++        navAction(strings.Common_Save, enabled: ruleError == nil && !checking) { owner in
+             let text = owner.editor.text ?? ""
+             guard text.utf8.count <= 512 * 1024 else { owner.errorAlert(); return }
++            let revision = owner.checkIndex
++            owner.checking = true
++            owner.navigationItem.rightBarButtonItem?.isEnabled = false
+             NagramiXBrowserProtection.check(url: nil, file: Data(text.utf8), wifi: false) { [weak owner] _, result in
+-                guard let owner else { return }
+-                guard let result, result.skipped == 0 else { owner.errorAlert(result?.examples.joined(separator: "\n")); return }
++                guard let owner, revision == owner.checkIndex else { return }
++                owner.checking = false
++                guard let result else { owner.changed(); owner.errorAlert(); return }
++                if let line = result.firstInvalidLine {
++                    owner.ruleError = line
++                    owner.changed()
++                    return
++                }
+                 owner.service.update(completion: { [weak owner] ok in if ok { owner?.dismiss() } else { owner?.errorAlert() } }) {
+                     $0.custom = text
+@@ -679,7 +995,27 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+         editor.autocorrectionType = .no
+         editor.accessibilityLabel = title
++        let heading = label(strings.nagramiXLocalized("NagramiX.Browser.Editor").uppercased(), size: scale * 0.78, secondary: true)
++        heading.accessibilityTraits = .header
++        stack.addArrangedSubview(heading)
++        stack.setCustomSpacing(6, after: heading)
+         stack.addArrangedSubview(editor)
+         if !editor.constraints.contains(where: { $0.firstAttribute == .height }) {
+-            editor.heightAnchor.constraint(equalToConstant: 260).isActive = true
++            editor.heightAnchor.constraint(equalToConstant: 220).isActive = true
++        }
++        if let number = ruleError {
++            let lines = editor.text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
++            let color = data.theme.list.itemDestructiveColor
++            editor.layer.borderColor = color.cgColor
++            editor.layer.borderWidth = 1
++            if lines.indices.contains(number - 1) {
++                let line = lines[number - 1]
++                let range = NSRange(line.startIndex..<line.endIndex, in: editor.text)
++                editor.textStorage.addAttribute(.foregroundColor, value: color, range: range)
++                editor.scrollRangeToVisible(range)
++            }
++            resultStack()
++            let issue = label(String(format: strings.nagramiXLocalized("NagramiX.Browser.RuleError"), String(number)), size: scale * 0.85)
++            issue.textColor = color
++            searchResults?.addArrangedSubview(issue)
+         }
+         stack.addArrangedSubview(label(strings.nagramiXLocalized("NagramiX.Browser.OnePerLine"), size: scale * 0.85, secondary: true))
+@@ -692,5 +1028,10 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+         row(card, strings.WebBrowser_Exceptions_AddException, icon: "plus", enabled: !service.busy, accent: true, action: { owner in
+             let alert = UIAlertController(title: owner.strings.WebBrowser_Exceptions_AddException, message: nil, preferredStyle: .alert)
+-            alert.addTextField { field in field.keyboardType = .URL; field.autocapitalizationType = .none }
++            alert.addTextField { field in
++                field.keyboardType = .URL
++                field.autocapitalizationType = .none
++                field.autocorrectionType = .no
++                field.placeholder = URL(string: "https://example.org")?.host
++            }
+             alert.addAction(UIAlertAction(title: owner.strings.Common_Cancel, style: .cancel))
+             alert.addAction(UIAlertAction(title: owner.strings.VoiceOver_Common_Add, style: .default) { [weak owner, weak alert] _ in
+@@ -700,10 +1041,13 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+             owner.present(alert, animated: true)
+         })
+-        for host in settings.exceptions.sorted() {
+-            row(card, host, icon: "globe", trailingIcon: "ellipsis.circle", enabled: !service.busy, action: { owner in
+-                owner.sheet(host, [(owner.strings.nagramiXLocalized("NagramiX.Browser.Enable"), { [weak owner] in
+-                    owner?.service.update(change: { $0.exceptions.remove(host) })
+-                })])
+-            })
++        if !settings.exceptions.isEmpty {
++            let domains = group(strings.nagramiXLocalized("NagramiX.Browser.SitesDetail") + " · " + String(settings.exceptions.count))
++            for host in settings.exceptions.sorted() {
++                row(domains, host, icon: "globe", trailingIcon: "ellipsis.circle", enabled: !service.busy, action: { owner in
++                    owner.sheet(host, [(owner.strings.nagramiXLocalized("NagramiX.Browser.Enable"), { [weak owner] in
++                        owner?.service.update(change: { $0.exceptions.remove(host) })
++                    })])
++                })
++            }
+         }
+         stack.addArrangedSubview(label(strings.nagramiXLocalized("NagramiX.Browser.Bypass"), size: scale * 0.85, secondary: true))
+@@ -713,6 +1057,6 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+     private func transfer(_ kind: NXFile, text: @escaping (NagramiXBrowserHome) -> String) {
+         let card = group()
+-        row(card, strings.nagramiXLocalized("NagramiX.SettingsTransfer.Home.Import"), icon: "square.and.arrow.down", enabled: !service.busy, action: { $0.pick(kind) })
+-        row(card, strings.nagramiXLocalized("NagramiX.SettingsTransfer.Home.Export"), icon: "square.and.arrow.up", action: { owner in
++        row(card, strings.nagramiXLocalized("NagramiX.SettingsTransfer.Home.Import"), icon: "square.and.arrow.down", enabled: !service.busy, accent: true, action: { $0.pick(kind) })
++        row(card, strings.nagramiXLocalized("NagramiX.SettingsTransfer.Home.Export"), icon: "square.and.arrow.up", accent: true, action: { owner in
+             let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+             do {
+@@ -748,10 +1092,17 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+                 switch kind {
+                 case .filter:
+-                    let page = NagramiXBrowserHome(context: self.context, screen: .add)
++                    let page: NagramiXBrowserHome
++                    if case .add = self.screen { page = self }
++                    else { page = NagramiXBrowserHome(context: self.context, screen: .add) }
++                    page.resetCheck()
++                    page.fromFile = true
++                    page.filename = url.lastPathComponent
+                     page.fileData = bytes
+-                    page.nameField.text = url.deletingPathExtension().lastPathComponent
+-                    self.push(page)
++                    page.nameField.text = page.localReplacement?.name ?? url.deletingPathExtension().lastPathComponent
++                    if page !== self { self.push(page) }
++                    page.checkList()
+                 case .rules:
+                     self.editor.text = input
++                    self.textViewDidChange(self.editor)
+                 case .exceptions:
+                     let lines = input.split(whereSeparator: \.isNewline)
+@@ -766,10 +1117,19 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+     private func updates() {
+         title = strings.nagramiXLocalized("NagramiX.Browser.Updates")
+-        let source = group()
+-        row(source, "AdGuard · iOS", detail: "filters.adtidy.org", trailingIcon: "arrow.up.right", accent: true, action: { $0.visit(NXFilter.catalogURL) })
+-        row(source, "AdGuard", detail: "adguard.com", trailingIcon: "arrow.up.right", accent: true, action: {
+-            $0.visit("https://adguard.com/ru/adguard-browser-extension/overview.html")
+-        })
+-        let options = group()
++        let formatter = DateFormatter()
++        formatter.locale = Locale(identifier: strings.primaryComponent.languageCode)
++        formatter.dateStyle = .medium
++        formatter.timeStyle = .short
++        formatter.doesRelativeDateFormatting = true
++        let stamp = settings.updated.map { formatter.string(from: $0) }
++        let failed = service.refreshFailed
++        let status = service.refreshing ? loading : (failed ? strings.nagramiXLocalized("NagramiX.Browser.UpdateFailed") :
++            (stamp == nil ? filterTitle : strings.nagramiXLocalized("NagramiX.Browser.Updated")))
++        let previous = strings.nagramiXLocalized("NagramiX.Browser.KeepFilters")
++        row(group(), status, detail: failed || service.refreshing ? previous : stamp, icon: failed ? "exclamationmark.circle" : (service.refreshing || stamp == nil ? "arrow.clockwise" : "checkmark.circle"),
++            destructive: failed && !service.refreshing)
++        row(group(), failed ? retry : strings.nagramiXLocalized("NagramiX.Browser.Update"),
++            centered: true, enabled: !service.busy, accent: true, action: { $0.service.update(refresh: true) })
++        let options = group(strings.nagramiXLocalized("NagramiX.Settings.Downloads.Header"))
+         row(options, strings.nagramiXLocalized("NagramiX.Browser.Auto"), value: settings.automatic, change: { owner, value in owner.service.setOptions { $0.automatic = value } })
+         let duration = DateComponentsFormatter()
+@@ -777,11 +1137,13 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+         calendar.locale = Locale(identifier: strings.primaryComponent.languageCode)
+         duration.calendar = calendar
+-        duration.allowedUnits = [.hour]
+         duration.unitsStyle = .full
+-        func interval(_ hours: Int) -> String { duration.string(from: Double(hours) * 3600) ?? String(hours) }
++        func interval(_ hours: Int) -> String {
++            duration.allowedUnits = hours == 168 ? [.day] : [.hour]
++            return duration.string(from: Double(hours) * 3600) ?? String(hours)
++        }
+         row(options, strings.nagramiXLocalized("NagramiX.Browser.Frequency"), detail: interval(settings.interval),
+             enabled: settings.automatic && !service.busy, action: { owner in
+                 owner.sheet(owner.strings.nagramiXLocalized("NagramiX.Browser.Frequency"), [6, 12, 24, 48, 168].map { hours in
+-                    (interval(hours), { [weak owner] in owner?.service.setOptions { $0.interval = hours }; return () })
++                    ((hours == owner.settings.interval ? "✓ " : "") + interval(hours), { [weak owner] in owner?.service.setOptions { $0.interval = hours }; return () })
+                 })
+             })
+@@ -789,6 +1151,10 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+             owner.service.setOptions { $0.wifiOnly = value }
+         })
+-        let stamp = settings.updated.map { DateFormatter.localizedString(from: $0, dateStyle: .medium, timeStyle: .short) }
+-        row(group(), strings.nagramiXLocalized("NagramiX.Browser.Update"), detail: stamp, centered: true, enabled: !service.busy, accent: true, action: { $0.service.update(refresh: true) })
++        let source = group(strings.nagramiXLocalized("NagramiX.Browser.Sources"))
++        row(source, strings.nagramiXLocalized("NagramiX.Browser.Catalog") + " AdGuard · iOS", detail: "filters.adtidy.org",
++            trailingIcon: "arrow.up.right", action: { $0.visit(NXFilter.catalogURL) })
++        row(source, "AdGuard", detail: "adguard.com", trailingIcon: "arrow.up.right", action: {
++            $0.visit("https://adguard.com/adguard-browser-extension/overview.html")
++        })
+     }
+ }
+diff --git a/submodules/BrowserUI/Sources/NagramiXBrowserProtection.swift b/submodules/BrowserUI/Sources/NagramiXBrowserProtection.swift
+index 4f34b5e94a64bbaa1034eb66804f0c3069120acc..15d39c8331cde320f5640565baba5ef031b9dd7a 100644
+--- a/submodules/BrowserUI/Sources/NagramiXBrowserProtection.swift
++++ b/submodules/BrowserUI/Sources/NagramiXBrowserProtection.swift
+@@ -234,4 +234,7 @@ public final class NagramiXBrowserProtection {
+     private(set) var busy = true
+     private(set) var failed = false
++    private(set) var pendingFilter: Int?
++    private(set) var refreshing = false
++    private(set) var refreshFailed = false
+     static let changed = Notification.Name("NagramiX.Browser.Changed")
+     private var current: [WKContentRuleList] = []
+@@ -246,4 +249,6 @@ public final class NagramiXBrowserProtection {
+         let path = folder.appendingPathComponent("settings.json")
+         settings = (try? JSONDecoder().decode(NXBrowserPreferences.self, from: Data(contentsOf: path))) ?? NXBrowserPreferences()
++        // Do not offer instant activation for a stale file reference.
++        settings.installed = settings.installed.filter { FileManager.default.fileExists(atPath: folder.appendingPathComponent($0.value).path) }
+         enabledValue = ValuePromise(settings.enabled, ignoreRepeated: true)
+         timer = Foundation.Timer.scheduledTimer(withTimeInterval: 1800, repeats: true) { [weak self] _ in self?.prepare() }
+@@ -318,4 +323,16 @@ public final class NagramiXBrowserProtection {
+     }
+ 
++    func select(_ filter: NXFilter, on: Bool, confirmed: Bool = false, completion: @escaping (Bool) -> Void) {
++        guard restored, !busy else { completion(false); return }
++        switch settings.selection(filter, on: on) {
++        case .unavailable: completion(false); return
++        case .confirmDownload:
++            guard confirmed else { completion(false); return }
++            pendingFilter = filter.filterId
++        case .apply: break
++        }
++        update(completion: completion, change: { $0.setFilter(filter, on: on) })
++    }
++
+     func update(refresh: Bool = false, manual: String? = nil, staged: [String: Data] = [:],
+                 rebuild: Bool = false, completion: ((Bool) -> Void)? = nil,
+@@ -323,4 +340,5 @@ public final class NagramiXBrowserProtection {
+         guard (rebuild ? !restored : (restored && !busy)) else { completion?(false); return }
+         busy = true
++        refreshing = refresh
+         if refresh { lastAttempt = Date() }
+         failed = false
+@@ -331,4 +349,7 @@ public final class NagramiXBrowserProtection {
+             guard let self else { return }
+             self.busy = rebuild
++            self.pendingFilter = nil
++            self.refreshing = false
++            if refresh { self.refreshFailed = result == nil }
+             if let result {
+                 let old = self.settings.compiled
+diff --git a/submodules/BrowserUI/Sources/NagramiXBrowserRules.swift b/submodules/BrowserUI/Sources/NagramiXBrowserRules.swift
+index 301d130746a78c679ef6def98383e5408888b52a..03e3659b459c3c3981efb04a74182f44dd45a768 100644
+--- a/submodules/BrowserUI/Sources/NagramiXBrowserRules.swift
++++ b/submodules/BrowserUI/Sources/NagramiXBrowserRules.swift
+@@ -110,4 +110,5 @@ struct NXSubscription: Codable {
+     var enabled: Bool
+     var automatic: Bool
++    var filename: String?
+ }
+ 
+@@ -116,4 +117,7 @@ struct NXBrowserPreferences: Codable {
+     var ids: Set<Int> = [2, 1, 3]
+     var disabledGroups = Set<Int>()
++    // Separate an explicitly opened group from a group with its last selection cleared.
++    // Optional for snapshots written before the catalog tabs were introduced.
++    private var openedGroups: Set<Int>?
+     var subscriptions = [NXSubscription]()
+     var custom = ""
+@@ -143,14 +147,61 @@ struct NXBrowserPreferences: Codable {
+         return result.sorted().map(String.init) + subscriptions.filter(\.enabled).map(\.id)
+     }
+-    mutating func setGroup(_ group: Int, on: Bool) {
++    struct Group {
++        let entries: [NXFilter]
++        let installed: Set<Int>
++        let selected: Set<Int>
++        let paused: Bool
++        let enabled: Bool
++        var count: Int { paused ? 0 : selected.count }
++    }
++
++    func group(_ id: Int) -> Group {
++        let entries = catalog.filter { $0.groupId == id }
++        let local = Set(entries.map(\.filterId).filter { installed[String($0)] != nil })
++        var chosen = ids.intersection(local)
++        if chosen.contains(2) { chosen.remove(101) }
++        let disabled = disabledGroups.contains(id)
++        return Group(entries: entries, installed: local, selected: chosen,
++            paused: disabled && !chosen.isEmpty,
++            enabled: !disabled && (!chosen.isEmpty || (!local.isEmpty && openedGroups?.contains(id) == true)))
++    }
++
++    mutating func setGroup(_ id: Int, on: Bool) {
++        let current = group(id)
++        guard !current.installed.isEmpty else { return }
+         if on {
+-            disabledGroups.remove(group)
+-            if group == 4 && !catalog.contains(where: { $0.groupId == 4 && ids.contains($0.filterId) }) {
+-                ids.formUnion([18, 19])
++            disabledGroups.remove(id)
++            if current.selected.isEmpty {
++                openedGroups = (openedGroups ?? []).union([id])
+             }
+         } else {
+-            disabledGroups.insert(group)
++            openedGroups?.remove(id)
++            disabledGroups.insert(id)
+         }
+     }
++
++    enum Selection { case unavailable, confirmDownload, apply }
++
++    func selection(_ filter: NXFilter, on: Bool) -> Selection {
++        let current = group(filter.groupId)
++        guard enabled, current.entries.contains(filter), !current.paused,
++              !(filter.filterId == 101 && current.selected.contains(2)) else { return .unavailable }
++        return on && !current.installed.contains(filter.filterId) ? .confirmDownload : .apply
++    }
++
++    // Only mutate the transaction candidate. Publishing the selection and installing
++    // the file together prevents cancelled or failed downloads from opening a group.
++    mutating func setFilter(_ filter: NXFilter, on: Bool) {
++        openedGroups?.remove(filter.groupId)
++        if on {
++            disabledGroups.remove(filter.groupId)
++            ids.insert(filter.filterId)
++            if filter.filterId == 2 { ids.remove(101) }
++        } else {
++            ids.remove(filter.filterId)
++            if group(filter.groupId).selected.isEmpty { disabledGroups.insert(filter.groupId) }
++        }
++    }
++
+ }
+ 
+@@ -180,12 +231,14 @@ struct NXRuleSet {
+     private var allows = [Rule]()
+     private(set) var skipped = 0
++    private(set) var firstInvalidLine: Int?
+     private(set) var examples = [String]()
+     private(set) var count = 0
+ 
+     mutating func read(_ text: String) throws {
+-        for raw in text.split(whereSeparator: \.isNewline) {
++        for (index, raw) in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).enumerated() {
+             let line = raw.trimmingCharacters(in: .whitespaces)
+             if line.isEmpty || line.hasPrefix("!") || line.hasPrefix("[") { continue }
+             guard line.utf8.count <= 2048, let rule = Self.convert(line) else {
++                if firstInvalidLine == nil { firstInvalidLine = index + 1 }
+                 skipped += 1
+                 if examples.count < 50 { examples.append(String(line.prefix(200))) }

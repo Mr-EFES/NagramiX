@@ -46,7 +46,7 @@ def check_browser_routes(swiftc, root, modules, home, sheet):
 def browser_changes(home, sheet):
     """Type-check the actual UI mutations against update(completion:change:)."""
     calls = []
-    for source, expected in ((home, 9), (sheet, 1)):
+    for source, expected in ((home, 7), (sheet, 1)):
         assert not re.search(r'\bservice\.update\s*\{', source), 'Pass change: explicitly'
         changes = re.findall(r'\bservice\.update\(change: \{.*?\}\)$', source, re.M | re.S)
         assert len(changes) == expected, 'Missing browser preference update'
@@ -164,6 +164,7 @@ def validate(source, swiftc):
     start = verify_stage_outputs(source, 'browser-start')
     verify_stage_outputs(source, 'browser-settings-icons')
     verify_stage_outputs(source, 'browser-toolbar')
+    verify_stage_outputs(source, 'browser-protection')
     swift = [str(source / path) for path in sorted(plan['outputs'].keys() | start['outputs'].keys()) if path.endswith('.swift')]
     subprocess.run([str(swiftc), '-frontend', '-parse', *swift], check=True)
     modules = source / 'submodules'
@@ -181,6 +182,7 @@ def validate(source, swiftc):
     labels = json.loads((PORT / 'browser-localization.json').read_text())
     labels.update(json.loads((PORT / 'browser-start-localization.json').read_text()))
     labels.update(json.loads((PORT / 'browser-tab-localization.json').read_text()))
+    labels.update(json.loads((PORT / 'browser-protection-localization.json').read_text()))
     languages = set(next(iter(labels.values())))
     assert len(languages) == 71
     for language in languages:
@@ -210,6 +212,17 @@ def validate(source, swiftc):
         sheet = (browser / 'NagramiXBrowserSheet.swift').read_text()
         check_browser_routes(swiftc, Path(name), modules, home, sheet)
         check_home_toolbar(home)
+        assert 'icloud.and.arrow.down' not in home and 'NXBrowserSheet(' not in home
+        assert 'preferredStyle: .alert' in block(home, 'private func downloadAlert(')
+        assert 'strings.WebApp_Download_Download' in home and 'toggle.setOn(value, animated: false)' in home
+        assert 'private var section = Section.catalog' in home
+        assert 'filterRow(' in block(home, 'private func renderResults(')
+        assert 'filterRow(' in block(home, 'private func sections(')
+        assert 'groupIcon(id)' in home and 'for id in groups' in home
+        assert 'revision == self.checkIndex' in block(home, 'private func checkList()')
+        assert 'if interrupted { changed() }' in block(home, 'private func edited(')
+        assert 'previous?.enabled ?? true' in block(home, 'private func confirmList()')
+        assert 'confirmed: true' in block(home, 'private func downloadAlert(')
         assert 'Stickers_Favorites' not in home and 'nxBrowserStart(' in home
         assert 'NXBrowserInput.address(address, engine: NXBrowserLibrary.shared.selected)' in home
         code = '\n'.join([rules, library, start_checks, 'private let ruleQueue = DispatchQueue(label: "test.browser")', runtime,

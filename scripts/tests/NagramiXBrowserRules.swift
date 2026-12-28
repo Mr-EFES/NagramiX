@@ -35,8 +35,12 @@ final class WKWebView: NSObject {
     func reload() { reloadCount += 1 }
 }
 
+private var expectedRequests = [String]()
+private var simulateNetworkError = false
 private func fetchList(_ address: String, wifi: Bool, completion: @escaping (Data?) -> Void) {
-    preconditionFailure("An offline edit tried to fetch a list")
+    precondition(expectedRequests.first == address, "Unexpected network request")
+    expectedRequests.removeFirst()
+    completion(simulateNetworkError ? nil : Data("||ad.example.org^".utf8))
 }
 private final class WKContentRuleList {
     let identifier: String
@@ -72,6 +76,62 @@ private final class WKContentRuleListStore {
 }
 
 extension NagramiXBrowserProtection {
+    fileprivate static func downloadChecks(folder: URL) {
+        let store = WKContentRuleListStore.store
+        store.remaining = 0
+        let filter = NXFilter(filterId: 4, groupId: 3, name: "Social", description: "", deprecated: nil)
+        var prefs = NXBrowserPreferences()
+        prefs.catalog = [filter]
+        prefs.ids = []
+        prefs.disabledGroups = [3]
+        prefs.automatic = false
+        prefs.compiledFormat = NXRuleSet.format
+        try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("settings.json")
+        let before = try! JSONEncoder().encode(prefs)
+        try! before.write(to: file)
+        let service = NagramiXBrowserProtection(folder: folder)
+        service.prepare {
+            service.select(filter, on: true) { precondition(!$0 && !service.busy) }
+            precondition(service.settings.active.isEmpty && service.pendingFilter == nil)
+            func verifyFailure(network: Bool, then next: @escaping () -> Void) {
+                expectedRequests = [filter.url]
+                simulateNetworkError = network
+                service.select(filter, on: true, confirmed: true) { ok in
+                    precondition(!ok && service.failed && service.pendingFilter == nil && expectedRequests.isEmpty)
+                    precondition(!service.settings.group(3).enabled && service.settings.installed.isEmpty)
+                    precondition((try? Data(contentsOf: file)) == before)
+                    next()
+                }
+                precondition(service.busy && service.pendingFilter == 4 && !service.settings.group(3).enabled)
+                service.select(filter, on: true, confirmed: true) { precondition(!$0 && service.busy) }
+            }
+            func retry() {
+                store.remaining = 2
+                expectedRequests = [filter.url]
+                service.select(filter, on: true, confirmed: true) { success in
+                    precondition(success && service.settings.active == ["4"] && expectedRequests.isEmpty)
+                    let local = service.settings.installed["4"]!
+                    precondition(service.settings.group(3).enabled && service.settings.group(3).count == 1)
+                    service.select(filter, on: false) { removed in
+                        precondition(removed && !service.settings.group(3).enabled && service.settings.active.isEmpty)
+                        let cold = NagramiXBrowserProtection(folder: folder)
+                        cold.prepare {
+                            precondition(cold.settings.selection(filter, on: true) == .apply)
+                            cold.select(filter, on: true) { restored in
+                                precondition(restored && cold.settings.installed["4"] == local && cold.settings.group(3).enabled)
+                                try! FileManager.default.removeItem(at: folder)
+                                print("Confirmation, network error, failed compilation, first download, group activation and offline reactivation passed")
+                                startupChecks(folder: folder)
+                            }
+                        }
+                    }
+                }
+            }
+            verifyFailure(network: true) { verifyFailure(network: false, then: retry) }
+        }
+    }
+
     fileprivate static func startupChecks(folder: URL) {
         let store = WKContentRuleListStore.store
         store.remaining = 12
@@ -160,13 +220,39 @@ extension NagramiXBrowserProtection {
         var prefs = NXBrowserPreferences()
         precondition(prefs.enabled && prefs.automatic && prefs.active == ["1", "2", "3"])
         prefs.catalog = entries + [NXFilter(filterId: 101, groupId: 1, name: "EasyList", description: "", deprecated: nil)]
+        prefs.installed["2"] = "base"
         prefs.ids.insert(101)
+        precondition(prefs.selection(prefs.catalog[1], on: true) == .unavailable)
         prefs.setGroup(1, on: false)
         precondition(prefs.active == ["1", "3"] && prefs.ids.contains(2))
         prefs.setGroup(1, on: true)
         precondition(prefs.active == ["1", "2", "3"])
         prefs.setGroup(4, on: true)
-        precondition(prefs.ids.isSuperset(of: [18, 19]))
+        precondition(prefs.ids.isDisjoint(with: [18, 19]) && !prefs.group(4).enabled)
+        for group in 1...7 {
+            let item = NXFilter(filterId: 10 + group, groupId: group, name: "Test", description: "", deprecated: nil)
+            var choice = NXBrowserPreferences()
+            choice.ids = []
+            choice.catalog = [item]
+            choice.setGroup(group, on: true)
+            precondition(choice.ids.isEmpty && !choice.group(group).enabled)
+            precondition(choice.selection(item, on: true) == .confirmDownload)
+            choice.setFilter(item, on: true)
+            choice.installed[String(item.filterId)] = "file.txt"
+            precondition(choice.group(group).count == 1 && choice.group(group).enabled)
+            choice.setGroup(group, on: false)
+            precondition(choice.group(group).paused && choice.group(group).count == 0 && choice.active.isEmpty)
+            precondition(choice.selection(item, on: false) == .unavailable)
+            choice.setGroup(group, on: true)
+            precondition(choice.active == [String(item.filterId)])
+            choice.setFilter(item, on: false)
+            precondition(!choice.group(group).enabled && choice.selection(item, on: true) == .apply)
+            choice.setGroup(group, on: true)
+            precondition(choice.group(group).enabled && choice.active.isEmpty && choice.ids.isEmpty)
+        }
+        var invalid = NXRuleSet()
+        try invalid.read("! comment\n\n||example.org^\n||")
+        precondition(invalid.firstInvalidLine == 4)
         prefs.enabled = false
         let saved = try JSONDecoder().decode(NXBrowserPreferences.self, from: JSONEncoder().encode(prefs))
         precondition(saved.ids == prefs.ids && !saved.enabled)
@@ -249,7 +335,7 @@ extension NagramiXBrowserProtection {
                 precondition((try? Data(contentsOf: path)) == before)
                 try! FileManager.default.removeItem(at: folder)
                 print("Search, HTTPS, groups, rules, per-batch exceptions and rollback after partial compilation passed")
-                NagramiXBrowserProtection.startupChecks(folder: folder)
+                NagramiXBrowserProtection.downloadChecks(folder: folder)
             }
         }
         dispatchMain()

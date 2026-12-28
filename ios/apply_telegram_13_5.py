@@ -2189,6 +2189,25 @@ def apply(source):
             or toolbar_plan['outputs'].keys() != {browser_home}):
         raise ValueError('Invalid browser toolbar checkpoint')
 
+    protection_patch = PORT / 'browser-protection.patch'
+    protection_plan = json.loads(protection_patch.with_suffix('.json').read_text())
+    protection_catalog = PORT / 'browser-protection-localization.json'
+    protection_labels = json.loads(protection_catalog.read_text())
+    protection_inputs = {browser_home: toolbar_plan['outputs'][browser_home]}
+    for filename, previous in [('Rules', start_plan), ('Protection', browser_recovery)]:
+        path = f'submodules/BrowserUI/Sources/NagramiXBrowser{filename}.swift'
+        protection_inputs[path] = previous['outputs'][path]
+    if (hashlib.sha256(protection_patch.read_bytes()).hexdigest() != protection_plan['patch_sha256']
+            or hashlib.sha256(protection_catalog.read_bytes()).hexdigest() != protection_plan['localization_sha256']
+            or protection_plan['upstream_pin'] != plan['target_pin']
+            or protection_plan['base_tree'] != toolbar_plan['native_tree']
+            or protection_plan['inputs'] != protection_inputs
+            or protection_plan['outputs'].keys() != protection_inputs.keys()
+            or not protection_labels
+            or any(not key.startswith('NagramiX.Browser.') or values.keys() != language_codes
+                   or not all(value.strip() for value in values.values()) for key, values in protection_labels.items())):
+        raise ValueError('Invalid browser protection checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3327,6 +3346,15 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + browser_home, env=env)).hexdigest() != toolbar_plan['outputs'][browser_home]:
             raise ValueError('Browser toolbar output changed')
         verify_source_tree(toolbar_patch, toolbar_plan, env)
+        for path, digest in protection_inputs.items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Browser protection input changed: {path}')
+        git('apply', '--cached', '--whitespace=error', str(protection_patch), env=env)
+        append_catalog_labels(protection_patch, protection_labels, env)
+        for path, digest in protection_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Browser protection output changed: {path}')
+        verify_source_tree(protection_patch, protection_plan, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
