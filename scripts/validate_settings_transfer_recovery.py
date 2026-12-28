@@ -121,6 +121,26 @@ def validate(source, swiftc):
     assert 'try Task.checkCancellation()' in block(controller, 'private func withProgress(')
     assert 'try Task.checkCancellation()' in block(controller, 'private func saveArchive(')
     assert 'localized("Review.Saved")' in controller and 'if saved { pendingCopy?.save(' in controller
+    saved = verify_stage_outputs(source, 'settings-export-confirmation')
+    assert saved['inputs'] == {CONTROLLER: stage_plan('browser')['outputs'][CONTROLLER]}
+    picker = block(controller, 'func documentPicker(_ controller:')
+    success = block(block(picker, 'if exportDirectory != nil'), 'if !urls.isEmpty')
+    assert 'self?.showExportConfirmation()' in block(success, 'afterDismissal(of: controller)')
+    assert controller.count('showExportConfirmation()') == 2
+    assert 'finishExport(saved: false)' in block(controller, 'func documentPickerWasCancelled(')
+    confirmation = block(controller, 'private func showExportConfirmation()')
+    assert 'localized("Review.Saved")' in confirmation and 'dismissOnOutsideTap: false' in confirmation
+    assert 'NagramiXExportConfirmationText(text: localized("Review.Saved"))' in confirmation
+    assert 'contentSideInset: 16.0' in confirmation and 'present(alert, in: .window(.root))' in confirmation
+    label = block(controller, 'private struct NagramiXExportConfirmationText:')
+    assert 'label.textAlignment = .center' in label and 'label.isAccessibilityElement = true' in label
+    assert 'UIFont.preferredFont(forTextStyle: .body)' in label
+    assert 'let fits = ceil(width) <= availableSize.width' in label
+    assert 'view.numberOfLines = fits ? 1 : 0' in label and 'view.adjustsFontSizeToFitWidth = fits' in label
+    assert 'view.minimumScaleFactor = minimum / font.pointSize' in label
+    assert 'view.sizeThatFits(' in label and 'width: availableSize.width' in label
+    assert confirmation.count('strings.Common_OK') == 1 and 'popViewController(animated: true)' in confirmation
+    assert 'UIAlertController(' in block(controller, 'private func notice(')
     assert 'self.review?.toggleSelection(section)' in block(controller, 'private func selectionButton(') and 'self?.toggleComparison(section, sections: sections)' in preview
     assert 'if open {' in preview and 'installComparison(sections[section]' in preview
     assert preview.index('item.addArrangedSubview(toggle)') < preview.index('item.addArrangedSubview(disclosure)')

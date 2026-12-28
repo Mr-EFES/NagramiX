@@ -2135,6 +2135,15 @@ def apply(source):
             or live_glass['outputs'].keys() != live_glass['inputs'].keys()):
         raise ValueError('Invalid live message glass layout checkpoint')
 
+    export_confirmation_patch = PORT / 'settings-export-confirmation.patch'
+    export_confirmation = json.loads(export_confirmation_patch.with_suffix('.json').read_text())
+    if (hashlib.sha256(export_confirmation_patch.read_bytes()).hexdigest() != export_confirmation['patch_sha256']
+            or export_confirmation['upstream_pin'] != plan['target_pin']
+            or export_confirmation['base_tree'] != live_glass['native_tree']
+            or export_confirmation['inputs'] != {transfer_controller: browser_plan['outputs'][transfer_controller]}
+            or export_confirmation['outputs'].keys() != {transfer_controller}):
+        raise ValueError('Invalid settings export confirmation checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3238,6 +3247,12 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Live message glass layout output changed: {path}')
         verify_source_tree(live_glass_patch, live_glass, env)
+        if hashlib.sha256(git('show', ':' + transfer_controller, env=env)).hexdigest() != export_confirmation['inputs'][transfer_controller]:
+            raise ValueError('Settings export confirmation input changed')
+        git('apply', '--cached', '--whitespace=error', str(export_confirmation_patch), env=env)
+        if hashlib.sha256(git('show', ':' + transfer_controller, env=env)).hexdigest() != export_confirmation['outputs'][transfer_controller]:
+            raise ValueError('Settings export confirmation output changed')
+        verify_source_tree(export_confirmation_patch, export_confirmation, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
