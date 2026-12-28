@@ -1,0 +1,16 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "6a2c6f2e79416194d4bede9b697a3e0b225708b8",
+  "native_tree": "0fd4340f943ae6064ce5e04dadda865057a141fd",
+  "patch_sha256": "6077e14c311d11800b4327e93889f6095ad5efebde92e13edee6e2f60cd34e56",
+  "inputs": {
+    "submodules/NagramiXCore/Sources/NagramiXSettingsCards.swift": "23cd05f4ffba6a08f28e5f617c53e75b76f66b73f3e269d8967279074c119bd3",
+    "submodules/NagramiXTranscription/Sources/Preferences.swift": "0d5b1a822cc99e804af442218a2be6b3ee8161b354603cb12df21e9c2db3f8fc",
+    "submodules/TranslateUI/Sources/NagramiXTranslationPreferences.swift": "0b9d2c87d6230abe087612fdc3d7b4d00858a95b1f34e4a00f7305a2124b3038"
+  },
+  "outputs": {
+    "submodules/NagramiXCore/Sources/NagramiXSettingsCards.swift": "0e5a6ec2b63db9e93c8bf88b8989665659bdbd178e4b00f2526793705e00bf5f",
+    "submodules/NagramiXTranscription/Sources/Preferences.swift": "308c78646e10a2ce7a53466ddcb4ad179cea23b44da7ab7eb23edde0a5d9cd95",
+    "submodules/TranslateUI/Sources/NagramiXTranslationPreferences.swift": "c3fa673b1d9a4d657395e02c48a7321056be0a080c71b9c0659c97b872518c3b"
+  }
+}

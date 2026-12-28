@@ -1,0 +1,498 @@
+diff --git a/submodules/NagramiXCore/Sources/NagramiXSettingsCards.swift b/submodules/NagramiXCore/Sources/NagramiXSettingsCards.swift
+index d26a9b316f13fc10ea35e8e4769e5971f3a279b3..6197abdfd485cb34cbc4b071fe0021cc18b2ec40 100644
+--- a/submodules/NagramiXCore/Sources/NagramiXSettingsCards.swift
++++ b/submodules/NagramiXCore/Sources/NagramiXSettingsCards.swift
+@@ -19,8 +19,61 @@ public enum NagramiXSettingsCards {
+         return table
+     }
+ 
++    /// Keep custom rows aligned with the labels, including when a field is reattached after a reload.
++    @MainActor public static func installRow(in cell: UITableViewCell, title: UILabel, value: UIView, control: UIView? = nil) {
++        title.numberOfLines = 0
++        title.setContentHuggingPriority(.required, for: .horizontal)
++        let pair = UIStackView(arrangedSubviews: [title, value])
++        pair.axis = .horizontal
++        pair.alignment = .center
++        pair.spacing = 12
++        let stack: UIStackView
++        if let control {
++            stack = UIStackView(arrangedSubviews: [pair, control])
++            stack.axis = .vertical
++            stack.spacing = 10
++        } else {
++            stack = pair
++        }
++        stack.translatesAutoresizingMaskIntoConstraints = false
++        cell.contentView.addSubview(stack)
++        NSLayoutConstraint.activate([
++            stack.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor, constant: inset),
++            stack.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor, constant: -inset),
++            stack.topAnchor.constraint(equalTo: cell.contentView.topAnchor, constant: 14),
++            stack.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor, constant: -14)
++        ])
++    }
++
++    @MainActor public static func installField(_ field: UITextField, in cell: UITableViewCell, title: String, font: UIFont, color: UIColor) {
++        field.removeFromSuperview()
++        field.accessibilityLabel = title
++        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
++        let label = UILabel()
++        label.text = title
++        label.font = font
++        label.textColor = color
++        self.installRow(in: cell, title: label, value: field)
++        cell.selectionStyle = .none
++    }
++
++    @MainActor public static func installTemperature(_ slider: UISlider, in cell: UITableViewCell,
++                                                      title: String, font: UIFont, color: UIColor, accent: UIColor) -> UILabel {
++        let label = UILabel()
++        label.text = title
++        label.font = font
++        label.textColor = color
++        let value = UILabel()
++        value.font = font
++        value.textColor = accent
++        value.textAlignment = .right
++        value.setContentCompressionResistancePriority(.required, for: .horizontal)
++        self.installRow(in: cell, title: label, value: value, control: slider)
++        return value
++    }
++
+     /// Called once per newly created row, including after a provider adds a settings row.
+-    @MainActor public static func style(_ cell: UITableViewCell, at path: IndexPath, in table: UITableView) {
++    @MainActor public static func style(_ cell: UITableViewCell, at path: IndexPath, in table: UITableView, preferenceRow: Bool = false) {
+         let last = path.row == table.numberOfRows(inSection: path.section) - 1
+         var corners: CACornerMask = []
+         if path.row == 0 { corners.formUnion([.layerMinXMinYCorner, .layerMaxXMinYCorner]) }
+@@ -34,6 +87,10 @@ public enum NagramiXSettingsCards {
+         cell.layoutMargins.right = inset
+ 
+         if !last {
++            // A single pixel flush with a clipped, self-sizing cell can disappear during rounding.
++            // Keep the separator inside the cell and use an integral number of display pixels.
++            let scale = max(1.0, table.traitCollection.displayScale)
++            let thickness = preferenceRow ? ceil(0.65 * scale) / scale : 1.0 / scale
+             let line = UIView()
+             line.backgroundColor = table.separatorColor
+             line.isUserInteractionEnabled = false
+@@ -42,8 +99,8 @@ public enum NagramiXSettingsCards {
+             NSLayoutConstraint.activate([
+                 line.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: inset),
+                 line.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -inset),
+-                line.bottomAnchor.constraint(equalTo: cell.bottomAnchor),
+-                line.heightAnchor.constraint(equalToConstant: 1.0 / max(1.0, table.traitCollection.displayScale))
++                line.bottomAnchor.constraint(equalTo: cell.bottomAnchor, constant: preferenceRow ? -1.0 / scale : 0),
++                line.heightAnchor.constraint(equalToConstant: thickness)
+             ])
+         }
+     }
+diff --git a/submodules/NagramiXTranscription/Sources/Preferences.swift b/submodules/NagramiXTranscription/Sources/Preferences.swift
+index 87d5630c212293c4a43ec3f8fce170b853380e98..791f029bedd7ff2e1a24a39645b01f2fd8d36dbd 100644
+--- a/submodules/NagramiXTranscription/Sources/Preferences.swift
++++ b/submodules/NagramiXTranscription/Sources/Preferences.swift
+@@ -86,15 +86,29 @@ public final class NagramiXTranscriptionSettingsController: ViewController, UITa
+         return dataSizeString(max(0, size), formatting: formatting)
+     }
+ 
+-    private func configureLocalModelCell(_ cell: UITableViewCell) {
+-        // Keep the native value1/accessory layout, font sizes, and RTL handling.
+-        // Both the friendly name and the short progress value occupy one line.
+-        cell.textLabel?.numberOfLines = 1
+-        cell.detailTextLabel?.numberOfLines = 1
+-        cell.textLabel?.adjustsFontSizeToFitWidth = false
+-        cell.detailTextLabel?.adjustsFontSizeToFitWidth = false
+-        cell.textLabel?.lineBreakMode = .byTruncatingTail
+-        cell.detailTextLabel?.lineBreakMode = .byTruncatingTail
++    private func configureLocalModelCell(_ cell: UITableViewCell, progress: Int?) {
++        guard let progress, let name = cell.textLabel?.text, let percent = cell.detailTextLabel?.text,
++              percent == self.localModelDownloadProgress(installed: false, progress: progress) else { return }
++        let title = UILabel()
++        title.text = name
++        title.font = cell.textLabel?.font
++        title.textColor = self.presentationData.theme.list.itemPrimaryTextColor
++        let value = UILabel()
++        value.text = percent
++        value.font = cell.detailTextLabel?.font
++        value.textColor = self.presentationData.theme.list.itemAccentColor
++        value.textAlignment = .right
++        value.setContentCompressionResistancePriority(.required, for: .horizontal)
++        let bar = UIProgressView(progressViewStyle: .default)
++        bar.progressTintColor = value.textColor
++        bar.trackTintColor = self.presentationData.theme.list.itemBlocksSeparatorColor
++        bar.progress = Float(max(0, min(progress, 100))) / 100
++        bar.isAccessibilityElement = false
++        cell.accessibilityLabel = name
++        cell.accessibilityValue = percent
++        cell.textLabel?.text = nil
++        cell.detailTextLabel?.text = nil
++        NagramiXSettingsCards.installRow(in: cell, title: title, value: value, control: bar)
+     }
+ 
+     private static let whisperLanguages = "en zh de es ru ko fr ja pt tr pl ca nl ar sv it id hi fi vi he uk el ms cs ro da hu ta no th ur hr bg lt la mi ml cy sk te fa lv bn sr az sl kn et mk br eu is hy ne mn bs kk sq sw gl mr pa si km sn yo so af oc ka be tg sd gu am yi lo uz fo ht ps tk nn mt sa lb my bo tl mg as tt haw ln ha ba jw su yue".split(separator: " ").map(String.init)
+@@ -111,11 +125,7 @@ public final class NagramiXTranscriptionSettingsController: ViewController, UITa
+     }
+     private init(context: AccountContext, page: Page) {
+         self.page = page
+-        if case .settings = page {
+-            self.table = NagramiXSettingsCards.makeTable()
+-        } else {
+-            self.table = UITableView(frame: .zero, style: .insetGrouped)
+-        }
++        self.table = NagramiXSettingsCards.makeTable()
+         self.context = context; self.presentationData = context.sharedContext.currentPresentationData.with { $0 }
+         super.init(navigationBarPresentationData: NavigationBarPresentationData(presentationData: self.presentationData))
+         self.title = self.presentationData.strings.nagramiXUILocalized("Расшифровка")
+@@ -133,6 +143,8 @@ public final class NagramiXTranscriptionSettingsController: ViewController, UITa
+         self.table.backgroundColor = self.presentationData.theme.list.blocksBackgroundColor
+         self.table.separatorColor = self.presentationData.theme.list.itemBlocksSeparatorColor
+         self.table.overrideUserInterfaceStyle = self.presentationData.theme.overallDarkAppearance ? .dark : .light
++        self.keyField.widthAnchor.constraint(greaterThanOrEqualToConstant: 64).isActive = true
++        self.accountField.widthAnchor.constraint(greaterThanOrEqualToConstant: 64).isActive = true
+         self.keyField.font = Font.regular(self.presentationData.listsFontSize.itemListBaseFontSize)
+         self.keyField.textColor = self.presentationData.theme.list.itemPrimaryTextColor
+         self.keyField.placeholder = self.presentationData.strings.nagramiXUILocalized("Введите ключ"); self.keyField.isSecureTextEntry = true
+@@ -159,11 +171,7 @@ public final class NagramiXTranscriptionSettingsController: ViewController, UITa
+     }
+     public override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
+         super.containerLayoutUpdated(layout, transition: transition)
+-        if case .settings = self.page {
+-            self.table.frame = NagramiXSettingsCards.frame(size: layout.size, safeInsets: layout.safeInsets)
+-        } else {
+-            self.table.frame = CGRect(origin: .zero, size: layout.size)
+-        }
++        self.table.frame = NagramiXSettingsCards.frame(size: layout.size, safeInsets: layout.safeInsets)
+         self.table.contentInset.top = self.navigationLayout(layout: layout).navigationFrame.maxY
+         self.table.contentInset.bottom = max(layout.intrinsicInsets.bottom, layout.inputHeight ?? 0)
+         self.table.scrollIndicatorInsets = self.table.contentInset
+@@ -319,7 +327,10 @@ public final class NagramiXTranscriptionSettingsController: ViewController, UITa
+     }
+     public func numberOfSections(in tableView: UITableView) -> Int { return self.sections.count }
+     public func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { return self.sections[section].1.count }
+-    public func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? { return self.sections[section].0 }
++    public func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
++        if case .credential = self.page, section == 1 { return nil }
++        return self.sections[section].0
++    }
+     public func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+         switch self.page {
+         case .whisper, .vosk: return nil
+@@ -333,7 +344,7 @@ public final class NagramiXTranscriptionSettingsController: ViewController, UITa
+         footer.textLabel?.textColor = self.presentationData.theme.list.freeTextColor; footer.textLabel?.numberOfLines = 0
+     }
+     public func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
+-        guard let text = self.sections[section].0 else { return nil }
++        guard let text = self.tableView(tableView, titleForHeaderInSection: section) else { return nil }
+         let view = UITableViewHeaderFooterView(reuseIdentifier:nil); var config = UIListContentConfiguration.groupedHeader()
+         config.text = text.uppercased(); config.textProperties.font = Font.regular(self.presentationData.listsFontSize.itemListBaseHeaderFontSize)
+         config.textProperties.color = self.presentationData.theme.list.sectionHeaderTextColor; config.textProperties.numberOfLines = 0
+@@ -351,13 +362,16 @@ public final class NagramiXTranscriptionSettingsController: ViewController, UITa
+         switch row.action {
+         case .temperature:
+             cell.textLabel?.text = nil
+-            let label = UILabel(); label.font = Font.regular(self.presentationData.listsFontSize.itemListBaseFontSize); label.textColor = self.presentationData.theme.list.itemPrimaryTextColor
+-            label.text = self.presentationData.strings.nagramiXUILocalized("Температура: \(Int((self.selectedTemperature * 100).rounded()))%"); self.temperatureLabel = label
+             let slider = NagramiXGlassSlider(frame: .zero); slider.minimumValue = 0; slider.maximumValue = 1; slider.value = Float(self.selectedTemperature)
+             slider.updateAppearance(isDark: self.presentationData.theme.overallDarkAppearance, background: self.presentationData.theme.list.itemSwitchColors.frameColor, foreground: self.presentationData.theme.list.itemAccentColor)
+             slider.accessibilityLabel = self.presentationData.strings.nagramiXUILocalized("Температура"); slider.addTarget(self, action: #selector(temperatureChanged(_:)), for: .valueChanged)
+-            let stack = UIStackView(arrangedSubviews: [label, slider]); stack.axis = .vertical; stack.spacing = 8; stack.translatesAutoresizingMaskIntoConstraints = false; cell.contentView.addSubview(stack)
+-            NSLayoutConstraint.activate([stack.leadingAnchor.constraint(equalTo:cell.contentView.layoutMarginsGuide.leadingAnchor),stack.trailingAnchor.constraint(equalTo:cell.contentView.layoutMarginsGuide.trailingAnchor),stack.topAnchor.constraint(equalTo:cell.contentView.topAnchor,constant:15),stack.bottomAnchor.constraint(equalTo:cell.contentView.bottomAnchor,constant:-15)])
++            let label = NagramiXSettingsCards.installTemperature(slider, in: cell,
++                title: self.presentationData.strings.nagramiXUILocalized("Температура"),
++                font: Font.regular(self.presentationData.listsFontSize.itemListBaseFontSize),
++                color: self.presentationData.theme.list.itemPrimaryTextColor, accent: self.presentationData.theme.list.itemAccentColor)
++            label.text = "\(Int((self.selectedTemperature * 100).rounded()))%"
++            slider.accessibilityValue = label.text
++            self.temperatureLabel = label
+             cell.selectionStyle = .none
+         case .automatic, .localFallback, .cloudConsent:
+             let toggle = UISwitch(); toggle.onTintColor = self.presentationData.theme.list.itemAccentColor
+@@ -376,32 +390,31 @@ public final class NagramiXTranscriptionSettingsController: ViewController, UITa
+             else { matches = selected == choice }
+             cell.accessoryType = matches ? .checkmark : .none
+         case let .model(model):
+-            self.configureLocalModelCell(cell)
++            self.configureLocalModelCell(cell, progress: NagramiXWhisperModels.shared.downloadProgress(model))
+             cell.accessoryType = value.whisper == model && NagramiXWhisperModels.shared.installed(model) ? .checkmark : .none
+         case let .voskModel(id):
+-            self.configureLocalModelCell(cell)
+-            if let model = NagramiXVoskModel.all.first(where: { $0.name == id }) { cell.accessoryType = NagramiXTranscriptionVosk.model(value)?.name == id && NagramiXVoskModels.shared.installed(model) ? .checkmark : .none }
++            if let model = NagramiXVoskModel.all.first(where: { $0.name == id }) {
++                self.configureLocalModelCell(cell, progress: NagramiXVoskModels.shared.downloadProgress(model))
++                cell.accessoryType = NagramiXTranscriptionVosk.model(value)?.name == id && NagramiXVoskModels.shared.installed(model) ? .checkmark : .none
++            }
+         case let .voskLanguage(code): cell.accessoryType = NagramiXTranscriptionVosk.model(value)?.lang == code ? .checkmark : .none
+-        case .account:
++        case .account, .key:
++            let field: UITextField
++            if case .account = row.action { field = self.accountField } else { field = self.keyField }
+             cell.textLabel?.text = nil
+-            self.accountField.removeFromSuperview(); self.accountField.translatesAutoresizingMaskIntoConstraints = false; cell.contentView.addSubview(self.accountField)
+-            NSLayoutConstraint.activate([self.accountField.leadingAnchor.constraint(equalTo:cell.contentView.layoutMarginsGuide.leadingAnchor),self.accountField.trailingAnchor.constraint(equalTo:cell.contentView.layoutMarginsGuide.trailingAnchor),self.accountField.topAnchor.constraint(equalTo:cell.contentView.topAnchor,constant:15),self.accountField.bottomAnchor.constraint(equalTo:cell.contentView.bottomAnchor,constant:-15)])
+-        case .key:
+-            cell.textLabel?.text = nil
+-            self.keyField.removeFromSuperview()
+-            let label = UILabel(); if case .credential(.cloudflare) = self.page { label.text = self.presentationData.strings.nagramiXUILocalized("API-токен") } else { label.text = self.presentationData.strings.nagramiXUILocalized("API-ключ") }; label.font = Font.regular(self.presentationData.listsFontSize.itemListBaseFontSize)
+-            label.textColor = self.presentationData.theme.list.itemPrimaryTextColor
+-            label.setContentHuggingPriority(.required, for: .horizontal)
+-            self.keyField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+-            let stack = UIStackView(arrangedSubviews: [label, self.keyField]); stack.axis = .horizontal; stack.alignment = .center; stack.spacing = 12
+-            stack.translatesAutoresizingMaskIntoConstraints = false; cell.contentView.addSubview(stack)
+-            NSLayoutConstraint.activate([stack.leadingAnchor.constraint(equalTo:cell.contentView.layoutMarginsGuide.leadingAnchor),stack.trailingAnchor.constraint(equalTo:cell.contentView.layoutMarginsGuide.trailingAnchor),stack.topAnchor.constraint(equalTo:cell.contentView.topAnchor,constant:15),stack.bottomAnchor.constraint(equalTo:cell.contentView.bottomAnchor,constant:-15)])
++            NagramiXSettingsCards.installField(field, in: cell,
++                title: self.presentationData.strings.nagramiXUILocalized(row.title),
++                font: Font.regular(self.presentationData.listsFontSize.itemListBaseFontSize),
++                color: self.presentationData.theme.list.itemPrimaryTextColor)
+         case .wheel:
+             if case .wheel = self.page {
+                 self.picker.dataSource = self; self.picker.delegate = self; self.picker.removeFromSuperview(); self.picker.translatesAutoresizingMaskIntoConstraints = false; cell.contentView.addSubview(self.picker)
+                 NSLayoutConstraint.activate([self.picker.leadingAnchor.constraint(equalTo:cell.contentView.leadingAnchor), self.picker.trailingAnchor.constraint(equalTo:cell.contentView.trailingAnchor), self.picker.topAnchor.constraint(equalTo:cell.contentView.topAnchor), self.picker.bottomAnchor.constraint(equalTo:cell.contentView.bottomAnchor), self.picker.heightAnchor.constraint(equalToConstant:200)])
+                 if let index = (self.catalogModels ?? []).firstIndex(of:self.selectedModel) { self.picker.selectRow(index,inComponent:0,animated:false) }
+-            } else { cell.accessoryType = .disclosureIndicator }
++            } else {
++                cell.detailTextLabel?.lineBreakMode = .byCharWrapping
++                cell.accessoryType = .disclosureIndicator
++            }
+         case .open:
+             cell.accessoryType = .disclosureIndicator
+         case .website:
+@@ -411,15 +424,14 @@ public final class NagramiXTranscriptionSettingsController: ViewController, UITa
+             if case .whisper = self.page { cell.accessoryType = .disclosureIndicator }
+             else { cell.textLabel?.font = Font.regular(self.presentationData.listsFontSize.itemListBaseHeaderFontSize); cell.selectionStyle = .none }
+         }
+-        if case .settings = self.page {
+-            NagramiXSettingsCards.style(cell, at: path, in: tableView)
+-        }
++        NagramiXSettingsCards.style(cell, at: path, in: tableView, preferenceRow: true)
+         return cell
+     }
+     @objc private func temperatureChanged(_ sender: UISlider) {
+         sender.value = (sender.value * 10).rounded() / 10
+         self.selectedTemperature = Double(sender.value)
+-        self.temperatureLabel?.text = self.presentationData.strings.nagramiXUILocalized("Температура: \(Int((self.selectedTemperature * 100).rounded()))%")
++        self.temperatureLabel?.text = "\(Int((self.selectedTemperature * 100).rounded()))%"
++        sender.accessibilityValue = self.temperatureLabel?.text
+     }
+     @objc private func toggleChanged(_ sender: UISwitch) {
+         if sender.tag == 1 { NagramiXTranscriptionSettings.update { $0.automatic = sender.isOn } }
+diff --git a/submodules/TranslateUI/Sources/NagramiXTranslationPreferences.swift b/submodules/TranslateUI/Sources/NagramiXTranslationPreferences.swift
+index 18ab68cfc0de2998b6970093548e1b0a1db71ddd..6740d376dd9c7eb25539ae8c4316f71f616532b1 100644
+--- a/submodules/TranslateUI/Sources/NagramiXTranslationPreferences.swift
++++ b/submodules/TranslateUI/Sources/NagramiXTranslationPreferences.swift
+@@ -48,11 +48,7 @@ public final class NagramiXTranslationSettingsController: ViewController, UITabl
+     }
+     private init(context: AccountContext, page: Page) {
+         self.page = page
+-        if case .settings = page {
+-            self.table = NagramiXSettingsCards.makeTable()
+-        } else {
+-            self.table = UITableView(frame: .zero, style: .insetGrouped)
+-        }
++        self.table = NagramiXSettingsCards.makeTable()
+         self.context = context
+         self.presentationData = context.sharedContext.currentPresentationData.with { $0 }
+         super.init(navigationBarPresentationData: NavigationBarPresentationData(presentationData: self.presentationData))
+@@ -105,7 +101,7 @@ public final class NagramiXTranslationSettingsController: ViewController, UITabl
+         self.search.sizeToFit()
+         let height = max(44.0, self.search.frame.height)
+         self.languageSearchHeader.frame = CGRect(x: 0, y: 0, width: self.table.bounds.width, height: height)
+-        self.languageSearchHeader.configure(search: self.search, table: self.table)
++        self.languageSearchHeader.configure(search: self.search)
+         self.table.tableHeaderView = self.languageSearchHeader
+     }
+     public override func viewDidLayoutSubviews() {
+@@ -126,11 +122,7 @@ public final class NagramiXTranslationSettingsController: ViewController, UITabl
+     }
+     public override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
+         super.containerLayoutUpdated(layout, transition: transition)
+-        if case .settings = self.page {
+-            self.table.frame = NagramiXSettingsCards.frame(size: layout.size, safeInsets: layout.safeInsets)
+-        } else {
+-            self.table.frame = CGRect(origin: .zero, size: layout.size)
+-        }
++        self.table.frame = NagramiXSettingsCards.frame(size: layout.size, safeInsets: layout.safeInsets)
+         self.table.contentInset.top = self.navigationLayout(layout: layout).navigationFrame.maxY
+         self.table.contentInset.bottom = max(layout.intrinsicInsets.bottom, layout.inputHeight ?? 0)
+         self.table.scrollIndicatorInsets = self.table.contentInset
+@@ -168,7 +160,7 @@ public final class NagramiXTranslationSettingsController: ViewController, UITabl
+         switch self.page {
+         case .settings: return [self.presentationData.strings.nagramiXUILocalized("ПЕРЕВОД"), "TELEGRAM", self.presentationData.strings.nagramiXUILocalized("СЛОВАРИ"), self.presentationData.strings.nagramiXUILocalized("ЧЕРЕЗ ИНТЕРНЕТ")][self.settingsSections[section]]
+         case .languages: return section == 0 ? nil : self.presentationData.strings.nagramiXUILocalized("ДРУГОЙ ЯЗЫК")
+-        case .credential: return section == 0 ? self.presentationData.strings.nagramiXUILocalized("ДОСТУП И МОДЕЛЬ") : self.presentationData.strings.nagramiXUILocalized("ТЕМПЕРАТУРА")
++        case .credential: return section == 0 ? self.presentationData.strings.nagramiXUILocalized("ДОСТУП И МОДЕЛЬ") : nil
+         case .preferred: return nil
+         }
+     }
+@@ -194,10 +186,7 @@ public final class NagramiXTranslationSettingsController: ViewController, UITabl
+         footer.textLabel?.numberOfLines = 0
+     }
+     public func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+-        let style: UITableViewCell.CellStyle
+-        if case .languages = self.page, indexPath.section == 0 { style = .subtitle }
+-        else { style = .value1 }
+-        let cell = UITableViewCell(style: style, reuseIdentifier: nil)
++        let cell = UITableViewCell(style: .value1, reuseIdentifier: nil)
+         cell.backgroundColor = self.presentationData.theme.list.itemBlocksBackgroundColor
+         cell.textLabel?.font = Font.regular(self.presentationData.listsFontSize.itemListBaseFontSize)
+         cell.textLabel?.textColor = self.presentationData.theme.list.itemPrimaryTextColor
+@@ -255,35 +244,21 @@ public final class NagramiXTranslationSettingsController: ViewController, UITabl
+             cell.textLabel?.text = self.languageTitle(code)
+             cell.accessoryType = automatic || NagramiXTranslationLanguage.isExcluded(code, ignored: value.ignored) ? .checkmark : .none
+             if automatic {
++                cell.detailTextLabel?.font = Font.regular(self.presentationData.listsFontSize.itemListBaseHeaderFontSize)
+                 cell.detailTextLabel?.text = self.presentationData.strings.nagramiXUILocalized("Язык перевода")
+                 cell.selectionStyle = .none
+                 cell.accessibilityTraits.insert(.notEnabled)
+             }
+         case let .credential(provider):
+             if indexPath.section == 0, indexPath.row == 0 {
+-                self.keyField.removeFromSuperview()
+-                let label = UILabel()
+-                label.text = self.presentationData.strings.nagramiXUILocalized("API-ключ")
+-                label.font = Font.regular(self.presentationData.listsFontSize.itemListBaseFontSize)
+-                label.textColor = self.presentationData.theme.list.itemPrimaryTextColor
+-                label.numberOfLines = 0
+-                label.setContentHuggingPriority(.required, for: .horizontal)
+-                let stack = UIStackView(arrangedSubviews: [label, self.keyField])
+-                stack.axis = .horizontal
+-                stack.alignment = .center
+-                stack.spacing = 12
+-                self.keyField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+-                stack.translatesAutoresizingMaskIntoConstraints = false
+-                cell.contentView.addSubview(stack)
+-                NSLayoutConstraint.activate([
+-                    stack.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor, constant: 20),
+-                    stack.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor, constant: -20),
+-                    stack.topAnchor.constraint(equalTo: cell.contentView.topAnchor, constant: 15),
+-                    stack.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor, constant: -15)
+-                ])
+-                cell.selectionStyle = .none
++                NagramiXSettingsCards.installField(self.keyField, in: cell,
++                    title: self.presentationData.strings.nagramiXUILocalized("API-ключ"),
++                    font: Font.regular(self.presentationData.listsFontSize.itemListBaseFontSize),
++                    color: self.presentationData.theme.list.itemPrimaryTextColor)
+             } else if indexPath.section == 0, indexPath.row == 1 {
+                 cell.textLabel?.text = self.presentationData.strings.nagramiXUILocalized("Модель")
++                cell.detailTextLabel?.font = Font.regular(self.presentationData.listsFontSize.itemListBaseHeaderFontSize)
++                cell.detailTextLabel?.lineBreakMode = .byCharWrapping
+                 cell.detailTextLabel?.text = self.draftModel
+                 cell.accessoryType = .disclosureIndicator
+             } else if indexPath.section == 0 {
+@@ -292,9 +267,7 @@ public final class NagramiXTranslationSettingsController: ViewController, UITabl
+                 cell.accessoryType = .disclosureIndicator
+             } else { self.configureTemperature(cell, provider: provider) }
+         }
+-        if case .settings = self.page {
+-            NagramiXSettingsCards.style(cell, at: indexPath, in: tableView)
+-        }
++        NagramiXSettingsCards.style(cell, at: indexPath, in: tableView, preferenceRow: true)
+         return cell
+     }
+     private func providerRow(section: Int, row: Int) -> (NagramiXTranslationProvider, Bool)? {
+@@ -387,7 +360,6 @@ public final class NagramiXTranslationSettingsController: ViewController, UITabl
+         self.keyField.placeholder = self.presentationData.strings.nagramiXUILocalized("Введите ключ")
+         self.keyField.widthAnchor.constraint(greaterThanOrEqualToConstant: 64).isActive = true
+         self.keyField.textAlignment = .right
+-        self.keyField.accessibilityLabel = self.presentationData.strings.nagramiXUILocalized("API-ключ")
+         self.keyField.font = Font.regular(self.presentationData.listsFontSize.itemListBaseFontSize)
+         self.keyField.textColor = self.presentationData.theme.list.itemPrimaryTextColor
+         self.keyField.autocorrectionType = .no
+@@ -484,13 +456,6 @@ public final class NagramiXTranslationSettingsController: ViewController, UITabl
+         self.dismiss()
+     }
+     private func configureTemperature(_ cell: UITableViewCell, provider: NagramiXTranslationProvider) {
+-        let stack = UIStackView()
+-        stack.axis = .vertical
+-        stack.spacing = 8
+-        let label = UILabel()
+-        label.font = Font.regular(self.presentationData.listsFontSize.itemListBaseFontSize)
+-        label.textColor = self.presentationData.theme.list.itemPrimaryTextColor
+-        label.numberOfLines = 0
+         let slider = NagramiXGlassSlider(frame: .zero)
+         slider.minimumValue = 0
+         slider.maximumValue = 1
+@@ -499,16 +464,10 @@ public final class NagramiXTranslationSettingsController: ViewController, UITabl
+         slider.updateAppearance(isDark: self.presentationData.theme.overallDarkAppearance, background: self.presentationData.theme.list.itemSwitchColors.frameColor, foreground: self.presentationData.theme.list.itemAccentColor)
+         slider.accessibilityLabel = self.presentationData.strings.nagramiXUILocalized("Температура")
+         slider.addTarget(self, action: #selector(self.temperatureMoved(_:)), for: .valueChanged)
+-        stack.addArrangedSubview(label)
+-        stack.addArrangedSubview(slider)
+-        stack.translatesAutoresizingMaskIntoConstraints = false
+-        cell.contentView.addSubview(stack)
+-        NSLayoutConstraint.activate([
+-            stack.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor, constant: 20),
+-            stack.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor, constant: -20),
+-            stack.topAnchor.constraint(equalTo: cell.contentView.topAnchor, constant: 15),
+-            stack.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor, constant: -15)
+-        ])
++        let label = NagramiXSettingsCards.installTemperature(slider, in: cell,
++            title: self.presentationData.strings.nagramiXUILocalized("Температура"),
++            font: Font.regular(self.presentationData.listsFontSize.itemListBaseFontSize),
++            color: self.presentationData.theme.list.itemPrimaryTextColor, accent: self.presentationData.theme.list.itemAccentColor)
+         cell.selectionStyle = .none
+         self.temperatureSlider = slider
+         self.temperatureLabel = label
+@@ -522,7 +481,7 @@ public final class NagramiXTranslationSettingsController: ViewController, UITabl
+     private func renderTemperature() {
+         guard let slider = self.temperatureSlider else { return }
+         let percent = "\(Int((slider.value * 100).rounded()))%"
+-        self.temperatureLabel?.text = slider.isEnabled ? self.presentationData.strings.nagramiXUILocalized("Температура: ") + percent : self.presentationData.strings.nagramiXUILocalized("Температура: управляется моделью")
++        self.temperatureLabel?.text = slider.isEnabled ? percent : self.presentationData.strings.nagramiXUILocalized("Температура: управляется моделью")
+         slider.accessibilityValue = percent
+     }
+ }
+@@ -537,42 +496,27 @@ public func nagramiXTranslationAvailability(_ value: NagramiXTranslationConfigur
+     return nil
+ }
+ 
+-private enum NagramiXLanguageSearchLayout {
+-    static func frame(width: CGFloat, height: CGFloat, left: CGFloat, right: CGFloat, field: CGRect) -> CGRect? {
+-        guard width > 0, height > 0, left >= 0, right <= width, right > left,
+-              field.width > 0 else { return nil }
+-        let x = left - field.minX
+-        let newWidth = width + (right - field.maxX) - x
+-        guard newWidth > 100, x >= 0, x + newWidth <= width + 0.5 else { return nil }
+-        return CGRect(x: x, y: 0, width: newWidth, height: height)
+-    }
+-}
+-
+ private final class NagramiXLanguageSearchHeader: UIView {
+-    private weak var table: UITableView?
+     private weak var search: UISearchBar?
+ 
+-    func configure(search: UISearchBar, table: UITableView) {
+-        self.table = table
++    func configure(search: UISearchBar) {
+         self.search = search
+         self.addSubview(search)
+     }
+ 
+     override func layoutSubviews() {
+         super.layoutSubviews()
+-        guard let table = self.table, let search = self.search, self.bounds.width > 0 else { return }
+-        let width = self.bounds.width
+-        search.frame = CGRect(x: 0, y: 0, width: width, height: self.bounds.height)
++        guard let search = self.search, self.bounds.width > 0 else { return }
++        // The entire table already has the card inset. Compensate only for UISearchBar's own padding.
++        search.frame = self.bounds
+         search.layoutIfNeeded()
+-        // UIKit can adapt grouped cards to width, rotation and safe areas.
+-        let card = table.visibleCells.first.map { $0.convert($0.bounds, to: table) }
+-        let fallbackLeft = max(16.0, table.layoutMargins.left, table.safeAreaInsets.left)
+-        let fallbackRight = max(16.0, table.layoutMargins.right, table.safeAreaInsets.right)
+-        let left = card.flatMap { $0.minX >= 12.0 ? $0.minX : nil } ?? fallbackLeft
+-        let right = card.flatMap { $0.maxX <= width - 12.0 ? $0.maxX : nil } ?? (width - fallbackRight)
+-        let field = search.searchTextField.convert(search.searchTextField.bounds, to: self)
+-        if let frame = NagramiXLanguageSearchLayout.frame(width: width, height: self.bounds.height, left: left, right: right, field: field) {
+-            search.frame = frame
+-        }
++        let field = search.searchTextField
++        let rect = field.convert(field.bounds, to: self)
++        guard rect.width > 0, rect.minX >= 0, rect.maxX <= self.bounds.width else { return }
++        search.frame = CGRect(x: -rect.minX, y: 0,
++            width: self.bounds.width + (self.bounds.width - rect.width), height: self.bounds.height)
++        field.layer.cornerCurve = .continuous
++        field.layer.cornerRadius = rect.height / 2
++        field.clipsToBounds = true
+     }
+ }

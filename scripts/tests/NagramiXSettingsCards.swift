@@ -3,6 +3,15 @@ struct IndexPath {
     let row: Int
     let section: Int
 }
+typealias UIFont = CGFloat
+extension UILayoutPriority { static let defaultLow = Self() }
+extension UILabel {
+    func setContentHuggingPriority(_ value: UILayoutPriority, for axis: NSLayoutConstraint.Axis) {}
+}
+final class UISlider: UIView {}
+final class UITextField: UIView {
+    func removeFromSuperview() { superview?.subviews.removeAll { $0 === self } }
+}
 struct CACornerMask: OptionSet {
     let rawValue: Int
     static let layerMinXMinYCorner = Self(rawValue: 1), layerMaxXMinYCorner = Self(rawValue: 2)
@@ -60,6 +69,50 @@ private extension NagramiXRoundSegmentCell {
                 }
             }
         }
+        // All provider counts, including the extra settings row and the single-row license links.
+        for scale: CGFloat in [1, 2, 3] {
+            table.traitCollection.displayScale = scale
+            for count in [1, 2, 3, 4, 5, 4, 3, 100] {
+                table.rows = count
+                for row in 0..<count {
+                    NSLayoutConstraint.active = []
+                    let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+                    NagramiXSettingsCards.style(cell, at: IndexPath(row: row, section: 0), in: table, preferenceRow: true)
+                    let last = row == count - 1
+                    precondition(cell.layer.maskedCorners.rawValue == ((row == 0 ? 3 : 0) | (last ? 12 : 0)))
+                    precondition(cell.subviews.count == (last ? 1 : 2))
+                    if !last {
+                        let divider = cell.subviews.last!
+                        precondition(!divider.isUserInteractionEnabled && divider.backgroundColor == table.separatorColor)
+                        let edges = NSLayoutConstraint.active
+                        precondition(edges.contains { $0.first == divider.leadingAnchor && $0.constant == 16 })
+                        precondition(edges.contains { $0.first == divider.trailingAnchor && $0.constant == -16 })
+                        precondition(edges.contains { $0.first == divider.heightAnchor && $0.constant * scale == min(scale, 2) })
+                        precondition(edges.contains { $0.first == divider.bottomAnchor && $0.constant * scale == -1 })
+                    }
+                }
+            }
+        }
+        let data = PresentationData()
+        let colors = data.theme.list
+        let field = UITextField()
+        for title in ["API", "ID"] {
+            let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+            NagramiXSettingsCards.installField(field, in: cell, title: title, font: 17, color: colors.itemPrimaryTextColor)
+            let pair = cell.contentView.subviews.last as! UIStackView
+            precondition(pair.axis == .horizontal && pair.arrangedSubviews.last === field)
+            precondition((pair.arrangedSubviews.first as? UILabel)?.text == title && field.accessibilityLabel == title)
+            precondition(NSLayoutConstraint.active.contains { $0.first == pair.leadingAnchor && $0.constant == 16 })
+            precondition(NSLayoutConstraint.active.contains { $0.first == pair.trailingAnchor && $0.constant == -16 })
+        }
+        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+        let slider = UISlider()
+        let label = NagramiXSettingsCards.installTemperature(slider, in: cell, title: "T", font: 17,
+            color: colors.itemPrimaryTextColor, accent: colors.itemAccentColor)
+        let stack = cell.contentView.subviews.last as! UIStackView
+        let pair = stack.arrangedSubviews.first as! UIStackView
+        precondition(stack.axis == .vertical && stack.arrangedSubviews.last === slider)
+        precondition(pair.arrangedSubviews.last === label && label.textColor == colors.itemAccentColor)
         precondition(actualTitles.count == 71)
         var count = 0
         for titles in actualTitles {

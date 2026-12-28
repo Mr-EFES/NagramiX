@@ -2062,6 +2062,19 @@ def apply(source):
             or browser_icons['inputs'] != browser_icon_inputs or browser_icons['outputs'].keys() != browser_icon_inputs.keys()):
         raise ValueError('Invalid browser settings icons checkpoint')
 
+    language_cards_patch = PORT / 'language-voice-cards.patch'
+    language_cards = json.loads(language_cards_patch.with_suffix('.json').read_text())
+    language_card_inputs = {
+        path: cards['outputs'][path] for path in (
+            cards_helper, speech_prefs, 'submodules/TranslateUI/Sources/NagramiXTranslationPreferences.swift')
+    }
+    if (hashlib.sha256(language_cards_patch.read_bytes()).hexdigest() != language_cards['patch_sha256']
+            or language_cards['upstream_pin'] != plan['target_pin']
+            or language_cards['base_tree'] != browser_icons['native_tree']
+            or language_cards['inputs'] != language_card_inputs
+            or language_cards['outputs'].keys() != language_card_inputs.keys()):
+        raise ValueError('Invalid translation and transcription cards checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3126,6 +3139,14 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Browser settings icon output changed: {path}')
         verify_source_tree(browser_icons_patch, browser_icons, env)
+        for path, digest in language_card_inputs.items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Translation or transcription card input changed: {path}')
+        git('apply', '--cached', '--whitespace=error', str(language_cards_patch), env=env)
+        for path, digest in language_cards['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Translation or transcription card output changed: {path}')
+        verify_source_tree(language_cards_patch, language_cards, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
