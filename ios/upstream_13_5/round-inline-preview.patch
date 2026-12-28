@@ -1,0 +1,694 @@
+diff --git a/submodules/SettingsUI/Sources/NagramiXRoundPreview.swift b/submodules/SettingsUI/Sources/NagramiXRoundPreview.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..39a5b1c5da9dfa45fb021a2c765854c87bbc6d07
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/NagramiXRoundPreview.swift
+@@ -0,0 +1,344 @@
++import Foundation
++import UIKit
++import AVFoundation
++import NagramiXMediaSettings
++import TelegramPresentationData
++
++// The silent local master is square, upright and exactly five seconds at 60 fps.
++// No recording, audio session, network or gallery state participates in the preview.
++struct NagramiXRoundPreviewProfile: Equatable {
++    let edge: Int
++    let fps: Int
++    let bitRate: Int
++    let hevc: Bool
++
++    init(_ value: NagramiXRoundVideoSettings) {
++        self.edge = value.quality.rawValue
++        self.fps = value.frameRate.rawValue
++        self.bitRate = value.bitRate
++        self.hevc = value.codec == .hevc
++    }
++
++    static let duration = 5.0
++
++    static func position(_ seconds: Double) -> Double {
++        guard seconds.isFinite, seconds > 0 else { return 0 }
++        return seconds.truncatingRemainder(dividingBy: Self.duration)
++    }
++}
++
++private final class RoundPreviewMovie {
++    let url = FileManager.default.temporaryDirectory.appendingPathComponent("nx-round-\(UUID().uuidString).mp4")
++    deinit { try? FileManager.default.removeItem(at: self.url) }
++}
++
++// Reader, writer and their cancellation are confined to the same queue. Only the
++// current request can deliver a movie to the view, even after a rapid A-B-A change.
++private final class RoundPreviewEncoder {
++    private static let queue = DispatchQueue(label: String(describing: RoundPreviewEncoder.self), qos: .userInitiated)
++    private let movie = RoundPreviewMovie()
++    private var reader: AVAssetReader?
++    private var writer: AVAssetWriter?
++    private var finishing = false
++    private var completion: ((RoundPreviewMovie?) -> Void)?
++
++    func start(url: URL, profile: NagramiXRoundPreviewProfile, completion: @escaping (RoundPreviewMovie?) -> Void) {
++        Self.queue.async {
++            self.completion = completion
++            Self.queue.asyncAfter(deadline: .now() + 0.18) { [weak self] in
++                guard let self, self.completion != nil else { return }
++                self.encode(url: url, profile: profile)
++            }
++            Self.queue.asyncAfter(deadline: .now() + 12.0) { [weak self] in self?.finish(false) }
++        }
++    }
++
++    func cancel() {
++        Self.queue.async { self.finish(false) }
++    }
++
++    private func finish(_ success: Bool) {
++        guard let completion = self.completion else { return }
++        self.completion = nil
++        if self.reader?.status == .reading { self.reader?.cancelReading() }
++        if !self.finishing, self.writer?.status == .writing { self.writer?.cancelWriting() }
++        let result = success ? self.movie : nil
++        DispatchQueue.main.async { completion(result) }
++    }
++
++    private func encode(url: URL, profile: NagramiXRoundPreviewProfile) {
++        let asset = AVURLAsset(url: url)
++        guard let track = asset.tracks(withMediaType: .video).first,
++              let reader = try? AVAssetReader(asset: asset),
++              let writer = try? AVAssetWriter(outputURL: self.movie.url, fileType: .mp4) else {
++            self.finish(false)
++            return
++        }
++        self.reader = reader
++        self.writer = writer
++        let size = CGFloat(profile.edge)
++        let instruction = AVMutableVideoCompositionInstruction()
++        instruction.timeRange = CMTimeRange(start: .zero, duration: asset.duration)
++        let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: track)
++        layer.setTransform(CGAffineTransform(scaleX: size / 640.0, y: size / 640.0), at: .zero)
++        instruction.layerInstructions = [layer]
++        let composition = AVMutableVideoComposition()
++        composition.renderSize = CGSize(width: size, height: size)
++        composition.frameDuration = CMTime(value: 1, timescale: CMTimeScale(profile.fps))
++        composition.instructions = [instruction]
++        let output = AVAssetReaderVideoCompositionOutput(videoTracks: [track], videoSettings: [
++            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
++        ])
++        output.videoComposition = composition
++        output.alwaysCopiesSampleData = false
++        let codec: AVVideoCodecType = profile.hevc ? .hevc : .h264
++        let settings: [String: Any] = [
++            AVVideoCodecKey: codec, AVVideoWidthKey: profile.edge, AVVideoHeightKey: profile.edge,
++            AVVideoCompressionPropertiesKey: [
++                AVVideoAverageBitRateKey: profile.bitRate,
++                AVVideoExpectedSourceFrameRateKey: profile.fps,
++                AVVideoMaxKeyFrameIntervalKey: profile.fps
++            ]
++        ]
++        guard reader.canAdd(output), writer.canApply(outputSettings: settings, forMediaType: .video) else {
++            self.finish(false)
++            return
++        }
++        reader.add(output)
++        let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
++        guard writer.canAdd(input) else { self.finish(false); return }
++        writer.add(input)
++        guard reader.startReading(), writer.startWriting() else { self.finish(false); return }
++        writer.startSession(atSourceTime: .zero)
++        input.requestMediaDataWhenReady(on: Self.queue) { [weak self, weak input] in
++            guard let self, let input else { return }
++            self.feed(input, from: output)
++        }
++    }
++
++    private func feed(_ input: AVAssetWriterInput, from output: AVAssetReaderVideoCompositionOutput) {
++        guard let reader = self.reader, let writer = self.writer, self.completion != nil, !self.finishing else { return }
++        while input.isReadyForMoreMediaData {
++            guard let sample = output.copyNextSampleBuffer() else {
++                guard reader.status == .completed else { self.finish(false); return }
++                self.finishing = true
++                input.markAsFinished()
++                writer.finishWriting {
++                    Self.queue.async { self.finish(writer.status == .completed) }
++                }
++                return
++            }
++            if !input.append(sample) { self.finish(false); return }
++        }
++        if writer.status == .failed { self.finish(false) }
++    }
++}
++
++private final class RoundPreviewPlayback {
++    let player: AVPlayer
++    let layer: AVPlayerLayer
++    let profile: NagramiXRoundPreviewProfile?
++    private let movie: RoundPreviewMovie?
++    var seeking = false
++
++    init(source: URL, profile: NagramiXRoundPreviewProfile? = nil, movie: RoundPreviewMovie? = nil) {
++        self.profile = profile
++        self.movie = movie
++        self.player = AVPlayer(url: movie?.url ?? source)
++        self.player.isMuted = true
++        self.player.allowsExternalPlayback = false
++        self.player.preventsDisplaySleepDuringVideoPlayback = false
++        self.layer = AVPlayerLayer(player: self.player)
++        self.layer.videoGravity = .resizeAspectFill
++    }
++
++    deinit {
++        self.player.pause()
++        self.layer.removeFromSuperlayer()
++    }
++}
++
++final class NagramiXRoundPreview: UIControl {
++    private let source: URL
++    private let strings: PresentationStrings
++    private let video = CALayer()
++    private let ring = CAShapeLayer()
++    private let progress = CAShapeLayer()
++    private let playIcon = UIImageView()
++    private var current: RoundPreviewPlayback
++    private var upcoming: RoundPreviewPlayback?
++    private var encoder: RoundPreviewEncoder?
++    private var profile: NagramiXRoundPreviewProfile
++    private var timer: Foundation.Timer?
++    private var endObserver: NSObjectProtocol?
++    private var failed = false
++    private var playing: Bool { return self.timer != nil }
++
++    init?(presentationData: PresentationData) {
++        guard let url = Bundle.main.url(forResource: "NagramiXRoundPreview", withExtension: "mp4") else { return nil }
++        self.source = url
++        self.strings = presentationData.strings
++        self.current = RoundPreviewPlayback(source: url)
++        self.profile = NagramiXRoundPreviewProfile(NagramiXRoundVideoSettings.current)
++        super.init(frame: .zero)
++        self.isAccessibilityElement = true
++        self.accessibilityTraits = .button
++        self.video.masksToBounds = true
++        self.layer.addSublayer(self.video)
++        self.video.addSublayer(self.current.layer)
++        for stroke in [self.ring, self.progress] {
++            stroke.fillColor = nil
++            stroke.lineCap = .round
++            stroke.strokeColor = presentationData.theme.list.itemAccentColor.cgColor
++            self.layer.addSublayer(stroke)
++        }
++        self.ring.lineWidth = 1.5
++        self.progress.lineWidth = 2.4
++        self.playIcon.tintColor = .white
++        self.playIcon.backgroundColor = UIColor.black.withAlphaComponent(0.52)
++        self.playIcon.contentMode = .center
++        self.playIcon.layer.cornerRadius = 23
++        self.playIcon.clipsToBounds = true
++        self.addSubview(self.playIcon)
++        self.addTarget(self, action: #selector(self.toggle), for: .touchUpInside)
++        NotificationCenter.default.addObserver(self, selector: #selector(self.pause), name: UIApplication.willResignActiveNotification, object: nil)
++        self.endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: nil, queue: .main) { [weak self] notification in
++            MainActor.assumeIsolated { self?.ended(notification) }
++        }
++        self.refreshControls()
++    }
++
++    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
++
++    deinit {
++        self.timer?.invalidate()
++        self.encoder?.cancel()
++        if let endObserver = self.endObserver { NotificationCenter.default.removeObserver(endObserver) }
++        NotificationCenter.default.removeObserver(self)
++    }
++
++    override func layoutSubviews() {
++        super.layoutSubviews()
++        let center = CGPoint(x: self.bounds.midX, y: self.bounds.midY)
++        let radius = max(0, min(self.bounds.width, self.bounds.height) * 0.5 - 4)
++        CATransaction.begin()
++        CATransaction.setDisableActions(true)
++        self.video.frame = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
++        self.video.cornerRadius = radius
++        self.current.layer.frame = self.video.bounds
++        self.upcoming?.layer.frame = self.video.bounds
++        let circle = UIBezierPath(arcCenter: center, radius: radius + 2.5, startAngle: -.pi / 2, endAngle: .pi * 1.5, clockwise: true)
++        self.ring.path = circle.cgPath
++        self.progress.path = circle.cgPath
++        self.playIcon.frame = CGRect(x: center.x - 23, y: center.y - 23, width: 46, height: 46)
++        CATransaction.commit()
++    }
++
++    override func didMoveToWindow() {
++        super.didMoveToWindow()
++        if self.window == nil { self.pause() }
++    }
++
++    func update(_ settings: NagramiXRoundVideoSettings) {
++        let next = NagramiXRoundPreviewProfile(settings)
++        guard self.profile != next else { return }
++        self.profile = next
++        self.failed = false
++        if self.playing { self.prepare() }
++        self.refreshControls()
++    }
++
++    private func prepare() {
++        self.encoder?.cancel()
++        self.encoder = nil
++        self.upcoming = nil
++        guard self.current.profile != self.profile else { return }
++        let encoder = RoundPreviewEncoder()
++        self.encoder = encoder
++        encoder.start(url: self.source, profile: self.profile) { [weak self, weak encoder] movie in
++            guard let self, let encoder, self.encoder === encoder, self.playing else { return }
++            self.encoder = nil
++            guard let movie else {
++                self.failed = true
++                self.pause()
++                return
++            }
++            let candidate = RoundPreviewPlayback(source: self.source, profile: self.profile, movie: movie)
++            self.upcoming = candidate
++            candidate.layer.frame = self.video.bounds
++            self.video.insertSublayer(candidate.layer, at: 0)
++            let phase = NagramiXRoundPreviewProfile.position(self.current.player.currentTime().seconds)
++            candidate.seeking = true
++            candidate.player.seek(to: CMTime(seconds: phase, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self, weak candidate] success in
++                DispatchQueue.main.async {
++                    guard let self, let candidate, self.upcoming === candidate, self.playing else { return }
++                    candidate.seeking = false
++                    if success { candidate.player.play() } else { self.failed = true; self.pause() }
++                }
++            }
++        }
++    }
++
++    @objc private func toggle() {
++        if self.playing { self.pause(); return }
++        if self.current.player.currentItem?.status == .failed {
++            self.current = RoundPreviewPlayback(source: self.source)
++            self.current.layer.frame = self.video.bounds
++            self.video.addSublayer(self.current.layer)
++        }
++        self.failed = false
++        self.current.player.play()
++        let timer = Foundation.Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
++            MainActor.assumeIsolated { self?.tick() }
++        }
++        self.timer = timer
++        RunLoop.main.add(timer, forMode: .common)
++        self.refreshControls()
++        self.prepare()
++    }
++
++    @objc func pause() {
++        self.timer?.invalidate()
++        self.timer = nil
++        self.current.player.pause()
++        self.upcoming = nil
++        self.encoder?.cancel()
++        self.encoder = nil
++        self.refreshControls()
++    }
++
++    private func ended(_ notification: Notification) {
++        guard let item = notification.object as? AVPlayerItem else { return }
++        for playback in [self.current, self.upcoming].compactMap({ $0 }) where playback.player.currentItem === item {
++            playback.player.seek(to: .zero)
++            if self.playing { playback.player.play() }
++        }
++    }
++
++    private func tick() {
++        if self.current.player.currentItem?.status == .failed || self.upcoming?.player.currentItem?.status == .failed {
++            self.failed = true
++            self.pause()
++            return
++        }
++        if let next = self.upcoming, !next.seeking, next.layer.isReadyForDisplay {
++            self.current = next
++            self.upcoming = nil
++        }
++        let phase = NagramiXRoundPreviewProfile.position(self.current.player.currentTime().seconds)
++        CATransaction.begin()
++        CATransaction.setDisableActions(true)
++        self.progress.strokeEnd = CGFloat(phase / NagramiXRoundPreviewProfile.duration)
++        CATransaction.commit()
++    }
++
++    private func refreshControls() {
++        self.accessibilityLabel = self.failed ? self.strings.ChatImportActivity_Retry :
++            (self.playing ? self.strings.VoiceOver_Media_PlaybackPause : self.strings.VoiceOver_Media_PlaybackPlay)
++        let icon = self.failed ? "arrow.clockwise" : "play.fill"
++        self.playIcon.image = UIImage(systemName: icon, withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold))
++        self.playIcon.isHidden = self.playing
++        self.ring.opacity = self.playing ? 0.42 : 1
++        self.progress.isHidden = !self.playing
++    }
++}
+diff --git a/submodules/SettingsUI/Sources/NagramiXRoundQualityController.swift b/submodules/SettingsUI/Sources/NagramiXRoundQualityController.swift
+index 2ec52bd3a27e15a37151b73ee3957af976dde67e..c0ad01fb6510ee476ddabbefd0296c375b61f320 100644
+--- a/submodules/SettingsUI/Sources/NagramiXRoundQualityController.swift
++++ b/submodules/SettingsUI/Sources/NagramiXRoundQualityController.swift
+@@ -18,13 +18,13 @@ func nagramiXRoundQualitySubtitle(_ value: NagramiXRoundVideoSettings, strings:
+ 
+ private final class NagramiXRoundBitRateCell: UITableViewCell {
+     private let nagramiXStrings: PresentationStrings
+-    private let titleLabel = UILabel()
+     private let slider = NagramiXGlassSlider(frame: .zero)
+     private let levelLabels: [UILabel]
+     private let stopViews = (0..<4).map { _ in UIView() }
+     private let normalColor: UIColor
+     private let accentColor: UIColor
+     private let selectedColor: UIColor
++    private let labelSize: CGFloat
+     var changed: ((Int) -> Void)?
+ 
+     init(presentationData: PresentationData) {
+@@ -33,6 +33,7 @@ private final class NagramiXRoundBitRateCell: UITableViewCell {
+         self.normalColor = presentationData.theme.list.itemSecondaryTextColor
+         self.selectedColor = presentationData.theme.list.itemPrimaryTextColor
+         let base = presentationData.listsFontSize.itemListBaseFontSize
++        self.labelSize = base * 13.0 / 17.0
+         self.levelLabels = NagramiXRoundVideoSettings.BitRateLevel.allCases.map { level in
+             let label = UILabel()
+             label.text = presentationData.strings.nagramiXLocalized(level.localizationKey)
+@@ -48,11 +49,6 @@ private final class NagramiXRoundBitRateCell: UITableViewCell {
+         self.selectionStyle = .none
+         self.isAccessibilityElement = false
+         self.backgroundColor = presentationData.theme.list.itemBlocksBackgroundColor
+-        self.titleLabel.font = Font.regular(base)
+-        self.titleLabel.textColor = self.selectedColor
+-        self.titleLabel.numberOfLines = 0
+-        self.titleLabel.adjustsFontForContentSizeCategory = true
+-        self.titleLabel.isAccessibilityElement = false
+         self.slider.minimumValue = 0
+         self.slider.maximumValue = Float(self.levelLabels.count - 1)
+         self.slider.accessibilityStep = 1
+@@ -79,16 +75,16 @@ private final class NagramiXRoundBitRateCell: UITableViewCell {
+         let sliderContainer = UIStackView(arrangedSubviews: [leadingSpace, self.slider, trailingSpace])
+         sliderContainer.axis = .horizontal
+         self.slider.translatesAutoresizingMaskIntoConstraints = false
+-        let content = UIStackView(arrangedSubviews: [self.titleLabel, sliderContainer, labels])
++        let content = UIStackView(arrangedSubviews: [sliderContainer, labels])
+         content.axis = .vertical
+-        content.spacing = 8
++        content.spacing = 1
+         content.translatesAutoresizingMaskIntoConstraints = false
+         self.contentView.addSubview(content)
+         NSLayoutConstraint.activate([
+             content.leadingAnchor.constraint(equalTo: self.contentView.leadingAnchor, constant: 16),
+             content.trailingAnchor.constraint(equalTo: self.contentView.trailingAnchor, constant: -16),
+-            content.topAnchor.constraint(equalTo: self.contentView.topAnchor, constant: 16),
+-            content.bottomAnchor.constraint(equalTo: self.contentView.bottomAnchor, constant: -16),
++            content.topAnchor.constraint(equalTo: self.contentView.topAnchor, constant: 8),
++            content.bottomAnchor.constraint(equalTo: self.contentView.bottomAnchor, constant: -13),
+             sliderContainer.heightAnchor.constraint(equalToConstant: 44),
+             leadingSpace.widthAnchor.constraint(equalTo: labels.widthAnchor, multiplier: 0.125, constant: -NagramiXGlassSliderGeometry.thumbDiameter * 0.5),
+             trailingSpace.widthAnchor.constraint(equalTo: labels.widthAnchor, multiplier: 0.125, constant: -NagramiXGlassSliderGeometry.thumbDiameter * 0.5)
+@@ -106,12 +102,12 @@ private final class NagramiXRoundBitRateCell: UITableViewCell {
+     }
+     func update(_ value: NagramiXRoundVideoSettings) {
+         let title = self.nagramiXStrings.nagramiXLocalized(value.bitRateLevel.localizationKey)
+-        self.titleLabel.text = title
+         let step = (value.bitRate - NagramiXRoundVideoSettings.minimumBitRate) / NagramiXRoundVideoSettings.bitRateStep
+         if !self.slider.isTracking { self.slider.value = Float(step) }
+         self.slider.isEnabled = value.enabled
+         self.slider.accessibilityValue = title
+         for (index, label) in self.levelLabels.enumerated() {
++            label.font = index == step ? Font.semibold(self.labelSize) : Font.regular(self.labelSize)
+             label.textColor = index == step ? self.selectedColor : self.normalColor
+             self.stopViews[index].backgroundColor = index <= step ? self.accentColor : self.normalColor.withAlphaComponent(0.35)
+             self.stopViews[index].isHidden = index == step
+@@ -121,7 +117,6 @@ private final class NagramiXRoundBitRateCell: UITableViewCell {
+     @objc private func valueChanged() {
+         guard self.slider.isEnabled, self.slider.value.isFinite else { return }
+         let step = Int(min(3, max(0, self.slider.value.rounded())))
+-        self.slider.value = Float(step)
+         self.changed?(NagramiXRoundVideoSettings.minimumBitRate + step * NagramiXRoundVideoSettings.bitRateStep)
+     }
+     @objc private func sliderTrackingEnded() {
+@@ -137,7 +132,7 @@ private final class NagramiXRoundBitRateCell: UITableViewCell {
+         let upper = self.slider.thumbRect(forBounds: self.slider.bounds, trackRect: track, value: self.slider.maximumValue).midX
+         guard abs(upper - lower) > 0 else { return }
+         let fraction = min(1, max(0, (gesture.location(in: self.slider).x - lower) / (upper - lower)))
+-        self.slider.setValue(self.slider.minimumValue + Float(fraction) * (self.slider.maximumValue - self.slider.minimumValue), animated: false)
++        self.slider.setValue((self.slider.minimumValue + Float(fraction) * (self.slider.maximumValue - self.slider.minimumValue)).rounded(), animated: true)
+         self.valueChanged()
+     }
+ }
+@@ -146,10 +141,7 @@ private enum NagramiXRoundQualitySection: Int {
+     case quality, frameRate, bitRate, codec, cinematic
+ 
+     var usesCheckmarkRows: Bool {
+-        switch self {
+-        case .frameRate, .codec, .cinematic: return true
+-        case .quality, .bitRate: return false
+-        }
++        return self == .cinematic
+     }
+ }
+ 
+@@ -178,13 +170,13 @@ private final class NagramiXRoundSegmentButton: UIButton {
+     private let nameLabel = UILabel()
+     private let detailLabel = UILabel()
+     private let normalColor: UIColor
+-    private let accentColor: UIColor
++    private let detailColor: UIColor
+     private let horizontalInset: CGFloat = 4
+     var pressed: (() -> Void)?
+ 
+     init(presentationData: PresentationData) {
+         self.normalColor = presentationData.theme.list.itemPrimaryTextColor
+-        self.accentColor = presentationData.theme.list.itemAccentColor
++        self.detailColor = presentationData.theme.list.itemSecondaryTextColor
+         super.init(frame: .zero)
+         self.isAccessibilityElement = true
+         let labels = UIStackView(arrangedSubviews: [self.nameLabel, self.detailLabel])
+@@ -196,7 +188,6 @@ private final class NagramiXRoundSegmentButton: UIButton {
+         labels.translatesAutoresizingMaskIntoConstraints = false
+         self.nameLabel.font = Font.semibold(presentationData.listsFontSize.itemListBaseFontSize)
+         self.detailLabel.font = Font.regular(floor(presentationData.listsFontSize.itemListBaseFontSize * 13.0 / 17.0))
+-        self.detailLabel.textColor = presentationData.theme.list.itemSecondaryTextColor
+         for label in [self.nameLabel, self.detailLabel] {
+             label.numberOfLines = 1
+             label.textAlignment = .center
+@@ -231,7 +222,8 @@ private final class NagramiXRoundSegmentButton: UIButton {
+         self.isEnabled = option.enabled
+         self.isSelected = option.selected
+         self.alpha = option.enabled ? 1 : 0.4
+-        self.nameLabel.textColor = option.selected ? self.accentColor : self.normalColor
++        self.nameLabel.textColor = self.normalColor
++        self.detailLabel.textColor = option.selected ? self.normalColor : self.detailColor
+         self.accessibilityLabel = option.title
+         self.accessibilityValue = option.subtitle
+         self.accessibilityTraits = .button
+@@ -244,6 +236,52 @@ private final class NagramiXRoundSegmentButton: UIButton {
+     }
+ }
+ 
++// One non-interactive highlight moves between the real, measured buttons.
++// Explicit layer animation also works during a non-animated table update.
++private final class NagramiXRoundSelection: UIView {
++    private let fill = CAGradientLayer()
++    private var index: Int?
++
++    init(presentationData: PresentationData) {
++        super.init(frame: .zero)
++        self.isUserInteractionEnabled = false
++        self.isAccessibilityElement = false
++        let accent = presentationData.theme.list.itemAccentColor
++        let alphas: [CGFloat] = presentationData.theme.overallDarkAppearance
++            ? [0.65, 0.39, 0.24, 0.31, 0.5] : [0.26, 0.15, 0.09, 0.14, 0.2]
++        self.fill.colors = alphas.map { accent.withAlphaComponent($0).cgColor }
++        self.fill.borderColor = accent.withAlphaComponent(0.9).cgColor
++        self.fill.borderWidth = 0.9
++        self.fill.cornerRadius = 13
++        self.fill.cornerCurve = .continuous
++        self.layer.addSublayer(self.fill)
++    }
++
++    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
++
++    func move(to rect: CGRect, index: Int) {
++        guard rect.width > 0, rect.height > 0, self.frame != rect || self.index != index else { return }
++        let start = self.layer.presentation()?.position ?? self.layer.position
++        let animated = self.index != nil && self.index != index && self.window != nil &&
++            abs(self.frame.width - rect.width) <= 1 && self.frame.height == rect.height && !UIAccessibility.isReduceMotionEnabled
++        self.index = index
++        CATransaction.begin()
++        CATransaction.setDisableActions(true)
++        self.frame = rect
++        self.fill.frame = self.bounds.insetBy(dx: 1, dy: 1)
++        CATransaction.commit()
++        self.layer.removeAnimation(forKey: "selection")
++        if animated {
++            let slide = CABasicAnimation(keyPath: "position.x")
++            slide.fromValue = start.x
++            slide.toValue = self.layer.position.x
++            slide.duration = 0.28
++            slide.timingFunction = CAMediaTimingFunction(name: .easeOut)
++            self.layer.add(slide, forKey: "selection")
++        }
++    }
++}
++
+ private final class NagramiXRoundSegmentCell: UITableViewCell {
+     private let buttons: [NagramiXRoundSegmentButton]
+     private let row: UIStackView
+@@ -252,9 +290,11 @@ private final class NagramiXRoundSegmentCell: UITableViewCell {
+     private var selectedQualityIndex: Int?
+     private var revealSelectedQuality = false
+     private var separators: [UIView] = []
++    private let selection: NagramiXRoundSelection
+     var changed: ((Int) -> Void)?
+ 
+     init(presentationData: PresentationData, count: Int) {
++        self.selection = NagramiXRoundSelection(presentationData: presentationData)
+         self.buttons = (0 ..< count).map { _ in NagramiXRoundSegmentButton(presentationData: presentationData) }
+         self.row = UIStackView(arrangedSubviews: self.buttons)
+         super.init(style: .default, reuseIdentifier: nil)
+@@ -274,6 +314,7 @@ private final class NagramiXRoundSegmentCell: UITableViewCell {
+         scroll.translatesAutoresizingMaskIntoConstraints = false
+         self.contentView.addSubview(scroll)
+         scroll.addSubview(row)
++        row.insertSubview(self.selection, belowSubview: self.buttons[0])
+         let width = row.widthAnchor.constraint(equalToConstant: 1)
+         self.qualityWidth = width
+         NSLayoutConstraint.activate([
+@@ -332,6 +373,10 @@ private final class NagramiXRoundSegmentCell: UITableViewCell {
+     override func layoutSubviews() {
+         super.layoutSubviews()
+         self.updateRowLayout(for: self.contentView.bounds.width)
++        if let index = self.selectedQualityIndex {
++            self.row.layoutIfNeeded()
++            self.selection.move(to: self.buttons[index].frame, index: index)
++        }
+         if self.revealSelectedQuality, let index = self.selectedQualityIndex {
+             let scroll = self.qualityScroll
+             scroll.layoutIfNeeded()
+@@ -347,6 +392,9 @@ private final class NagramiXRoundSegmentCell: UITableViewCell {
+         precondition(options.count == self.buttons.count)
+         for (button, option) in zip(self.buttons, options) { button.update(option) }
+         let selected = options.firstIndex { $0.selected }
++        for (index, separator) in self.separators.enumerated() {
++            separator.isHidden = selected == index || selected == index + 1
++        }
+         if self.selectedQualityIndex != selected {
+             self.selectedQualityIndex = selected
+             self.revealSelectedQuality = true
+@@ -360,11 +408,14 @@ final class NagramiXRoundQualityController: ViewController, UITableViewDataSourc
+     private let table = NagramiXSettingsCards.makeTable()
+     private let presentationData: PresentationData
+     private let changed: () -> Void
++    private let preview: NagramiXRoundPreview?
+     private var showsCinematic = false
+     private var cinematicModes: [Int: Bool] = [:]
+ 
+     init(context: AccountContext, changed: @escaping () -> Void) {
+-        self.presentationData = context.sharedContext.currentPresentationData.with { $0 }
++        let data = context.sharedContext.currentPresentationData.with { $0 }
++        self.presentationData = data
++        self.preview = NagramiXRoundPreview(presentationData: data)
+         self.changed = changed
+         super.init(navigationBarPresentationData: NavigationBarPresentationData(presentationData: self.presentationData))
+         self.statusBar.statusBarStyle = self.presentationData.theme.rootController.statusBarStyle.style
+@@ -373,7 +424,9 @@ final class NagramiXRoundQualityController: ViewController, UITableViewDataSourc
+         self.table.rowHeight = UITableView.automaticDimension
+         self.table.estimatedRowHeight = 64
+         self.table.sectionHeaderHeight = UITableView.automaticDimension
+-        self.table.estimatedSectionHeaderHeight = 40
++        self.table.estimatedSectionHeaderHeight = 48
++        self.table.sectionFooterHeight = .leastNormalMagnitude
++        self.table.estimatedSectionFooterHeight = 0
+         self.table.backgroundColor = self.presentationData.theme.list.blocksBackgroundColor
+         self.table.separatorColor = self.presentationData.theme.list.itemBlocksSeparatorColor
+         self.table.overrideUserInterfaceStyle = self.presentationData.theme.overallDarkAppearance ? .dark : .light
+@@ -399,6 +452,11 @@ final class NagramiXRoundQualityController: ViewController, UITableViewDataSourc
+         self.displayNode.view.addSubview(self.table)
+         self.displayNodeDidLoad()
+     }
++    override func viewWillDisappear(_ animated: Bool) {
++        self.preview?.pause()
++        super.viewWillDisappear(animated)
++    }
++
+     override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
+         super.containerLayoutUpdated(layout, transition: transition)
+         let navigationBarHeight = self.navigationLayout(layout: layout).navigationFrame.maxY
+@@ -407,6 +465,19 @@ final class NagramiXRoundQualityController: ViewController, UITableViewDataSourc
+         self.table.contentInset.top = navigationBarHeight
+         self.table.contentInset.bottom = layout.intrinsicInsets.bottom
+         self.table.scrollIndicatorInsets = self.table.contentInset
++        if let preview = self.preview {
++            let width = self.table.bounds.width
++            let available = max(0, layout.size.height - navigationBarHeight - layout.intrinsicInsets.bottom)
++            let side = min(width, min(206, max(112, floor(available * 0.28))))
++            let headerSize = CGSize(width: width, height: side + 16)
++            if self.table.tableHeaderView?.frame.size != headerSize {
++                let header = self.table.tableHeaderView ?? UIView()
++                header.frame = CGRect(origin: .zero, size: headerSize)
++                if preview.superview !== header { header.addSubview(preview) }
++                preview.frame = CGRect(x: floor((width - side) / 2), y: 8, width: side, height: side)
++                self.table.tableHeaderView = header
++            }
++        }
+         if previousWidth != self.table.bounds.width {
+             UIView.performWithoutAnimation { self.table.reloadData() }
+         }
+@@ -457,8 +528,14 @@ final class NagramiXRoundQualityController: ViewController, UITableViewDataSourc
+             ?? UITableViewHeaderFooterView(reuseIdentifier: "RoundHeader")
+         var content = UIListContentConfiguration.groupedHeader()
+         content.text = self.tableView(tableView, titleForHeaderInSection: section)
+-        content.textProperties.font = Font.regular(self.presentationData.listsFontSize.itemListBaseHeaderFontSize)
+-        content.textProperties.color = self.presentationData.theme.list.sectionHeaderTextColor
++        let symbols = ["viewfinder", "rectangle.on.rectangle", "slider.horizontal.3", "cpu", "film"]
++        content.image = UIImage(systemName: symbols[section])?.withRenderingMode(.alwaysTemplate)
++        content.imageProperties.tintColor = self.presentationData.theme.list.itemAccentColor
++        content.imageProperties.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 16, weight: .medium)
++        content.imageToTextPadding = 10
++        content.directionalLayoutMargins = NSDirectionalEdgeInsets(top: section == 0 ? 14 : 22, leading: 12, bottom: 11, trailing: 12)
++        content.textProperties.font = Font.semibold(self.presentationData.listsFontSize.itemListBaseHeaderFontSize)
++        content.textProperties.color = self.presentationData.theme.list.itemPrimaryTextColor
+         content.textProperties.numberOfLines = 0
+         header.contentConfiguration = content
+         return header
+@@ -471,11 +548,12 @@ final class NagramiXRoundQualityController: ViewController, UITableViewDataSourc
+             let slider = NagramiXRoundBitRateCell(presentationData: self.presentationData)
+             slider.changed = { [weak self] bitRate in self?.updateBitRate(bitRate) }
+             cell = slider
+-        case .quality:
+-            let quality = NagramiXRoundSegmentCell(presentationData: self.presentationData, count: NagramiXRoundVideoSettings.Quality.allCases.count)
+-            quality.changed = { [weak self] index in self?.select(.quality, index: index) }
+-            cell = quality
+-        case .frameRate, .codec, .cinematic:
++        case .quality, .frameRate, .codec:
++            let count = self.options(section, value: NagramiXRoundVideoSettings.current).count
++            let segments = NagramiXRoundSegmentCell(presentationData: self.presentationData, count: count)
++            segments.changed = { [weak self] index in self?.select(section, index: index) }
++            cell = segments
++        case .cinematic:
+             cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
+             cell.backgroundColor = self.presentationData.theme.list.itemBlocksBackgroundColor
+             cell.tintColor = self.presentationData.theme.list.itemAccentColor
+@@ -488,6 +566,10 @@ final class NagramiXRoundQualityController: ViewController, UITableViewDataSourc
+         }
+         self.configure(cell, at: indexPath)
+         NagramiXSettingsCards.style(cell, at: indexPath, in: tableView)
++        if !section.usesCheckmarkRows {
++            cell.layer.borderWidth = 0.6
++            cell.layer.borderColor = self.presentationData.theme.list.itemAccentColor.withAlphaComponent(0.27).cgColor
++        }
+         return cell
+     }
+     private func configure(_ cell: UITableViewCell, at indexPath: IndexPath) {
+@@ -510,6 +592,7 @@ final class NagramiXRoundQualityController: ViewController, UITableViewDataSourc
+         }
+     }
+     private func refreshVisibleRows() {
++        self.preview?.update(NagramiXRoundVideoSettings.current)
+         for path in self.table.indexPathsForVisibleRows ?? [] {
+             guard path.section < (self.showsCinematic ? 5 : 4) else { continue }
+             if let cell = self.table.cellForRow(at: path) { self.configure(cell, at: path) }

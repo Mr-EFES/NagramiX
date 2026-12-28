@@ -2112,6 +2112,20 @@ def apply(source):
             or attachment_order['inputs'] != order_inputs or attachment_order['outputs'].keys() != order_inputs.keys()):
         raise ValueError('Invalid attachment order checkpoint')
 
+    round_patch = PORT / 'round-inline-preview.patch'
+    round_plan = json.loads(round_patch.with_suffix('.json').read_text())
+    round_page = 'submodules/SettingsUI/Sources/NagramiXRoundQualityController.swift'
+    round_view = 'submodules/SettingsUI/Sources/NagramiXRoundPreview.swift'
+    round_asset = 'Telegram/Telegram-iOS/Resources/NagramiXRoundPreview.mp4'
+    round_movie = (PORT / Path(round_asset).name).read_bytes()
+    if (hashlib.sha256(round_patch.read_bytes()).hexdigest() != round_plan['patch_sha256']
+            or round_plan['upstream_pin'] != plan['target_pin']
+            or round_plan['base_tree'] != attachment_order['native_tree']
+            or round_plan['inputs'] != {round_page: cards['outputs'][round_page], round_view: None, round_asset: None}
+            or round_plan['inputs'].keys() != round_plan['outputs'].keys()
+            or hashlib.sha256(round_movie).hexdigest() != round_plan['outputs'][round_asset]):
+        raise ValueError('Invalid round preview checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3198,6 +3212,15 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Attachment order output changed: {path}')
         verify_source_tree(attachment_order_patch, attachment_order, env)
+        if git('ls-files', '--', round_asset, round_view, env=env):
+            raise ValueError('Round preview source or movie already present')
+        git('apply', '--cached', '--whitespace=error', str(round_patch), env=env)
+        blob = git('hash-object', '-w', '--stdin', data=round_movie, env=env).decode().strip()
+        git('update-index', '--add', '--cacheinfo', '100644', blob, round_asset, env=env)
+        for path, digest in round_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Round preview output changed: {path}')
+        verify_source_tree(round_patch, round_plan, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

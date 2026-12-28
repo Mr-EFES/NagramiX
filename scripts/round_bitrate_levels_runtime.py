@@ -28,7 +28,7 @@ def fixture(source):
     code+=block((source/U).read_text(),'func nagramiXRoundQualitySubtitle(')+'\n'
     return code+(ROOT/'scripts/tests/NagramiXRoundBitrateLevelsTests.swift').read_text()
 
-def ui_fixture(source, *, slider_code=None):
+def ui_fixture(source, *, slider_code=None, tests='NagramiXRoundBitrateControlTests.swift'):
     boundary=glass.boundary(source)
     a=boundary.index('struct NagramiXRoundVideoSettings {');b=boundary.index('func nativePositiveMinimumPosition',a);boundary=boundary[:a]+boundary[b:]
     boundary=boundary.replace(' func accessibilityIncrement(){};func accessibilityDecrement(){}',' var nativeIncrements=0;var nativeDecrements=0\n func accessibilityIncrement(){nativeIncrements+=1};func accessibilityDecrement(){nativeDecrements+=1}')
@@ -47,4 +47,4 @@ def ui_fixture(source, *, slider_code=None):
     actual=actual.replace('public ','').replace('private ','fileprivate ').replace('@objc ','').replace('if #available(iOS 26.0, *)','if fixtureGlassAvailable')
     actual=re.sub(r'#selector\([^\n;]*?\)\)', '"fixtureAction"',actual)
     for name in ["valueChanged","sliderTrackingEnded"]:actual=actual.replace("#selector(self."+name+")",'"fixtureAction"')
-    return boundary+catalog_boundary(source)+old.clean((source/M).read_text())+'\n'+actual+'\n'+(ROOT/'scripts/tests/NagramiXRoundBitrateControlTests.swift').read_text()
+    return boundary+catalog_boundary(source)+old.clean((source/M).read_text())+'\n'+actual+'\n'+(ROOT/'scripts/tests'/tests).read_text()

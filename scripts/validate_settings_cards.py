@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 
 from album_editor import PORT, previous_bytes, verify_stage_outputs
+from round_bitrate_levels_runtime import M, ui_fixture
 from round_quality_compact_runtime import fixture as controls
 from round_quality_horizontal_apple import check as check_apple
 from round_quality_horizontal_runtime import fixture as horizontal
@@ -17,6 +18,8 @@ CARDS = 'submodules/NagramiXCore/Sources/NagramiXSettingsCards.swift'
 TRANSLATION = 'submodules/TranslateUI/Sources/NagramiXTranslationPreferences.swift'
 SPEECH = 'submodules/NagramiXTranscription/Sources/Preferences.swift'
 VIDEO = 'submodules/SettingsUI/Sources/NagramiXRoundQualityController.swift'
+PREVIEW = 'submodules/SettingsUI/Sources/NagramiXRoundPreview.swift'
+MOVIE = 'Telegram/Telegram-iOS/Resources/NagramiXRoundPreview.mp4'
 
 
 def before_nested_cards(source, plan):
@@ -37,6 +40,19 @@ def before_nested_cards(source, plan):
 
 def validate(source, swiftc):
     plan = verify_stage_outputs(source, 'settings-cards')
+    preview_plan = verify_stage_outputs(source, 'round-inline-preview')
+    assert preview_plan['inputs'] == {VIDEO: plan['outputs'][VIDEO], PREVIEW: None, MOVIE: None}
+    assert (source / MOVIE).read_bytes() == (PORT / Path(MOVIE).name).read_bytes()
+    build = (source / 'Telegram/BUILD').read_text()
+    assert '"Telegram-iOS/Resources/**/*"' in build and '":AppResources"' in build
+    preview = (source / PREVIEW).read_text()
+    assert 'Bundle.main.url(forResource: "NagramiXRoundPreview", withExtension: "mp4")' in preview
+    assert 'self.player.isMuted = true' in preview and 'self.encoder === encoder' in preview
+    assert 'self.upcoming === candidate' in preview and 'next.layer.isReadyForDisplay' in preview
+    for token in ['AVVideoAverageBitRateKey: profile.bitRate', 'AVVideoExpectedSourceFrameRateKey: profile.fps',
+                  'profile.hevc ? .hevc : .h264', 'AVVideoWidthKey: profile.edge', 'AVVideoHeightKey: profile.edge']:
+        assert token in preview, token
+    assert not any(token in preview for token in ('AVCapture', 'AVAudioSession', 'URLSession', 'PHPhotoLibrary'))
     assert set(plan['outputs']) == {CARDS, TRANSLATION, SPEECH, VIDEO}
     nested = verify_stage_outputs(source, 'language-voice-cards')
     assert nested['inputs'] == {p: plan['outputs'][p] for p in (CARDS, TRANSLATION, SPEECH)}
@@ -57,7 +73,12 @@ def validate(source, swiftc):
             assert '.checkmark' in block(page, 'private func configure(_ cell:')
             assert 'self.select(section, index: indexPath.row)' in page
             assert 'UIVisualEffectView' not in page and 'adjustsFontSizeToFitWidth' not in page
-            unchanged = ['private final class NagramiXRoundBitRateCell:', 'private func select(',
+            assert 'case .quality, .frameRate, .codec:' in cell and 'self?.select(section, index: index)' in cell
+            assert 'self.preview?.pause()' in page and 'self.table.tableHeaderView = header' in page
+            assert 'self.preview?.update(NagramiXRoundVideoSettings.current)' in page
+            assert 'self.selection.move(to:' in page and 'UIAccessibility.isReduceMotionEnabled' in page
+            assert 'titleLabel' not in block(page, 'private final class NagramiXRoundBitRateCell:')
+            unchanged = ['@objc private func sliderTrackingEnded()', 'private func select(',
                          'private func options(', 'private func commit(', 'private func updateBitRate(']
         else:
             baseline = before_nested[path]
@@ -97,7 +118,17 @@ def validate(source, swiftc):
             var layoutMargins = UIEdgeInsets()
             var preservesSuperviewLayoutMargins = true''')
         quality = quality.replace('// CARDS', cards.replace('import UIKit', '').replace('public ', ''))
-        for label, probe in [('SettingsCards', quality), ('RoundCardRows', controls(source, 'NagramiXRoundCardRows.swift'))]:
+        profile = block(preview, 'struct NagramiXRoundPreviewProfile:')
+        rows = controls(source, 'NagramiXRoundCardRows.swift').replace('// PREVIEW_PROFILE', profile)
+        playback = (Path(__file__).parent / 'tests/NagramiXRoundPreviewPlayback.swift').read_text()
+        callbacks = '\n'.join(block(preview, marker) for marker in (
+            'func update(_ settings:', 'private func prepare()', '@objc private func toggle()',
+            '@objc func pause()', 'private func ended(', 'private func tick()'))
+        playback = playback.replace('// PREVIEW_PROFILE', (source / M).read_text() + '\n' + profile)
+        playback = playback.replace('// CALLBACKS', callbacks.replace('@objc ', '').replace('private func ', 'func '))
+        for label, probe in [('SettingsCards', quality), ('RoundCardRows', rows),
+                             ('RoundPreviewPlayback', playback),
+                             ('RoundInlineBitrate', ui_fixture(source, tests='NagramiXInlineBitrate.swift'))]:
             for result in execute(swiftc, work, label, probe):
                 print(result['mode'], result['output'], flush=True)
         print(check_apple(source, swiftc, work / 'apple'), flush=True)

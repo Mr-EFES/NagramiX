@@ -51,7 +51,17 @@ enum NagramiXCinematicCapture {static func supports(_ value:NagramiXRoundVideoSe
 def check(source,swiftc,folder):
     folder.mkdir(parents=True,exist_ok=True)
     page=folder/'horizontal-page-real-uikit.swift'
-    page.write_text(PAGE_HOST+'\n'+'\n'.join(l for l in (source/U).read_text().splitlines() if not l.startswith('import ')))
+    code = PAGE_HOST + '\n' + '\n'.join(l for l in (source/U).read_text().splitlines() if not l.startswith('import '))
+    preview = (source/U).with_name('NagramiXRoundPreview.swift')
+    if preview.is_file():
+        code = 'import AVFoundation\n' + code + '''
+extension PresentationStrings {
+    var VoiceOver_Media_PlaybackPlay: String { "Play" }
+    var VoiceOver_Media_PlaybackPause: String { "Pause" }
+    var ChatImportActivity_Retry: String { "Retry" }
+}
+''' + '\n'.join(line for line in preview.read_text().splitlines() if not line.startswith('import '))
+    page.write_text(code)
     parsed=subprocess.run([str(swiftc),'-frontend','-parse',str(page)],capture_output=True,text=True)
     if parsed.returncode:save_failed_fixture(page,'horizontal-page-api','syntax','parse',parsed)
     assert parsed.returncode==0,parsed.stdout+parsed.stderr

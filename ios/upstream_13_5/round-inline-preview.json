@@ -1,0 +1,16 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "a7b55da1e834ce6dde0a795b5cd85e3f7898f770",
+  "native_tree": "3437a76948619f049b14e86cdf3f44408f5176ea",
+  "patch_sha256": "d2f6e01ad045cbad3193ab3652c956afb9fcb5e0f7e695e4432042d171914097",
+  "inputs": {
+    "submodules/SettingsUI/Sources/NagramiXRoundQualityController.swift": "46a54622276b3e771259eebba1db5e72391c8f4c8bfe4b52cb44bdef24abde01",
+    "submodules/SettingsUI/Sources/NagramiXRoundPreview.swift": null,
+    "Telegram/Telegram-iOS/Resources/NagramiXRoundPreview.mp4": null
+  },
+  "outputs": {
+    "submodules/SettingsUI/Sources/NagramiXRoundQualityController.swift": "90a25d2b213567b3b1f2e5def9e73e83be1b510e0cf0ecb3d11e22e7d1f6e905",
+    "submodules/SettingsUI/Sources/NagramiXRoundPreview.swift": "dda256054c5febca9bb9a5fa7e0928e3a6f230838e043a92958de26282765a6e",
+    "Telegram/Telegram-iOS/Resources/NagramiXRoundPreview.mp4": "00094c11d1578dc6519b51844707bb91d071872c75ff3a3f2a03518c80528a4c"
+  }
+}

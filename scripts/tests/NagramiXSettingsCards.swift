@@ -29,6 +29,12 @@ final class UITableView: UIView {
     init(frame: CGRect, style: Style) { super.init(frame: frame) }
     func numberOfRows(inSection section: Int) -> Int { rows }
 }
+// Capture the frame passed by the real cell. The full gradient is checked by the UIKit probe.
+private final class NagramiXRoundSelection: UIView {
+    private(set) var picked: Int?
+    init(presentationData: PresentationData) { super.init() }
+    func move(to rect: CGRect, index: Int) { self.frame = rect; self.picked = index }
+}
 private extension NagramiXRoundSegmentButton {
     var name: UILabel { nameLabel }
     var detail: UILabel { detailLabel }
@@ -39,6 +45,7 @@ private extension NagramiXRoundSegmentCell {
     var stack: UIStackView { row }
     var scroll: UIScrollView { qualityScroll }
     var rowWidth: CGFloat { qualityWidth!.constant }
+    var highlight: NagramiXRoundSelection { selection }
 }
 
 // CARDS
@@ -137,7 +144,8 @@ private extension NagramiXRoundSegmentCell {
                         precondition(button.name.text == titles[i] && button.detail.text == options[i].subtitle)
                         precondition(button.name.numberOfLines == 1 && button.name.font == font)
                         precondition(column >= max(button.name.intrinsicContentSize.width, button.detail.intrinsicContentSize.width) + 8)
-                        precondition(button.name.textColor == (i == 2 ? data.theme.list.itemAccentColor : data.theme.list.itemPrimaryTextColor))
+                        precondition(button.name.textColor == data.theme.list.itemPrimaryTextColor)
+                        precondition(button.detail.textColor == (i == 2 ? data.theme.list.itemPrimaryTextColor : data.theme.list.itemSecondaryTextColor))
                         precondition(button.accessibilityTraits.contains(.selected) == (i == 2))
                         precondition(button.accessibilityLabel == titles[i] && button.accessibilityValue == options[i].subtitle)
                         var picked = -1
@@ -148,10 +156,30 @@ private extension NagramiXRoundSegmentCell {
                     }
                     cell.layoutSubviews()
                     precondition(cell.scroll.revealed.last == cell.picks[2].frame)
+                    precondition(cell.highlight.frame == cell.picks[2].frame && cell.highlight.picked == 2)
                     count += 1
                 }
             }
         }
-        print("Inset cards and horizontal quality checked for \(count) combinations of language, font and width")
+        for titles in [["30", "60"], ["H.264 (AVC)", "H.265 (HEVC)"]] {
+            let cell = NagramiXRoundSegmentCell(presentationData: PresentationData(), count: 2)
+            for pick in [1, 0, 1] {
+                let options = titles.enumerated().map {
+                    NagramiXRoundSegmentOption(title: $0.element, subtitle: nil, selected: $0.offset == pick, enabled: true)
+                }
+                cell.update(options, availableWidth: 358)
+                var tapped: Int?
+                cell.changed = { tapped = $0 }
+                for (i, button) in cell.picks.enumerated() {
+                    button.frame = CGRect(x: CGFloat(i) * 175, y: 0, width: 174, height: 54)
+                    precondition(button.accessibilityTraits.contains(.selected) == (i == pick))
+                }
+                cell.layoutSubviews()
+                precondition(cell.highlight.frame == cell.picks[pick].frame)
+                cell.picks[pick].tap()
+                precondition(tapped == pick)
+            }
+        }
+        print("Inset cards, direct selection and horizontal quality checked for \(count) combinations of language, font and width")
     }
 }
