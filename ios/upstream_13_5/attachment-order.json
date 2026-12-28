@@ -1,0 +1,14 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "cc5a07249bb96680075bfa02f1d0d4b1722017a6",
+  "native_tree": "a7b55da1e834ce6dde0a795b5cd85e3f7898f770",
+  "patch_sha256": "16c054a114a897bf7a082029d257f27ed1555b889d8849a9b685afc801f75562",
+  "inputs": {
+    "submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift": "04a041fdf4fd0275f265108ef8a8cce770fd3528421a047d63b04a2a4d8245fe",
+    "submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift": "d8d31c662c7905defd0de601def26537f5b09d46c99ba2f193e1e307c7e28328"
+  },
+  "outputs": {
+    "submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift": "fcae1a5e632789f6e4cfed358ac2fc9e571aad22d8e280ea4c393781fddd3c07",
+    "submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift": "f7ae25ededb5fc10a5d6334eb970c43c77b8329a71dd8a523b27ee5fc39c6143"
+  }
+}

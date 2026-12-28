@@ -2099,6 +2099,19 @@ def apply(source):
                    for values in attachment_labels.values())):
         raise ValueError('Invalid attachment recording checkpoint')
 
+    attachment_order_patch = PORT / 'attachment-order.patch'
+    attachment_order = json.loads(attachment_order_patch.with_suffix('.json').read_text())
+    order_inputs = {
+        path: attachment_recording['outputs'][path] for path in (
+            recording_ui + 'Chat/ChatControllerLoadDisplayNode.swift',
+            recording_ui + 'ChatControllerOpenAttachmentMenu.swift')
+    }
+    if (hashlib.sha256(attachment_order_patch.read_bytes()).hexdigest() != attachment_order['patch_sha256']
+            or attachment_order['upstream_pin'] != plan['target_pin']
+            or attachment_order['base_tree'] != attachment_recording['native_tree']
+            or attachment_order['inputs'] != order_inputs or attachment_order['outputs'].keys() != order_inputs.keys()):
+        raise ValueError('Invalid attachment order checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3180,6 +3193,11 @@ def apply(source):
                 raise ValueError(f'Attachment recording output changed: {path}')
         append_catalog_labels(attachment_recording_patch, attachment_labels, env)
         verify_source_tree(attachment_recording_patch, attachment_recording, env)
+        git('apply', '--cached', '--whitespace=error', str(attachment_order_patch), env=env)
+        for path, digest in attachment_order['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Attachment order output changed: {path}')
+        verify_source_tree(attachment_order_patch, attachment_order, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

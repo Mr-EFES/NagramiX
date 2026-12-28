@@ -11,17 +11,18 @@ public struct AttachMenuBot {
 }
 // BUTTON_TYPES
 // RECORDING_TOUCH
+// PAPERCLIP_ORDER
 
 private enum Subject { case `default`, edit, bot, gift }
 private enum NXScreenRecording { static var busy = false }
 private struct Chat { let nxCanRecord: Bool }
 
 private func attachments(_ native: [AttachmentButtonType], enabled: Bool = true,
-                         includeScreenRecording: Bool = true, attachmentOnly: Bool = false,
+                         fromPaperclip: Bool = true, attachmentOnly: Bool = false,
                          isEditingMessage: Bool = false, subject: Subject = .default) -> [AttachmentButtonType] {
     var buttons = native
     let strongSelf = Chat(nxCanRecord: enabled)
-    // INSERT_RECORDING
+    // APPLY_ORDER
     return buttons
 }
 
@@ -57,21 +58,41 @@ private final class Node {
 @main private enum RecordingAttachmentTests {
     static func main() {
         let native: [AttachmentButtonType] = [.gallery, .gift, .file, .location, .todo, .audio, .contact, .richText]
+        let expected: [AttachmentButtonType] = [.gallery, .file, .richText, .screenRecording, .audio, .contact, .todo, .gift, .location]
+        let withoutRecording = expected.filter { $0 != .screenRecording }
         let result = attachments(native)
-        precondition(result == [.gallery, .gift, .file, .location, .todo, .audio, .screenRecording, .contact, .richText])
+        precondition(result == expected)
         precondition(Set(result.map { $0.key }).count == result.count)
-        precondition(attachments([.gallery, .audio, .file]) == [.gallery, .audio, .screenRecording, .file])
+        precondition(attachments([.gallery, .audio, .file]) == [.gallery, .file, .screenRecording, .audio])
         precondition(attachments([.gallery, .file]) == [.gallery, .file])
-        precondition(attachments(native, enabled: false) == native)
-        precondition(attachments(native, includeScreenRecording: false) == native)
+        precondition(attachments(native, enabled: false) == withoutRecording)
+        precondition(attachments(native, fromPaperclip: false) == native)
         precondition(attachments(native, attachmentOnly: true) == native)
         precondition(attachments(native, isEditingMessage: true) == native)
         for subject in [Subject.bot, .edit, .gift] {
             precondition(attachments(native, subject: subject) == native)
         }
         NXScreenRecording.busy = true
-        precondition(attachments(native) == native)
+        precondition(attachments(native) == withoutRecording)
         NXScreenRecording.busy = false
+
+        // All subsets of the standard actions, including chats that cannot send contacts or gifts.
+        for mask in 0..<(1 << native.count) {
+            let available = native.indices.filter { mask & (1 << $0) != 0 }.map { native[$0] }
+            let off = attachments(available, enabled: false)
+            let on = attachments(available)
+            precondition(off == withoutRecording.filter { available.contains($0) })
+            precondition(on.filter { $0 != .screenRecording } == off)
+            precondition(on == expected.filter { available.contains($0 == .screenRecording ? .audio : $0) })
+        }
+        let bots: [AttachmentButtonType] = [.app(AttachMenuBot(shortName: "B", peer: .init(id: 2))),
+                                            .app(AttachMenuBot(shortName: "A", peer: .init(id: 1)))]
+        let extra: [AttachmentButtonType] = [.money, .quickReply, .poll] + bots
+        let extended: [AttachmentButtonType] = [.gallery, .gift, .file, .money, .location, .quickReply,
+                                               .poll, .todo, .audio, .contact, .richText] + bots
+        let ordered = Array(expected.prefix(6)) + extra + Array(expected.suffix(3))
+        precondition(attachments(extended) == ordered)
+        precondition(attachments(extended, enabled: false) == ordered.filter { $0 != .screenRecording })
 
         precondition(AttachmentRecordingTouch(itemId: AttachmentButtonType.audio.key, time: 0) == nil)
         var touch = AttachmentRecordingTouch(itemId: AttachmentButtonType.screenRecording.key, time: 1)!
@@ -106,6 +127,6 @@ private final class Node {
             precondition(actions.count == count + 1 && actions.last == action)
         }
         precondition(actions == [.start, .history])
-        print("Recording attachment: placement, off/restricted, tap/hold/drag, discard and dismissal passed")
+        print("Paperclip: 256 button subsets on/off, bots, restricted routes, tap/hold/drag and dismissal passed")
     }
 }

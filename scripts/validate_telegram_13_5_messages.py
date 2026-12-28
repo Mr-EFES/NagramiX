@@ -460,6 +460,7 @@ def validate_screenshot_png(code, swiftc, folder):
 def validate_recording_attachment(source, swiftc, folder):
     from album_editor import PORT, verify_stage_outputs
     plan = verify_stage_outputs(source, 'attachment-recording')
+    verify_stage_outputs(source, 'attachment-order')
     catalog = PORT / 'attachment-recording-localization.json'
     assert hashlib.sha256(catalog.read_bytes()).hexdigest() == plan['localization_sha256']
     labels = json.loads(catalog.read_text())['NagramiX.ScreenRecording.Button']
@@ -473,7 +474,9 @@ def validate_recording_attachment(source, swiftc, folder):
     panel = files['AttachmentPanel.swift']
     menu = files['ChatControllerOpenAttachmentMenu.swift']
     controls = files['NagramiXRecordingUI.swift']
-    assert 'presentAttachmentMenu(subject: .default, includeScreenRecording: true)' in files['ChatControllerLoadDisplayNode.swift']
+    assert 'presentAttachmentMenu(subject: .default, fromPaperclip: true)' in files['ChatControllerLoadDisplayNode.swift']
+    assert 'fromPaperclip: Bool = false' in menu
+    assert menu.index('buttons.insert(.richText, at: firstBotIndex)') < menu.index('if fromPaperclip,') < menu.index('guard let initialButton = buttonsAndInitialButton.2')
     assert not any(token in text for text in files.values()
                    for token in ('NXRecordingMenu', 'nagramiXPresentRecordingMenu', 'preferredTab'))
     assert 'case .default:\n                        initialButton = .gallery' in menu
@@ -495,7 +498,8 @@ def validate_recording_attachment(source, swiftc, folder):
         'BUTTON_TYPES': block(controller, 'public enum AttachmentRecordingAction') + '\n' +
                         block(controller, 'public enum AttachmentButtonType:'),
         'RECORDING_TOUCH': block(panel, 'private struct AttachmentRecordingTouch'),
-        'INSERT_RECORDING': block(menu, 'if includeScreenRecording,'),
+        'PAPERCLIP_ORDER': block(menu, 'private func nagramiXPaperclipButtons('),
+        'APPLY_ORDER': block(menu, 'if fromPaperclip,'),
         'PANEL_ACTION': block(panel, 'var recordingAction:'),
         'CONTROLLER_ACTION': next(line for line in controller.splitlines() if 'public var recordingAction:' in line),
         'HANDLE_ACTION': block(controller, 'self.panel.recordingAction ='),

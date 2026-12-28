@@ -1,0 +1,58 @@
+diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
+index 98ecd0404708c7b1fc07e26ccac32db96c135558..2af6b30bc0277fb58fb838946b2724c7a883232d 100644
+--- a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
++++ b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
+@@ -1550,7 +1550,7 @@ extension ChatControllerImpl {
+                     strongSelf.presentAttachmentMenu(subject: .edit(mediaOptions: editMediaOptions, mediaReference: originalMediaReference))
+                 })
+             } else {
+-                strongSelf.presentAttachmentMenu(subject: .default, includeScreenRecording: true)
++                strongSelf.presentAttachmentMenu(subject: .default, fromPaperclip: true)
+             }
+         }
+         self.chatDisplayNode.paste = { [weak self] data in
+diff --git a/submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift b/submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift
+index 6068f277558900e311fb6463cff5b45b1a6df1c4..19150fa12b7ed6be35a7bee453c7168ac63c92de 100644
+--- a/submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift
++++ b/submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift
+@@ -48,6 +48,19 @@ import ChatMediaEditorScreen
+ import ChatMediaSend
+ import BrowserUI
+ 
++private func nagramiXPaperclipButtons(_ available: [AttachmentButtonType], recordingEnabled: Bool) -> [AttachmentButtonType] {
++    let leading: [AttachmentButtonType] = [.gallery, .file, .richText, .audio, .contact]
++    let trailing: [AttachmentButtonType] = [.todo, .gift, .location]
++    var buttons = leading.filter { available.contains($0) }
++    if recordingEnabled, let audioIndex = buttons.firstIndex(of: .audio) {
++        buttons.insert(.screenRecording, at: audioIndex)
++    }
++    // Keep chat-specific actions and bots in their original relative order.
++    buttons.append(contentsOf: available.filter { !leading.contains($0) && !trailing.contains($0) })
++    buttons.append(contentsOf: trailing.filter { available.contains($0) })
++    return buttons
++}
++
+ func nagramiXAttachmentItem(_ attachment: EngineRawMedia, spoiler: Bool = false) -> ChatInputMediaItem? {
+     let kind: ChatInputMediaKind
+     let size: ChatInputSize
+@@ -316,7 +329,7 @@ extension ChatControllerImpl {
+         case gift
+     }
+ 
+-    func presentAttachmentMenu(subject: AttachMenuSubject, attachmentOnly: Bool = false, includeScreenRecording: Bool = false) {
++    func presentAttachmentMenu(subject: AttachMenuSubject, attachmentOnly: Bool = false, fromPaperclip: Bool = false) {
+         Task { @MainActor [weak self] in
+             guard let self else {
+                 return
+@@ -692,9 +705,8 @@ extension ChatControllerImpl {
+                     buttons.insert(.richText, at: firstBotIndex)
+                 }
+                 
+-                if includeScreenRecording, !attachmentOnly, !isEditingMessage, case .default = subject,
+-                   strongSelf.nxCanRecord, !NXScreenRecording.busy, let audioIndex = buttons.firstIndex(of: .audio) {
+-                    buttons.insert(.screenRecording, at: audioIndex + 1)
++                if fromPaperclip, !attachmentOnly, !isEditingMessage, case .default = subject {
++                    buttons = nagramiXPaperclipButtons(buttons, recordingEnabled: strongSelf.nxCanRecord && !NXScreenRecording.busy)
+                 }
+                 guard let initialButton = buttonsAndInitialButton.2 else {
+                     if case let .bot(botId, botPayload, botJustInstalled) = subject {
