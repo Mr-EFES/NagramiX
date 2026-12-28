@@ -1,0 +1,158 @@
+diff --git a/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift b/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
+index c3359777eabd6f6ea46380228c06d060384c4dc2..03349c7900118971e95f4559c0e69e0bc36d5935 100644
+--- a/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
++++ b/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
+@@ -717,7 +717,5 @@ final class NagramiXGlassBubbleBackgroundNode: ASDisplayNode, WallpaperBubbleBac
+             // The effect can rebuild its internal mask copy when the cell
+             // moves from the list's offscreen layout into a window.
+-            if let self, let mask = self.nativeMaskSource {
+-                self.updateMask(mask, hasTears: false, force: true)
+-            }
++            self?.rebindNativeMask()
+         }
+         view.addSubview(self.panel)
+@@ -735,5 +733,11 @@ final class NagramiXGlassBubbleBackgroundNode: ASDisplayNode, WallpaperBubbleBac
+     }
+ 
+-    func updatePanel(in bounds: CGRect, mask: BubbleBackdropMaskView, hasTears: Bool = false, animatesResize: Bool = false,
++    func rebindNativeMask() {
++        if let mask = self.nativeMaskSource {
++            self.updateMask(mask, hasTears: false, force: true)
++        }
++    }
++
++    func updatePanel(in bounds: CGRect, mask: BubbleBackdropMaskView, hasTears: Bool = false,
+                      apply: (CALayer, CGRect) -> Void) {
+         let frame = self.shape.frame(in: bounds)
+@@ -745,12 +749,17 @@ final class NagramiXGlassBubbleBackgroundNode: ASDisplayNode, WallpaperBubbleBac
+         }
+         if !frame.isEmpty && (resized || self.needsUpdate) {
+-            // A running row transition animates the established effect. On
+-            // first layout and immediate updates, let the component size the
+-            // effect through UIView so UIKit lays out its internal backdrop.
+-            if animatesResize && surface !== self.panel && !surface.bounds.isEmpty && surface.bounds.size != frame.size {
+-                apply(surface.layer, CGRect(origin: .zero, size: frame.size))
++            // The component checks the effect view's bounds before setting its
++            // UIView frame. Animating that layer first makes the check pass at the
++            // new size while UIKit's internal backdrop still has the old size.
++            // Only the enclosing panel follows the list/composer animator.
++            UIView.performWithoutAnimation {
++                if surface !== self.panel && !hasTears && surface.mask != nil {
++                    // Do not autoresize the previous silhouette into the new
++                    // shape. UIKit copies the replacement after laying out.
++                    surface.mask = nil
++                }
++                self.panel.update(size: frame.size, cornerRadii: self.shape.radii, isDark: self.isDark,
++                                  tintColor: .init(kind: .untinted), isInteractive: false, transition: .immediate)
+             }
+-            self.panel.update(size: frame.size, cornerRadii: self.shape.radii, isDark: self.isDark,
+-                              tintColor: .init(kind: .untinted), isInteractive: false, transition: .immediate)
+             self.needsUpdate = false
+         }
+@@ -771,9 +780,10 @@ final class NagramiXGlassBubbleBackgroundNode: ASDisplayNode, WallpaperBubbleBac
+             // Copies can stay at the first keyframe after the original advances.
+             // Give the effect a flat, stretchable silhouette at its final size.
+-            // Only the effect and its container move with the row.
++            // Keep the copied silhouette off the animator's timeline as well.
+             if !changed, let current = surface.mask as? UIImageView, current.frame == frame, current.image === image {
+                 return
+             }
+             UIView.performWithoutAnimation {
++                surface.setNeedsLayout()
+                 surface.layoutIfNeeded()
+                 let silhouette = UIImageView(frame: frame)
+@@ -1041,7 +1051,7 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+     }
+ 
+-    private func updateGlassFrames(in bounds: CGRect, animatesResize: Bool = false, apply: (CALayer, CGRect) -> Void) {
++    private func updateGlassFrames(in bounds: CGRect, apply: (CALayer, CGRect) -> Void) {
+         if let glass = self.backgroundContent as? NagramiXGlassBubbleBackgroundNode, let mask = self.maskView {
+-            glass.updatePanel(in: bounds, mask: mask, hasTears: !self.tearBands.isEmpty, animatesResize: animatesResize, apply: apply)
++            glass.updatePanel(in: bounds, mask: mask, hasTears: !self.tearBands.isEmpty, apply: apply)
+         }
+     }
+@@ -1087,5 +1097,5 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+             animator.updateFrame(layer: backgroundContent.layer, frame: bounds, completion: nil)
+         }
+-        self.updateGlassFrames(in: bounds, animatesResize: true) { layer, frame in
++        self.updateGlassFrames(in: bounds) { layer, frame in
+             animator.updateFrame(layer: layer, frame: frame, completion: nil)
+         }
+@@ -1103,5 +1113,5 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+             transition.updateFrame(layer: backgroundContent.layer, frame: bounds)
+         }
+-        self.updateGlassFrames(in: bounds, animatesResize: transition.isAnimated) { layer, frame in
++        self.updateGlassFrames(in: bounds) { layer, frame in
+             transition.updateFrame(layer: layer, frame: frame)
+         }
+@@ -1119,5 +1129,5 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+             transition.updateFrame(layer: backgroundContent.layer, frame: bounds)
+         }
+-        self.updateGlassFrames(in: bounds, animatesResize: transition.isAnimated) { layer, frame in
++        self.updateGlassFrames(in: bounds) { layer, frame in
+             transition.updateFrame(layer: layer, frame: frame)
+         }
+@@ -1137,8 +1147,13 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+                 let bounds = CGRect(origin: .zero, size: source.size)
+                 let panelFrame = glass.shape.frame(in: bounds)
+-                transition.animateFrame(layer: self.layer, from: source)
++                let silhouette = glass.panel.transitionView.mask
++                transition.animateFrame(layer: self.layer, from: source, completion: { [weak glass, weak silhouette] finished in
++                    // The composer temporarily clips the bubble. Refresh UIKit's
++                    // copy once at full size, unless a newer layout replaced it.
++                    guard finished, let glass, let silhouette, glass.panel.transitionView.mask === silhouette else { return }
++                    glass.rebindNativeMask()
++                })
+                 transition.animateFrame(layer: glass.layer, from: bounds)
+                 transition.animateFrame(layer: glass.panel.layer, from: panelFrame)
+-                transition.animateFrame(layer: glass.panel.transitionView.layer, from: CGRect(origin: .zero, size: panelFrame.size))
+                 return
+             }
+diff --git a/submodules/ChatMessageBackground/Tests/NagramiXMessagePanelGlassTests.swift b/submodules/ChatMessageBackground/Tests/NagramiXMessagePanelGlassTests.swift
+index ce621e94a21d767c0f6a94312743099e3613e772..0c1604cc1b0c2047f03e272524bbe64dd672eae5 100644
+--- a/submodules/ChatMessageBackground/Tests/NagramiXMessagePanelGlassTests.swift
++++ b/submodules/ChatMessageBackground/Tests/NagramiXMessagePanelGlassTests.swift
+@@ -42,6 +42,15 @@ final class NagramiXMessagePanelGlassTests: XCTestCase {
+                 defer { bubble.view.removeFromSuperview() }
+                 let surface = bubble.panel.transitionView
+-                for (index, height) in [CGFloat(34), 56, 240, 56, 34, 64, 34, 64].enumerated() {
+-                    bubble.frame = CGRect(x: 35, y: 80, width: 320, height: height)
++                // Keep one live row in this window. After the reaction cases,
++                // expand a short voice note, grow just the transcript, collapse,
++                // then open the same result again without reattaching the view.
++                let sizes: [(CGFloat, CGFloat)] = [
++                    (320, 34), (320, 56), (320, 240), (320, 56), (320, 34),
++                    (320, 64), (320, 34), (320, 64),
++                    (172, 59), (310, 101), (172, 59), (320, 245), (320, 320), (172, 59), (320, 320)
++                ]
++                for (index, size) in sizes.enumerated() {
++                    let (width, height) = size
++                    bubble.frame = CGRect(x: incoming ? 35 : 355 - width, y: 80, width: width, height: height)
+                     let frame = shape.frame(in: bubble.bounds)
+                     let maskFrame = bubble.bounds.insetBy(dx: -1, dy: -1).offsetBy(dx: -frame.minX, dy: -frame.minY)
+@@ -55,5 +64,8 @@ final class NagramiXMessagePanelGlassTests: XCTestCase {
+                         let animator = ControlledTransition(duration: 0.3, curve: .spring, interactive: true).animator
+                         mask.updateFrame(maskFrame, animator: animator)
+-                        bubble.updatePanel(in: bubble.bounds, mask: mask, animatesResize: true) { layer, rect in
++                        bubble.updatePanel(in: bubble.bounds, mask: mask) { layer, rect in
++                            if surface !== bubble.panel {
++                                XCTAssertFalse(layer === surface.layer, "UIKit must lay out the native effect")
++                            }
+                             animator.updateFrame(layer: layer, frame: rect, completion: nil)
+                         }
+@@ -65,4 +77,6 @@ final class NagramiXMessagePanelGlassTests: XCTestCase {
+                             XCTAssertTrue(silhouette.image === mask.image)
+                             XCTAssertTrue(silhouette.layer.animationKeys()?.isEmpty ?? true)
++                            XCTAssertEqual(surface.bounds.size, frame.size)
++                            XCTAssertEqual(surface.frame.origin, .zero)
+                         }
+                         animator.finishAnimation()
+@@ -104,4 +118,8 @@ final class NagramiXMessagePanelGlassTests: XCTestCase {
+                         let delta = difference.suffix(count).map { abs($0) }.reduce(0, +) / Double(count)
+                         XCTAssertLessThan(delta, 4.0, "Glass missing behind the reaction footer")
++                        if index >= 8 {
++                            let delta = difference.map { abs($0) }.reduce(0, +) / Double(difference.count)
++                            XCTAssertLessThan(delta, 4.0, "Glass missing behind the voice transcript at size \(size)")
++                        }
+                     }
+                 }

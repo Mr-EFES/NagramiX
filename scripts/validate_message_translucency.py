@@ -27,6 +27,8 @@ def validate(source, swiftc):
     assert all(long_send['inputs'][path] == digest for path, digest in resize['outputs'].items())
     first_display = verify_stage_outputs(source, 'message-glass-first-display')
     assert first_display['inputs'] == {path: long_send['outputs'][path] for path in resize['outputs']}
+    live_layout = verify_stage_outputs(source, 'message-glass-live-layout')
+    assert live_layout['inputs'] == first_display['outputs']
     assert plan['inputs'] == {path: prior['outputs'][path] for path in plan['outputs']}
     background_module = source / 'submodules/ChatMessageBackground'
     background = (background_module / 'Sources/ChatMessageBackground.swift').read_text()
@@ -135,6 +137,11 @@ def validate(source, swiftc):
     assert 'LiquidLensView(kind: .externalContainer, backgroundTintColor: GlassBackgroundView.TintColor(kind: .untinted))' in tab_bar
     assert 'public func update(size: CGSize, cornerRadii: CornerRadii, isDark: Bool, tintColor: TintColor, isInteractive: Bool = false, isVisible: Bool = true, transition: ComponentTransition)' in material
     assert 'UIGlassEffect(style: nativeTint.isClear ? .clear : .regular)' in material
+    # The host models this bounds guard. A layer-only resize used to skip the
+    # component's UIView frame setter on messages with unchanged corners.
+    native_update = block(material, 'func update(size: CGSize, shape: Shape, isDark: Bool,')
+    assert 'nativeView.bounds.size != size' in native_update
+    assert 'nativeView.frame = CGRect(origin: CGPoint(), size: size)' in native_update
     assert 'let panel = GlassBackgroundView()' in glass_node
     assert 'tintColor: .init(kind: .untinted), isInteractive: false' in glass_node
     # Check the iOS comparison on synthetic scanlines even on hosts without UIKit.
@@ -147,6 +154,8 @@ def validate(source, swiftc):
     assert 'animator.setAnimationProgress(0.5)' in pixel_test
     assert 'XCTAssertLessThan(delta, 4.0' in pixel_test
     assert 'testGlassFillsAWindowAfterScrollingALongMessage()' in pixel_test
+    assert 'Glass missing behind the voice transcript' in pixel_test
+    assert 'XCTAssertFalse(layer === surface.layer' in pixel_test
     glass_code = code_view(glass_node + '\n' + backdrop)
     assert all(symbol not in glass_code for symbol in (
         'UIViewPropertyAnimator', 'UIVisualEffectView', 'UIGlassEffect', 'messageBubbleImage',
@@ -211,7 +220,7 @@ def validate(source, swiftc):
             suite = 'NagramiXMessageTranslucency-' + uuid.uuid4().hex
             for scenario in ('fresh', 'read-glass', 'read-translucent', 'read-off'):
                 run([binary, scenario, suite], env=env, timeout=30)
-            print(f'{mode}: first-visible glass masks, chat and channel geometry, reaction resize, reuse, theme updates and cold settings passed', flush=True)
+            print(f'{mode}: live transcription, send completion, first-visible glass masks, chat and channel geometry, reaction resize, reuse, theme updates and cold settings passed', flush=True)
 
 
 if __name__ == '__main__':

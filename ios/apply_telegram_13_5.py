@@ -2126,6 +2126,15 @@ def apply(source):
             or hashlib.sha256(round_movie).hexdigest() != round_plan['outputs'][round_asset]):
         raise ValueError('Invalid round preview checkpoint')
 
+    live_glass_patch = PORT / 'message-glass-live-layout.patch'
+    live_glass = json.loads(live_glass_patch.with_suffix('.json').read_text())
+    if (hashlib.sha256(live_glass_patch.read_bytes()).hexdigest() != live_glass['patch_sha256']
+            or live_glass['upstream_pin'] != plan['target_pin']
+            or live_glass['base_tree'] != round_plan['native_tree']
+            or live_glass['inputs'] != glass_first_display['outputs']
+            or live_glass['outputs'].keys() != live_glass['inputs'].keys()):
+        raise ValueError('Invalid live message glass layout checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3221,6 +3230,14 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Round preview output changed: {path}')
         verify_source_tree(round_patch, round_plan, env)
+        for path, digest in live_glass['inputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Live message glass layout input changed: {path}')
+        git('apply', '--cached', '--whitespace=error', str(live_glass_patch), env=env)
+        for path, digest in live_glass['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Live message glass layout output changed: {path}')
+        verify_source_tree(live_glass_patch, live_glass, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

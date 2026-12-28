@@ -40,7 +40,7 @@ def stages():
                  'long-screenshot-live-rows', 'browser', 'browser-recovery', 'recording-recovery-capture',
                  'recording-segment-paths', 'browser-update-labels', 'settings-argument-order', 'browser-start',
                  'browser-settings-icons', 'language-voice-cards', 'attachment-recording', 'attachment-order',
-                 'round-inline-preview'):
+                 'round-inline-preview', 'message-glass-live-layout'):
         patch = PORT / (name + '.patch')
         plan = json.loads(patch.with_suffix('.json').read_text())
         assert plan['upstream_pin'] == previous['upstream_pin']
