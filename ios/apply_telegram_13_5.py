@@ -2050,6 +2050,18 @@ def apply(source):
             or any(value.count('%s') != 1 for value in start_labels['NagramiX.Browser.QueryPattern'].values())):
         raise ValueError('Invalid browser start checkpoint')
 
+    browser_icons_patch = PORT / 'browser-settings-icons.patch'
+    browser_icons = json.loads(browser_icons_patch.with_suffix('.json').read_text())
+    browser_settings = 'submodules/SettingsUI/Sources/Data and Storage/'
+    browser_icon_inputs = {
+        browser_settings + name: stage['outputs'][browser_settings + name]
+        for name, stage in [('WebBrowserItem.swift', browser_plan), ('WebBrowserSettingsController.swift', start_plan)]
+    }
+    if (hashlib.sha256(browser_icons_patch.read_bytes()).hexdigest() != browser_icons['patch_sha256']
+            or browser_icons['upstream_pin'] != plan['target_pin'] or browser_icons['base_tree'] != start_plan['native_tree']
+            or browser_icons['inputs'] != browser_icon_inputs or browser_icons['outputs'].keys() != browser_icon_inputs.keys()):
+        raise ValueError('Invalid browser settings icons checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3106,6 +3118,14 @@ def apply(source):
                 raise ValueError(f'Browser start output changed: {path}')
         append_catalog_labels(start_patch, start_labels, env)
         verify_source_tree(start_patch, start_plan, env)
+        for path, digest in browser_icon_inputs.items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Browser settings icon input changed: {path}')
+        git('apply', '--cached', '--whitespace=error', str(browser_icons_patch), env=env)
+        for path, digest in browser_icons['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Browser settings icon output changed: {path}')
+        verify_source_tree(browser_icons_patch, browser_icons, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

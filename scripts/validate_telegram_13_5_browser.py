@@ -57,16 +57,36 @@ def browser_changes(home, sheet):
     ])
 
 
+def check_browser_icons(screen, item):
+    """Keep the layer-backed symbols theme-aware and the app artwork unframed."""
+    renderer = block(screen, 'private func browserSettingsIcon(')
+    assert renderer.index('glyph.draw(in: bounds)') < renderer.index('setBlendMode(.sourceIn)') < \
+        renderer.index('setFillColor(theme.list.itemAccentColor.cgColor)') < renderer.index('fill(bounds)')
+    assert '.withRenderingMode(.alwaysOriginal)' in renderer
+    for row, symbol in [('openBrowser', 'globe'), ('engine', 'magnifyingglass'), ('protection', 'shield')]:
+        assert f'entries.append(.{row}(presentationData.theme,' in screen
+        assert re.search(rf'case let \.{row}\(theme, [^)]+\):\s+return ItemListDisclosureItem\([^\n]*'
+                         rf'icon: browserSettingsIcon\("{symbol}", theme: theme\)', screen)
+        assert re.search(rf'if case let \.{row}\(other, [^)]+\) = rhs {{ return theme === other', screen)
+    logo = block(item, 'if let image = UIImage(named: currentIcon,')
+    assert 'draw(image, in: arguments.drawingRect)' in logo and 'addCorners(context, arguments: arguments)' in logo
+    assert 'openInAppIcon(' not in logo and 'stroke' not in logo
+    assert 'openInAppIcon(' in item[item.index('case .safari:'):item.index('case .maps:')]
+    assert 'appIcon: .resource(resource: OpenInAppIconResource(' in item
+
+
 def validate(source, swiftc):
     plan = verify_stage_outputs(source, 'browser')
     verify_stage_outputs(source, 'browser-recovery')
     start = verify_stage_outputs(source, 'browser-start')
+    verify_stage_outputs(source, 'browser-settings-icons')
     swift = [str(source / path) for path in sorted(plan['outputs'].keys() | start['outputs'].keys()) if path.endswith('.swift')]
     subprocess.run([str(swiftc), '-frontend', '-parse', *swift], check=True)
     modules = source / 'submodules'
     browser = modules / 'BrowserUI/Sources'
     settings = modules / 'SettingsUI/Sources'
     screen = (settings / 'Data and Storage/WebBrowserSettingsController.swift').read_text()
+    check_browser_icons(screen, (settings / 'Data and Storage/WebBrowserItem.swift').read_text())
     assert '.browser(presentationData.theme, "NagramiX"' in screen and 'WebBrowser_Telegram' not in screen
     assert 'NagramiXBrowserHome(context: context, tab: false)' in screen
     assert 'nagramiXBrowserSettings(context: context)' in screen

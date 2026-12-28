@@ -1,0 +1,14 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "c6fe2342bd80d09ca2b8a93b612493cee0b15bd2",
+  "native_tree": "6a2c6f2e79416194d4bede9b697a3e0b225708b8",
+  "patch_sha256": "ced572309077d509f5b69c5b50d58b7c964e1d20c908c34928b428afd0f228ae",
+  "inputs": {
+    "submodules/SettingsUI/Sources/Data and Storage/WebBrowserSettingsController.swift": "15c421fe317c56cb7fffcfb8b01302dbc4954ff1f63ab3d3bf8909d0eb43cd83",
+    "submodules/SettingsUI/Sources/Data and Storage/WebBrowserItem.swift": "1945b47ae45db92a7a6cdea70a5da74a8a774d6d6395a7c72449217bd0eb5ca2"
+  },
+  "outputs": {
+    "submodules/SettingsUI/Sources/Data and Storage/WebBrowserSettingsController.swift": "d74fed949373108b0edc59f7cb5b7171726b000b28f45980d58a17514a20e6f5",
+    "submodules/SettingsUI/Sources/Data and Storage/WebBrowserItem.swift": "7e3f3afa593673faf4c84fd942c3245046ddead9c1fb9f0a54a94f2ee1b4bc66"
+  }
+}

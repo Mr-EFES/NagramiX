@@ -1,0 +1,59 @@
+diff --git a/submodules/SettingsUI/Sources/Data and Storage/WebBrowserItem.swift b/submodules/SettingsUI/Sources/Data and Storage/WebBrowserItem.swift
+index 8eb962e14e9188c43ff980a2646bd4e0609cf2af..2dba0d1cad6b94e1794d083feb9e5f58af4cddb4 100644
+--- a/submodules/SettingsUI/Sources/Data and Storage/WebBrowserItem.swift	
++++ b/submodules/SettingsUI/Sources/Data and Storage/WebBrowserItem.swift	
+@@ -157,8 +157,14 @@ private final class WebBrowserItemNode: ListViewItemNode {
+                         let icons = item.context.sharedContext.applicationBindings.getAvailableAlternateIcons()
+                         let current = item.context.sharedContext.applicationBindings.getAlternateIconName()
+                         let currentIcon = icons.first(where: { current == nil ? $0.isDefault : $0.name == current })?.imageName ?? "NagramiX1Preview"
+-                        if let image = UIImage(named: currentIcon, in: getAppBundle(), compatibleWith: nil) {
+-                            updatedIconSignal = openInAppIcon(engine: item.context.engine, appIcon: .image(image: image))
++                        if let image = UIImage(named: currentIcon, in: getAppBundle(), compatibleWith: nil)?.cgImage {
++                            // Keep the selected artwork and corner mask, without the App Store border.
++                            updatedIconSignal = .single({ arguments in
++                                guard let context = DrawingContext(size: arguments.drawingSize, clear: true) else { return nil }
++                                context.withFlippedContext { $0.draw(image, in: arguments.drawingRect) }
++                                addCorners(context, arguments: arguments)
++                                return context
++                            })
+                         }
+                     }
+                 case .safari:
+diff --git a/submodules/SettingsUI/Sources/Data and Storage/WebBrowserSettingsController.swift b/submodules/SettingsUI/Sources/Data and Storage/WebBrowserSettingsController.swift
+index 2fccaf71247dd3a937b81851b5ca5d44b86c7d85..dde064e223003b4da7ba7430ae7e9645444d5bf9 100644
+--- a/submodules/SettingsUI/Sources/Data and Storage/WebBrowserSettingsController.swift	
++++ b/submodules/SettingsUI/Sources/Data and Storage/WebBrowserSettingsController.swift	
+@@ -16,6 +16,18 @@ import NagramiXCore
+ import BrowserUI
+ import PersistentStringHash
+ 
++// The layer-backed list icon node needs tinted pixels, not the symbol's view tint.
++private func browserSettingsIcon(_ symbol: String, theme: PresentationTheme) -> UIImage? {
++    guard let glyph = UIImage(systemName: symbol), glyph.size.width > 0, glyph.size.height > 0 else { return nil }
++    let bounds = CGRect(origin: .zero, size: glyph.size)
++    return UIGraphicsImageRenderer(size: glyph.size).image { renderer in
++        glyph.draw(in: bounds)
++        renderer.cgContext.setBlendMode(.sourceIn)
++        renderer.cgContext.setFillColor(theme.list.itemAccentColor.cgColor)
++        renderer.cgContext.fill(bounds)
++    }.withRenderingMode(.alwaysOriginal)
++}
++
+ private final class WebBrowserSettingsControllerArguments {
+     let context: AccountContext
+     let updateDefaultBrowser: (String?) -> Void
+@@ -300,11 +312,11 @@ private enum WebBrowserSettingsControllerEntry: ItemListNodeEntry {
+                     arguments.updateDefaultBrowser(identifier)
+                 }
+             case let .openBrowser(theme, text):
+-                return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: UIImage(systemName: "globe")?.withTintColor(theme.list.itemAccentColor, renderingMode: .alwaysOriginal), title: text, label: "", sectionId: self.section, style: .blocks, action: { arguments.showBrowser?(false) })
++                return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: browserSettingsIcon("globe", theme: theme), title: text, label: "", sectionId: self.section, style: .blocks, action: { arguments.showBrowser?(false) })
+             case let .engine(theme, text, name):
+-                return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: UIImage(systemName: "magnifyingglass")?.withTintColor(theme.list.itemAccentColor, renderingMode: .alwaysOriginal), title: text, label: name, sectionId: self.section, style: .blocks, action: { arguments.chooseEngine?() })
++                return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: browserSettingsIcon("magnifyingglass", theme: theme), title: text, label: name, sectionId: self.section, style: .blocks, action: { arguments.chooseEngine?() })
+             case let .protection(theme, text, enabled):
+-                return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: UIImage(systemName: "shield")?.withTintColor(theme.list.itemAccentColor, renderingMode: .alwaysOriginal), title: text, label: enabled ? presentationData.strings.VoiceOver_Common_On : presentationData.strings.VoiceOver_Common_Off, sectionId: self.section, style: .blocks, action: { arguments.showBrowser?(true) })
++                return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: browserSettingsIcon("shield", theme: theme), title: text, label: enabled ? presentationData.strings.VoiceOver_Common_On : presentationData.strings.VoiceOver_Common_Off, sectionId: self.section, style: .blocks, action: { arguments.showBrowser?(true) })
+             case let .browserInfo(_, text):
+                 return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
+             case let .clearCookies(_, text):
