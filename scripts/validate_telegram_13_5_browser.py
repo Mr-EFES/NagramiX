@@ -76,6 +76,21 @@ def check_browser_icons(screen, item):
     assert 'appIcon: .resource(resource: OpenInAppIconResource(' in item
 
 
+def check_home_toolbar(home):
+    standalone = block(home, 'if case .home(false) = screen')
+    assert 'homeBar.distribution = .fillEqually' in standalone
+    assert 'displayNode.view.addSubview(homeBar)' in standalone
+    start = block(home, 'private func home(_ tab: Bool)')
+    assert 'if !tab { homeToolbar() }' in start
+    assert 'UIImage(systemName: "checkmark.shield")' in start and '#selector(showProtection)' in start
+    assert 'open(.protection)' in block(home, 'private func showProtection()')
+    toolbar = block(home, 'private func homeToolbar()')
+    assert re.findall(r'button\("([^"]+)"', toolbar) == [
+        'chevron.backward', 'chevron.forward', 'square.and.arrow.up', 'square.on.square'
+    ]
+    assert 'showProtection' not in toolbar
+
+
 def check_browser_tab(source, swiftc):
     from doh_empty_action_runtime import library
     from full_244_parity_runtime import preferences_fixture
@@ -148,6 +163,7 @@ def validate(source, swiftc):
     verify_stage_outputs(source, 'browser-recovery')
     start = verify_stage_outputs(source, 'browser-start')
     verify_stage_outputs(source, 'browser-settings-icons')
+    verify_stage_outputs(source, 'browser-toolbar')
     swift = [str(source / path) for path in sorted(plan['outputs'].keys() | start['outputs'].keys()) if path.endswith('.swift')]
     subprocess.run([str(swiftc), '-frontend', '-parse', *swift], check=True)
     modules = source / 'submodules'
@@ -193,6 +209,7 @@ def validate(source, swiftc):
         home = (browser / 'NagramiXBrowserHome.swift').read_text()
         sheet = (browser / 'NagramiXBrowserSheet.swift').read_text()
         check_browser_routes(swiftc, Path(name), modules, home, sheet)
+        check_home_toolbar(home)
         assert 'Stickers_Favorites' not in home and 'nxBrowserStart(' in home
         assert 'NXBrowserInput.address(address, engine: NXBrowserLibrary.shared.selected)' in home
         code = '\n'.join([rules, library, start_checks, 'private let ruleQueue = DispatchQueue(label: "test.browser")', runtime,

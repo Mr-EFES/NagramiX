@@ -2179,6 +2179,16 @@ def apply(source):
                    for values in tab_labels.values())):
         raise ValueError('Invalid browser tab checkpoint')
 
+    toolbar_patch = PORT / 'browser-toolbar.patch'
+    toolbar_plan = json.loads(toolbar_patch.with_suffix('.json').read_text())
+    browser_home = 'submodules/BrowserUI/Sources/NagramiXBrowserHome.swift'
+    if (hashlib.sha256(toolbar_patch.read_bytes()).hexdigest() != toolbar_plan['patch_sha256']
+            or toolbar_plan['upstream_pin'] != plan['target_pin']
+            or toolbar_plan['base_tree'] != browser_tab['native_tree']
+            or toolbar_plan['inputs'] != {browser_home: browser_tab['outputs'][browser_home]}
+            or toolbar_plan['outputs'].keys() != {browser_home}):
+        raise ValueError('Invalid browser toolbar checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3313,6 +3323,10 @@ def apply(source):
                 raise ValueError(f'Browser tab output changed: {path}')
         append_catalog_labels(browser_tab_patch, tab_labels, env)
         verify_source_tree(browser_tab_patch, browser_tab, env)
+        git('apply', '--cached', '--whitespace=error', str(toolbar_patch), env=env)
+        if hashlib.sha256(git('show', ':' + browser_home, env=env)).hexdigest() != toolbar_plan['outputs'][browser_home]:
+            raise ValueError('Browser toolbar output changed')
+        verify_source_tree(toolbar_patch, toolbar_plan, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

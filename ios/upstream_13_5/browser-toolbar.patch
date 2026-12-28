@@ -1,0 +1,8 @@
+diff --git a/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift b/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift
+index 1475be53aadc198eaa0ee0d35f901ca22c38e969..9c9ad66f2441aff0326aff1ebbce307e8cbaf56f 100644
+--- a/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift
++++ b/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift
+@@ -406,3 +406,2 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+         }
+-        button("ellipsis", strings.Common_More, true) { owner in owner.showProtection() }
+     }
