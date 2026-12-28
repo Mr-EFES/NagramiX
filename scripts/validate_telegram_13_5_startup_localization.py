@@ -10,6 +10,7 @@ import tempfile
 
 from startup_localization import previous_sources
 from validate_local_copy_delivery import execute
+from validate_onboarding_orbits import validate as validate_orbits
 from validate_quick_format import block
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,17 +24,19 @@ PHONE = 'submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryContr
 def transition_logo(intro):
     snapshot = block(intro, '- (UIView *)createAnimationSnapshot')
     assert '_glkView.snapshot' not in snapshot and 'snapshotViewAfterScreenUpdates' not in snapshot, 'Legacy intro snapshot'
-    assert 'return [self nagramiXLogoViewWithFrame:_glkView.frame];' in snapshot
-    live = block(intro, '- (void)loadGL')
-    assert '[self nagramiXLogoViewWithFrame:_glkView.bounds]' in live and '[_glkView addSubview:artwork]' in live
-    assert 'artwork.backgroundColor = _backgroundColor;' in live
+    assert 'UIImage *current = [_artwork currentArtwork];' in snapshot
+    assert 'return [self nagramiXLogoViewWithFrame:_artwork.frame];' in block(snapshot, 'if (current == nil)')
+    assert 'snapshot.image = current;' in snapshot and 'return snapshot;' in snapshot
+    assert '_artwork = [[NagramiXOrbitView alloc] initWithFrame:CGRectZero];' in block(intro, '- (void)viewDidLoad')
     logo = block(intro, '- (UIImageView *)nagramiXLogoViewWithFrame:')
     assert 'artwork.image = NagramiXOnboardingImage(0);' in logo
     assert 'artwork.contentMode = UIViewContentModeScaleAspectFit;' in logo
 
 
 def check_onboarding(source, previous):
-    transition_logo((source / OBJC).read_text())
+    intro = (source / OBJC).read_text()
+    transition_logo(intro)
+    validate_orbits(source, intro)
     try:
         transition_logo(previous)
     except AssertionError as error:

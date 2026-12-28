@@ -1,0 +1,788 @@
+diff --git a/submodules/RMIntro/Sources/platform/ios/NagramiXOrbitView.h b/submodules/RMIntro/Sources/platform/ios/NagramiXOrbitView.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..34637556d870e4453d41c923fe34bc775014b570
+--- /dev/null
++++ b/submodules/RMIntro/Sources/platform/ios/NagramiXOrbitView.h
+@@ -0,0 +1,8 @@
++#import <UIKit/UIKit.h>
++
++/// The tour owns paging, localized text and the authorization action.
++@interface NagramiXOrbitView : UIView
++- (void)showPosition:(CGFloat)position;
++- (void)setSuspended:(BOOL)suspended;
++- (UIImage *)currentArtwork;
++@end
+diff --git a/submodules/RMIntro/Sources/platform/ios/NagramiXOrbitView.m b/submodules/RMIntro/Sources/platform/ios/NagramiXOrbitView.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..4a830cfa6bac9a12543210eac63275f8656d7415
+--- /dev/null
++++ b/submodules/RMIntro/Sources/platform/ios/NagramiXOrbitView.m
+@@ -0,0 +1,273 @@
++#import "NagramiXOrbitView.h"
++#import "RMIntroViewController.h"
++#import <QuartzCore/QuartzCore.h>
++#include <math.h>
++
++// Intro 1. Six independent transparent tracks and a seventh scrubbed by the swipe.
++// These values are shared with the source/asset checks.
++enum { NXPages = 6, NXFrames = 96, NXOrbitFrames = 31, NXRate = 30, NXPoster = 58 };
++
++typedef struct {
++    int index;
++    double distance;
++} NXOrbitSample;
++
++static NXOrbitSample NXOrbitFrame(int track, double position, int playing, double elapsed, int reduced) {
++    double progress = position - floor(position);
++    if (track == NXPages) {
++        int step = (int)round(progress * (NXOrbitFrames + 1));
++        return (NXOrbitSample){reduced || step == 0 || step > NXOrbitFrames ? -1 : step - 1, 0};
++    }
++    if (reduced) {
++        return (NXOrbitSample){track == (int)round(position) ? NXPoster : -1, 0};
++    }
++    double offset = track - position;
++    if (fabs(offset) >= 0.96) {
++        return (NXOrbitSample){-1, 0};
++    }
++    // Start the arriving scene during the gesture. A cancelled drag leaves
++    // the outgoing clock intact, including a scene that has already settled.
++    int frame = track == playing ? (int)fmin(NXFrames - 1, floor(elapsed * NXRate))
++                                 : (int)round(9 * (1 - fabs(offset)));
++    return (NXOrbitSample){frame, offset};
++}
++
++// Each binary property list is a small table of independently decodable WebP
++// frames. Keep compressed data only for visible tracks. Coalesce requests so a
++// fast swipe never queues an entire animation behind an expensive decode.
++@interface NXOrbitTrack : UIImageView
++- (instancetype)initWithTrack:(int)track queue:(dispatch_queue_t)queue;
++- (void)showFrame:(int)index;
++@end
++
++@implementation NXOrbitTrack {
++    dispatch_queue_t _queue;
++    NSArray<NSData *> *_frames;
++    int _track;
++    int _wanted;
++    int _shown;
++    BOOL _decoding;
++    BOOL _failed;
++    NSUInteger _generation;
++}
++
++- (instancetype)initWithTrack:(int)track queue:(dispatch_queue_t)queue {
++    self = [super initWithFrame:CGRectZero];
++    if (self) {
++        _track = track;
++        _queue = queue;
++        _wanted = _shown = -1;
++        self.contentMode = UIViewContentModeScaleAspectFit;
++        self.userInteractionEnabled = NO;
++    }
++    return self;
++}
++
++- (void)showFrame:(int)index {
++    if (index < 0) {
++        if (_wanted >= 0) {
++            _generation++;
++            _wanted = _shown = -1;
++            _frames = nil;
++            self.image = nil;
++        }
++        self.hidden = YES;
++        return;
++    }
++    self.hidden = NO;
++    _wanted = index;
++    if (_failed) {
++        if (_track != NXPages) {
++            self.image = NagramiXOnboardingImage(0);
++        }
++        return;
++    }
++    if (_decoding || _shown == index) {
++        return;
++    }
++    _decoding = YES;
++    int track = _track;
++    NSUInteger generation = _generation;
++    NSArray<NSData *> *cached = _frames;
++    __weak NXOrbitTrack *weakSelf = self;
++    dispatch_async(_queue, ^{
++        @autoreleasepool {
++            NSArray<NSData *> *frames = cached;
++            if (frames == nil) {
++                NSString *name = [NSString stringWithFormat:@"NagramiXOrbit%d", track];
++                NSURL *url = [[NSBundle mainBundle] URLForResource:name withExtension:@"nxmotion"];
++                NSData *data = url ? [NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:NULL] : nil;
++                id table = data ? [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable format:NULL error:NULL] : nil;
++                if ([table isKindOfClass:[NSArray class]] && [(NSArray *)table count] == (track == NXPages ? NXOrbitFrames : NXFrames)) {
++                    frames = table;
++                }
++            }
++            NSData *bytes = frames[(NSUInteger)index];
++            UIImage *image = [bytes isKindOfClass:[NSData class]] ? [UIImage imageWithData:bytes] : nil;
++            if (@available(iOS 15.0, *)) {
++                image = [image imageByPreparingForDisplay] ?: image;
++            }
++            dispatch_async(dispatch_get_main_queue(), ^{
++                NXOrbitTrack *view = weakSelf;
++                if (view == nil) {
++                    return;
++                }
++                view->_decoding = NO;
++                if (generation == view->_generation) {
++                    view->_frames = frames;
++                    if (image == nil) {
++                        view->_failed = YES;
++                        view->_frames = nil;
++                        [view showFrame:view->_wanted];
++                        return;
++                    }
++                    view.image = image;
++                    view->_shown = index;
++                }
++                if (view->_wanted != view->_shown) {
++                    [view showFrame:view->_wanted];
++                }
++            });
++        }
++    });
++}
++@end
++
++@implementation NagramiXOrbitView {
++    NSArray<NXOrbitTrack *> *_tracks;
++    NSTimer *_timer;
++    NSTimeInterval _elapsed;
++    NSTimeInterval _lastTick;
++    int _page;
++    CGFloat _position;
++    BOOL _suspended;
++    BOOL _inactive;
++    BOOL _reduced;
++}
++
++- (instancetype)initWithFrame:(CGRect)frame {
++    self = [super initWithFrame:frame];
++    if (self) {
++        self.userInteractionEnabled = NO;
++        self.accessibilityElementsHidden = YES;
++        _reduced = UIAccessibilityIsReduceMotionEnabled();
++        dispatch_queue_t queue = dispatch_queue_create("com.nagramix.ios.intro.artwork", DISPATCH_QUEUE_SERIAL);
++        NSMutableArray *tracks = [NSMutableArray array];
++        for (int i = 0; i <= NXPages; i++) {
++            NXOrbitTrack *track = [[NXOrbitTrack alloc] initWithTrack:i queue:queue];
++            [self addSubview:track];
++            [tracks addObject:track];
++        }
++        _tracks = [tracks copy];
++        NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
++        [center addObserver:self selector:@selector(motionChanged:) name:UIAccessibilityReduceMotionStatusDidChangeNotification object:nil];
++        [center addObserver:self selector:@selector(applicationChanged:) name:UIApplicationWillResignActiveNotification object:nil];
++        [center addObserver:self selector:@selector(applicationChanged:) name:UIApplicationDidEnterBackgroundNotification object:nil];
++        [center addObserver:self selector:@selector(applicationChanged:) name:UIApplicationDidBecomeActiveNotification object:nil];
++    }
++    return self;
++}
++
++- (void)dealloc {
++    [_timer invalidate];
++    [[NSNotificationCenter defaultCenter] removeObserver:self];
++}
++
++- (void)layoutSubviews {
++    [super layoutSubviews];
++    for (NXOrbitTrack *track in _tracks) {
++        track.bounds = self.bounds;
++        track.center = CGPointMake(CGRectGetMidX(self.bounds), CGRectGetMidY(self.bounds));
++    }
++    [self renderArtwork];
++}
++
++- (void)renderArtwork {
++    if (self.window == nil || _suspended || _inactive) {
++        return;
++    }
++    CGFloat unit = self.bounds.size.width / 416.0;
++    for (int i = 0; i <= NXPages; i++) {
++        NXOrbitSample sample = NXOrbitFrame(i, _position, _page, _elapsed, _reduced);
++        NXOrbitTrack *track = _tracks[i];
++        [track showFrame:sample.index];
++        if (sample.index < 0) {
++            continue;
++        }
++        CGFloat d = sample.distance;
++        CGFloat scale = (1.0 - 0.93 * d * d) / (1.0 + fabs(d) * 133.0 / 820.0);
++        CATransform3D pose = CATransform3DMakeTranslation(115.0 * d * unit, -13.0 * d * d * unit, 0.0);
++        pose = CATransform3DRotate(pose, -0.51 * d, 0.0, 0.0, 1.0);
++        pose = CATransform3DRotate(pose, 1.35 * d, 0.0, 1.0, 0.0);
++        pose = CATransform3DRotate(pose, -0.19 * d, 1.0, 0.0, 0.0);
++        track.layer.transform = CATransform3DScale(pose, scale, scale, 1.0);
++        track.alpha = MIN(1.0, (0.96 - fabs(d)) / 0.12);
++    }
++}
++
++- (void)updatePlayback {
++    BOOL visible = self.window != nil && !_suspended;
++    if (!visible || _inactive || _reduced || _elapsed * NXRate >= NXFrames - 1) {
++        [_timer invalidate];
++        _timer = nil;
++        if (!visible) {
++            for (NXOrbitTrack *track in _tracks) {
++                [track showFrame:-1];
++            }
++        }
++    } else if (_timer == nil) {
++        _lastTick = CACurrentMediaTime();
++        __weak NagramiXOrbitView *weakSelf = self;
++        _timer = [NSTimer timerWithTimeInterval:1.0 / NXRate repeats:YES block:^(__unused NSTimer *timer) {
++            [weakSelf advance];
++        }];
++        [[NSRunLoop mainRunLoop] addTimer:_timer forMode:NSRunLoopCommonModes];
++    }
++    [self renderArtwork];
++}
++
++- (void)advance {
++    NSTimeInterval now = CACurrentMediaTime();
++    _elapsed += now - _lastTick;
++    _lastTick = now;
++    [self updatePlayback];
++}
++
++- (void)showPosition:(CGFloat)position {
++    if (!isfinite(position)) {
++        return;
++    }
++    _position = MAX(0.0, MIN(NXPages - 1.0, position));
++    int nearest = (int)round(_position);
++    if (_page != nearest && fabs(nearest - _position) < 0.001) {
++        _page = nearest;
++        _elapsed = 9.0 / NXRate;
++        _lastTick = CACurrentMediaTime();
++    }
++    [self updatePlayback];
++}
++
++- (void)didMoveToWindow {
++    [super didMoveToWindow];
++    [self updatePlayback];
++}
++
++- (void)setSuspended:(BOOL)suspended {
++    _suspended = suspended;
++    [self updatePlayback];
++}
++
++- (void)motionChanged:(NSNotification *)notification {
++    _reduced = UIAccessibilityIsReduceMotionEnabled();
++    [self updatePlayback];
++}
++
++- (void)applicationChanged:(NSNotification *)notification {
++    _inactive = ![notification.name isEqualToString:UIApplicationDidBecomeActiveNotification];
++    [self updatePlayback];
++}
++
++- (UIImage *)currentArtwork {
++    return _tracks[(NSUInteger)round(_position)].image;
++}
++@end
+diff --git a/submodules/RMIntro/Sources/platform/ios/RMIntroViewController.m b/submodules/RMIntro/Sources/platform/ios/RMIntroViewController.m
+index 1135fdf4d93851562592ab0b6fd32766221ff94f..716f9167d893e3a2a0fa1a2bc24e94511d15ce67 100644
+--- a/submodules/RMIntro/Sources/platform/ios/RMIntroViewController.m
++++ b/submodules/RMIntro/Sources/platform/ios/RMIntroViewController.m
+@@ -12,7 +12,5 @@
+ #import "RMIntroPageView.h"
+ 
+-#include "animations.h"
+-#include "objects.h"
+-#include "texture_helper.h"
++#import "NagramiXOrbitView.h"
+ 
+ #import <SSignalKit/SSignalKit.h>
+@@ -132,7 +130,6 @@ typedef enum {
+ @interface RMIntroViewController () <UIGestureRecognizerDelegate>
+ {
+-    id _didEnterBackgroundObserver;
+-    id _willEnterBackgroundObserver;
+-    
++    NagramiXOrbitView *_artwork;
++
+     UIColor *_backgroundColor;
+     UIColor *_primaryColor;
+@@ -181,17 +178,4 @@ typedef enum {
+ 
+         __weak RMIntroViewController *weakSelf = self;
+-        _didEnterBackgroundObserver = [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:nil usingBlock:^(__unused NSNotification *notification)
+-        {
+-            __strong RMIntroViewController *strongSelf = weakSelf;
+-            [strongSelf stopTimer];
+-        }];
+-        
+-        _willEnterBackgroundObserver = [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationWillEnterForegroundNotification object:nil queue:nil usingBlock:^(__unused NSNotification *notification)
+-        {
+-            __strong RMIntroViewController *strongSelf = weakSelf;
+-            [strongSelf loadGL];
+-            [strongSelf startTimer];
+-        }];
+-        
+         _alternativeLanguageButton = [[TGModernButton alloc] init];
+         _alternativeLanguageButton.modernHighlight = true;
+@@ -228,30 +212,17 @@ typedef enum {
+ }
+ 
+-- (void)startTimer
+-{
+-#if TARGET_OS_MACCATALYST
+-    // Catalyst: the intro logo is static (no GL animation), so there is no render loop to drive.
+-    return;
+-#endif
+-    if (_updateAndRenderTimer == nil)
+-    {
+-        _updateAndRenderTimer = [NSTimer timerWithTimeInterval:1.0f / 60.0f target:self selector:@selector(updateAndRender) userInfo:nil repeats:true];
+-        [[NSRunLoop mainRunLoop] addTimer:_updateAndRenderTimer forMode:NSRunLoopCommonModes];
+-    }
++- (void)startTimer {
++    [_artwork setSuspended:NO];
+ }
+ 
+-- (void)stopTimer
+-{
+-    if (_updateAndRenderTimer != nil)
+-    {
+-        [_updateAndRenderTimer invalidate];
+-        _updateAndRenderTimer = nil;
+-    }
++- (void)stopTimer {
++    [_artwork setSuspended:YES];
+ }
+ 
+ - (void)animateIn {
+-    CGPoint logoTargetPosition = _glkView.center;
+-    _glkView.center = CGPointMake(self.view.bounds.size.width / 2.0, self.view.bounds.size.height / 2.0);
+-    
++    if (UIAccessibilityIsReduceMotionEnabled()) {
++        return;
++    }
++    // The logo has its own reveal. Animate only the native controls here.
+     RMIntroPageView *firstPage = (RMIntroPageView *)[_pageViews firstObject];
+     CGPoint headerTargetPosition = firstPage.headerLabel.center;
+@@ -267,16 +238,12 @@ typedef enum {
+     _startButton.center = CGPointMake(buttonTargetPosition.x, buttonTargetPosition.y + 220.0);
+     
+-    _glkView.transform = CGAffineTransformMakeScale(0.66, 0.66);
+         
+     [UIView animateWithDuration:0.65 delay:0.15 usingSpringWithDamping:1.2f initialSpringVelocity:0.0 options:kNilOptions animations:^{
+-        _glkView.center = logoTargetPosition;
+         firstPage.headerLabel.center = headerTargetPosition;
+         firstPage.descriptionLabel.center = descriptionTargetPosition;
+         _pageControl.center = pageControlTargetPosition;
+         _startButton.center = buttonTargetPosition;
+-        _glkView.transform = CGAffineTransformIdentity;
+     } completion:nil];
+     
+-    _glkView.alpha = 0.0;
+     _pageScrollView.alpha = 0.0;
+     _pageControl.alpha = 0.0;
+@@ -284,5 +251,4 @@ typedef enum {
+     
+     [UIView animateWithDuration:0.3 delay:0.15 options:kNilOptions animations:^{
+-        _glkView.alpha = 1.0;
+         _pageScrollView.alpha = 1.0;
+         _pageControl.alpha = 1.0;
+@@ -300,111 +266,4 @@ typedef enum {
+ }
+ 
+-- (void)loadGL
+-{
+-    if (_isOpenGLLoaded) { return; }
+-#if TARGET_OS_MACCATALYST
+-    // Catalyst: OpenGL ES / GLKit do not exist on Mac Catalyst. Instead of the animated GL intro, show the static
+-    // fallback: the sphere and paper-plane textures of the animation as plain image views, laid out exactly where the
+-    // GLKView would be, so the rest of the intro (pages, page control, start button, snapshots) works unchanged.
+-    if (!_isOpenGLLoaded)
+-    {
+-        bool isIpad = ([UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad);
+-
+-        CGFloat size = 200;
+-        if (isIpad)
+-            size *= 1.2;
+-
+-        int height = 50;
+-        if (isIpad)
+-            height += 138 / 2;
+-
+-        _glkView = [[UIView alloc] initWithFrame:CGRectMake(self.view.bounds.size.width / 2 - size / 2, height, size, size)];
+-        _glkView.backgroundColor = _backgroundColor;
+-        _glkView.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin;
+-        _glkView.userInteractionEnabled = false;
+-
+-        UIImageView *sphereView = [[UIImageView alloc] initWithFrame:_glkView.bounds];
+-        sphereView.image = [UIImage imageNamed:@"telegram_sphere.png"];
+-        sphereView.contentMode = UIViewContentModeScaleAspectFit;
+-        sphereView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+-        [_glkView addSubview:sphereView];
+-
+-        CGFloat planeWidth = floor(size * 0.41);
+-        CGFloat planeHeight = floor(planeWidth * 74.0 / 82.0);
+-        UIImageView *planeView = [[UIImageView alloc] initWithFrame:CGRectMake(floor((size - planeWidth) / 2.0), floor((size - planeHeight) / 2.0), planeWidth, planeHeight)];
+-        planeView.image = [UIImage imageNamed:@"telegram_plane1.png"];
+-        planeView.contentMode = UIViewContentModeScaleAspectFit;
+-        planeView.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
+-        [_glkView addSubview:planeView];
+-
+-        [self.view addSubview:_glkView];
+-        _isOpenGLLoaded = true;
+-    }
+-#else
+-#if TARGET_OS_SIMULATOR && defined(__aarch64__)
+-    return;
+-#endif
+-    
+-    if (/*[[UIApplication sharedApplication] applicationState] != UIApplicationStateBackground*/true && !_isOpenGLLoaded)
+-    {
+-        _context = [[EAGLContext alloc] initWithAPI:kEAGLRenderingAPIOpenGLES2];
+-        if (!_context)
+-            NSLog(@"Failed to create ES context");
+-        
+-        bool isIpad = ([UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad);
+-        
+-        CGFloat size = 200;
+-        if (isIpad)
+-            size *= 1.2;
+-        
+-        int height = 50;
+-        if (isIpad)
+-            height += 138 / 2;
+-        
+-        _glkView = [[GLKView alloc] initWithFrame:CGRectMake(self.view.bounds.size.width / 2 - size / 2, height, size, size) context:_context];
+-        _glkView.backgroundColor = _backgroundColor;
+-        _glkView.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin;
+-        _glkView.drawableDepthFormat = GLKViewDrawableDepthFormat24;
+-        _glkView.drawableMultisample = GLKViewDrawableMultisample4X;
+-        _glkView.enableSetNeedsDisplay = false;
+-        _glkView.userInteractionEnabled = false;
+-        _glkView.delegate = self;
+-        
+-        [self setupGL];
+-        [self.view addSubview:_glkView];
+-        
+-        [self startTimer];
+-        _isOpenGLLoaded = true;
+-    }
+-#endif
+-
+-    if (_glkView != nil)
+-    {
+-        UIImageView *artwork = [self nagramiXLogoViewWithFrame:_glkView.bounds];
+-        // Keep the underlying renderer covered even if the asset is unavailable.
+-        artwork.backgroundColor = _backgroundColor;
+-        artwork.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+-        [_glkView addSubview:artwork];
+-    }
+-}
+-
+-- (void)freeGL
+-{
+-    if (!_isOpenGLLoaded)
+-        return;
+-
+-    [self stopTimer];
+-    
+-#if !TARGET_OS_MACCATALYST // Catalyst: no EAGLContext; _glkView is a plain UIView
+-    if ([EAGLContext currentContext] == _glkView.context)
+-        [EAGLContext setCurrentContext:nil];
+-
+-    _context = nil;
+-#endif
+-    [_glkView removeFromSuperview];
+-    _glkView = nil;
+-    _isOpenGLLoaded = false;
+-}
+-
+ - (void)loadView {
+     self.view = [[RMIntroView alloc] initWithFrame:self.defaultFrame];
+@@ -430,6 +289,6 @@ typedef enum {
+     
+     self.view.backgroundColor = _backgroundColor;
+-    
+-    [self loadGL];
++    _artwork = [[NagramiXOrbitView alloc] initWithFrame:CGRectZero];
++    [self.view addSubview:_artwork];
+     
+     _wrapperView = [[UIScrollView alloc]initWithFrame:self.view.bounds];
+@@ -480,9 +339,14 @@ typedef enum {
+ 
+ - (UIView *)createAnimationSnapshot {
+-    // GLKView.snapshot omits the UIKit artwork above the legacy renderer.
+-    if (_glkView == nil) {
+-        return nil;
++    // Freeze just the displayed artwork. The phone entry controller animates
++    // this image away while its independent phone illustration appears.
++    UIImage *current = [_artwork currentArtwork];
++    if (current == nil) {
++        return [self nagramiXLogoViewWithFrame:_artwork.frame];
+     }
+-    return [self nagramiXLogoViewWithFrame:_glkView.frame];
++    UIImageView *snapshot = [[UIImageView alloc] initWithFrame:_artwork.frame];
++    snapshot.contentMode = UIViewContentModeScaleAspectFit;
++    snapshot.image = current;
++    return snapshot;
+ }
+ 
+@@ -561,5 +425,4 @@ typedef enum {
+     
+     CGFloat pageControlY = 0;
+-    CGFloat glViewY = 0;
+     CGFloat startButtonY = 0;
+     CGFloat pageY = 0;
+@@ -572,5 +435,4 @@ typedef enum {
+     {
+         case iPad:
+-            glViewY = isVertical ? 121 + 90 : 121;
+             startButtonY = 120;
+             pageY = isVertical ? 485 : 335;
+@@ -579,5 +441,4 @@ typedef enum {
+             
+         case iPadPro:
+-            glViewY = isVertical ? 221 + 110 : 221;
+             startButtonY = 120;
+             pageY = isVertical ? 605 : 435;
+@@ -587,10 +448,8 @@ typedef enum {
+         case Inch35:
+             pageControlY = 162 / 2;
+-            glViewY = 62 - 20;
+             startButtonY = 75;
+             pageY = 215;
+             pageControlY = pageY + 160.0f;
+             if (!_alternativeLanguageButton.isHidden) {
+-                glViewY -= 40.0f;
+                 pageY -= 40.0f;
+                 pageControlY -= 40.0f;
+@@ -602,5 +461,4 @@ typedef enum {
+             
+         case Inch4:
+-            glViewY = 62;
+             startButtonY = 75;
+             pageY = 245;
+@@ -612,5 +470,4 @@ typedef enum {
+         case Inch47:
+             pageControlY = 162 / 2 + 10;
+-            glViewY = 62 + 25;
+             startButtonY = 75 + 5;
+             pageY = 245 + 50;
+@@ -619,5 +476,4 @@ typedef enum {
+             
+         case Inch55:
+-            glViewY = 62 + 45;
+             startButtonY = 75 + 20;
+             pageY = 245 + 85;
+@@ -626,5 +482,4 @@ typedef enum {
+             
+         case Inch65:
+-            glViewY = 62 + 85;
+             startButtonY = 75 + 30;
+             pageY = 245 + 125;
+@@ -641,5 +496,11 @@ typedef enum {
+     
+     _pageControl.frame = CGRectMake(0, pageControlY, self.view.bounds.size.width, 7);
+-    _glkView.frame = CGRectChangedOriginY(_glkView.frame, glViewY - statusBarHeight);
++    CGFloat top = MAX(20.0, self.view.safeAreaInsets.top) + 4.0;
++    CGFloat available = MAX(0.0, 20.0 + pageY - statusBarHeight - 8.0 - top);
++    CGFloat limit = [UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad ? 500.0 : 416.0;
++    CGFloat width = MIN(MIN(limit, self.view.bounds.size.width), available * 624.0 / 492.0);
++    CGFloat height = width * 492.0 / 624.0;
++    _artwork.frame = CGRectMake(floor((self.view.bounds.size.width - width) / 2.0),
++                                top + floor((available - height) / 2.0), width, height);
+     
+     CGFloat startButtonWidth = MIN(430.0 - 48.0, self.view.bounds.size.width - 48.0f);
+@@ -656,5 +517,8 @@ typedef enum {
+     _pageScrollView.frame=CGRectMake(0, 20, self.view.bounds.size.width, self.view.bounds.size.height - 20);
+     _pageScrollView.contentSize=CGSizeMake(_headlines.count * self.view.bounds.size.width, 150);
+-    _pageScrollView.contentOffset = CGPointMake(_currentPage * self.view.bounds.size.width, 0);
++    if (!_pageScrollView.isDragging && !_pageScrollView.isDecelerating && _accessibilityPendingPage < 0) {
++        _pageScrollView.contentOffset = CGPointMake(_currentPage * self.view.bounds.size.width, 0);
++    }
++    [self scrollViewDidScroll:_pageScrollView];
+     
+     [_pageViews enumerateObjectsUsingBlock:^(UIView *pageView, NSUInteger index, __unused BOOL *stop) {
+@@ -667,5 +531,5 @@ typedef enum {
+     [super viewWillAppear:animated];
+     
+-    [self loadGL];
++    [self startTimer];
+ }
+ 
+@@ -673,6 +537,5 @@ typedef enum {
+ {
+     [super viewDidDisappear:animated];
+-    
+-    [self freeGL];
++    [self stopTimer];
+ }
+ 
+@@ -684,134 +547,31 @@ typedef enum {
+ }
+ 
+-- (void)updateAndRender
+-{
+-#if TARGET_OS_MACCATALYST
+-    // Catalyst: the logo is static; nothing to render.
+-#else
+-    [_glkView display];
+-#endif
+-}
+-
+-- (void)dealloc
+-{
+-    [[NSNotificationCenter defaultCenter] removeObserver:_didEnterBackgroundObserver];
+-    [[NSNotificationCenter defaultCenter] removeObserver:_willEnterBackgroundObserver];
+-    
++- (void)dealloc {
+     [_localizationsDisposable dispose];
+-    
+-    [self freeGL];
+ }
+ 
+-- (void)setupGL
+-{
+-#if TARGET_OS_MACCATALYST
+-    // Catalyst: OpenGL ES is unavailable on Mac Catalyst; the GL intro renderer is compiled out (see loadGL).
+-#else
+-    [EAGLContext setCurrentContext:_glkView.context];
+-    
+-    UIColor *color = _backgroundColor;
+-    
+-    CGFloat red = 0.0f;
+-    CGFloat green = 0.0f;
+-    CGFloat blue = 0.0f;
+-    if ([color getRed:&red green:&green blue:&blue alpha:NULL]) {
+-    } else if ([color getWhite:&red alpha:NULL]) {
+-        green = red;
+-        blue = red;
+-    }
+-    set_intro_background_color(red, green, blue);
+-    
+-    set_telegram_textures(setup_texture(@"telegram_sphere.png", color), setup_texture(@"telegram_plane1.png", color));
+-    
+-    set_ic_textures(setup_texture(@"ic_bubble_dot.png", color), setup_texture(@"ic_bubble.png", color), setup_texture(@"ic_cam_lens.png", color), setup_texture(@"ic_cam.png", color), setup_texture(@"ic_pencil.png", color), setup_texture(@"ic_pin.png", color), setup_texture(@"ic_smile_eye.png", color), setup_texture(@"ic_smile.png", color), setup_texture(@"ic_videocam.png", color));
+-    
+-    set_fast_textures(setup_texture(@"fast_body.png", color), setup_texture(@"fast_spiral.png", color), setup_texture(@"fast_arrow.png", color), setup_texture(@"fast_arrow_shadow.png", color));
+-    
+-    set_free_textures(setup_texture(@"knot_up1.png", color), setup_texture(@"knot_down.png", color));
+-    
+-    set_powerful_textures(setup_texture(@"powerful_mask.png", color), setup_texture(@"powerful_star.png", color), setup_texture(@"powerful_infinity.png", color), setup_texture(@"powerful_infinity_white.png", color));
+-    
+-    set_private_textures(setup_texture(@"private_door.png", color), setup_texture(@"private_screw.png", color));
+-    
+-    on_surface_created();
+-    on_surface_changed(200, 200, 1, 0,0,0,0,0);
+-#endif
+-}
+-
+-#pragma mark - GLKView delegate methods
+-
+-#if !TARGET_OS_MACCATALYST // Catalyst: no GLKView / GLKViewDelegate on Mac Catalyst
+-- (void)glkView:(GLKView *)__unused view drawInRect:(CGRect)__unused rect
+-{
+-    double time = CFAbsoluteTimeGetCurrent();
+-    
+-    set_page((int)_currentPage);
+-    set_date(time);
+-    
+-    on_draw_frame();
++#if !TARGET_OS_MACCATALYST
++// Retain the existing public GLKViewDelegate ABI. No GL view or context is created.
++- (void)glkView:(GLKView *)__unused view drawInRect:(CGRect)__unused rect {
+ }
+ #endif
+ 
+-static CGFloat x;
+-static bool justEndDragging;
+-
+-- (void)scrollViewDidEndDragging:(UIScrollView *)scrollView willDecelerate:(BOOL)__unused decelerate
+-{
+-    x = scrollView.contentOffset.x;
+-    justEndDragging = true;
++- (void)scrollViewWillBeginDragging:(UIScrollView *)scrollView {
++    if (scrollView == _pageScrollView) {
++        _accessibilityPendingPage = -1;
++    }
+ }
+ 
+-NSInteger _current_page_end;
+-
+-- (void)scrollViewDidScroll:(UIScrollView *)scrollView
+-{
+-#if !TARGET_OS_MACCATALYST // Catalyst: no GL animation to drive with the scroll offset
+-    CGFloat offset = (scrollView.contentOffset.x - _currentPage * scrollView.frame.size.width) / self.view.frame.size.width;
+-    
+-    set_scroll_offset((float)offset);
+-#endif
+-    
+-    if (justEndDragging)
+-    {
+-        justEndDragging = false;
+-        
+-        CGFloat page = scrollView.contentOffset.x / scrollView.frame.size.width;
+-        CGFloat sign = scrollView.contentOffset.x - x;
+-        
+-        if (sign > 0)
+-        {
+-            if (page > _currentPage)
+-                _currentPage++;
+-        }
+-        
+-        if (sign < 0)
+-        {
+-            if (page < _currentPage)
+-                _currentPage--;
+-        }
+-        
+-        _currentPage = MAX(0, MIN(5, _currentPage));
+-        _current_page_end = _currentPage;
++- (void)scrollViewDidScroll:(UIScrollView *)scrollView {
++    CGFloat width = scrollView.bounds.size.width;
++    if (scrollView != _pageScrollView || width <= 0.0) {
++        return;
+     }
+-    else
+-    {
+-        if (_pageScrollView.contentOffset.x > _current_page_end*_pageScrollView.frame.size.width)
+-        {
+-            if (_pageScrollView.currentPageMin > _current_page_end) {
+-                _currentPage = [_pageScrollView currentPage];
+-                _current_page_end = _currentPage;
+-            }
+-        }
+-        else
+-        {
+-            if (_pageScrollView.currentPageMax < _current_page_end)
+-            {
+-                _currentPage = [_pageScrollView currentPage];
+-                _current_page_end = _currentPage;
+-            }
+-        }
++    CGFloat position = MAX(0.0, MIN((CGFloat)_headlines.count - 1.0, scrollView.contentOffset.x / width));
++    [_artwork showPosition:position];
++    if (_accessibilityPendingPage < 0) {
++        _currentPage = (NSInteger)round(position);
++        [_pageControl setCurrentPage:_currentPage];
+     }
+-    
+-    [_pageControl setCurrentPage:_currentPage];
+ }
+ 
+@@ -821,7 +581,6 @@ NSInteger _current_page_end;
+         return;
+     }
+-    // The pages' own scroll tracking only settles a page after a drag; a VoiceOver request names the page up front.
++    // Keep the requested dot selected until the VoiceOver animation settles.
+     _currentPage = page;
+-    _current_page_end = page;
+     _accessibilityPendingPage = page;
+     [_pageControl setCurrentPage:page];

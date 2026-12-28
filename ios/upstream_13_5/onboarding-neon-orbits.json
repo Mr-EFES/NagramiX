@@ -1,0 +1,30 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "b30c38aca3b222f3c270b7acd8900e7d47d59353",
+  "native_tree": "95fa6a116246bbfe0f6280e23547958040ad0d51",
+  "patch_sha256": "757bcacd8952d5a14217b43284e63a9a26ccaa4f8c1844b0ce1267a7e16b92fb",
+  "inputs": {
+    "submodules/RMIntro/Sources/platform/ios/NagramiXOrbitView.h": null,
+    "submodules/RMIntro/Sources/platform/ios/NagramiXOrbitView.m": null,
+    "submodules/RMIntro/Sources/platform/ios/RMIntroViewController.m": "33a6586386c8711bb95ed3e2bc97a5dfa0426cd379e8da06728f87591af7594b",
+    "Telegram/Telegram-iOS/Resources/NagramiXOrbit0.nxmotion": null,
+    "Telegram/Telegram-iOS/Resources/NagramiXOrbit1.nxmotion": null,
+    "Telegram/Telegram-iOS/Resources/NagramiXOrbit2.nxmotion": null,
+    "Telegram/Telegram-iOS/Resources/NagramiXOrbit3.nxmotion": null,
+    "Telegram/Telegram-iOS/Resources/NagramiXOrbit4.nxmotion": null,
+    "Telegram/Telegram-iOS/Resources/NagramiXOrbit5.nxmotion": null,
+    "Telegram/Telegram-iOS/Resources/NagramiXOrbit6.nxmotion": null
+  },
+  "outputs": {
+    "submodules/RMIntro/Sources/platform/ios/NagramiXOrbitView.h": "470d90a334b48f7d0eb25f334a2892946d3b8f431499defe3552ba01a5520499",
+    "submodules/RMIntro/Sources/platform/ios/NagramiXOrbitView.m": "62a439ac41b581ed2fa865be0ba16b8ea800ad2466c1a53662f6119753e675d4",
+    "submodules/RMIntro/Sources/platform/ios/RMIntroViewController.m": "a60d17f8c8b6815a9eeac8ec914db204a145cf50fbd45c2b5a8402ce1bc9ef07",
+    "Telegram/Telegram-iOS/Resources/NagramiXOrbit0.nxmotion": "37739f7f6081ff4da3b46778769f9c2374344034998f19706faa79a93e8b2649",
+    "Telegram/Telegram-iOS/Resources/NagramiXOrbit1.nxmotion": "3f370c63d79b79a71017d6953a83ab0ada3eba0453f473f4457f2dce295694bf",
+    "Telegram/Telegram-iOS/Resources/NagramiXOrbit2.nxmotion": "95e4f2940298ab52f8bf9460afb574696f0d94de5a69d4596fe3f560e3ab226d",
+    "Telegram/Telegram-iOS/Resources/NagramiXOrbit3.nxmotion": "f06b026b982a003a18002b24014888243442f015109b6ac14a9a560f781dde3d",
+    "Telegram/Telegram-iOS/Resources/NagramiXOrbit4.nxmotion": "df7ca663f5df30fd2bc0760b3da410c8209f4fe891c3eb62cbed03060d1e00a5",
+    "Telegram/Telegram-iOS/Resources/NagramiXOrbit5.nxmotion": "4b955b7484f38324461f51083b8d4404a6c2405e1d0654d357c8eabdfc74d728",
+    "Telegram/Telegram-iOS/Resources/NagramiXOrbit6.nxmotion": "d3fe9b4ad50de865ac6c6e190565fdd2c0e00bc18c8e04588b1f51ce660740f0"
+  }
+}

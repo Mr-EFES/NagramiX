@@ -2144,6 +2144,21 @@ def apply(source):
             or export_confirmation['outputs'].keys() != {transfer_controller}):
         raise ValueError('Invalid settings export confirmation checkpoint')
 
+    orbit_patch = PORT / 'onboarding-neon-orbits.patch'
+    orbit_plan = json.loads(orbit_patch.with_suffix('.json').read_text())
+    orbit_files = {f'Telegram/Telegram-iOS/Resources/NagramiXOrbit{i}.nxmotion':
+                   (PORT / orbit_patch.stem / f'NagramiXOrbit{i}.nxmotion').read_bytes() for i in range(7)}
+    orbit_inputs = dict(logo_plan['outputs'])
+    for extension in ('h', 'm'):
+        orbit_inputs[str(Path(intro_controller).with_name('NagramiXOrbitView.' + extension))] = None
+    orbit_inputs.update(dict.fromkeys(orbit_files))
+    if (hashlib.sha256(orbit_patch.read_bytes()).hexdigest() != orbit_plan['patch_sha256']
+            or orbit_plan['upstream_pin'] != plan['target_pin']
+            or orbit_plan['base_tree'] != export_confirmation['native_tree']
+            or orbit_plan['inputs'] != orbit_inputs or orbit_plan['outputs'].keys() != orbit_inputs.keys()
+            or any(hashlib.sha256(data).hexdigest() != orbit_plan['outputs'][path] for path, data in orbit_files.items())):
+        raise ValueError('Invalid onboarding animation checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3253,6 +3268,17 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + transfer_controller, env=env)).hexdigest() != export_confirmation['outputs'][transfer_controller]:
             raise ValueError('Settings export confirmation output changed')
         verify_source_tree(export_confirmation_patch, export_confirmation, env)
+        if (git('ls-files', '--', *(path for path, sha in orbit_inputs.items() if sha is None), env=env)
+                or hashlib.sha256(git('show', ':' + intro_controller, env=env)).hexdigest() != orbit_inputs[intro_controller]):
+            raise ValueError('Unexpected onboarding animation input')
+        git('apply', '--cached', '--whitespace=error', str(orbit_patch), env=env)
+        for path, data in orbit_files.items():
+            blob = git('hash-object', '-w', '--stdin', data=data, env=env).decode().strip()
+            git('update-index', '--add', '--cacheinfo', '100644', blob, path, env=env)
+        for path, digest in orbit_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Onboarding animation output changed: {path}')
+        verify_source_tree(orbit_patch, orbit_plan, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

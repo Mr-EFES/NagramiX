@@ -598,6 +598,14 @@ def validate_onboarding_resources(archive: zipfile.ZipFile, prefix: str, russian
     return len(manifest)
 
 
+def validate_intro_orbits(archive: zipfile.ZipFile, prefix: str, plan: dict) -> None:
+    for index in range(7):
+        name = f'NagramiXOrbit{index}.nxmotion'
+        expected = plan['outputs']['Telegram/Telegram-iOS/Resources/' + name]
+        require(archive.namelist().count(prefix + name) == 1, f'В IPA нет однозначного ресурса {name}')
+        require(hashlib.sha256(archive.read(prefix + name)).hexdigest() == expected, f'Изменена анимация {name}')
+
+
 def source_file(commit: str, path: str) -> bytes:
     result = subprocess.run(['git', 'show', f'{commit}:{path}'], cwd=ROOT, capture_output=True)
     require(result.returncode == 0, f'Отсутствует {path} в коммите {commit}')
@@ -701,6 +709,9 @@ def main() -> None:
         if version_parts >= (0, 5, 4):
             english = plistlib.loads(archive.read(prefix + "en.lproj/Localizable.strings"))
             validate_onboarding_resources(archive, prefix, russian, english)
+            orbit_plan = 'ios/upstream_13_5/onboarding-neon-orbits.json'
+            if pin == PIN_135 and subprocess.check_output(['git', 'ls-tree', args.source_commit, '--', orbit_plan], cwd=ROOT):
+                validate_intro_orbits(archive, prefix, json.loads(source_file(args.source_commit, orbit_plan)))
 
         custom = plistlib.loads(archive.read(prefix + "Frameworks/TelegramUIFramework.framework/NagramiXLocalization.bundle/ru.lproj/Localizable.strings"))
         custom_keys = {json.loads('"' + key + '"') for key in re.findall(r'^"((?:[^"\\]|\\.)*)"\s*=', (ROOT / "ios/Sources/NagramiXCore/Resources/ru.lproj/Localizable.strings").read_text(), re.MULTILINE)}
