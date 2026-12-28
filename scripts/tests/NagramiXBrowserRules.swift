@@ -121,6 +121,7 @@ extension NagramiXBrowserProtection {
 
 @main private struct BrowserChecks {
     static func main() throws {
+        checkBrowserStart()
         precondition(NXBrowserInput.address(" example.org/path ")?.absoluteString == "https://example.org/path")
         precondition(NXBrowserInput.address("http://example.org")?.scheme == "http")
         precondition(NXBrowserInput.address("file:///private") == nil)

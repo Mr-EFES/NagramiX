@@ -2026,6 +2026,30 @@ def apply(source):
             or argument_order['outputs'].keys() != {settings_controller_path}):
         raise ValueError('Invalid settings argument order checkpoint')
 
+    start_patch = PORT / 'browser-start.patch'
+    start_plan = json.loads(start_patch.with_suffix('.json').read_text())
+    start_catalog = PORT / 'browser-start-localization.json'
+    start_labels = json.loads(start_catalog.read_text())
+    start_new = {'submodules/BrowserUI/Sources/NagramiXBrowser' + part + '.swift'
+                 for part in ('Icon', 'Library', 'Panels', 'Start')}
+    start_inputs = dict.fromkeys(start_new)
+    start_inputs['submodules/BrowserUI/Sources/BrowserAddressBarComponent.swift'] = '2092f26c9369fc437533e0c214d4b6b33ad71154252420ef58a0001996f24dc9'
+    for path, stage in (
+            ('submodules/BrowserUI/Sources/NagramiXBrowserHome.swift', update_labels),
+            ('submodules/BrowserUI/Sources/NagramiXBrowserRules.swift', browser_recovery),
+            ('submodules/SettingsUI/Sources/Data and Storage/WebBrowserSettingsController.swift', browser_plan)):
+        start_inputs[path] = stage['outputs'][path]
+    start_keys = 'Engine AddEngine CustomEngine EditSite Name SiteAddress SearchAddress QueryPattern Wikipedia'.split()
+    if (hashlib.sha256(start_patch.read_bytes()).hexdigest() != start_plan['patch_sha256']
+            or hashlib.sha256(start_catalog.read_bytes()).hexdigest() != start_plan['localization_sha256']
+            or start_plan['upstream_pin'] != plan['target_pin'] or start_plan['base_tree'] != argument_order['native_tree']
+            or start_plan['inputs'] != start_inputs or start_plan['outputs'].keys() != start_inputs.keys()
+            or start_labels.keys() != {'NagramiX.Browser.' + key for key in start_keys}
+            or any(values.keys() != language_codes or not all(value.strip() for value in values.values())
+                   for values in start_labels.values())
+            or any(value.count('%s') != 1 for value in start_labels['NagramiX.Browser.QueryPattern'].values())):
+        raise ValueError('Invalid browser start checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3070,6 +3094,18 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Settings argument order output changed: {path}')
         verify_source_tree(argument_order_patch, argument_order, env)
+        for path, digest in start_inputs.items():
+            if digest is None:
+                if git('ls-files', '--', path, env=env):
+                    raise ValueError(f'Browser start path collision: {path}')
+            elif hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Browser start input changed: {path}')
+        git('apply', '--cached', '--whitespace=error', str(start_patch), env=env)
+        for path, digest in start_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Browser start output changed: {path}')
+        append_catalog_labels(start_patch, start_labels, env)
+        verify_source_tree(start_patch, start_plan, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

@@ -1,0 +1,1150 @@
+diff --git a/submodules/BrowserUI/Sources/BrowserAddressBarComponent.swift b/submodules/BrowserUI/Sources/BrowserAddressBarComponent.swift
+index 34d1e9598a6da572a389ac4615648218aca4ab59..6b3acd25d733a81ced520c1f91fcd2b75a2aa7c9 100644
+--- a/submodules/BrowserUI/Sources/BrowserAddressBarComponent.swift
++++ b/submodules/BrowserUI/Sources/BrowserAddressBarComponent.swift
+@@ -307,8 +307,15 @@ final class AddressBarContentComponent: Component {
+                 
+         public func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+             if let component = self.component {
+-                let finalUrl = explicitUrl(textField.text ?? "")
+-                component.performAction.invoke(.navigateTo(finalUrl, true))
++                let input = (textField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
++                let explicit = explicitUrl(input)
++                if explicit.lowercased().hasPrefix("tonsite://"), !input.contains(where: { $0.isWhitespace }) {
++                    component.performAction.invoke(.navigateTo(explicit, true))
++                } else if let url = NXBrowserInput.address(input, engine: NXBrowserLibrary.shared.selected) {
++                    component.performAction.invoke(.navigateTo(url.absoluteString, true))
++                } else {
++                    return false
++                }
+             }
+             textField.endEditing(true)
+             return false
+diff --git a/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift b/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift
+index e0045bf64e52c623f5ce7bb7aba49be827f4b38f..420dda944e9a46ae84c6ddd9c3dba2480ea20056 100644
+--- a/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift
++++ b/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift
+@@ -32,6 +32,7 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+     private let scroll = UIScrollView()
+     private let stack = UIStackView()
+     private let query = UITextField()
++    private var editingSites = false
+     private let nameField = UITextField()
+     private let editor = UITextView()
+     private var reading: NXFile = .filter
+@@ -64,7 +65,11 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+         changes.set((context.sharedContext.presentationData |> deliverOnMainQueue).start(next: { [weak self] value in
+             self?.applyTheme(value)
+         }))
+-        NotificationCenter.default.addObserver(self, selector: #selector(changed), name: NagramiXBrowserProtection.changed, object: nil)
++        if case .home = screen {
++            NotificationCenter.default.addObserver(self, selector: #selector(changed), name: NXBrowserLibrary.sitesChanged, object: nil)
++        } else {
++            NotificationCenter.default.addObserver(self, selector: #selector(changed), name: NagramiXBrowserProtection.changed, object: nil)
++        }
+     }
+ 
+     required public init(coder: NSCoder) { preconditionFailure() }
+@@ -125,6 +130,10 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+         let height = layout.size.height - bottom
+         transition.updateFrame(view: scroll, frame: CGRect(x: layout.safeInsets.left, y: top, width: width,
+             height: max(0, height - top - (homeBar.superview != nil ? 64 : 0))))
++        if case .home = screen, query.isFirstResponder, (layout.inputHeight ?? 0) > 0 {
++            scroll.layoutIfNeeded()
++            scroll.scrollRectToVisible(query.convert(query.bounds, to: scroll).insetBy(dx: 0, dy: -8), animated: false)
++        }
+         if homeBar.superview != nil {
+             transition.updateFrame(view: homeBar, frame: CGRect(x: layout.safeInsets.left + 16, y: height - 58, width: max(0, width - 32), height: 50))
+         }
+@@ -312,12 +321,15 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+         title = strings.WebBrowser_Title
+         navigationItem.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "checkmark.shield"), style: .plain, target: self, action: #selector(showProtection))
+         navigationItem.rightBarButtonItem?.accessibilityLabel = strings.nagramiXLocalized("NagramiX.Browser.Blocking")
+-        if !tab {
++        navigationItem.leftBarButtonItem = nil
++        if editingSites {
++            navigationItem.leftBarButtonItem = UIBarButtonItem(title: strings.Common_Done, style: .plain, target: self, action: #selector(finishSites))
++        } else if !tab {
+             navigationItem.leftBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "xmark"), style: .plain, target: self, action: #selector(closeHome))
+             navigationItem.leftBarButtonItem?.accessibilityLabel = strings.Common_Close
+-            homeToolbar()
+         }
+-        let globe = UIImageView(image: UIImage(systemName: "globe", withConfiguration: UIImage.SymbolConfiguration(pointSize: 106, weight: .thin)))
++        if !tab { homeToolbar() }
++        let globe = UIImageView(image: UIImage(systemName: "globe", withConfiguration: UIImage.SymbolConfiguration(pointSize: 90, weight: .thin)))
+         globe.contentMode = .center
+         globe.tintColor = data.theme.list.itemAccentColor
+         stack.addArrangedSubview(globe)
+@@ -325,50 +337,34 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+         let brandName = "NagramiX"
+         let brand = label(brandName)
+         brand.textAlignment = .center
+-        brand.font = Font.bold(38)
++        brand.font = Font.bold(34)
+         stack.addArrangedSubview(brand)
+-        field(query, hint: strings.nagramiXLocalized("NagramiX.Browser.Search"), symbol: "magnifyingglass")
+-        let header = label(strings.Stickers_Favorites)
+-        header.font = Font.semibold(scale + 2)
+-        stack.addArrangedSubview(header)
+-        let bar = UIStackView()
+-        bar.distribution = .fillEqually
+-        stack.addArrangedSubview(bar)
+-        let yandex = strings.nagramiXLocalized("NagramiX.UI.5ed92773c80884c2")
+-        for (text, symbol, url) in [(yandex, String(yandex.prefix(1)), "https://ya.ru"), ("Wikipedia", "W", "https://www.wikipedia.org"),
+-                                    ("GitHub", "chevron.left.forwardslash.chevron.right", "https://github.com"), ("Apple", "apple.logo", "https://www.apple.com")] {
+-            let column = UIStackView()
+-            column.axis = .vertical
+-            column.alignment = .center
+-            column.spacing = 6
+-            let icon = UIButton(type: .system)
+-            icon.backgroundColor = .white
+-            icon.layer.cornerRadius = 15
+-            icon.tintColor = .black
+-            icon.accessibilityLabel = text
+-            if symbol.count == 1 {
+-                icon.setTitle(symbol, for: .normal)
+-                icon.titleLabel?.font = Font.bold(32)
+-                icon.setTitleColor(text == yandex ? .systemRed : .black, for: .normal)
+-            } else {
+-                icon.setImage(UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 26)), for: .normal)
+-            }
+-            icon.addAction(UIAction { [weak self] _ in self?.visit(url) }, for: .touchUpInside)
+-            icon.widthAnchor.constraint(equalToConstant: 52).isActive = true
+-            icon.heightAnchor.constraint(equalToConstant: 52).isActive = true
+-            column.addArrangedSubview(icon)
+-            let caption = label(text, size: scale * 0.75)
+-            caption.textAlignment = .center
+-            column.addArrangedSubview(caption)
+-            bar.addArrangedSubview(column)
+-        }
++        stack.addArrangedSubview(nxBrowserStart(data: data, query: query, editing: editingSites,
++            beginEditing: { [weak self] in
++                guard let self, !self.editingSites else { return }
++                self.query.resignFirstResponder()
++                self.editingSites = true
++                self.changed()
++            }, activate: { [weak self] link in
++                guard let self else { return }
++                if self.editingSites {
++                    self.present(NXBrowserLinkEditor(data: self.data, link: link, engine: false), animated: true)
++                } else if let link {
++                    self.visit(link.address)
++                }
++            }))
++    }
++
++    @objc private func finishSites() {
++        editingSites = false
++        changed()
+     }
+ 
+     @objc private func showProtection() { open(.protection) }
+     @objc private func closeHome() { dismiss() }
+ 
+     private func visit(_ address: String, remember: Bool = true) {
+-        guard let url = NXBrowserInput.address(address) else { errorAlert(); return }
++        guard let url = NXBrowserInput.address(address, engine: NXBrowserLibrary.shared.selected) else { errorAlert(); return }
+         query.resignFirstResponder()
+         if remember {
+             history.record(url.absoluteString)
+diff --git a/submodules/BrowserUI/Sources/NagramiXBrowserIcon.swift b/submodules/BrowserUI/Sources/NagramiXBrowserIcon.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..a5a1e765e54352ae4f9d7660cf2e6ea896365ffc
+--- /dev/null
++++ b/submodules/BrowserUI/Sources/NagramiXBrowserIcon.swift
+@@ -0,0 +1,166 @@
++import Foundation
++import UIKit
++import ImageIO
++
++// A bounded image-only request, isolated from the web view and the user's cookies.
++private final class NXIconRequest: NSObject, URLSessionDataDelegate, @unchecked Sendable {
++    private static let limit = 512 * 1024
++    private var bytes = Data()
++    private let completion: (UIImage?) -> Void
++
++    init(url: URL, completion: @escaping (UIImage?) -> Void) {
++        self.completion = completion
++        super.init()
++        let config = URLSessionConfiguration.ephemeral
++        config.httpShouldSetCookies = false
++        config.httpCookieStorage = nil
++        config.urlCredentialStorage = nil
++        config.urlCache = nil
++        config.timeoutIntervalForResource = 8
++        let session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
++        session.dataTask(with: url).resume()
++        session.finishTasksAndInvalidate()
++    }
++
++    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
++                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
++        guard let url = request.url, let start = task.originalRequest?.url, url.scheme == "https",
++              url.host == start.host, url.port == start.port, url.user == nil, url.password == nil else {
++            completionHandler(nil)
++            return
++        }
++        completionHandler(request)
++    }
++
++    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
++                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
++        let ok = (response as? HTTPURLResponse)?.statusCode == 200 && response.expectedContentLength <= Int64(Self.limit)
++        completionHandler(ok ? .allow : .cancel)
++    }
++
++    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
++        guard bytes.count + data.count <= Self.limit else { dataTask.cancel(); return }
++        bytes.append(data)
++    }
++
++    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
++        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
++            kCGImageSourceThumbnailMaxPixelSize: 192, kCGImageSourceShouldCacheImmediately: true]
++        guard error == nil, let source = CGImageSourceCreateWithData(bytes as CFData, nil),
++              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
++            completion(nil)
++            return
++        }
++        completion(UIImage(cgImage: image))
++    }
++}
++
++final class NXBrowserIcon: UIView {
++    private static let cache = NSCache<NSURL, UIImage>()
++    private let picture = UIImageView()
++    private var origin: URL?
++    private var pending: DispatchWorkItem?
++
++    init(side: CGFloat) {
++        super.init(frame: .zero)
++        isUserInteractionEnabled = false
++        backgroundColor = .white
++        layer.cornerRadius = side * 0.26
++        layer.cornerCurve = .continuous
++        clipsToBounds = true
++        picture.contentMode = .scaleAspectFit
++        addSubview(picture)
++        translatesAutoresizingMaskIntoConstraints = false
++        NSLayoutConstraint.activate([widthAnchor.constraint(equalToConstant: side), heightAnchor.constraint(equalToConstant: side)])
++    }
++
++    required init?(coder: NSCoder) { preconditionFailure() }
++
++    override func layoutSubviews() {
++        super.layoutSubviews()
++        let pad = bounds.width * 0.12
++        picture.frame = bounds.insetBy(dx: pad, dy: pad)
++    }
++
++    func show(_ link: NXBrowserLink?, preview: Bool = false) {
++        let next = link?.iconOrigin
++        if let next, next == origin { return }
++        pending?.cancel()
++        origin = next
++        picture.image = UIImage(systemName: "globe")
++        guard let next else { return }
++        if let icon = Self.cache.object(forKey: next as NSURL) { picture.image = icon; return }
++        if let badge = Self.badge(next.host ?? "") {
++            picture.image = badge
++            return
++        }
++        let work = DispatchWorkItem { [weak self] in self?.fetch(next, path: "favicon.ico") }
++        pending = work
++        DispatchQueue.main.asyncAfter(deadline: .now() + (preview ? 0.55 : 0), execute: work)
++    }
++
++    private func fetch(_ url: URL, path: String) {
++        guard origin == url else { return }
++        _ = NXIconRequest(url: url.appendingPathComponent(path)) { [weak self] image in
++            DispatchQueue.main.async {
++                guard let self, self.origin == url else { return }
++                if let image {
++                    Self.cache.setObject(image, forKey: url as NSURL)
++                    self.picture.image = image
++                } else if path == "favicon.ico" {
++                    self.fetch(url, path: "apple-touch-icon.png")
++                }
++            }
++        }
++    }
++
++    // Render the initial grid offline, without disclosing a browser launch to four sites.
++    private static func badge(_ host: String) -> UIImage? {
++        let domain = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
++        guard ["google.com", "perplexity.ai", "startpage.com", "wikipedia.org"].contains(domain) else { return nil }
++        return UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { _ in
++            let center = CGPoint(x: 20, y: 20)
++            switch domain {
++            case "google.com":
++                for (start, end, color) in [(0.01, 0.27, UIColor.systemBlue), (0.27, 0.84, .systemGreen),
++                                             (0.84, 1.16, .systemYellow), (1.16, 1.76, .systemRed)] {
++                    color.setStroke()
++                    let path = UIBezierPath(arcCenter: center, radius: 15, startAngle: CGFloat(start) * .pi,
++                                            endAngle: CGFloat(end) * .pi, clockwise: true)
++                    path.lineWidth = 7
++                    path.stroke()
++                }
++                UIColor.systemBlue.setFill()
++                UIBezierPath(rect: CGRect(x: 20, y: 16.8, width: 18.5, height: 7)).fill()
++            case "perplexity.ai":
++                UIColor(red: 0.03, green: 0.56, blue: 0.61, alpha: 1).setStroke()
++                let p = UIBezierPath(rect: CGRect(x: 2, y: 11, width: 36, height: 19))
++                for x: CGFloat in [7, 33] {
++                    p.move(to: center)
++                    p.addLine(to: CGPoint(x: x, y: 3))
++                    p.addLine(to: CGPoint(x: x, y: 37))
++                    p.addLine(to: center)
++                }
++                p.move(to: CGPoint(x: 20, y: 0))
++                p.addLine(to: CGPoint(x: 20, y: 40))
++                p.lineWidth = 1.8
++                p.stroke()
++            case "startpage.com":
++                let blue = UIColor(red: 0.31, green: 0.42, blue: 1, alpha: 1)
++                blue.setFill()
++                UIBezierPath(ovalIn: CGRect(x: 2, y: 2, width: 30, height: 30)).fill()
++                let line = UIBezierPath()
++                line.move(to: CGPoint(x: 27, y: 27))
++                line.addLine(to: CGPoint(x: 37, y: 37))
++                line.lineCapStyle = .round
++                line.lineWidth = 5
++                blue.setStroke()
++                line.stroke()
++                ("S" as NSString).draw(at: CGPoint(x: 10, y: 4), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 21), .foregroundColor: UIColor.white])
++            default:
++                let font = UIFont(name: "TimesNewRomanPSMT", size: 39) ?? UIFont.systemFont(ofSize: 36)
++                ("W" as NSString).draw(at: CGPoint(x: 1, y: -2), withAttributes: [.font: font, .foregroundColor: UIColor.black])
++            }
++        }
++    }
++}
+diff --git a/submodules/BrowserUI/Sources/NagramiXBrowserLibrary.swift b/submodules/BrowserUI/Sources/NagramiXBrowserLibrary.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..15aff6633a83730f3800b429ac0c19e95212b40c
+--- /dev/null
++++ b/submodules/BrowserUI/Sources/NagramiXBrowserLibrary.swift
+@@ -0,0 +1,156 @@
++import Foundation
++#if canImport(CoreGraphics)
++import CoreGraphics
++#endif
++import SwiftSignalKit
++
++struct NXBrowserLink: Codable, Equatable {
++    let id: String
++    let name: String
++    let address: String
++
++    static let sites = [
++        NXBrowserLink(id: "google", name: "Google", address: "https://www.google.com/"),
++        NXBrowserLink(id: "perplexity", name: "Perplexity", address: "https://www.perplexity.ai/"),
++        NXBrowserLink(id: "startpage", name: "Startpage", address: "https://www.startpage.com/"),
++        NXBrowserLink(id: "wikipedia", name: "Wikipedia", address: "https://www.wikipedia.org/")
++    ]
++    static let engines = [
++        NXBrowserLink(id: "ddg", name: "DuckDuckGo", address: "https://duckduckgo.com/?q=%s"),
++        NXBrowserLink(id: "google", name: "Google", address: "https://www.google.com/search?q=%s"),
++        NXBrowserLink(id: "perplexity", name: "Perplexity", address: "https://www.perplexity.ai/search?q=%s"),
++        NXBrowserLink(id: "startpage", name: "Startpage", address: "https://www.startpage.com/sp/search?query=%s")
++    ]
++
++    var builtInEngine: Bool {
++        Self.engines.contains(where: { $0.id == id })
++    }
++
++    // Only the path, query or fragment may contain the query token. Never substitute into an authority.
++    static func validatedAddress(_ input: String, engine: Bool) -> String? {
++        var address = input.trimmingCharacters(in: .whitespacesAndNewlines)
++        guard !address.isEmpty, address.utf8.count <= 8192,
++              !address.contains(where: { $0.isWhitespace || $0 == "\\" }),
++              address.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
++        if !address.contains("://") { address = "https://" + address }
++        let parts = address.components(separatedBy: "%s")
++        guard parts.count == (engine ? 2 : 1) else { return nil }
++        if engine {
++            guard address.lowercased().hasPrefix("https://"),
++                  parts[0].dropFirst(8).contains(where: { "/?#".contains($0) }) else { return nil }
++        }
++        let probe = parts.joined(separator: "query")
++        guard let url = URL(string: probe), let host = url.host,
++              NXBrowserInput.validHost(host), url.user == nil, url.password == nil,
++              ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
++              url.port.map({ (1...65535).contains($0) }) ?? true else { return nil }
++        return engine ? address : url.absoluteString
++    }
++
++    func search(_ query: String) -> URL? {
++        let safe = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
++        guard let encoded = query.addingPercentEncoding(withAllowedCharacters: safe),
++              let template = Self.validatedAddress(address, engine: true) else { return nil }
++        return URL(string: template.replacingOccurrences(of: "%s", with: encoded))
++    }
++
++    // Only the origin is needed. Never send a user's path, template or query to an icon service.
++    var iconOrigin: URL? {
++        guard let url = URL(string: address.replacingOccurrences(of: "%s", with: "query")),
++              let host = url.host, NXBrowserInput.validHost(host) else { return nil }
++        var components = URLComponents()
++        components.scheme = "https"
++        components.host = host
++        if url.scheme?.lowercased() == "https" { components.port = url.port }
++        return components.url
++    }
++}
++
++enum NXBrowserGrid {
++    static let columns = 4
++    static let side: CGFloat = 52
++    static let barRatio = 1 - 1 / CGFloat(columns)
++    static var limit: Int { columns * 3 }
++
++    static func count(sites: Int, editing: Bool) -> Int {
++        min(sites + (editing ? 1 : 0), limit)
++    }
++
++    static func barHeight(fontSize: CGFloat) -> CGFloat {
++        max(46, fontSize + 24) * 1.5
++    }
++}
++
++final class NXBrowserLibrary {
++    static let shared = NXBrowserLibrary(defaults: .standard)
++    static let siteLimit = NXBrowserGrid.limit
++    static let sitesChanged = Notification.Name("NagramiX.Browser.SitesChanged")
++    private let defaults: UserDefaults
++    private let sitesKey = "NagramiX.Browser.Sites.v1"
++    private let enginesKey = "NagramiX.Browser.Engines.v1"
++    private(set) var sites: [NXBrowserLink]
++    private(set) var engines: [NXBrowserLink]
++    private let selectedName: ValuePromise<String>
++    var selected: NXBrowserLink { engines[0] }
++    var nameSignal: Signal<String, NoError> { selectedName.get() }
++
++    init(defaults: UserDefaults) {
++        self.defaults = defaults
++        func read(_ key: String, engine: Bool) -> [NXBrowserLink] {
++            guard let data = defaults.data(forKey: key),
++                  let links = try? JSONDecoder().decode([NXBrowserLink].self, from: data) else { return [] }
++            var ids = Set<String>()
++            return links.filter { link in
++                guard !link.name.isEmpty, !link.id.isEmpty,
++                      NXBrowserLink.validatedAddress(link.address, engine: engine) != nil else { return false }
++                if engine && link.builtInEngine && !NXBrowserLink.engines.contains(link) { return false }
++                return ids.insert(link.id).inserted
++            }
++        }
++        let savedSites = read(sitesKey, engine: false)
++        sites = savedSites.isEmpty ? NXBrowserLink.sites : Array(savedSites.prefix(Self.siteLimit))
++        let saved = read(enginesKey, engine: true)
++        engines = saved + NXBrowserLink.engines.filter { !saved.contains($0) }
++        selectedName = ValuePromise(engines[0].name, ignoreRepeated: true)
++    }
++
++    func save(_ link: NXBrowserLink, replacing id: String?, engine: Bool) -> Bool {
++        let name = link.name.trimmingCharacters(in: .whitespacesAndNewlines)
++        guard !name.isEmpty, let address = NXBrowserLink.validatedAddress(link.address, engine: engine) else { return false }
++        var items = engine ? engines : sites
++        let updated = NXBrowserLink(id: id ?? UUID().uuidString, name: name, address: address)
++        if let id {
++            guard let index = items.firstIndex(where: { $0.id == id }), !engine || !items[index].builtInEngine else { return false }
++            items[index] = updated
++        } else {
++            guard engine || items.count < Self.siteLimit else { return false }
++            items.append(updated)
++        }
++        return store(items, engine: engine)
++    }
++
++    func moveEngine(from: Int, to: Int) {
++        guard engines.indices.contains(from), engines.indices.contains(to), from != to else { return }
++        var updated = engines
++        let entry = updated.remove(at: from)
++        updated.insert(entry, at: to)
++        _ = store(updated, engine: true)
++    }
++
++    private func store(_ links: [NXBrowserLink], engine: Bool) -> Bool {
++        guard let data = try? JSONEncoder().encode(links) else { return false }
++        defaults.set(data, forKey: engine ? enginesKey : sitesKey)
++        if engine {
++            engines = links
++            selectedName.set(selected.name)
++        } else {
++            sites = links
++            NotificationCenter.default.post(name: Self.sitesChanged, object: nil)
++        }
++        return true
++    }
++}
++
++public var nagramiXBrowserEngineName: Signal<String, NoError> {
++    NXBrowserLibrary.shared.nameSignal
++}
+diff --git a/submodules/BrowserUI/Sources/NagramiXBrowserPanels.swift b/submodules/BrowserUI/Sources/NagramiXBrowserPanels.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..a070e1389ad8e553c323e2d3517c56ee671a6c59
+--- /dev/null
++++ b/submodules/BrowserUI/Sources/NagramiXBrowserPanels.swift
+@@ -0,0 +1,336 @@
++import UIKit
++import Display
++import ItemListUI
++import NagramiXCore
++import TelegramPresentationData
++
++public func nagramiXBrowserEngines(data: PresentationData) -> UIViewController {
++    NXEnginePicker(data: data)
++}
++
++class NXBrowserPanel: UIViewController {
++    let data: PresentationData
++    let body = UIStackView()
++    var size: CGFloat { data.listsFontSize.itemListBaseFontSize }
++
++    init(data: PresentationData) {
++        self.data = data
++        super.init(nibName: nil, bundle: nil)
++        modalPresentationStyle = .pageSheet
++        sheetPresentationController?.prefersGrabberVisible = true
++        sheetPresentationController?.detents = [.medium(), .large()]
++    }
++
++    required init?(coder: NSCoder) { preconditionFailure() }
++
++    override func viewDidLoad() {
++        super.viewDidLoad()
++        let list = data.theme.list
++        view.backgroundColor = list.blocksBackgroundColor.withAlphaComponent(0.86)
++        view.tintColor = list.itemAccentColor
++        let effect: UIVisualEffect
++        if #available(iOS 26.0, *) {
++            effect = UIGlassEffect(style: .regular)
++        } else {
++            effect = UIBlurEffect(style: .systemMaterial)
++        }
++        let material = UIVisualEffectView(effect: effect)
++        material.frame = view.bounds
++        material.autoresizingMask = [.flexibleWidth, .flexibleHeight]
++        view.addSubview(material)
++        body.axis = .vertical
++        body.spacing = 14
++        body.translatesAutoresizingMaskIntoConstraints = false
++        view.addSubview(body)
++        let safe = view.safeAreaLayoutGuide
++        NSLayoutConstraint.activate([
++            body.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 16),
++            body.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -16),
++            body.topAnchor.constraint(equalTo: safe.topAnchor, constant: 18),
++            body.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -8)
++        ])
++    }
++
++    func header(_ text: String, left: UIButton?, right: UIButton) {
++        let title = UILabel()
++        title.text = text
++        title.accessibilityTraits = .header
++        title.font = Font.semibold(size + 1)
++        title.textColor = data.theme.list.itemPrimaryTextColor
++        title.numberOfLines = 0
++        title.textAlignment = .center
++        let first = left ?? UIButton(type: .system)
++        first.isUserInteractionEnabled = left != nil
++        first.isAccessibilityElement = left != nil
++        let row = UIStackView(arrangedSubviews: [first, title, right])
++        row.alignment = .center
++        row.spacing = 6
++        for button in [first, right] {
++            button.titleLabel?.font = Font.regular(size)
++            button.titleLabel?.adjustsFontSizeToFitWidth = true
++            button.titleLabel?.minimumScaleFactor = 0.65
++            button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
++            button.widthAnchor.constraint(equalTo: row.widthAnchor, multiplier: left == nil ? 0.14 : 0.28).isActive = true
++        }
++        body.addArrangedSubview(row)
++    }
++
++    func button(_ text: String, action: @escaping () -> Void) -> UIButton {
++        let button = UIButton(type: .system)
++        button.backgroundColor = data.theme.list.itemSecondaryTextColor.withAlphaComponent(0.16)
++        button.layer.cornerRadius = 22
++        button.setTitle(text, for: .normal)
++        button.addAction(UIAction { _ in action() }, for: .touchUpInside)
++        return button
++    }
++}
++
++final class NXBrowserLinkEditor: NXBrowserPanel, UITextFieldDelegate {
++    private let link: NXBrowserLink?
++    private let engine: Bool
++    private let saved: () -> Void
++    private let icon = NXBrowserIcon(side: 72)
++    private let nameField = UITextField()
++    private let addressField = UITextField()
++    private let scroll = UIScrollView()
++    private var saving = false
++    private lazy var saveButton = button(data.strings.Common_Save) { [weak self] in self?.save() }
++
++    init(data: PresentationData, link: NXBrowserLink?, engine: Bool, saved: @escaping () -> Void = {}) {
++        self.link = link
++        self.engine = engine
++        self.saved = saved
++        super.init(data: data)
++    }
++
++    required init?(coder: NSCoder) { preconditionFailure() }
++
++    override func viewDidLoad() {
++        super.viewDidLoad()
++        let strings = data.strings
++        let list = data.theme.list
++        let cancel = button(strings.Common_Cancel) { [weak self] in self?.dismiss(animated: true) }
++        let title = engine ? strings.nagramiXLocalized("NagramiX.Browser.CustomEngine") :
++            (link == nil ? strings.WebBrowser_Exceptions_Create_Title : strings.nagramiXLocalized("NagramiX.Browser.EditSite"))
++        header(title, left: cancel, right: saveButton)
++        scroll.keyboardDismissMode = .interactive
++        body.addArrangedSubview(scroll)
++        let stack = UIStackView()
++        stack.axis = .vertical
++        stack.alignment = .center
++        stack.spacing = 15
++        stack.translatesAutoresizingMaskIntoConstraints = false
++        scroll.addSubview(stack)
++        NSLayoutConstraint.activate([
++            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
++            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -8),
++            stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
++            stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
++            stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor)
++        ])
++        stack.addArrangedSubview(icon)
++        let fields = UIStackView()
++        fields.axis = .vertical
++        fields.spacing = 8
++        fields.layer.cornerRadius = 19
++        fields.backgroundColor = list.itemBlocksBackgroundColor
++        fields.isLayoutMarginsRelativeArrangement = true
++        fields.layoutMargins = UIEdgeInsets(top: 10, left: 16, bottom: 10, right: 16)
++        stack.addArrangedSubview(fields)
++        fields.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
++        nameField.text = link?.title(strings)
++        nameField.returnKeyType = .next
++        nameField.autocorrectionType = .no
++        addressField.text = link?.address
++        addressField.keyboardType = .URL
++        addressField.autocapitalizationType = .none
++        addressField.autocorrectionType = .no
++        addressField.smartDashesType = .no
++        addressField.smartQuotesType = .no
++        addressField.returnKeyType = .done
++        addressField.placeholder = engine ? "https://example.org/search?q=%s" : "https://example.org"
++        for field in [nameField, addressField] {
++            if field === addressField {
++                let separator = UIView()
++                separator.backgroundColor = list.itemBlocksSeparatorColor
++                fields.addArrangedSubview(separator)
++                separator.heightAnchor.constraint(equalToConstant: UIScreenPixel).isActive = true
++            }
++            let caption = UILabel()
++            caption.text = field === nameField ? strings.nagramiXLocalized("NagramiX.Browser.Name") :
++                (engine ? strings.nagramiXLocalized("NagramiX.Browser.SearchAddress") : strings.nagramiXLocalized("NagramiX.Browser.SiteAddress"))
++            caption.numberOfLines = 0
++            caption.textColor = list.itemSecondaryTextColor
++            caption.font = Font.regular(size * 0.8)
++            fields.addArrangedSubview(caption)
++            fields.setCustomSpacing(0, after: caption)
++            field.accessibilityLabel = caption.text
++            field.textColor = list.itemPrimaryTextColor
++            field.font = Font.regular(size)
++            field.delegate = self
++            field.clearButtonMode = .whileEditing
++            field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
++            field.heightAnchor.constraint(greaterThanOrEqualToConstant: 40).isActive = true
++            field.addTarget(self, action: #selector(refresh), for: .editingChanged)
++            fields.addArrangedSubview(field)
++        }
++        if engine {
++            let note = UILabel()
++            note.font = Font.regular(size * 0.82)
++            note.textColor = list.itemSecondaryTextColor
++            note.text = strings.nagramiXLocalized("NagramiX.Browser.QueryPattern")
++            note.numberOfLines = 0
++            stack.addArrangedSubview(note)
++            note.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -24).isActive = true
++        }
++        refresh()
++    }
++
++    private var draft: NXBrowserLink {
++        NXBrowserLink(id: link?.id ?? "", name: (nameField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
++                      address: (addressField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
++    }
++
++    @objc private func refresh() {
++        let input = draft
++        let address = NXBrowserLink.validatedAddress(input.address, engine: engine)
++        saveButton.isEnabled = !input.name.isEmpty && address != nil
++        let preview = NXBrowserLink.validatedAddress(input.address.replacingOccurrences(of: "%s", with: "query"), engine: false)
++        icon.show(preview.map { NXBrowserLink(id: "", name: input.name, address: $0) }, preview: true)
++    }
++
++    private func save() {
++        guard !saving, NXBrowserLibrary.shared.save(draft, replacing: link?.id, engine: engine) else { return }
++        saving = true
++        saveButton.isEnabled = false
++        dismiss(animated: true, completion: saved)
++    }
++
++    func textFieldDidBeginEditing(_ textField: UITextField) {
++        sheetPresentationController?.animateChanges { self.sheetPresentationController?.selectedDetentIdentifier = .large }
++    }
++
++    override func viewDidLayoutSubviews() {
++        super.viewDidLayoutSubviews()
++        if let field = [nameField, addressField].first(where: { $0.isFirstResponder }) {
++            scroll.scrollRectToVisible(field.convert(field.bounds, to: scroll).insetBy(dx: 0, dy: -22), animated: false)
++        }
++    }
++
++    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
++        if textField === nameField { addressField.becomeFirstResponder() }
++        else if saveButton.isEnabled { save() }
++        else { textField.resignFirstResponder() }
++        return false
++    }
++}
++
++private final class NXEnginePicker: NXBrowserPanel, UITableViewDelegate, UITableViewDataSource {
++    private let table = UITableView(frame: .zero, style: .plain)
++    private let library = NXBrowserLibrary.shared
++
++    override func viewDidLoad() {
++        super.viewDidLoad()
++        let strings = data.strings
++        let list = data.theme.list
++        let close = UIButton(type: .system)
++        close.setImage(UIImage(systemName: "xmark.circle.fill"), for: .normal)
++        close.accessibilityLabel = strings.Common_Close
++        close.tintColor = list.itemSecondaryTextColor
++        close.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) }, for: .touchUpInside)
++        header(strings.nagramiXLocalized("NagramiX.Browser.Engine"), left: nil, right: close)
++        table.delegate = self
++        table.dataSource = self
++        table.backgroundColor = list.itemBlocksBackgroundColor
++        table.clipsToBounds = true
++        table.separatorColor = list.itemBlocksSeparatorColor
++        table.layer.cornerRadius = 19
++        table.estimatedRowHeight = 52
++        table.rowHeight = UITableView.automaticDimension
++        table.allowsSelectionDuringEditing = true
++        table.setEditing(true, animated: false)
++        body.addArrangedSubview(table)
++        let add = button("  " + strings.nagramiXLocalized("NagramiX.Browser.AddEngine")) { [weak self] in self?.edit(nil) }
++        add.titleLabel?.font = Font.regular(size)
++        add.setImage(UIImage(systemName: "plus"), for: .normal)
++        add.titleLabel?.numberOfLines = 0
++        add.titleLabel?.textAlignment = .center
++        add.heightAnchor.constraint(greaterThanOrEqualToConstant: 48).isActive = true
++        add.backgroundColor = list.itemBlocksBackgroundColor
++        body.addArrangedSubview(add)
++    }
++
++    private func edit(_ link: NXBrowserLink?) {
++        present(NXBrowserLinkEditor(data: data, link: link, engine: true, saved: { [weak self] in
++            guard let self else { return }
++            self.table.reloadData()
++            if link == nil {
++                self.table.scrollToRow(at: IndexPath(row: self.library.engines.count - 1, section: 0), at: .bottom, animated: true)
++            }
++        }), animated: true)
++    }
++
++    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { library.engines.count }
++
++    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
++        let link = library.engines[indexPath.row]
++        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
++        cell.backgroundColor = data.theme.list.itemBlocksBackgroundColor
++        cell.showsReorderControl = true
++        let icon = NXBrowserIcon(side: 32)
++        icon.show(link)
++        let name = UILabel()
++        name.text = link.name
++        name.font = Font.regular(size)
++        name.textColor = data.theme.list.itemPrimaryTextColor
++        name.numberOfLines = 0
++        let row = UIStackView(arrangedSubviews: [icon, name])
++        row.alignment = .center
++        row.spacing = 12
++        if !link.builtInEngine {
++            let pen = UIButton(type: .system)
++            pen.setImage(UIImage(systemName: "pencil.circle.fill"), for: .normal)
++            pen.accessibilityLabel = [data.strings.Common_Edit, link.name].joined(separator: ", ")
++            pen.addAction(UIAction { [weak self] _ in self?.edit(link) }, for: .touchUpInside)
++            pen.widthAnchor.constraint(equalToConstant: 44).isActive = true
++            pen.heightAnchor.constraint(equalToConstant: 44).isActive = true
++            row.addArrangedSubview(pen)
++            cell.isAccessibilityElement = false
++        }
++        if indexPath.row == 0 {
++            let check = UIImageView(image: UIImage(systemName: "checkmark"))
++            check.tintColor = data.theme.list.itemAccentColor
++            check.setContentCompressionResistancePriority(.required, for: .horizontal)
++            row.addArrangedSubview(check)
++            name.accessibilityTraits.insert(.selected)
++            cell.accessibilityTraits.insert(.selected)
++        }
++        row.translatesAutoresizingMaskIntoConstraints = false
++        let content = cell.contentView
++        content.addSubview(row)
++        NSLayoutConstraint.activate([
++            row.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 14),
++            row.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -10),
++            row.topAnchor.constraint(equalTo: content.topAnchor, constant: 4),
++            row.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -4),
++            row.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
++        ])
++        return cell
++    }
++
++    func tableView(_ tableView: UITableView, editingStyleForRowAt indexPath: IndexPath) -> UITableViewCell.EditingStyle { .none }
++    func tableView(_ tableView: UITableView, shouldIndentWhileEditingRowAt indexPath: IndexPath) -> Bool { false }
++    func tableView(_ tableView: UITableView, canMoveRowAt indexPath: IndexPath) -> Bool { true }
++
++    func tableView(_ tableView: UITableView, moveRowAt source: IndexPath, to destination: IndexPath) {
++        library.moveEngine(from: source.row, to: destination.row)
++        DispatchQueue.main.async { [weak self] in self?.table.reloadData() }
++    }
++
++    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
++        tableView.deselectRow(at: indexPath, animated: true)
++        library.moveEngine(from: indexPath.row, to: 0)
++        tableView.reloadData()
++        tableView.setContentOffset(.zero, animated: true)
++    }
++}
+diff --git a/submodules/BrowserUI/Sources/NagramiXBrowserRules.swift b/submodules/BrowserUI/Sources/NagramiXBrowserRules.swift
+index bc5daf0f7ed91f6f9723b8734ba52df8c7412ab3..301d130746a78c679ef6def98383e5408888b52a 100644
+--- a/submodules/BrowserUI/Sources/NagramiXBrowserRules.swift
++++ b/submodules/BrowserUI/Sources/NagramiXBrowserRules.swift
+@@ -4,7 +4,7 @@ import Foundation
+ enum NXBrowserInput {
+     private static let defaultScheme = "https://"
+ 
+-    static func address(_ raw: String) -> URL? {
++    static func address(_ raw: String, engine: NXBrowserLink = NXBrowserLink.engines[0]) -> URL? {
+         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+         guard !text.isEmpty else { return nil }
+         let explicit = text.contains("://")
+@@ -22,12 +22,7 @@ enum NXBrowserInput {
+         }
+         let authority = text.prefix { $0 != "/" && $0 != "?" && $0 != "#" }
+         guard !explicit, !(authority.contains(":") && authority.contains("@")) else { return nil }
+-        var search = URLComponents(string: "https://duckduckgo.com/")
+-        search?.queryItems = [URLQueryItem(name: "q", value: text)]
+-        // Form-style query parsers interpret a literal plus as a space.
+-        let query = search?.percentEncodedQuery
+-        search?.percentEncodedQuery = query?.replacingOccurrences(of: "+", with: "%2B")
+-        return search?.url
++        return engine.search(text)
+     }
+ 
+     static func subscription(_ raw: String) -> URL? {
+diff --git a/submodules/BrowserUI/Sources/NagramiXBrowserStart.swift b/submodules/BrowserUI/Sources/NagramiXBrowserStart.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..50f341ba4361217f7562d6502f97d357003666b9
+--- /dev/null
++++ b/submodules/BrowserUI/Sources/NagramiXBrowserStart.swift
+@@ -0,0 +1,174 @@
++import UIKit
++import Display
++import ItemListUI
++import NagramiXCore
++import TelegramPresentationData
++
++extension NXBrowserLink {
++    func title(_ strings: PresentationStrings) -> String {
++        if self == Self.sites[3] { return strings.nagramiXLocalized("NagramiX.Browser.Wikipedia") }
++        return name
++    }
++}
++
++private final class NXSiteButton: UIControl {
++    private var beginEditing: (() -> Void)?
++
++    init(link: NXBrowserLink?, data: PresentationData, side: CGFloat, editing: Bool,
++         beginEditing: @escaping () -> Void, activate: @escaping (NXBrowserLink?) -> Void) {
++        super.init(frame: .zero)
++        let strings = data.strings
++        let name = link?.title(strings) ?? strings.VoiceOver_Common_Add
++        let accent = data.theme.list.itemAccentColor
++        isAccessibilityElement = true
++        accessibilityLabel = name
++        accessibilityTraits = .button
++        let icon = NXBrowserIcon(side: side)
++        addSubview(icon)
++        let caption = UILabel()
++        caption.font = Font.regular(data.listsFontSize.itemListBaseFontSize * 0.75)
++        caption.textAlignment = .center
++        caption.numberOfLines = 0
++        caption.lineBreakMode = .byCharWrapping
++        caption.textColor = link == nil ? accent : data.theme.list.itemPrimaryTextColor
++        caption.text = name
++        caption.translatesAutoresizingMaskIntoConstraints = false
++        addSubview(caption)
++        NSLayoutConstraint.activate([
++            icon.topAnchor.constraint(equalTo: topAnchor), icon.centerXAnchor.constraint(equalTo: centerXAnchor),
++            caption.topAnchor.constraint(equalTo: icon.bottomAnchor, constant: 6),
++            caption.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
++            caption.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
++            caption.bottomAnchor.constraint(equalTo: bottomAnchor)
++        ])
++        if let link {
++            icon.show(link)
++            if editing {
++                accessibilityLabel = [strings.Common_Edit, name].joined(separator: ", ")
++                let pen = UIImageView(image: UIImage(systemName: "pencil.circle.fill"))
++                pen.tintColor = accent
++                pen.backgroundColor = .white
++                pen.layer.cornerRadius = 11
++                pen.clipsToBounds = true
++                pen.translatesAutoresizingMaskIntoConstraints = false
++                addSubview(pen)
++                NSLayoutConstraint.activate([
++                    pen.widthAnchor.constraint(equalToConstant: 22), pen.heightAnchor.constraint(equalToConstant: 22),
++                    pen.centerXAnchor.constraint(equalTo: icon.trailingAnchor, constant: -3),
++                    pen.centerYAnchor.constraint(equalTo: icon.topAnchor, constant: 4)
++                ])
++                if !UIAccessibility.isReduceMotionEnabled {
++                    let wobble = CABasicAnimation(keyPath: "transform.rotation.z")
++                    wobble.fromValue = -0.055
++                    wobble.toValue = 0.055
++                    wobble.duration = 0.14
++                    wobble.autoreverses = true
++                    wobble.repeatCount = .infinity
++                    wobble.timeOffset = Double.random(in: 0...0.28)
++                    icon.layer.add(wobble, forKey: "editing")
++                }
++            } else {
++                self.beginEditing = beginEditing
++                let hold = UILongPressGestureRecognizer(target: self, action: #selector(held(_:)))
++                hold.cancelsTouchesInView = true
++                addGestureRecognizer(hold)
++                accessibilityCustomActions = [UIAccessibilityCustomAction(name: strings.Common_Edit, actionHandler: { _ in
++                    beginEditing()
++                    return true
++                })]
++            }
++        } else {
++            icon.backgroundColor = accent.withAlphaComponent(0.14)
++            let plus = UIImageView(image: UIImage(systemName: "plus", withConfiguration: UIImage.SymbolConfiguration(pointSize: 24)))
++            plus.contentMode = .center
++            plus.tintColor = accent
++            plus.translatesAutoresizingMaskIntoConstraints = false
++            icon.addSubview(plus)
++            plus.centerXAnchor.constraint(equalTo: icon.centerXAnchor).isActive = true
++            plus.centerYAnchor.constraint(equalTo: icon.centerYAnchor).isActive = true
++        }
++        addAction(UIAction { _ in activate(link) }, for: .touchUpInside)
++    }
++
++    required init?(coder: NSCoder) { preconditionFailure() }
++
++    @objc private func held(_ gesture: UILongPressGestureRecognizer) {
++        if gesture.state == .began { beginEditing?() }
++    }
++}
++
++// Taps on the magnifier and padding should focus the input too. Preserve the native clear control.
++private final class NXSearchBar: UIStackView {
++    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
++        let hit = super.hitTest(point, with: event)
++        if hit === self, let input = arrangedSubviews.last as? UITextField, input.isEnabled { return input }
++        return hit
++    }
++}
++
++func nxBrowserStart(data: PresentationData, query: UITextField, editing: Bool,
++                    beginEditing: @escaping () -> Void, activate: @escaping (NXBrowserLink?) -> Void) -> UIView {
++    let list = data.theme.list
++    let size = data.listsFontSize.itemListBaseFontSize
++    let side = NXBrowserGrid.side
++    let rows = UIStackView()
++    rows.axis = .vertical
++    rows.spacing = 18
++    let holder = UIView()
++    let bar = NXSearchBar()
++    bar.translatesAutoresizingMaskIntoConstraints = false
++    bar.backgroundColor = list.itemSecondaryTextColor.withAlphaComponent(0.18)
++    let height = NXBrowserGrid.barHeight(fontSize: size)
++    bar.layer.cornerRadius = height * 0.5
++    bar.alignment = .center
++    bar.isLayoutMarginsRelativeArrangement = true
++    bar.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 18, bottom: 0, trailing: 12)
++    bar.spacing = 12
++    let glass = UIImageView(image: UIImage(systemName: "magnifyingglass"))
++    glass.tintColor = list.itemSecondaryTextColor
++    glass.contentMode = .scaleAspectFit
++    glass.widthAnchor.constraint(equalToConstant: 20).isActive = true
++    bar.addArrangedSubview(glass)
++    query.isEnabled = !editing
++    query.accessibilityLabel = data.strings.Common_Search
++    query.attributedPlaceholder = NSAttributedString(string: data.strings.Common_Search, attributes: [.foregroundColor: list.itemSecondaryTextColor])
++    query.font = Font.regular(size + 1)
++    query.textColor = list.itemPrimaryTextColor
++    query.autocorrectionType = .no
++    query.autocapitalizationType = .none
++    query.returnKeyType = .search
++    query.clearButtonMode = .whileEditing
++    query.enablesReturnKeyAutomatically = true
++    query.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
++    bar.addArrangedSubview(query)
++    holder.addSubview(bar)
++    // The first and last tile centers are 1/8 and 7/8 of the row width.
++    NSLayoutConstraint.activate([
++        bar.widthAnchor.constraint(equalTo: holder.widthAnchor, multiplier: NXBrowserGrid.barRatio, constant: side),
++        bar.centerXAnchor.constraint(equalTo: holder.centerXAnchor),
++        bar.topAnchor.constraint(equalTo: holder.topAnchor),
++        bar.bottomAnchor.constraint(equalTo: holder.bottomAnchor),
++        bar.heightAnchor.constraint(equalToConstant: height),
++        query.heightAnchor.constraint(equalTo: bar.heightAnchor)
++    ])
++    rows.addArrangedSubview(holder)
++    rows.setCustomSpacing(26, after: holder)
++    let sites = NXBrowserLibrary.shared.sites
++    let count = NXBrowserGrid.count(sites: sites.count, editing: editing)
++    for start in stride(from: 0, to: count, by: NXBrowserGrid.columns) {
++        let row = UIStackView()
++        row.distribution = .fillEqually
++        row.alignment = .top
++        for index in start..<(start + NXBrowserGrid.columns) {
++            if index < count {
++                let link = index < sites.count ? sites[index] : nil
++                row.addArrangedSubview(NXSiteButton(link: link, data: data, side: side, editing: editing,
++                                                   beginEditing: beginEditing, activate: activate))
++            } else {
++                row.addArrangedSubview(UIView())
++            }
++        }
++        rows.addArrangedSubview(row)
++    }
++    return rows
++}
+diff --git a/submodules/SettingsUI/Sources/Data and Storage/WebBrowserSettingsController.swift b/submodules/SettingsUI/Sources/Data and Storage/WebBrowserSettingsController.swift
+index 8e8839ae76f232342c302fbbbd03f4fe213f3047..2fccaf71247dd3a937b81851b5ca5d44b86c7d85 100644
+--- a/submodules/SettingsUI/Sources/Data and Storage/WebBrowserSettingsController.swift	
++++ b/submodules/SettingsUI/Sources/Data and Storage/WebBrowserSettingsController.swift	
+@@ -19,6 +19,7 @@ import PersistentStringHash
+ private final class WebBrowserSettingsControllerArguments {
+     let context: AccountContext
+     let updateDefaultBrowser: (String?) -> Void
++    var chooseEngine: (() -> Void)?
+     var showBrowser: ((Bool) -> Void)?
+     let clearCookies: () -> Void
+     let clearCache: () -> Void
+@@ -59,6 +60,7 @@ private enum WebBrowserSettingsControllerEntry: ItemListNodeEntry {
+     case browser(PresentationTheme, String, OpenInApplication?, String?, Bool, Int32)
+     case browserInfo(PresentationTheme, String)
+     case openBrowser(PresentationTheme, String)
++    case engine(PresentationTheme, String, String)
+     case protection(PresentationTheme, String, Bool)
+     
+     case clearCookies(PresentationTheme, String)
+@@ -79,7 +81,7 @@ private enum WebBrowserSettingsControllerEntry: ItemListNodeEntry {
+     
+     var section: ItemListSectionId {
+         switch self {
+-            case .openBrowser, .protection:
++            case .openBrowser, .engine, .protection:
+                 return WebBrowserSettingsSection.protection.rawValue
+             case .browserHeader, .browser, .browserInfo:
+                 return WebBrowserSettingsSection.browsers.rawValue
+@@ -96,6 +98,7 @@ private enum WebBrowserSettingsControllerEntry: ItemListNodeEntry {
+     
+     var stableId: UInt64 {
+         switch self {
++            case .engine: return 98
+             case .browserHeader:
+                 return 0
+             case let .browser(_, _, _, _, _, index):
+@@ -139,7 +142,8 @@ private enum WebBrowserSettingsControllerEntry: ItemListNodeEntry {
+                 return 0
+             case let .browser(_, _, _, _, _, index):
+                 return 1 + index
+-            case .openBrowser: return 99
++            case .openBrowser: return 98
++            case .engine: return 99
+             case .protection: return 100
+             case .browserInfo:
+                 return 101
+@@ -186,6 +190,9 @@ private enum WebBrowserSettingsControllerEntry: ItemListNodeEntry {
+                 } else {
+                     return false
+                 }
++            case let .engine(theme, title, name):
++                if case let .engine(other, text, value) = rhs { return theme === other && title == text && name == value }
++                return false
+             case let .openBrowser(theme, title):
+                 if case let .openBrowser(other, text) = rhs { return theme === other && title == text }
+                 return false
+@@ -294,6 +301,8 @@ private enum WebBrowserSettingsControllerEntry: ItemListNodeEntry {
+                 }
+             case let .openBrowser(theme, text):
+                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: UIImage(systemName: "globe")?.withTintColor(theme.list.itemAccentColor, renderingMode: .alwaysOriginal), title: text, label: "", sectionId: self.section, style: .blocks, action: { arguments.showBrowser?(false) })
++            case let .engine(theme, text, name):
++                return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: UIImage(systemName: "magnifyingglass")?.withTintColor(theme.list.itemAccentColor, renderingMode: .alwaysOriginal), title: text, label: name, sectionId: self.section, style: .blocks, action: { arguments.chooseEngine?() })
+             case let .protection(theme, text, enabled):
+                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: UIImage(systemName: "shield")?.withTintColor(theme.list.itemAccentColor, renderingMode: .alwaysOriginal), title: text, label: enabled ? presentationData.strings.VoiceOver_Common_On : presentationData.strings.VoiceOver_Common_Off, sectionId: self.section, style: .blocks, action: { arguments.showBrowser?(true) })
+             case let .browserInfo(_, text):
+@@ -344,7 +353,7 @@ private enum WebBrowserSettingsControllerEntry: ItemListNodeEntry {
+     }
+ }
+ 
+-private func webBrowserSettingsControllerEntries(context: AccountContext, presentationData: PresentationData, localSettings: WebBrowserSettings, accountSettings: AccountWebBrowserSettings, protection: Bool) -> [WebBrowserSettingsControllerEntry] {
++private func webBrowserSettingsControllerEntries(context: AccountContext, presentationData: PresentationData, localSettings: WebBrowserSettings, accountSettings: AccountWebBrowserSettings, engine: String, protection: Bool) -> [WebBrowserSettingsControllerEntry] {
+     var entries: [WebBrowserSettingsControllerEntry] = []
+     
+     let options = availableOpenInOptions(context: context, item: .url(url: "https://telegram.org"))
+@@ -360,6 +369,7 @@ private func webBrowserSettingsControllerEntries(context: AccountContext, presen
+     }
+     
+     entries.append(.openBrowser(presentationData.theme, presentationData.strings.nagramiXLocalized("NagramiX.Browser.Open")))
++    entries.append(.engine(presentationData.theme, presentationData.strings.nagramiXLocalized("NagramiX.Browser.Engine"), engine))
+     entries.append(.protection(presentationData.theme, presentationData.strings.nagramiXLocalized("NagramiX.Browser.Blocking"), protection))
+     
+     entries.append(.clearCookies(presentationData.theme, presentationData.strings.WebBrowser_ClearCookies))
+@@ -437,13 +447,14 @@ public func webBrowserSettingsController(context: AccountContext) -> ViewControl
+     let previousSettings = Atomic<(WebBrowserSettings, AccountWebBrowserSettings)?>(value: nil)
+     
+     let signal = combineLatest(
++        nagramiXBrowserEngineName,
+         NagramiXBrowserProtection.shared.enabled,
+         context.sharedContext.presentationData,
+         context.sharedContext.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.webBrowserSettings]),
+         context.engine.data.subscribe(TelegramEngine.EngineData.Item.Configuration.ApplicationSpecificPreference(key: PreferencesKeys.webBrowserSettings))
+     )
+     |> deliverOnMainQueue
+-    |> map { protection, presentationData, sharedData, accountSettingsEntry -> (ItemListControllerState, (ItemListNodeState, Any)) in
++    |> map { engine, protection, presentationData, sharedData, accountSettingsEntry -> (ItemListControllerState, (ItemListNodeState, Any)) in
+         let localSettings = sharedData.entries[ApplicationSpecificSharedDataKeys.webBrowserSettings]?.get(WebBrowserSettings.self) ?? WebBrowserSettings.defaultSettings
+         let accountSettings = accountSettingsEntry?.get(AccountWebBrowserSettings.self) ?? AccountWebBrowserSettings.defaultSettings
+         let previousSettings = previousSettings.swap((localSettings, accountSettings))
+@@ -459,13 +470,17 @@ public func webBrowserSettingsController(context: AccountContext) -> ViewControl
+         }
+         
+         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(presentationData.strings.WebBrowser_Title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: webBrowserSettingsControllerEntries(context: context, presentationData: presentationData, localSettings: localSettings, accountSettings: accountSettings, protection: protection), style: .blocks, animateChanges: animateChanges)
++        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: webBrowserSettingsControllerEntries(context: context, presentationData: presentationData, localSettings: localSettings, accountSettings: accountSettings, engine: engine, protection: protection), style: .blocks, animateChanges: animateChanges)
+         
+         return (controllerState, (listState, arguments))
+     }
+     
+     let controller = ItemListController(context: context, state: signal)
+     
++    arguments.chooseEngine = { [weak controller] in
++        let data = context.sharedContext.currentPresentationData.with { $0 }
++        controller?.present(nagramiXBrowserEngines(data: data), animated: true)
++    }
+     arguments.showBrowser = { [weak controller] protection in
+         if protection {
+             controller?.push(nagramiXBrowserSettings(context: context))

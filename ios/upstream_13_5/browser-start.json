@@ -1,0 +1,27 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "fe17289da90d56cf859426143fc7d4869e205f88",
+  "native_tree": "c6fe2342bd80d09ca2b8a93b612493cee0b15bd2",
+  "patch_sha256": "a7ccdd8be96bd69e8a9407b2eba22037daad356b5fa1152f5fe39e8f7ae66e1c",
+  "localization_sha256": "da18542e112cb5001ed80236b38131182d82ae6450e83c9aaff2d3084fb9b1f3",
+  "inputs": {
+    "submodules/BrowserUI/Sources/BrowserAddressBarComponent.swift": "2092f26c9369fc437533e0c214d4b6b33ad71154252420ef58a0001996f24dc9",
+    "submodules/BrowserUI/Sources/NagramiXBrowserHome.swift": "80804ab485dace4d36c72ad8c2e13ed000bdc26aeb4ca79037309d410d604aa8",
+    "submodules/BrowserUI/Sources/NagramiXBrowserIcon.swift": null,
+    "submodules/BrowserUI/Sources/NagramiXBrowserLibrary.swift": null,
+    "submodules/BrowserUI/Sources/NagramiXBrowserPanels.swift": null,
+    "submodules/BrowserUI/Sources/NagramiXBrowserRules.swift": "cc2dd71889f67d09edf82c69048fbce7c7f426e21c5152adec57b389dad19534",
+    "submodules/BrowserUI/Sources/NagramiXBrowserStart.swift": null,
+    "submodules/SettingsUI/Sources/Data and Storage/WebBrowserSettingsController.swift": "515008c0282ba81ee9ea286fa4787d209b14fb6019303a0584a1472a64193d2e"
+  },
+  "outputs": {
+    "submodules/BrowserUI/Sources/BrowserAddressBarComponent.swift": "2371a9fd7621f51d37ac2d4cdbe51fd3b4ce351e3d2ec0a5b6227347b11f7a39",
+    "submodules/BrowserUI/Sources/NagramiXBrowserHome.swift": "ba6af4cfe0c75d272eeda13733944fabdac832c26f4e410770c00c3ba298fc89",
+    "submodules/BrowserUI/Sources/NagramiXBrowserIcon.swift": "a0d509d469a3dcd22bf1aec07b0035669aef69a23db7f77e664cb3a2935a455c",
+    "submodules/BrowserUI/Sources/NagramiXBrowserLibrary.swift": "f16d797e9042f32562f0d3bf436f3e58d7caad5d75de61e617cf7c8b5b8a10d1",
+    "submodules/BrowserUI/Sources/NagramiXBrowserPanels.swift": "f9a89e2f8afa40b54d7eba9d23441efeb6e3f8ed0b86cd43a6fae67049e66cb6",
+    "submodules/BrowserUI/Sources/NagramiXBrowserRules.swift": "c6d655aaa5bcfd77978e19ca8ef090362cb84f537b2b778c6ac020a1a0f378f4",
+    "submodules/BrowserUI/Sources/NagramiXBrowserStart.swift": "7c0c3ee76dc8648b66fe0de63336170d3abeaccaf252ee40d5ea0ed0c33bd323",
+    "submodules/SettingsUI/Sources/Data and Storage/WebBrowserSettingsController.swift": "15c421fe317c56cb7fffcfb8b01302dbc4954ff1f63ab3d3bf8909d0eb43cd83"
+  }
+}

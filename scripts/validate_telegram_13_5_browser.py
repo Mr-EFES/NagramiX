@@ -60,7 +60,8 @@ def browser_changes(home, sheet):
 def validate(source, swiftc):
     plan = verify_stage_outputs(source, 'browser')
     verify_stage_outputs(source, 'browser-recovery')
-    swift = [str(source / path) for path in plan['outputs'] if path.endswith('.swift')]
+    start = verify_stage_outputs(source, 'browser-start')
+    swift = [str(source / path) for path in sorted(plan['outputs'].keys() | start['outputs'].keys()) if path.endswith('.swift')]
     subprocess.run([str(swiftc), '-frontend', '-parse', *swift], check=True)
     modules = source / 'submodules'
     browser = modules / 'BrowserUI/Sources'
@@ -74,6 +75,7 @@ def validate(source, swiftc):
     assert 'nxSiteProtection(controller, context: self.context, host: host)' in (browser / 'BrowserScreen.swift').read_text()
     assert 'tabs.browser' in (settings / 'NagramiXTransferPreferences.swift').read_text()
     labels = json.loads((PORT / 'browser-localization.json').read_text())
+    labels.update(json.loads((PORT / 'browser-start-localization.json').read_text()))
     languages = set(next(iter(labels.values())))
     assert len(languages) == 71
     for language in languages:
@@ -81,14 +83,30 @@ def validate(source, swiftc):
         for key, values in labels.items():
             assert catalog[key] == values[language], (key, language)
     rules = (browser / 'NagramiXBrowserRules.swift').read_text()
+    library = (browser / 'NagramiXBrowserLibrary.swift').read_text().replace('import SwiftSignalKit', '')
+    grid = (browser / 'NagramiXBrowserStart.swift').read_text()
+    panels = (browser / 'NagramiXBrowserPanels.swift').read_text()
+    assert screen.index('entries.append(.openBrowser') < screen.index('entries.append(.engine') < screen.index('entries.append(.protection')
+    assert 'nagramiXBrowserEngineName,' in screen and 'present(nagramiXBrowserEngines(data: data)' in screen
+    assert 'engine: NXBrowserLibrary.shared.selected' in (browser / 'BrowserAddressBarComponent.swift').read_text()
+    assert 'library.moveEngine(from: source.row, to: destination.row)' in panels
+    assert 'library.moveEngine(from: indexPath.row, to: 0)' in panels
+    assert 'query.clearButtonMode = .whileEditing' in grid and 'strings.Common_Search' in grid
+    assert 'UILongPressGestureRecognizer' in grid and 'UIAccessibility.isReduceMotionEnabled' in grid
+    assert 'multiplier: NXBrowserGrid.barRatio, constant: side' in grid and 'NXBrowserGrid.barHeight(fontSize: size)' in grid
+    assert 'NXBrowserGrid.count(sites: sites.count, editing: editing)' in grid
+    assert 'row.distribution = .fillEqually' in grid and 'by: NXBrowserGrid.columns' in grid
     service = (browser / 'NagramiXBrowserProtection.swift').read_text()
     runtime = service[service.index('private func removeCompiled'):service.index('extension NagramiXBrowserProtection {')]
     fixture = (Path(__file__).with_name('tests') / 'NagramiXBrowserRules.swift').read_text()
+    start_checks = (Path(__file__).with_name('tests') / 'NagramiXBrowserStart.swift').read_text()
     with tempfile.TemporaryDirectory() as name:
         home = (browser / 'NagramiXBrowserHome.swift').read_text()
         sheet = (browser / 'NagramiXBrowserSheet.swift').read_text()
         check_browser_routes(swiftc, Path(name), modules, home, sheet)
-        code = '\n'.join([rules, 'private let ruleQueue = DispatchQueue(label: "test.browser")', runtime,
+        assert 'Stickers_Favorites' not in home and 'nxBrowserStart(' in home
+        assert 'NXBrowserInput.address(address, engine: NXBrowserLibrary.shared.selected)' in home
+        code = '\n'.join([rules, library, start_checks, 'private let ruleQueue = DispatchQueue(label: "test.browser")', runtime,
                           browser_changes(home, sheet), fixture])
         for result in execute(swiftc, Path(name), 'BrowserChecks', code):
             print(result['mode'], result['output'], flush=True)
