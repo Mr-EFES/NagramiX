@@ -1,0 +1,20 @@
+diff --git a/submodules/SettingsUI/Sources/NagramiXSettingsController.swift b/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
+index 7a86d22c45871718bd6b7a5c5b3ed6c12c8e4dbe..6af862322edf5a254f5f16dd284f40d0a2cd5fe1 100644
+--- a/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
++++ b/submodules/SettingsUI/Sources/NagramiXSettingsController.swift
+@@ -1822,7 +1822,6 @@ public func nagramiXSettingsController(context: AccountContext) -> ViewControlle
+         updateForceTcpCalls: { value in update { $0.forceTcpCalls = value } },
+         updateShowDeletedMessages: { value in update { $0.showDeletedMessages = value } },
+         updatePreviewMessages: { value in update { $0.previewMessages = value } },
+-        updateScreenRecording: { value in update { $0.screenRecording = value } },
+         updateLongScreenshot: { value in
+             update {
+                 if value && !$0.longScreenshot {
+@@ -1831,6 +1830,7 @@ public func nagramiXSettingsController(context: AccountContext) -> ViewControlle
+                 $0.longScreenshot = value
+             }
+         },
++        updateScreenRecording: { value in update { $0.screenRecording = value } },
+         updateSaveTemporaryMessages: { value in
+             update {
+                 $0.saveTemporaryMessages = value

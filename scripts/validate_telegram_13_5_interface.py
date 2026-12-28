@@ -2,6 +2,7 @@
 """Check Telegram 13.5 peer-picker options and the rich clipboard API on the host."""
 import argparse
 from pathlib import Path
+import re
 import shutil
 import tempfile
 
@@ -297,7 +298,21 @@ def validate_default_font(source, swiftc):
             print(result['mode'], result['output'], flush=True)
 
 
+def check_settings_arguments(settings):
+    """Swift's synthesized memberwise initializer requires declaration order."""
+    declaration = block(settings, 'private struct NagramiXSettingsControllerArguments {')
+    initializer = settings.split('let arguments = NagramiXSettingsControllerArguments(', 1)[1].split('\n    )', 1)[0]
+    fields = re.findall(r'^    let (\w+):', declaration, re.M)
+    labels = re.findall(r'^        (\w+):', initializer, re.M)
+    assert fields and fields == labels, (
+        'NagramiXSettingsControllerArguments: expected and supplied argument labels differ',
+        len(fields), len(labels), [(a, b) for a, b in zip(fields, labels) if a != b])
+    print('Settings argument order verified:', len(labels), flush=True)
+
+
 def validate(source, swiftc):
+    settings_screen = (source / 'submodules/SettingsUI/Sources/NagramiXSettingsController.swift').read_text()
+    check_settings_arguments(settings_screen)
     validate_default_font(source, swiftc)
     from validate_appearance_reset import validate as validate_appearance_reset
     validate_appearance_reset(source, swiftc)
@@ -340,7 +355,6 @@ def validate(source, swiftc):
     code = code.replace('// CLIPBOARD', block(pasteboard.read_text(), 'public func messageTextPasteboardItem('))
     ui = source / 'submodules/TelegramUI/Sources'
     tab_bar = (source / 'submodules/TabBarUI/Sources/TabBarContollerNode.swift').read_text()
-    settings_screen = (source / 'submodules/SettingsUI/Sources/NagramiXSettingsController.swift').read_text()
     assert '.hideNews(settings.hideNews)' in settings_screen
     assert 'updateHideNews: { value in update { $0.hideNews = value } }' in settings_screen
     news_screen = source / 'submodules/TelegramUI/Components/News/NewsScreen'

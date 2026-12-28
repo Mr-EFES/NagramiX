@@ -2016,6 +2016,16 @@ def apply(source):
             or update_labels['outputs'].keys() != browser_views):
         raise ValueError('Invalid browser update labels checkpoint')
 
+    argument_order_patch = PORT / 'settings-argument-order.patch'
+    argument_order = json.loads(argument_order_patch.with_suffix('.json').read_text())
+    settings_controller_path = 'submodules/SettingsUI/Sources/NagramiXSettingsController.swift'
+    if (hashlib.sha256(argument_order_patch.read_bytes()).hexdigest() != argument_order['patch_sha256']
+            or argument_order['upstream_pin'] != plan['target_pin']
+            or argument_order['base_tree'] != update_labels['native_tree']
+            or argument_order['inputs'] != {settings_controller_path: browser_plan['outputs'][settings_controller_path]}
+            or argument_order['outputs'].keys() != {settings_controller_path}):
+        raise ValueError('Invalid settings argument order checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3055,6 +3065,11 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Browser update labels output changed: {path}')
         verify_source_tree(update_labels_patch, update_labels, env)
+        git('apply', '--cached', '--whitespace=error', str(argument_order_patch), env=env)
+        for path, digest in argument_order['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Settings argument order output changed: {path}')
+        verify_source_tree(argument_order_patch, argument_order, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

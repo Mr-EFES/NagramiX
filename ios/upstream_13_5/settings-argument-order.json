@@ -1,0 +1,12 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "35a8451cff1889e6f2298c33edd024f6e8cb6d21",
+  "native_tree": "fe17289da90d56cf859426143fc7d4869e205f88",
+  "patch_sha256": "b91d7ed30c7d2afa37fa98abd227437dfc33b99fdc8dfb15258d8520e1c8b04c",
+  "inputs": {
+    "submodules/SettingsUI/Sources/NagramiXSettingsController.swift": "c43f90651800ff28620dc17abe20d6ed8376463380abb62bdffbad4c13bdd99a"
+  },
+  "outputs": {
+    "submodules/SettingsUI/Sources/NagramiXSettingsController.swift": "c15339962f4f9427446717370539994b14ef1ab22051aa237a03c567d4613968"
+  }
+}
