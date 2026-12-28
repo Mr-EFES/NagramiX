@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check the real browser overlay and execute the converter and offline update paths."""
 import argparse
+import gzip
 import json
 from pathlib import Path
 import re
@@ -75,7 +76,74 @@ def check_browser_icons(screen, item):
     assert 'appIcon: .resource(resource: OpenInAppIconResource(' in item
 
 
+def check_browser_tab(source, swiftc):
+    from doh_empty_action_runtime import library
+    from full_244_parity_runtime import preferences_fixture
+    import tab_visibility_runtime as tab
+
+    plan = verify_stage_outputs(source, 'browser-tab')
+    asset = 'submodules/TelegramUI/Resources/Animations/NagramiXTabBrowser.tgs'
+    assert asset in plan['outputs']
+    animation = json.loads(gzip.decompress((source / asset).read_bytes()))
+    assert (animation['w'], animation['h'], animation['fr'], animation['ip'], animation['op']) == (512, 512, 60, 0, 51)
+    assert not animation['assets']
+    # The tab starts at .end, then plays once. The rest poses must match.
+    layers = animation['layers']
+    grid = layers[-1]['shapes']
+    for path in (shape['ks']['k'] for shape in grid if shape['ty'] == 'sh'):
+        assert [f['t'] for f in path] == list(range(51))
+        assert path[0]['s'] == path[-1]['s'] and path[0]['s'] != path[24]['s']
+    light = layers[0]['ks']['o']['k']
+    assert light[0]['s'] == light[-1]['s'] == [0] and max(f['s'][0] for f in light) == 100
+    home = (source / 'submodules/BrowserUI/Sources/NagramiXBrowserHome.swift').read_text()
+    item = block(block(home, 'private func applyTheme('), 'if case .home(true) = screen')
+    assert 'tabBarItemContextActionType = .always' in item
+    assert 'value.reduceMotion || UIAccessibility.isReduceMotionEnabled ? nil : "NagramiXTabBrowser"' in item
+    assert 'tabBarItem.selectedImage = tabBarItem.image' in item and '.alwaysTemplate' in item
+    component = (source / tab.COMPONENT).read_text()
+    assert 'if let animationName = tabBarItem.animationName' in component
+    assert 'selectedItemComponentView.playSelectionAnimation()' in component
+    assert 'itemComponentView.playSelectionAnimation()' in component
+
+    root = (source / tab.ROOT_UI).read_text()
+    bar = (source / tab.BAR).read_text()
+    settings = (source / tab.SETTINGS).read_text()
+    assert 'updateBrowser: { value in update { $0.browser = value } }' in settings
+    assert '.browser(settings.browser)' in settings
+    dispatch = bar.split('}, contextAction: { [weak self] index, view, gesture in', 1)[1].split('}, swipeAction:', 1)[0]
+    methods = ('private func nagramiXConfiguredControllers(', 'private func nagramiXPresentTabMenu(',
+               'private func applyNagramiXTabSettings(')
+    tests = Path(__file__).with_name('tests')
+    host = (tests / 'NagramiXTabVisibilityBoundary.swift').read_text().split(' func contactsIdentity()', 1)[0] + '}'
+    host = host.replace('nagramiXUpdateTabItem()', 'self.tabBarItemContextActionType = .always')
+    fragments = {
+        'STRING_GETTERS': block((source / tab.STRINGS).read_text(), 'var nagramiXHideContactsAction:'),
+        'CONTACTS_MODE': 'let isTab: Bool',
+        'CONTACTS_OWNERSHIP': 'var contactsController: ContactsController?; private var browserHome: NagramiXBrowserHome?',
+        'CONTACTS_CONSTRUCTION': 'contactsController = ContactsController(context: context, isTab: true)',
+        'TAB_HOOKS': next(line for line in bar.splitlines() if 'public var nagramiXTabContextAction:' in line),
+        'TAB_DISPATCH': dispatch,
+        'ROOT_METHODS': '\n'.join(block(root, marker) for marker in methods) +
+                        '\n func makeNewsVisible(_ value: Bool) { nagramiXShowNewsTab = value; applyNagramiXTabSettings() }',
+    }
+    for key, value in fragments.items():
+        host = host.replace('// ACTUAL_' + key, value)
+    catalog = strings(source / 'submodules/NagramiXCore/Resources/ru.lproj/Localizable.strings')
+    titles = {k: catalog[k] for k in ('NagramiX.Tabs.HideContactsAction', 'NagramiX.Tabs.HideBrowserAction')}
+    fixture = (tests / 'NagramiXBrowserTab.swift').read_text().replace(
+        '// CATALOG', '[' + json.dumps(titles, ensure_ascii=False)[1:-1] + ']')
+    preferences = preferences_fixture(source).split('func snapshot(', 1)[0].replace('UserDefaults.standard', 'browserDefaults')
+    order = (source / 'submodules/NagramiXCore/Sources/NagramiXTabOrder.swift').read_text()
+    code = '\n'.join([library(source), preferences, order.replace('UserDefaults = .standard', 'UserDefaults = browserDefaults'),
+                      block(settings, 'private func nagramiXLiveTabSettings('), host,
+                      block(root, 'private final class NagramiXTabMenuSource:'), fixture])
+    with tempfile.TemporaryDirectory(prefix='browser-tab-') as name:
+        for result in execute(swiftc, Path(name), 'BrowserTab', code):
+            print(result['mode'], result['output'], flush=True)
+
+
 def validate(source, swiftc):
+    check_browser_tab(source, swiftc)
     plan = verify_stage_outputs(source, 'browser')
     verify_stage_outputs(source, 'browser-recovery')
     start = verify_stage_outputs(source, 'browser-start')
@@ -96,6 +164,7 @@ def validate(source, swiftc):
     assert 'tabs.browser' in (settings / 'NagramiXTransferPreferences.swift').read_text()
     labels = json.loads((PORT / 'browser-localization.json').read_text())
     labels.update(json.loads((PORT / 'browser-start-localization.json').read_text()))
+    labels.update(json.loads((PORT / 'browser-tab-localization.json').read_text()))
     languages = set(next(iter(labels.values())))
     assert len(languages) == 71
     for language in languages:

@@ -431,7 +431,8 @@ def expected_nagramix_catalogs(version: str | None = None, *, source_commit: str
                                  ('long-screenshot-localization.json', ''), ('long-screenshot-capture-localization.json', ''),
                                  ('settings-transfer-home-localization.json', ''), ('screen-recording-localization.json', ''),
                                  ('recording-recovery-localization.json', ''), ('browser-localization.json', ''),
-                                 ('browser-start-localization.json', ''), ('attachment-recording-localization.json', '')]:
+                                 ('browser-start-localization.json', ''), ('attachment-recording-localization.json', ''),
+                                 ('browser-tab-localization.json', '')]:
             path = 'ios/upstream_13_5/' + filename
             if source_commit is None:
                 labels = json.loads((ROOT / path).read_bytes())
@@ -606,6 +607,13 @@ def validate_intro_orbits(archive: zipfile.ZipFile, prefix: str, plan: dict) -> 
         require(hashlib.sha256(archive.read(prefix + name)).hexdigest() == expected, f'Изменена анимация {name}')
 
 
+def validate_browser_globe(archive: zipfile.ZipFile, prefix: str, plan: dict) -> None:
+    name = 'NagramiXTabBrowser.tgs'
+    expected = plan['outputs']['submodules/TelegramUI/Resources/Animations/' + name]
+    require(archive.namelist().count(prefix + name) == 1, 'В приложении нужна одна анимация глобуса браузера')
+    require(hashlib.sha256(archive.read(prefix + name)).hexdigest() == expected, 'Изменена анимация глобуса браузера')
+
+
 def source_file(commit: str, path: str) -> bytes:
     result = subprocess.run(['git', 'show', f'{commit}:{path}'], cwd=ROOT, capture_output=True)
     require(result.returncode == 0, f'Отсутствует {path} в коммите {commit}')
@@ -712,6 +720,9 @@ def main() -> None:
             orbit_plan = 'ios/upstream_13_5/onboarding-neon-orbits.json'
             if pin == PIN_135 and subprocess.check_output(['git', 'ls-tree', args.source_commit, '--', orbit_plan], cwd=ROOT):
                 validate_intro_orbits(archive, prefix, json.loads(source_file(args.source_commit, orbit_plan)))
+            tab_plan = 'ios/upstream_13_5/browser-tab.json'
+            if pin == PIN_135 and subprocess.check_output(['git', 'ls-tree', args.source_commit, '--', tab_plan], cwd=ROOT):
+                validate_browser_globe(archive, prefix, json.loads(source_file(args.source_commit, tab_plan)))
 
         custom = plistlib.loads(archive.read(prefix + "Frameworks/TelegramUIFramework.framework/NagramiXLocalization.bundle/ru.lproj/Localizable.strings"))
         custom_keys = {json.loads('"' + key + '"') for key in re.findall(r'^"((?:[^"\\]|\\.)*)"\s*=', (ROOT / "ios/Sources/NagramiXCore/Resources/ru.lproj/Localizable.strings").read_text(), re.MULTILINE)}

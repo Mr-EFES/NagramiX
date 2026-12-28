@@ -455,12 +455,13 @@ class CatalogTests(unittest.TestCase):
                          'long-screenshot-localization.json', 'long-screenshot-capture-localization.json',
                          'settings-transfer-home-localization.json', 'screen-recording-localization.json',
                          'recording-recovery-localization.json', 'browser-localization.json', 'browser-start-localization.json',
-                         'attachment-recording-localization.json'):
+                         'attachment-recording-localization.json', 'browser-tab-localization.json'):
             for key, translations in json.loads((port / filename).read_text()).items():
                 for code, value in translations.items():
                     expected[code][key] = value
         self.assertEqual(expected['ru']['NagramiX.Settings.Tabs.HideNews'], 'Скрывать «Новости»')
         self.assertEqual(expected['ru']['NagramiX.Tabs.HideNewsAction'], 'Скрыть вкладку Новости')
+        self.assertEqual(expected['ru']['NagramiX.Tabs.HideBrowserAction'], 'Скрыть вкладку «Браузер»')
         self.assertEqual(expected['ru']['NagramiX.Settings.Messages.Preview'], 'Предпросмотр сообщений')
         self.assertEqual(expected['ru']['NagramiX.Archive.SaveFile'], 'Сохранить файл')
         self.assertEqual(expected['ru']['NagramiX.TabOrder.Reset'], 'Сбросить порядок по умолчанию')
@@ -541,12 +542,13 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(expected['ru']['NagramiX.Browser.Engine'], 'Поисковая система')
         self.assertEqual(expected['ru']['NagramiX.Browser.Wikipedia'], 'Википедия')
         self.assertTrue(all(values['NagramiX.Browser.QueryPattern'].count('%s') == 1 for values in expected.values()))
-        self.assertTrue(all(len(values) == 980 for values in expected.values()))
+        self.assertTrue(all(len(values) == 981 for values in expected.values()))
         with self.archive(expected) as archive:
             self.assertEqual(validate_settings_localizations(archive, PREFIX, version, upstream_pin=PIN_135), 71)
         # Only the ZIP changes between these cases. Reuse the exact catalogs
         # just matched against all 71 languages by the full validator.
-        for missing_key in ('NagramiX.Tabs.HideNewsAction', 'NagramiX.Archive.SaveFile', 'NagramiX.TabOrder.Reset',
+        for missing_key in ('NagramiX.Tabs.HideBrowserAction', 'NagramiX.Tabs.HideNewsAction',
+                            'NagramiX.Archive.SaveFile', 'NagramiX.TabOrder.Reset',
                             'NagramiX.Settings.Profiles.BackgroundEffect', 'NagramiX.ChatWallpaper.Title',
                             'NagramiX.MessageDrafts.Tab', 'NagramiX.MessageDrafts.Settings',
                             'NagramiX.Storage.Title', 'NagramiX.Storage.Free', 'NagramiX.Icon.Ceramic',

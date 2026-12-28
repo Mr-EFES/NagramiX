@@ -2159,6 +2159,26 @@ def apply(source):
             or any(hashlib.sha256(data).hexdigest() != orbit_plan['outputs'][path] for path, data in orbit_files.items())):
         raise ValueError('Invalid onboarding animation checkpoint')
 
+    browser_tab_patch = PORT / 'browser-tab.patch'
+    browser_tab = json.loads(browser_tab_patch.with_suffix('.json').read_text())
+    tab_catalog = PORT / 'browser-tab-localization.json'
+    tab_labels = json.loads(tab_catalog.read_text())
+    globe_path = 'submodules/TelegramUI/Resources/Animations/NagramiXTabBrowser.tgs'
+    globe = (PORT / Path(globe_path).name).read_bytes()
+    browser_tab_inputs = {globe_path: None}
+    for path, stage in [('submodules/BrowserUI/Sources/NagramiXBrowserHome.swift', start_plan),
+                        ('submodules/TelegramUI/Sources/TelegramRootController.swift', browser_plan)]:
+        browser_tab_inputs[path] = stage['outputs'][path]
+    if (hashlib.sha256(browser_tab_patch.read_bytes()).hexdigest() != browser_tab['patch_sha256']
+            or browser_tab['upstream_pin'] != plan['target_pin'] or browser_tab['base_tree'] != orbit_plan['native_tree']
+            or browser_tab['inputs'] != browser_tab_inputs or browser_tab['outputs'].keys() != browser_tab_inputs.keys()
+            or hashlib.sha256(globe).hexdigest() != browser_tab['outputs'][globe_path]
+            or hashlib.sha256(tab_catalog.read_bytes()).hexdigest() != browser_tab['localization_sha256']
+            or tab_labels.keys() != {'NagramiX.Tabs.HideBrowserAction'}
+            or any(values.keys() != language_codes or not all(value.strip() for value in values.values())
+                   for values in tab_labels.values())):
+        raise ValueError('Invalid browser tab checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3279,6 +3299,20 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Onboarding animation output changed: {path}')
         verify_source_tree(orbit_patch, orbit_plan, env)
+        for path, digest in browser_tab_inputs.items():
+            if digest is None:
+                if git('ls-files', '--', path, env=env):
+                    raise ValueError(f'Browser tab resource already exists: {path}')
+            elif hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Unexpected browser tab input: {path}')
+        git('apply', '--cached', '--whitespace=error', str(browser_tab_patch), env=env)
+        blob = git('hash-object', '-w', '--stdin', data=globe, env=env).decode().strip()
+        git('update-index', '--add', '--cacheinfo', '100644', blob, globe_path, env=env)
+        for path, digest in browser_tab['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Browser tab output changed: {path}')
+        append_catalog_labels(browser_tab_patch, tab_labels, env)
+        verify_source_tree(browser_tab_patch, browser_tab, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

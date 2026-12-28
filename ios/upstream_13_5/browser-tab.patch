@@ -1,0 +1,76 @@
+diff --git a/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift b/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift
+index 420dda944e9a46ae84c6ddd9c3dba2480ea20056..1475be53aadc198eaa0ee0d35f901ca22c38e969 100644
+--- a/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift
++++ b/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift
+@@ -86,6 +86,9 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+         navigationBar?.updatePresentationData(NavigationBarPresentationData(presentationData: value), transition: .immediate)
+         if case .home(true) = screen {
++            tabBarItemContextActionType = .always
+             tabBarItem.title = strings.WebBrowser_Title
+-            tabBarItem.image = UIImage(systemName: "globe")?.withRenderingMode(.alwaysTemplate)
++            tabBarItem.animationName = value.reduceMotion || UIAccessibility.isReduceMotionEnabled ? nil : "NagramiXTabBrowser"
++            let symbol = UIImage.SymbolConfiguration(pointSize: 20, weight: .regular)
++            tabBarItem.image = UIImage(systemName: "globe", withConfiguration: symbol)?.withRenderingMode(.alwaysTemplate)
+             tabBarItem.selectedImage = tabBarItem.image
+         }
+diff --git a/submodules/TelegramUI/Sources/TelegramRootController.swift b/submodules/TelegramUI/Sources/TelegramRootController.swift
+index eba0bfcd05f891ec7c637a022f25ca180adbd6c1..ebd092d590c5d57388d25b3e4456d1fb15c367ff 100644
+--- a/submodules/TelegramUI/Sources/TelegramRootController.swift
++++ b/submodules/TelegramUI/Sources/TelegramRootController.swift
+@@ -262,26 +262,37 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
+     private func nagramiXPresentTabMenu(controller: ViewController, sourceView: UIView, gesture: ContextGesture) -> Bool {
+         guard let rootTabController = self.rootTabController as? TabBarControllerImpl,
+-              let contactsController = self.contactsController,
+-              controller === contactsController,
+               rootTabController.controllers.contains(where: { $0 === controller }) else { return false }
++        let isBrowser = controller === self.browserHome
+         var items: [ContextMenuItem] = []
+-        items.append(.action(ContextMenuActionItem(text: self.presentationData.strings.Contacts_VoiceOver_AddContact, icon: { theme in
+-            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/AddUser"), color: theme.contextMenu.primaryColor)
+-        }, action: { [weak self, weak rootTabController, weak contactsController] c, _ in
+-            c?.dismiss(completion: { [weak self, weak rootTabController, weak contactsController] in
+-                guard let self, let rootTabController, let contactsController,
+-                      self.rootTabController === rootTabController,
+-                      self.contactsController === contactsController,
+-                      rootTabController.controllers.contains(where: { $0 === contactsController }) else { return }
+-                contactsController.addPressed()
+-            })
+-        })))
+-        items.append(.action(ContextMenuActionItem(text: self.presentationData.strings.nagramiXHideContactsAction, icon: { theme in
++        if !isBrowser {
++            guard let contactsController = self.contactsController, controller === contactsController else { return false }
++            items.append(.action(ContextMenuActionItem(text: self.presentationData.strings.Contacts_VoiceOver_AddContact, icon: { theme in
++                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/AddUser"), color: theme.contextMenu.primaryColor)
++            }, action: { [weak self, weak rootTabController, weak contactsController] c, _ in
++                c?.dismiss(completion: { [weak self, weak rootTabController, weak contactsController] in
++                    guard let self, let rootTabController, let contactsController,
++                          self.rootTabController === rootTabController,
++                          self.contactsController === contactsController,
++                          rootTabController.controllers.contains(where: { $0 === contactsController }) else { return }
++                    contactsController.addPressed()
++                })
++            })))
++        }
++        let hideTitle = isBrowser
++            ? self.presentationData.strings.nagramiXLocalized("NagramiX.Tabs.HideBrowserAction")
++            : self.presentationData.strings.nagramiXHideContactsAction
++        items.append(.action(ContextMenuActionItem(text: hideTitle, icon: { theme in
+             return generateTintedImage(image: UIImage(bundleImageName: "Peer Info/HideIcon"), color: theme.contextMenu.primaryColor)
+-        }, action: { [weak self, weak rootTabController] c, _ in
+-            c?.dismiss(completion: { [weak self, weak rootTabController] in
+-                guard let self, let rootTabController, self.rootTabController === rootTabController else { return }
+-                NagramiXTabSettings.update { settings in
+-                    settings.hideContacts = true
++        }, action: { [weak self, weak rootTabController, weak controller] c, _ in
++            c?.dismiss(completion: { [weak self, weak rootTabController, weak controller] in
++                // A tab can be removed or recreated while its menu is dismissing.
++                guard let self, let rootTabController, let controller,
++                      self.rootTabController === rootTabController,
++                      rootTabController.controllers.contains(where: { $0 === controller }) else { return }
++                if isBrowser {
++                    guard self.browserHome === controller else { return }
++                    NagramiXTabSettings.update { $0.browser = false }
++                } else {
++                    NagramiXTabSettings.update { $0.hideContacts = true }
+                 }
+             })

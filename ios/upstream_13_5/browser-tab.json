@@ -1,0 +1,17 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "95fa6a116246bbfe0f6280e23547958040ad0d51",
+  "native_tree": "02a1f777f5ab02ff3f0479e9c4c62cd1e64d900d",
+  "patch_sha256": "986769eea50b2a00b171f5f789cff7c4c4ef9d2dae5b55b89368b351b5671157",
+  "localization_sha256": "5583014cfc45ae1ebcd7faa8010fbfe4921f0bbf9787aa205b3d820df141e4c7",
+  "inputs": {
+    "submodules/BrowserUI/Sources/NagramiXBrowserHome.swift": "ba6af4cfe0c75d272eeda13733944fabdac832c26f4e410770c00c3ba298fc89",
+    "submodules/TelegramUI/Sources/TelegramRootController.swift": "cde49c671af77cac0ff7a92350178c6524ba35478dd1ab8cda9db39ef6e97559",
+    "submodules/TelegramUI/Resources/Animations/NagramiXTabBrowser.tgs": null
+  },
+  "outputs": {
+    "submodules/BrowserUI/Sources/NagramiXBrowserHome.swift": "08a8dd71e8314a5f32ff8e14f9d976cf7ee0e5a7a41811605706540960cbfca7",
+    "submodules/TelegramUI/Sources/TelegramRootController.swift": "637ec43a03416c18c96a9f85a4be0a6aa2d482439348b840a22e083e4c8ed07d",
+    "submodules/TelegramUI/Resources/Animations/NagramiXTabBrowser.tgs": "8777d1460d45870040b37bb6bfd7844b155fb502602f8404bd2930df3d8d17da"
+  }
+}
