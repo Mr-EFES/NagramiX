@@ -24,11 +24,15 @@ def check_apple_sdk_mode(text):
     sdk = jobs.get('apple_sdk_checks', '')
     require(sdk.startswith("    if: ${{ inputs.sdk_checks_only || inputs.artifact_run_id == '' }}\n")
             and '    runs-on: xcode-27\n' in sdk and '\n    needs:' not in sdk,
-            'Проверка Apple SDK должна запускаться первой без зависимостей')
+            'Проверка Apple SDK должна запускаться без зависимостей')
     for name in ('preflight', 'source_checks'):
-        require(jobs[name].startswith('    needs: apple_sdk_checks\n'
-                                      "    if: ${{ !inputs.sdk_checks_only && inputs.artifact_run_id == '' }}\n"),
-                'Задание должно ждать успешной проверки Apple SDK: ' + name)
+        require(jobs[name].startswith("    if: ${{ !inputs.sdk_checks_only && inputs.artifact_run_id == '' }}\n")
+                and '\n    needs:' not in jobs[name],
+                'Проверки должны запускаться параллельно с Apple SDK, ошибка в задании ' + name)
+    require('      max-parallel: 4\n' in jobs['source_checks']
+            and '      fail-fast: false\n' in jobs['source_checks']
+            and '        checkpoint: [foundation, wide_channel_post_consistency, recording_start_recovery, file_caption_wire_spacing]\n' in jobs['source_checks'],
+            'Все четыре группы проверок исходников должны выполняться независимо')
     step_headers = re.findall(r'^      - (.+)$', sdk, re.M)
     expected = ['*owner', '*checkout', '&release_upstream', '*credentials', '*telegram', '*dependencies',
                 '*upstream_version', '*xcode', '*node', '*native_inputs', '&release_overlay',

@@ -48,7 +48,6 @@ permissions:
 
 jobs:
   preflight:
-    needs: apple_sdk_checks
     if: ${{ !inputs.sdk_checks_only && inputs.artifact_run_id == '' }}
     runs-on: xcode-27
     timeout-minutes: 180
@@ -263,7 +262,6 @@ jobs:
           retention-days: 7
 
   source_checks:
-    needs: apple_sdk_checks
     if: ${{ !inputs.sdk_checks_only && inputs.artifact_run_id == '' }}
     runs-on: xcode-27
     timeout-minutes: 360

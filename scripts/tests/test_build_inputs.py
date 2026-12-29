@@ -23,17 +23,26 @@ class BuildInputsTests(unittest.TestCase):
             with self.subTest(gate=gate), self.assertRaises(SystemExit):
                 checks.workflow_contract(self.workflow.replace(gate, gate.removeprefix('!inputs.sdk_checks_only && '), 1))
 
-    def test_sdk_checks_must_gate_both_parallel_jobs(self):
-        for job in ('preflight', 'source_checks'):
+    def test_six_checks_must_be_independent(self):
+        for job in ('preflight', 'source_checks', 'apple_sdk_checks'):
             prefix = f'  {job}:\n'
-            for dependency in ('', '    needs: preflight\n'):
-                modified = self.workflow.replace(prefix + '    needs: apple_sdk_checks\n', prefix + dependency, 1)
+            for dependency in ('apple_sdk_checks', 'preflight', 'source_checks'):
+                if dependency == job:
+                    continue
+                modified = self.workflow.replace(prefix, prefix + f'    needs: {dependency}\n', 1)
                 with self.subTest(job=job, dependency=dependency), self.assertRaises(SystemExit):
                     checks.workflow_contract(modified)
+        for before, after in (('max-parallel: 4', 'max-parallel: 1'),
+                              ('fail-fast: false', 'fail-fast: true'),
+                              (', file_caption_wire_spacing]', ']')):
+            with self.subTest(before=before), self.assertRaises(SystemExit):
+                checks.workflow_contract(self.workflow.replace(before, after, 1))
 
     def test_sdk_checks_must_gate_packaging(self):
         for original, replacement in (
             ('needs: [preflight, source_checks, apple_sdk_checks]', 'needs: [preflight, source_checks]'),
+            ('needs: [preflight, source_checks, apple_sdk_checks]', 'needs: [preflight, apple_sdk_checks]'),
+            ('needs: [preflight, source_checks, apple_sdk_checks]', 'needs: [source_checks, apple_sdk_checks]'),
             ('inputs.sdk_checks_only || inputs.artifact_run_id', 'inputs.sdk_checks_only && inputs.artifact_run_id'),
             ('name: Проверить интерфейс и хранилище на Apple Swift', 'run: echo skipped'),
             ('name: Проверить итоговые исходники SDK', 'run: echo skipped'),
