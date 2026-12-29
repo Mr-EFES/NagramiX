@@ -45,7 +45,11 @@ def validate(source, swiftc):
     assert (source / MOVIE).read_bytes() == (PORT / Path(MOVIE).name).read_bytes()
     build = (source / 'Telegram/BUILD').read_text()
     assert '"Telegram-iOS/Resources/**/*"' in build and '":AppResources"' in build
+    verify_stage_outputs(source, 'round-preview-capture')
     preview = (source / PREVIEW).read_text()
+    start = block(preview, 'func start(url: URL, profile: NagramiXRoundPreviewProfile,')
+    assert 'Self.queue.async { [self] in' in start
+    assert start.count('Self.queue.asyncAfter(') == start.count('[weak self]') == 2
     assert 'Bundle.main.url(forResource: "NagramiXRoundPreview", withExtension: "mp4")' in preview
     assert 'self.player.isMuted = true' in preview and 'self.encoder === encoder' in preview
     assert 'self.upcoming === candidate' in preview and 'next.layer.isReadyForDisplay' in preview

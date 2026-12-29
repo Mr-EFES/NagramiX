@@ -1,0 +1,14 @@
+diff --git a/submodules/SettingsUI/Sources/NagramiXRoundPreview.swift b/submodules/SettingsUI/Sources/NagramiXRoundPreview.swift
+index 39a5b1c5da9dfa45fb021a2c765854c87bbc6d07..c566925ba13cd79d3b4a568daa3089a577b362db 100644
+--- a/submodules/SettingsUI/Sources/NagramiXRoundPreview.swift
++++ b/submodules/SettingsUI/Sources/NagramiXRoundPreview.swift
+@@ -43,7 +43,8 @@ private final class RoundPreviewEncoder {
+     private var completion: ((RoundPreviewMovie?) -> Void)?
+ 
+     func start(url: URL, profile: NagramiXRoundPreviewProfile, completion: @escaping (RoundPreviewMovie?) -> Void) {
+-        Self.queue.async {
++        // Retain the encoder until both weak delayed callbacks have been scheduled.
++        Self.queue.async { [self] in
+             self.completion = completion
+             Self.queue.asyncAfter(deadline: .now() + 0.18) { [weak self] in
+                 guard let self, self.completion != nil else { return }

@@ -2218,6 +2218,15 @@ def apply(source):
             or browser_source_plan['outputs'].keys() != {protection_path}):
         raise ValueError('Invalid browser source recovery checkpoint')
 
+    round_capture_patch = PORT / 'round-preview-capture.patch'
+    round_capture = json.loads(round_capture_patch.with_suffix('.json').read_text())
+    if (hashlib.sha256(round_capture_patch.read_bytes()).hexdigest() != round_capture['patch_sha256']
+            or round_capture['upstream_pin'] != plan['target_pin']
+            or round_capture['base_tree'] != browser_source_plan['native_tree']
+            or round_capture['inputs'] != {round_view: round_plan['outputs'][round_view]}
+            or round_capture['outputs'].keys() != {round_view}):
+        raise ValueError('Invalid round preview capture checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3371,6 +3380,12 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + protection_path, env=env)).hexdigest() != browser_source_plan['outputs'][protection_path]:
             raise ValueError('Browser source recovery output changed')
         verify_source_tree(browser_source_patch, browser_source_plan, env)
+        if hashlib.sha256(git('show', ':' + round_view, env=env)).hexdigest() != round_capture['inputs'][round_view]:
+            raise ValueError('Round preview capture input changed')
+        git('apply', '--cached', '--whitespace=error', str(round_capture_patch), env=env)
+        if hashlib.sha256(git('show', ':' + round_view, env=env)).hexdigest() != round_capture['outputs'][round_view]:
+            raise ValueError('Round preview capture output changed')
+        verify_source_tree(round_capture_patch, round_capture, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
