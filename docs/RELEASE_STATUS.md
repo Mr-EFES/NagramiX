@@ -1,5 +1,17 @@
 # NagramiX 1.4
 
+## Проверенный неподписанный IPA 1.4 №348
+
+[Скачать ZIP с IPA](https://github.com/Mr-EFES/NagramiX/actions/runs/52507242267/artifacts/18166738976) до 12 января 2027 года, 17:39 UTC. [Сборка №348](https://github.com/Mr-EFES/NagramiX/actions/runs/52507242267) завершилась успешно. Релиз не опубликован.
+
+Чистая сборка ARM64 на Telegram iOS 13.5 выполнена из `986fadc0b23bd96727c908b6798a6664d85792fd`. Перед компиляцией прошли все шесть заданий. В [журнале Apple SDK](https://github.com/Mr-EFES/NagramiX/actions/runs/52507242267/job/162490236299) подтверждены все 14 проверок, включая разбор всего `NagramiXOrbitView.m` с iPhoneOS SDK. Дерево исходников на сборочном Mac совпало с проверенным.
+
+Проверены исходный архив GitHub, контрольная сумма и происхождение `NagramiX-1.4-unsigned.ipa`. В пакете для iOS 15 и новее есть приложение `com.nagramix.ios` и расширение «Поделиться» `com.nagramix.ios.Share` с номером 348. Проверены восемь двоичных файлов ARM64/iPhoneOS, 12 иконок, 31 мелодия и 71 язык по 1011 ключей настроек и отладки. Профилей подписи нет. На физическом iPhone запуск не проверялся.
+
+SHA-256 IPA — `b4bcacba10d9c0d389a39fff504beba5e247c61d7ce86b79146c7b4177bf3bb4`. Размер — 126 305 249 байт.
+
+SHA-256 ZIP — `ddc5f9694fc78e116c48ff6b5fec6a1858d9deb5eed6ba7ebab07cb4b9efa021`.
+
 ## Проверенный тестовый IPA 1.4 №334
 
 Чистая сборка ARM64 на Telegram iOS 13.5 выполнена из `ef51688d479abdb5d52a98e62d4b7aa008f89a55`. Все шесть обязательных заданий завершились успешно до сборки. Apple SDK проверил итоговые исходники, включая единый PNG длинного скриншота, маски стеклянных сообщений и регистрацию расширения «Поделиться». Перед компиляцией дерево исходников совпало с проверенным, кеш Bazel был пуст. Две попытки повтора потребовались из-за временной недоступности macOS-раннеров. Публикация отключена. [GitHub Actions](https://github.com/Mr-EFES/NagramiX/actions/runs/51981625998) · [ZIP с IPA](https://github.com/Mr-EFES/NagramiX/actions/runs/51981625998/artifacts/17941748015) · [Символы](https://github.com/Mr-EFES/NagramiX/actions/runs/51981625998/artifacts/17942198579)
