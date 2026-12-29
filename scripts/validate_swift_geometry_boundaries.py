@@ -54,6 +54,7 @@ PROBE = r'''
 
 def check(swiftc):
     gallery_fixture = (Path(__file__).parent / 'tests/NagramiXGalleryPlaybackRecovery.swift').read_text()
+    preview_fixture = (Path(__file__).parent / 'tests/NagramiXRoundPreviewPlayback.swift').read_text()
     boundaries = {
         'round-row': UI_BOUNDARY,
         'pip-handoff': CORE_GRAPHICS_IMPORT + 'import Foundation\n',
@@ -76,6 +77,7 @@ def check(swiftc):
         'wide-post-envelope': WIDE_POST_IMPORTS,
         'native-pip-gesture': NATIVE_PIP_IMPORTS,
         'tab-visibility': TAB_VISIBILITY_IMPORTS,
+        'round-preview-playback': preview_fixture.split('// PREVIEW_PROFILE', 1)[0],
         'round-encoding-pipeline': ROUND_ENCODING_IMPORTS,
         'settings-category-bar': CATEGORY_BAR_IMPORTS,
         'long-screenshot': LONG_SCREENSHOT_IMPORTS,

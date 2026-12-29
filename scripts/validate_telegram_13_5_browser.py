@@ -149,7 +149,10 @@ def check_browser_tab(source, swiftc):
         '// CATALOG', '[' + json.dumps(titles, ensure_ascii=False)[1:-1] + ']')
     preferences = preferences_fixture(source).split('func snapshot(', 1)[0].replace('UserDefaults.standard', 'browserDefaults')
     order = (source / 'submodules/NagramiXCore/Sources/NagramiXTabOrder.swift').read_text()
-    code = '\n'.join([library(source), preferences, order.replace('UserDefaults = .standard', 'UserDefaults = browserDefaults'),
+    # The shared context-menu host constructs CGRect. Apple Foundation alone
+    # does not expose the coordinate initializer used by the tab tests.
+    code = '\n'.join([tab.GEOMETRY_IMPORTS, library(source), preferences,
+                      order.replace('UserDefaults = .standard', 'UserDefaults = browserDefaults'),
                       block(settings, 'private func nagramiXLiveTabSettings('), host,
                       block(root, 'private final class NagramiXTabMenuSource:'), fixture])
     with tempfile.TemporaryDirectory(prefix='browser-tab-') as name:

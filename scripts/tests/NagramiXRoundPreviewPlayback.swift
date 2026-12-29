@@ -1,5 +1,8 @@
 // Host only the AVFoundation/CA edges; the actual view's playback callbacks run below.
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 // PREVIEW_PROFILE
 
