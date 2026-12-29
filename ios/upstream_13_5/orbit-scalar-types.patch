@@ -1,0 +1,14 @@
+diff --git a/submodules/RMIntro/Sources/platform/ios/NagramiXOrbitView.m b/submodules/RMIntro/Sources/platform/ios/NagramiXOrbitView.m
+index 4a830cfa6bac9a12543210eac63275f8656d7415..14226aacb2222beb02e7ed442fd1eba95c24dedd 100644
+--- a/submodules/RMIntro/Sources/platform/ios/NagramiXOrbitView.m
++++ b/submodules/RMIntro/Sources/platform/ios/NagramiXOrbitView.m
+@@ -5,7 +5,8 @@
+ 
+ // Intro 1. Six independent transparent tracks and a seventh scrubbed by the swipe.
+ // These values are shared with the source/asset checks.
+-enum { NXPages = 6, NXFrames = 96, NXOrbitFrames = 31, NXRate = 30, NXPoster = 58 };
++static const int NXPages = 6, NXFrames = 96, NXOrbitFrames = 31, NXPoster = 58;
++static const double NXRate = 30.0;
+ 
+ typedef struct {
+     int index;

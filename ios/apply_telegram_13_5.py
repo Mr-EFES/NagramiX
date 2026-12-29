@@ -2227,6 +2227,16 @@ def apply(source):
             or round_capture['outputs'].keys() != {round_view}):
         raise ValueError('Invalid round preview capture checkpoint')
 
+    orbit_types_patch = PORT / 'orbit-scalar-types.patch'
+    orbit_types = json.loads(orbit_types_patch.with_suffix('.json').read_text())
+    orbit_view_path = str(Path(intro_controller).with_name('NagramiXOrbitView.m'))
+    if (hashlib.sha256(orbit_types_patch.read_bytes()).hexdigest() != orbit_types['patch_sha256']
+            or orbit_types['upstream_pin'] != plan['target_pin']
+            or orbit_types['base_tree'] != round_capture['native_tree']
+            or orbit_types['inputs'] != {orbit_view_path: orbit_plan['outputs'][orbit_view_path]}
+            or orbit_types['outputs'].keys() != {orbit_view_path}):
+        raise ValueError('Invalid Intro 1 scalar types checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3386,6 +3396,12 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + round_view, env=env)).hexdigest() != round_capture['outputs'][round_view]:
             raise ValueError('Round preview capture output changed')
         verify_source_tree(round_capture_patch, round_capture, env)
+        if hashlib.sha256(git('show', ':' + orbit_view_path, env=env)).hexdigest() != orbit_types['inputs'][orbit_view_path]:
+            raise ValueError('Intro 1 scalar types input changed')
+        git('apply', '--cached', '--whitespace=error', str(orbit_types_patch), env=env)
+        if hashlib.sha256(git('show', ':' + orbit_view_path, env=env)).hexdigest() != orbit_types['outputs'][orbit_view_path]:
+            raise ValueError('Intro 1 scalar types output changed')
+        verify_source_tree(orbit_types_patch, orbit_types, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

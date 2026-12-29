@@ -1,7 +1,9 @@
 """Check the Intro 1 tracks, the source used by the app and its actual frame sampler."""
 from pathlib import Path
+import os
 import plistlib
 import subprocess
+import sys
 import tempfile
 
 from album_editor import verify_stage_outputs
@@ -19,6 +21,7 @@ def check_track(path, count):
 
 def validate(source, controller):
     plan = verify_stage_outputs(source, 'onboarding-neon-orbits')
+    verify_stage_outputs(source, 'orbit-scalar-types')
     folder = source / 'submodules/RMIntro/Sources/platform/ios'
     assert '"Sources/**/*.m"' in (source / 'submodules/RMIntro/BUILD').read_text()
     assert '"Telegram-iOS/Resources/**/*"' in (source / 'Telegram/BUILD').read_text()
@@ -38,12 +41,24 @@ def validate(source, controller):
     assert 'generation == view->_generation' in animation and 'dispatch_async(dispatch_get_main_queue()' in animation
     assert 'NagramiXOnboardingImage(0)' in animation and 'imageByPreparingForDisplay' in animation
     fixture = Path(__file__).with_name('tests') / 'NagramiXOrbitPlayback.c'
-    begin = animation.index('enum { NXPages')
+    begin = animation.index('static const int NXPages')
     sampler = animation[begin:animation.index('// Each binary property list', begin)]
     with tempfile.TemporaryDirectory(prefix='intro-orbits-') as name:
         program = Path(name) / 'playback'
         code = fixture.read_text().replace('// PRODUCTION_SAMPLER', sampler)
-        subprocess.run(['clang', '-x', 'c', '-std=c11', '-O2', '-Wall', '-Werror', '-', '-lm', '-o', program],
+        subprocess.run(['clang', '-x', 'c', '-std=c11', '-O2', '-Wall', '-Werror',
+                        '-Wenum-float-conversion', '-', '-lm', '-o', program],
                        input=code, text=True, check=True)
         subprocess.run([program], check=True)
+        if sys.platform == 'darwin':
+            # The host sampler does not cover the UIKit timer and scroll position arithmetic.
+            sdk = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip()
+            env = dict(os.environ, SDKROOT=sdk)
+            env.pop('MACOSX_DEPLOYMENT_TARGET', None)
+            headers = source / 'submodules/RMIntro/PublicHeaders/RMIntro'
+            subprocess.run(['xcrun', '--sdk', 'iphoneos', 'clang', '-target', 'arm64-apple-ios15.0',
+                            '-isysroot', sdk, '-fobjc-arc', '-fblocks', '-fmodules', f'-fmodules-cache-path={name}/modules',
+                            '-fsyntax-only', '-Werror', '-Wenum-float-conversion', '-I', headers,
+                            folder / 'NagramiXOrbitView.m'], env=env, check=True)
+            print('Intro 1: complete NagramiXOrbitView.m checked against the iPhoneOS SDK.', flush=True)
     print('Intro 1: 607 transparent frames, 6 pages, 10 swipe directions, cancellation, hold and reduced motion verified.')
