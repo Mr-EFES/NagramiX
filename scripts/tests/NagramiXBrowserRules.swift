@@ -122,13 +122,78 @@ extension NagramiXBrowserProtection {
                                 precondition(restored && cold.settings.installed["4"] == local && cold.settings.group(3).enabled)
                                 try! FileManager.default.removeItem(at: folder)
                                 print("Confirmation, network error, failed compilation, first download, group activation and offline reactivation passed")
-                                startupChecks(folder: folder)
+                                missingSourceChecks(folder: folder, evict: false)
                             }
                         }
                     }
                 }
             }
             verifyFailure(network: true) { verifyFailure(network: false, then: retry) }
+        }
+    }
+
+    fileprivate static func missingSourceChecks(folder: URL, evict: Bool) {
+        let store = WKContentRuleListStore.store
+        store.remaining = 8
+        store.compiled.removeAll()
+        simulateNetworkError = true
+        precondition(expectedRequests.isEmpty)
+        let lost = NXFilter(filterId: 4, groupId: 3, name: "Social", description: "", deprecated: nil)
+        let saved = NXFilter(filterId: 6, groupId: 7, name: "German", description: "", deprecated: nil)
+        let file = folder.appendingPathComponent("settings.json")
+        let source = folder.appendingPathComponent("good.txt")
+        try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try! Data("||good.example.org^".utf8).write(to: source)
+        var prefs = NXBrowserPreferences()
+        prefs.automatic = false
+        prefs.catalog = [lost, saved]
+        prefs.ids = evict ? [4, 6] : [4]
+        prefs.installed = ["6": "good.txt", "local": "missing.txt"]
+        // A previous launch may have saved the preferences after dropping only the filename.
+        if !evict { prefs.installed["4"] = "missing-social.txt" }
+        prefs.subscriptions = [
+            NXSubscription(id: "local", name: "List", url: nil, enabled: true, automatic: false, filename: "list.txt"),
+            NXSubscription(id: "remote", name: "Feed", url: "https://example.org/feed", enabled: true, automatic: false)
+        ]
+        let stale = "nx.browser.stale"
+        prefs.compiledFormat = NXRuleSet.format
+        prefs.compiled = [stale]
+        if evict { store.evicted.insert(stale) } else { store.compiled[stale] = WKContentRuleList(stale) }
+        try! JSONEncoder().encode(prefs).write(to: file)
+        let service = NagramiXBrowserProtection(folder: folder)
+        let view = WKWebView()
+        service.attach(view, request: URLRequest(url: URL(string: "https://example.org/")!))
+        service.prepare {
+            let state = service.settings
+            precondition(!service.failed && !state.group(3).enabled && state.group(3).count == 0)
+            precondition(state.selection(lost, on: true) == .confirmDownload)
+            precondition(state.selection(saved, on: true) == .apply && state.group(7).count == (evict ? 1 : 0))
+            precondition(state.active == (evict ? ["6"] : []) && state.installed == ["6": "good.txt"])
+            precondition(state.subscriptions.map(\.name) == ["List", "Feed"] && !state.subscriptions.contains(where: \.enabled))
+            precondition(state.subscriptions.first?.filename == "list.txt" && state.subscriptions.last?.url == "https://example.org/feed")
+            precondition(view.loadedWith == state.compiled && view.rules.count == (evict ? 1 : 0))
+            precondition(!view.rules.contains(stale) && store.compiled[stale] == nil && !store.evicted.contains(stale))
+            service.select(saved, on: true) { activated in
+                precondition(activated && service.settings.active == ["6"] && view.rules.count == 1)
+                service.update(completion: { success in
+                    let persisted = try! JSONDecoder().decode(NXBrowserPreferences.self, from: Data(contentsOf: file))
+                    precondition(success && persisted.active == ["6"] && persisted.exceptions.contains("example.org"))
+                    try! FileManager.default.removeItem(at: source)
+                    service.update(completion: { updated in
+                        precondition(updated && service.settings.active.isEmpty && view.rules.isEmpty)
+                        precondition(service.settings.selection(saved, on: true) == .confirmDownload)
+                        precondition(expectedRequests.isEmpty && service.settings.exceptions.count == 2)
+                        try! FileManager.default.removeItem(at: folder)
+                        if evict {
+                            simulateNetworkError = false
+                            print("Missing sources, stale/evicted WebKit lists, offline edits and subscription metadata passed")
+                            startupChecks(folder: folder)
+                        } else {
+                            missingSourceChecks(folder: folder, evict: true)
+                        }
+                    }) { $0.exceptions.insert("example.net") }
+                }) { $0.exceptions.insert("example.org") }
+            }
         }
     }
 

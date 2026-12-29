@@ -2208,6 +2208,16 @@ def apply(source):
                    or not all(value.strip() for value in values.values()) for key, values in protection_labels.items())):
         raise ValueError('Invalid browser protection checkpoint')
 
+    browser_source_patch = PORT / 'browser-source-recovery.patch'
+    browser_source_plan = json.loads(browser_source_patch.with_suffix('.json').read_text())
+    protection_path = 'submodules/BrowserUI/Sources/NagramiXBrowserProtection.swift'
+    if (hashlib.sha256(browser_source_patch.read_bytes()).hexdigest() != browser_source_plan['patch_sha256']
+            or browser_source_plan['upstream_pin'] != plan['target_pin']
+            or browser_source_plan['base_tree'] != protection_plan['native_tree']
+            or browser_source_plan['inputs'] != {protection_path: protection_plan['outputs'][protection_path]}
+            or browser_source_plan['outputs'].keys() != {protection_path}):
+        raise ValueError('Invalid browser source recovery checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3355,6 +3365,12 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Browser protection output changed: {path}')
         verify_source_tree(protection_patch, protection_plan, env)
+        if hashlib.sha256(git('show', ':' + protection_path, env=env)).hexdigest() != browser_source_plan['inputs'][protection_path]:
+            raise ValueError('Browser source recovery input changed')
+        git('apply', '--cached', '--whitespace=error', str(browser_source_patch), env=env)
+        if hashlib.sha256(git('show', ':' + protection_path, env=env)).hexdigest() != browser_source_plan['outputs'][protection_path]:
+            raise ValueError('Browser source recovery output changed')
+        verify_source_tree(browser_source_patch, browser_source_plan, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

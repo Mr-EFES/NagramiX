@@ -165,6 +165,7 @@ def validate(source, swiftc):
     verify_stage_outputs(source, 'browser-settings-icons')
     verify_stage_outputs(source, 'browser-toolbar')
     verify_stage_outputs(source, 'browser-protection')
+    verify_stage_outputs(source, 'browser-source-recovery')
     swift = [str(source / path) for path in sorted(plan['outputs'].keys() | start['outputs'].keys()) if path.endswith('.swift')]
     subprocess.run([str(swiftc), '-frontend', '-parse', *swift], check=True)
     modules = source / 'submodules'

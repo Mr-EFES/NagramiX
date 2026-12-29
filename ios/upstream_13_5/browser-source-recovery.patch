@@ -1,0 +1,70 @@
+diff --git a/submodules/BrowserUI/Sources/NagramiXBrowserProtection.swift b/submodules/BrowserUI/Sources/NagramiXBrowserProtection.swift
+index 15d39c8331cde320f5640565baba5ef031b9dd7a..e0d45f58b1c0d50c3af39f212fcbf78c7eda1f15 100644
+--- a/submodules/BrowserUI/Sources/NagramiXBrowserProtection.swift
++++ b/submodules/BrowserUI/Sources/NagramiXBrowserProtection.swift
+@@ -62,6 +62,33 @@ private func removeCompiled(_ identifiers: [String]) {
+     }
+ }
+ 
++private extension NXBrowserPreferences {
++    // At startup a persisted choice needs a source, even if a previous launch
++    // already pruned its filename. During an edit, new downloads are intentional.
++    mutating func reconcileSources(in folder: URL, restoring: Bool, replacing: Set<String> = []) {
++        let previous = active
++        var missing = Set<String>()
++        for (id, name) in installed where !replacing.contains(id) {
++            if !FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path) {
++                missing.insert(id)
++            }
++        }
++        for id in missing { installed[id] = nil }
++        if restoring {
++            missing.formUnion(ids.map(String.init))
++            missing.formUnion(subscriptions.map(\.id))
++            missing.subtract(installed.keys)
++        }
++        for id in missing where starterRules(for: id) == nil {
++            if let number = Int(id) { ids.remove(number) }
++        }
++        for index in subscriptions.indices where missing.contains(subscriptions[index].id) {
++            subscriptions[index].enabled = false
++        }
++        if previous != active { compiledFormat = nil }
++    }
++}
++
+ // One transaction at a time. Never overwrite the working snapshot or its lists until
+ // the entire replacement has been accepted by WebKit and persisted atomically.
+ private final class NXListUpdate {
+@@ -114,6 +141,11 @@ private final class NXListUpdate {
+     private func prepare() {
+         let valid = Set(state.catalog.map { String($0.filterId) } + state.subscriptions.map(\.id))
+         state.installed = state.installed.filter { valid.contains($0.key) }
++        if !refresh {
++            var replacing = Set(staged.keys)
++            if let manual { replacing.insert(manual) }
++            state.reconcileSources(in: folder, restoring: false, replacing: replacing)
++        }
+         remaining = state.active
+         if let manual, !remaining.contains(manual) { remaining.append(manual) }
+         fetchNext()
+@@ -248,8 +280,7 @@ public final class NagramiXBrowserProtection {
+         self.folder = folder
+         let path = folder.appendingPathComponent("settings.json")
+         settings = (try? JSONDecoder().decode(NXBrowserPreferences.self, from: Data(contentsOf: path))) ?? NXBrowserPreferences()
+-        // Do not offer instant activation for a stale file reference.
+-        settings.installed = settings.installed.filter { FileManager.default.fileExists(atPath: folder.appendingPathComponent($0.value).path) }
++        settings.reconcileSources(in: folder, restoring: true)
+         enabledValue = ValuePromise(settings.enabled, ignoreRepeated: true)
+         timer = Foundation.Timer.scheduledTimer(withTimeInterval: 1800, repeats: true) { [weak self] _ in self?.prepare() }
+     }
+@@ -258,7 +289,8 @@ public final class NagramiXBrowserProtection {
+         if restored { ready(); checkUpdates(); return }
+         waiters.append(ready)
+         guard waiters.count == 1 else { return }
+-        restore(settings.compiled[...])
++        // Do not attach stale rules if rebuilding the local snapshot fails.
++        restore(settings.compiledFormat == NXRuleSet.format ? settings.compiled[...] : [])
+     }
+ 
+     private func restore(_ ids: ArraySlice<String>) {
