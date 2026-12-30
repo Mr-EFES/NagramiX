@@ -29,6 +29,8 @@ def validate(source, swiftc):
     assert first_display['inputs'] == {path: long_send['outputs'][path] for path in resize['outputs']}
     live_layout = verify_stage_outputs(source, 'message-glass-live-layout')
     assert live_layout['inputs'] == first_display['outputs']
+    surface_resize = verify_stage_outputs(source, 'message-glass-surface-resize')
+    assert surface_resize['inputs'] == live_layout['outputs']
     assert plan['inputs'] == {path: prior['outputs'][path] for path in plan['outputs']}
     background_module = source / 'submodules/ChatMessageBackground'
     background = (background_module / 'Sources/ChatMessageBackground.swift').read_text()
@@ -142,6 +144,12 @@ def validate(source, swiftc):
     native_update = block(material, 'func update(size: CGSize, shape: Shape, isDark: Bool,')
     assert 'nativeView.bounds.size != size' in native_update
     assert 'nativeView.frame = CGRect(origin: CGPoint(), size: size)' in native_update
+    renew = block(material, 'public func renewNativeView()')
+    assert 'let size = nativeParamsView.bounds.size' in renew
+    assert 'nativeView.frame = CGRect(origin: CGPoint(), size: size)' in renew
+    assert 'self.nativeView = nativeView' in renew
+    update_panel = block(glass_node, 'func updatePanel(in bounds:')
+    assert update_panel.index('self.panel.update(') < update_panel.index('self.panel.renewNativeView()') < update_panel.index('self.updateMask(')
     assert 'let panel = GlassBackgroundView()' in glass_node
     assert 'tintColor: .init(kind: .untinted), isInteractive: false' in glass_node
     # Check the iOS comparison on synthetic scanlines even on hosts without UIKit.
@@ -155,6 +163,9 @@ def validate(source, swiftc):
     assert 'XCTAssertLessThan(delta, 4.0' in pixel_test
     assert 'testGlassFillsAWindowAfterScrollingALongMessage()' in pixel_test
     assert 'Glass missing behind the voice transcript' in pixel_test
+    resize_cases = block(pixel_test, 'for (index, size) in sizes.enumerated()')
+    assert 'let reference = GlassBackgroundView()' in resize_cases
+    assert 'Missing glass on the right after a live resize' in resize_cases
     assert 'XCTAssertFalse(layer === surface.layer' in pixel_test
     glass_code = code_view(glass_node + '\n' + backdrop)
     assert all(symbol not in glass_code for symbol in (
@@ -206,7 +217,8 @@ def validate(source, swiftc):
                .replace('// BUBBLE_WIDTH', bubble_width)
                .replace('// HISTORY_OBSERVER', observer))
 
-    swift_paths = plan['outputs'].keys() | geometry['outputs'].keys() | reaction_footer['outputs'].keys() | long_send['outputs'].keys()
+    swift_paths = (plan['outputs'].keys() | geometry['outputs'].keys() | reaction_footer['outputs'].keys()
+                   | long_send['outputs'].keys() | surface_resize['outputs'].keys())
     run([swiftc, '-frontend', '-parse', *(source / path for path in sorted(swift_paths) if path.endswith('.swift'))])
     with tempfile.TemporaryDirectory(prefix='nagramix-message-translucency-') as name:
         work = Path(name)
@@ -220,7 +232,7 @@ def validate(source, swiftc):
             suite = 'NagramiXMessageTranslucency-' + uuid.uuid4().hex
             for scenario in ('fresh', 'read-glass', 'read-translucent', 'read-off'):
                 run([binary, scenario, suite], env=env, timeout=30)
-            print(f'{mode}: live transcription, send completion, first-visible glass masks, chat and channel geometry, reaction resize, reuse, theme updates and cold settings passed', flush=True)
+            print(f'{mode}: edited replies, live transcription, native surface renewal, send completion, first-visible glass masks, chat and channel geometry, reaction resize, reuse, theme updates and cold settings passed', flush=True)
 
 
 if __name__ == '__main__':

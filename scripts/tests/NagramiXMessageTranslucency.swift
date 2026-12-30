@@ -109,7 +109,16 @@ enum ComponentTransition { case immediate }
 final class GlassBackgroundView: UIView {
     // PANEL_API
     static var useCustomGlassImpl = false
-    let nativeView: UIView? = useCustomGlassImpl ? nil : UIView()
+    private(set) var nativeView: UIView? = useCustomGlassImpl ? nil : UIView()
+    private(set) var renewals = 0
+
+    func renewNativeView() {
+        precondition(self.nativeView != nil && self.nativeView?.mask == nil)
+        precondition(!self.bounds.isEmpty && self.nativeView?.bounds == self.bounds)
+        self.nativeView = UIView(frame: self.bounds)
+        self.renewals += 1
+    }
+
     private(set) var updates = 0
     private(set) var radii: CornerRadii?
     private(set) var dark: Bool?
@@ -512,11 +521,12 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             let updates = panel.updates
             for offset: CGFloat in [0, 380, 760, 200, 760] {
                 backdrop.frame = CGRect(x: 12, y: 7 - offset, width: 320, height: height)
-                precondition(surface.mask === initial && panel.updates == updates && surface.frameWrites == layouts)
+                precondition(panel.transitionView === surface && surface.mask === initial && panel.updates == updates && surface.frameWrites == layouts)
                 backdrop.checkGlass(true, isDark: row.isDark)
             }
             backdrop.frame.size.height = viewport
-            precondition(surface.frameWrites == layouts + 1 && surface.bounds.height == viewport - 2,
+            precondition(panel.transitionView !== surface && panel.transitionView.frameWrites == 1)
+            precondition(panel.transitionView.bounds.height == viewport - 2 && panel.transitionView.layer.presentationStart == nil,
                          "Immediate native resize must update the UIKit view without a layer animation")
             precondition(usesSendTransition(itemNode: row, source: .textInput, visibleHeight: viewport))
         }
@@ -603,28 +613,36 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
         window.addSubview(backdrop.view)
         defer { backdrop.view.removeFromSuperview() }
         let panel = backdrop.currentPanel()!
-        let surface = panel.transitionView
-        precondition(surface !== panel)
+        precondition(panel.transitionView !== panel)
         let collapsed = CGRect(x: 192, y: 7, width: 172, height: 59)
         let short = CGRect(x: 54, y: 7, width: 310, height: 101)
         let wider = CGRect(x: 32, y: 7, width: 332, height: 101)
         let long = CGRect(x: 32, y: 7, width: 332, height: 455)
         let taller = CGRect(x: 32, y: 7, width: 332, height: 700)
-        backdrop.frame = collapsed
-        // The row never leaves the window. Telegram supplies a new layout
-        // with the same bubble type on every expand, collapse and partial result.
-        for (index, rect) in [short, wider, collapsed, long, taller, long, collapsed, long, collapsed, short].enumerated() {
+        // From the two recordings: edit a reply, then expand a narrow player.
+        // Include a height-only edit, a width-only change and a partial transcript.
+        let reply = CGRect(x: 39, y: 7, width: 331, height: 96)
+        let edited = CGRect(x: 39, y: 7, width: 339, height: 116)
+        let voice = CGRect(x: 157, y: 7, width: 215, height: 62)
+        let transcript = CGRect(x: 33, y: 7, width: 345, height: 165)
+        backdrop.frame = reply
+        let sequence = [edited, edited.insetBy(dx: 0, dy: -10), reply, voice, transcript, voice, transcript,
+                        collapsed, short, wider, collapsed, long, taller, long, collapsed, long, collapsed, short]
+        for (index, rect) in sequence.enumerated() {
             row.render()
-            let before = surface.frameWrites
-            let previous = surface.mask
+            let oldSurface = panel.transitionView
+            let previous = oldSurface.mask
+            let before = panel.renewals
             let animator = ControlledTransitionAnimator()
             switch index % 3 {
             case 0: backdrop.updateFrame(rect, animator: animator)
             case 1: backdrop.updateFrame(rect, transition: ContainedViewLayoutTransition(animator: animator))
             default: backdrop.updateFrame(rect, transition: CombinedTransition(animator: animator))
             }
-            precondition(surface.frameWrites == before + 1,
-                         "Layer bounds changed but the effect view missed the transcription resize")
+            let surface = panel.transitionView
+            precondition(surface !== oldSurface && panel.renewals == before + 1,
+                         "The old native surface survived a live edit or transcript resize")
+            precondition(previous != nil && oldSurface.mask == nil && surface.frameWrites == 1)
             precondition(animator.writes[ObjectIdentifier(surface.layer)] == nil)
             precondition(!surface.hadMaskDuringResize && surface.sizeAtMaskInstall == surface.bounds.size,
                          "The old mask must be detached before resizing and replaced after layout")
@@ -634,7 +652,8 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             backdrop.checkGlass(true, isDark: row.isDark)
             let installed = surface.mask
             row.render()
-            precondition(surface.mask === installed && surface.frameWrites == before + 1)
+            precondition(surface.mask === installed && panel.transitionView === surface && panel.renewals == before + 1)
+            precondition(surface.frameWrites == 1)
         }
     }
 
@@ -644,7 +663,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
         window.addSubview(backdrop.view)
         defer { backdrop.view.removeFromSuperview() }
         let panel = backdrop.currentPanel()!
-        let surface = panel.transitionView
+        var surface: UIView { panel.transitionView }
         let glass = backdrop.currentGlass() as! NagramiXGlassBubbleBackgroundNode
         let mask = backdrop.maskView!
         precondition(surface !== panel)
@@ -680,7 +699,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
         backdrop.render(type: row.outgoing ? .outgoing(.Both) : .incoming(.Both),
                         theme: ChatPresentationThemeData(isDark: row.isDark))
         let regrouped = surface.mask
-        precondition(regrouped !== unchanged)
+        precondition(regrouped != nil && regrouped !== unchanged)
         delayed.pendingSend!(true)
         precondition(surface.mask === regrouped)
         backdrop.checkGlass(true, isDark: row.isDark)
@@ -703,6 +722,9 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
         }
         backdrop.setTearBands([CGRect(x: 0, y: 12, width: 200, height: 3)], animation: .None)
         precondition(surface.mask === mask)
+        let torn = surface
+        backdrop.frame.size.height += 30
+        precondition(surface === torn && surface.mask === mask)
         backdrop.setTearBands([], animation: .None)
         backdrop.checkGlass(true, isDark: row.isDark)
     }
@@ -765,6 +787,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
         row.render()
         if let panel {
             let updates = panel.updates
+            let scrolledSurface = panel.transitionView
             let assignments = panel.transitionView.maskAssignments
             let originalFrame = backdrop.frame
             for index in 0 ..< 100 {
@@ -773,7 +796,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             }
             backdrop.frame = originalFrame
             precondition(backdrop.currentPanel() === panel && panel.updates == updates)
-            precondition(panel.transitionView.maskAssignments == assignments)
+            precondition(panel.transitionView === scrolledSurface && panel.transitionView.maskAssignments == assignments)
         }
     }
 

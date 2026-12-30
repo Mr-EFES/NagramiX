@@ -2237,6 +2237,15 @@ def apply(source):
             or orbit_types['outputs'].keys() != {orbit_view_path}):
         raise ValueError('Invalid Intro 1 scalar types checkpoint')
 
+    glass_surface_patch = PORT / 'message-glass-surface-resize.patch'
+    glass_surface = json.loads(glass_surface_patch.with_suffix('.json').read_text())
+    if (hashlib.sha256(glass_surface_patch.read_bytes()).hexdigest() != glass_surface['patch_sha256']
+            or glass_surface['upstream_pin'] != plan['target_pin']
+            or glass_surface['base_tree'] != orbit_types['native_tree']
+            or glass_surface['inputs'] != live_glass['outputs']
+            or glass_surface['outputs'].keys() != glass_surface['inputs'].keys()):
+        raise ValueError('Invalid message glass surface resize checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3402,6 +3411,14 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + orbit_view_path, env=env)).hexdigest() != orbit_types['outputs'][orbit_view_path]:
             raise ValueError('Intro 1 scalar types output changed')
         verify_source_tree(orbit_types_patch, orbit_types, env)
+        for path, digest in glass_surface['inputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Message glass surface resize input changed: {path}')
+        git('apply', '--cached', '--whitespace=error', str(glass_surface_patch), env=env)
+        for path, digest in glass_surface['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Message glass surface resize output changed: {path}')
+        verify_source_tree(glass_surface_patch, glass_surface, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

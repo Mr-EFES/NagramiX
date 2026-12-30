@@ -1,0 +1,108 @@
+diff --git a/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift b/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
+index 03349c7900118971e95f4559c0e69e0bc36d5935..138c8e5adb4033da9597c6215c2b1dc58ed46fd1 100644
+--- a/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
++++ b/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
+@@ -743,5 +743,7 @@ final class NagramiXGlassBubbleBackgroundNode: ASDisplayNode, WallpaperBubbleBac
+         let frame = self.shape.frame(in: bounds)
+         let surface = self.panel.transitionView
+-        let resized = self.panel.bounds.size != frame.size || surface.bounds.size != frame.size
++        let effectSizeChanged = surface.bounds.size != frame.size
++        let resized = self.panel.bounds.size != frame.size || effectSizeChanged
++        let renewEffect = surface !== self.panel && !hasTears && !surface.bounds.isEmpty && effectSizeChanged
+         let reconfiguresEffect = self.needsUpdate && !frame.isEmpty
+         if self.panel.frame != frame {
+@@ -761,4 +763,11 @@ final class NagramiXGlassBubbleBackgroundNode: ASDisplayNode, WallpaperBubbleBac
+                 self.panel.update(size: frame.size, cornerRadii: self.shape.radii, isDark: self.isDark,
+                                   tintColor: .init(kind: .untinted), isInteractive: false, transition: .immediate)
++                if renewEffect {
++                    // A reused effect can keep the old visible region even with
++                    // new bounds and a fresh mask. Renew only its native surface
++                    // after the component has sized the container. updateMask
++                    // reads the replacement and installs the final silhouette.
++                    self.panel.renewNativeView()
++                }
+             }
+             self.needsUpdate = false
+diff --git a/submodules/ChatMessageBackground/Tests/NagramiXMessagePanelGlassTests.swift b/submodules/ChatMessageBackground/Tests/NagramiXMessagePanelGlassTests.swift
+index 0c1604cc1b0c2047f03e272524bbe64dd672eae5..3d580326ee532841d2582473788d8b6a8e34e685 100644
+--- a/submodules/ChatMessageBackground/Tests/NagramiXMessagePanelGlassTests.swift
++++ b/submodules/ChatMessageBackground/Tests/NagramiXMessagePanelGlassTests.swift
+@@ -25,6 +25,4 @@ final class NagramiXMessagePanelGlassTests: XCTestCase {
+         }
+         let corners = PresentationChatBubbleCorners(mainRadius: 14, auxiliaryRadius: 6, mergeBubbleCorners: true)
+-        let reference = GlassBackgroundView()
+-        host.view.addSubview(reference)
+         for dark in [true, false] {
+             host.view.backgroundColor = dark ? UIColor(white: 0.13, alpha: 1) : UIColor(white: 0.82, alpha: 1)
+@@ -41,5 +39,5 @@ final class NagramiXMessagePanelGlassTests: XCTestCase {
+                 host.view.addSubview(bubble.view)
+                 defer { bubble.view.removeFromSuperview() }
+-                let surface = bubble.panel.transitionView
++                var surface: UIView { bubble.panel.transitionView }
+                 // Keep one live row in this window. After the reaction cases,
+                 // expand a short voice note, grow just the transcript, collapse,
+@@ -48,7 +46,11 @@ final class NagramiXMessagePanelGlassTests: XCTestCase {
+                     (320, 34), (320, 56), (320, 240), (320, 56), (320, 34),
+                     (320, 64), (320, 34), (320, 64),
+-                    (172, 59), (310, 101), (172, 59), (320, 245), (320, 320), (172, 59), (320, 320)
++                    (172, 59), (310, 101), (172, 59), (320, 245), (320, 320), (172, 59), (320, 320),
++                    // Edited reply, height-only edit, player, transcript, collapse and re-open.
++                    (331, 96), (339, 116), (339, 136), (215, 62), (345, 165), (215, 62), (345, 165), (345, 165)
+                 ]
+                 for (index, size) in sizes.enumerated() {
++                    let previous = surface
++                    let previousSize = previous.bounds.size
+                     let (width, height) = size
+                     bubble.frame = CGRect(x: incoming ? 35 : 355 - width, y: 80, width: width, height: height)
+@@ -82,5 +84,10 @@ final class NagramiXMessagePanelGlassTests: XCTestCase {
+                         animator.finishAnimation()
+                     }
+-                    XCTAssertTrue(bubble.panel.transitionView === surface)
++                    if previous !== bubble.panel && previousSize != .zero && previousSize != frame.size {
++                        XCTAssertFalse(surface === previous, "A live resize must replace the old native surface")
++                        XCTAssertNil(previous.mask)
++                    } else {
++                        XCTAssertTrue(surface === previous, "Do not replace an unchanged or legacy surface")
++                    }
+                     XCTAssertEqual(bubble.panel.params?.tintColor.kind, .untinted)
+                     XCTAssertNil(bubble.panel.params?.tintColor.innerColor)
+@@ -93,5 +100,9 @@ final class NagramiXMessagePanelGlassTests: XCTestCase {
+                         XCTAssertTrue((surface as? UIVisualEffectView)?.effect is UIGlassEffect)
+                     }
+-                    // Reference the same panel at the same size without a bubble mask.
++                    // Compare against a first layout, as when reopening the chat.
++                    // A reused reference could reproduce the same stale region.
++                    let reference = GlassBackgroundView()
++                    host.view.addSubview(reference)
++                    defer { reference.removeFromSuperview() }
+                     let rect = bubble.view.convert(frame, to: window)
+                     reference.frame = host.view.convert(rect.offsetBy(dx: 0, dy: 350), from: window)
+@@ -118,4 +129,15 @@ final class NagramiXMessagePanelGlassTests: XCTestCase {
+                         let delta = difference.suffix(count).map { abs($0) }.reduce(0, +) / Double(count)
+                         XCTAssertLessThan(delta, 4.0, "Glass missing behind the reaction footer")
++                        if index >= 15 {
++                            // A narrow player can leave the right side of the
++                            // waveform and the timestamp directly on the wallpaper.
++                            let right = CGRect(x: rect.midX, y: rect.minY, width: rect.width / 2, height: rect.height)
++                            let edge = try self.rows(image: image, rect: right)
++                            let fresh = try self.rows(image: image, rect: right.offsetBy(dx: 0, dy: 350))
++                            let differences = zip(edge, fresh).map { abs($0.0 - $0.1) }
++                            XCTAssertFalse(differences.isEmpty)
++                            XCTAssertLessThan(differences.reduce(0, +) / Double(differences.count), 4.0,
++                                              "Missing glass on the right after a live resize")
++                        }
+                         if index >= 8 {
+                             let delta = difference.map { abs($0) }.reduce(0, +) / Double(difference.count)
+@@ -145,5 +167,5 @@ final class NagramiXMessagePanelGlassTests: XCTestCase {
+             let withTail = try XCTUnwrap(NagramiXGlassShape(type: type(.Bottom), corners: corners))
+             let bubble = NagramiXGlassBubbleBackgroundNode(shape: grouped, isDark: true)
+-            let surface = bubble.panel.transitionView
++            var surface: UIView { bubble.panel.transitionView }
+             guard surface !== bubble.panel else {
+                 throw XCTSkip("Requires native Liquid Glass")
+@@ -233,4 +255,5 @@ final class NagramiXMessagePanelGlassTests: XCTestCase {
+             scroll.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
+             window.layoutIfNeeded()
++            XCTAssertTrue(bubble.panel.transitionView === surface)
+             XCTAssertTrue(surface.mask === initialMask)
+             XCTAssertEqual(surface.bounds.height, height - 2)
