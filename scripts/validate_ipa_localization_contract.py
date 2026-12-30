@@ -456,7 +456,7 @@ class CatalogTests(unittest.TestCase):
                          'settings-transfer-home-localization.json', 'screen-recording-localization.json',
                          'recording-recovery-localization.json', 'browser-localization.json', 'browser-start-localization.json',
                          'attachment-recording-localization.json', 'browser-tab-localization.json',
-                         'browser-protection-localization.json'):
+                         'browser-protection-localization.json', 'recording-editor-localization.json'):
             for key, translations in json.loads((port / filename).read_text()).items():
                 for code, value in translations.items():
                     expected[code][key] = value
@@ -545,7 +545,10 @@ class CatalogTests(unittest.TestCase):
         self.assertTrue(all(values['NagramiX.Browser.QueryPattern'].count('%s') == 1 for values in expected.values()))
         self.assertEqual(expected['ru']['NagramiX.Browser.DownloadAsk'], 'Скачать фильтр?')
         self.assertEqual(expected['ru']['NagramiX.Browser.FilterCount'], 'Включено %1$@ из %2$@ фильтров')
-        self.assertTrue(all(len(values) == 1011 for values in expected.values()))
+        self.assertEqual(expected['ru']['NagramiX.Recording.Tab'], 'Видео экрана')
+        self.assertEqual(expected['ru']['NagramiX.Recording.Private'], 'Только у меня')
+        self.assertEqual(expected['ru']['NagramiX.Recording.Sent'], 'Отправлены')
+        self.assertTrue(all(len(values) == 1021 for values in expected.values()))
         with self.archive(expected) as archive:
             self.assertEqual(validate_settings_localizations(archive, PREFIX, version, upstream_pin=PIN_135), 71)
         # Only the ZIP changes between these cases. Reuse the exact catalogs
@@ -563,6 +566,7 @@ class CatalogTests(unittest.TestCase):
                             'NagramiX.SettingsTransfer.Undo.Action', 'NagramiX.SettingsTransfer.Undo.Return',
                             'NagramiX.ScreenRecording.Title', 'NagramiX.ScreenRecording.Button', 'NagramiX.ScreenRecording.Saved',
                             'NagramiX.ScreenRecording.Partial', 'NagramiX.ScreenRecording.StopFailed',
+                            'NagramiX.Recording.Tab', 'NagramiX.Recording.Motion', 'NagramiX.Recording.Replace',
                             'NagramiX.Browser.Site', 'NagramiX.Browser.Download',
                             'NagramiX.Browser.EnableBoth', 'NagramiX.Browser.FilterCount',
                             'NagramiX.Browser.AddEngine', 'NagramiX.Browser.QueryPattern', 'NagramiX.Browser.EditSite',

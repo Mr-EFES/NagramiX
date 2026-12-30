@@ -1,0 +1,1996 @@
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoData/Sources/PeerInfoData.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoData/Sources/PeerInfoData.swift
+index ed60c0384d2c24546485a267386fb088215b1300..e827c204f43c3f63c662751e13d48799111254e4 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoData/Sources/PeerInfoData.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoData/Sources/PeerInfoData.swift
+@@ -620,6 +620,10 @@ public func hasAvailablePeerInfoMediaPanes(context: AccountContext, peerId: Engi
+     }
+ }
+ 
++public enum PeerInfoRecordingAvailability {
++    public static var signal: ((AccountContext, EnginePeer.Id) -> Signal<Bool, NoError>)?
++}
++
+ private func peerInfoAvailableMediaPanes(context: AccountContext, peerId: EnginePeer.Id, chatLocation: ChatLocation, isMyProfile: Bool, chatLocationContextHolder: Atomic<ChatLocationContextHolder?>, sharedMediaFromForumTopic: (EnginePeer.Id, Int64)?) -> Signal<[PeerInfoPaneKey]?, NoError> {
+     let (_, chatLocation, chatLocationContextHolder) = peerInfoSharedMediaChatLocation(peerId: peerId, chatLocation: chatLocation, chatLocationContextHolder: chatLocationContextHolder, sharedMediaFromForumTopic: sharedMediaFromForumTopic)
+     
+@@ -645,7 +649,7 @@ private func peerInfoAvailableMediaPanes(context: AccountContext, peerId: Engine
+         }
+     }
+     let loadedOnce = Atomic<Bool>(value: false)
+-    return combineLatest(queue: .mainQueue(), tags.map { tagAndKey -> Signal<(PeerInfoPaneKey, PeerInfoPaneLoadState), NoError> in
++    let media = combineLatest(queue: .mainQueue(), tags.map { tagAndKey -> Signal<(PeerInfoPaneKey, PeerInfoPaneLoadState), NoError> in
+         let (tag, key) = tagAndKey
+         let location = context.chatLocationInput(for: chatLocation, contextHolder: chatLocationContextHolder)
+         return context.account.viewTracker.aroundMessageHistoryViewForLocation(location, index: .upperBound, anchorIndex: .upperBound, count: 20, clipHoles: false, fixedCombinedReadStates: nil, tag: .tag(tag))
+@@ -670,6 +674,16 @@ private func peerInfoAvailableMediaPanes(context: AccountContext, peerId: Engine
+         return result
+     }
+     |> distinctUntilChanged
++    guard !isMyProfile, case .peer = chatLocation, sharedMediaFromForumTopic == nil,
++          let available = PeerInfoRecordingAvailability.signal else { return media }
++    return combineLatest(queue: .mainQueue(), media, available(context, peerId))
++    |> map { panes, hasVideos -> [PeerInfoPaneKey]? in
++        guard hasVideos, var panes else { return panes }
++        let index = panes.firstIndex { [.music, .voice, .links, .gifs, .polls].contains($0) } ?? panes.endIndex
++        panes.insert(.screenRecordings, at: index)
++        return panes
++    }
++    |> distinctUntilChanged
+ }
+ 
+ public enum PeerInfoMembersData: Equatable {
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoPaneNode/Sources/PeerInfoPaneNode.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoPaneNode/Sources/PeerInfoPaneNode.swift
+index fcb471d746c447d35a567af8499568117a5592a1..1fc391c8991660ecbc1c7f5876491f9776383a64 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoPaneNode/Sources/PeerInfoPaneNode.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoPaneNode/Sources/PeerInfoPaneNode.swift
+@@ -24,6 +24,7 @@ public enum PeerInfoPaneKey: Int32 {
+     case similarChannels
+     case similarBots
+     case storyArchive
++    case screenRecordings
+     
+     public init(tab: TelegramProfileTab) {
+         switch tab {
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes/Sources/PeerInfoPaneContainerNode.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes/Sources/PeerInfoPaneContainerNode.swift
+index 0abed92a160f0f1c978a57412726bd1c3e8b5138..4e239d5b92e4729b707e50cc9334299b9b80dbed 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes/Sources/PeerInfoPaneContainerNode.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes/Sources/PeerInfoPaneContainerNode.swift
+@@ -534,6 +534,10 @@ private final class PeerInfoPendingPane {
+             visualPaneNode.paneDidScroll = {
+                 paneDidScroll()
+             }
++        case .screenRecordings:
++            // Installed before the availability provider, once per process.
++            guard let make = PeerInfoPaneContainerNode.recordingPane else { preconditionFailure() }
++            paneNode = make(context, chatLocationPeerId, chatControllerInteraction, captureProtected)
+         case .files:
+             let visualPaneNode = PeerInfoVisualMediaPaneNode(context: context, chatControllerInteraction: chatControllerInteraction, peerId: chatLocationPeerId, chatLocation: chatLocation, chatLocationContextHolder: chatLocationContextHolder, contentType: .files, captureProtected: captureProtected, initialFocusMessageIndex: switchToMediaTarget?.kind == .photoVideo ? switchToMediaTarget?.messageIndex : nil)
+             paneNode = visualPaneNode
+@@ -605,6 +609,8 @@ private final class PeerInfoPendingPane {
+ }
+ 
+ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizerDelegate {
++    public static var recordingPane: ((AccountContext, EnginePeer.Id, ChatControllerInteraction, Bool) -> PeerInfoPaneNode)?
++    public static var recordingTitle: ((PresentationStrings) -> String)?
+     private let context: AccountContext
+     private let peerId: EnginePeer.Id
+     private let chatLocation: ChatLocation
+@@ -1448,6 +1454,9 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
+                     case .media:
+                         content = .title(HorizontalTabsComponent.Tab.Title(text: presentationData.strings.PeerInfo_PaneMedia, entities: [], enableAnimations: false))
+                         canReorder = self.peerId.namespace == Namespaces.Peer.CloudChannel
++                    case .screenRecordings:
++                        let title = Self.recordingTitle?(presentationData.strings) ?? presentationData.strings.Message_Video
++                        content = .title(HorizontalTabsComponent.Tab.Title(text: title, entities: [], enableAnimations: false))
+                     case .files:
+                         content = .title(HorizontalTabsComponent.Tab.Title(text: presentationData.strings.PeerInfo_PaneFiles, entities: [], enableAnimations: false))
+                         canReorder = self.peerId.namespace == Namespaces.Peer.CloudChannel
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
+index a5f3f7e9210e128a6c4c7daeb8b2b9fe3407b7b4..d88591edb802f87f7f961abe04a4e38b0ef1f718 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
+@@ -1138,7 +1138,10 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+                 }
+             })
+         }, navigateToMessage: { _, _, _ in
+-        }, navigateToMessageStandalone: { _ in
++        }, navigateToMessageStandalone: { [weak self] id in
++            guard let self, self.paneContainerNode.currentPaneKey == .screenRecordings,
++                  let message = self.paneContainerNode.findLoadedMessage(id: id) else { return }
++            self.openSharedMediaMessageInChat(message: message._asMessage())
+         }, navigateToThreadMessage: { _, _, _ in
+         }, tapMessage: nil, clickThroughMessage: { _, _ in
+         }, toggleMessagesSelection: { [weak self] ids, value in
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMessageActions.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMessageActions.swift
+index e0ea4760c3f2ce831b0095b1eaaa9fba23b7673a..89d34dc05406f6b5f8efb6f68723102af3110528 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMessageActions.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMessageActions.swift
+@@ -189,6 +189,11 @@ final class ProfileMessageActions: ProfileActionHandler {
+ 
+     // MARK: - View in Chat (K §1.3)
+ 
++    func openRecordingInChat(id: EngineMessage.Id) {
++        guard environment.paneContainer?.currentPaneKey == .screenRecordings else { return }
++        openSharedMediaMessageInChat(id: id)
++    }
++
+     private func openSharedMediaMessageInChat(id: EngineMessage.Id) {
+         let open: (EngineMessage) -> Void = { [weak self] message in
+             guard let self, let destination = self.sharedMediaMessageChatDestination(message: message) else {
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfilePaneInteraction.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfilePaneInteraction.swift
+index 3078d4c2c9e88ec8a67d289556bad245d7b2d3b9..f0df52970a339abd4461fdb2227bbcf55ca2fa60 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfilePaneInteraction.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfilePaneInteraction.swift
+@@ -33,7 +33,8 @@ func makeProfilePaneInteraction(environment: ProfileActionEnvironment, router: P
+         }
+         messageActions.openMessageContextActions(message: EngineMessage(message), node: node, rect: rect, gesture: gesture)
+     }, navigateToMessage: { _, _, _ in
+-    }, navigateToMessageStandalone: { _ in
++    }, navigateToMessageStandalone: { [weak messageActions] id in
++        messageActions?.openRecordingInChat(id: id)
+     }, navigateToThreadMessage: { _, _, _ in
+     }, tapMessage: nil, clickThroughMessage: { _, _ in
+     }, toggleMessagesSelection: { [weak selection] ids, value in
+diff --git a/submodules/TelegramUI/Sources/AccountContext.swift b/submodules/TelegramUI/Sources/AccountContext.swift
+index 3bfbdbe2c82369c6aa12fa8ebcfa5772855a5e63..882e999e0a1e12f95a6bd61b68fdb97df2fb65ba 100644
+--- a/submodules/TelegramUI/Sources/AccountContext.swift
++++ b/submodules/TelegramUI/Sources/AccountContext.swift
+@@ -327,6 +327,7 @@ public final class AccountContextImpl: AccountContext {
+     /// until the account peer's subscription delivers them; without it they start as a non-Premium account's defaults.
+     public init(sharedContext: SharedAccountContextImpl, account: Account, limitsConfiguration: LimitsConfiguration, contentSettings: ContentSettings, appConfiguration: AppConfiguration, availableReplyColors: EngineAvailableColorOptions, availableProfileColors: EngineAvailableColorOptions, premium: (isPremium: Bool, userLimits: EngineConfiguration.UserLimits)? = nil, temp: Bool = false)
+     {
++        NXRecordingLibrary.install()
+         self.sharedContextImpl = sharedContext
+         self.account = account
+         self.engine = TelegramEngine(account: account)
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingEdit.swift b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingEdit.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..b5a18ce36ae7afeca86bc9c7a0762df4118d8ea5
+--- /dev/null
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingEdit.swift
+@@ -0,0 +1,87 @@
++import Foundation
++#if canImport(CoreGraphics)
++import CoreGraphics
++#endif
++
++// All positions refer to the displayed, uncropped source. Time is always source
++// time, including when a trimmed region is exported or a key is moved.
++struct NXRecordingEdit: Equatable {
++    static let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
++    enum Kind { case name, avatar, region, arrow, caption, box, oval, marker }
++    struct Key: Equatable {
++        var time: Double
++        var rect: CGRect
++    }
++    struct Layer: Equatable {
++        var kind: Kind
++        var rect: CGRect
++        var range: ClosedRange<Double>
++        var keys: [Key] = []
++        var strength: CGFloat = 0.85
++        var solid = false
++        var text = ""
++        var background = true
++        var color = 1
++        var weight: CGFloat = 0.45
++        var flipX = false
++        var flipY = true
++        var mask: Bool { kind == .name || kind == .avatar || kind == .region }
++
++        func position(_ time: Double) -> CGRect {
++            guard let first = keys.first, let last = keys.last else { return rect }
++            if time <= first.time { return first.rect }
++            if time >= last.time { return last.rect }
++            for (a, b) in zip(keys, keys.dropFirst()) where time <= b.time {
++                let t = CGFloat((time - a.time) / (b.time - a.time))
++                func mix(_ x: CGFloat, _ y: CGFloat) -> CGFloat { x + (y - x) * t }
++                return CGRect(x: mix(a.rect.minX, b.rect.minX), y: mix(a.rect.minY, b.rect.minY),
++                              width: mix(a.rect.width, b.rect.width), height: mix(a.rect.height, b.rect.height))
++            }
++            return last.rect
++        }
++        mutating func place(_ value: CGRect, at time: Double) {
++            let frame = NXRecordingEdit.bounded(value)
++            if keys.isEmpty { rect = frame; return }
++            let t = min(range.upperBound, max(range.lowerBound, time))
++            keys.removeAll { abs($0.time - t) < 0.01 }
++            keys.append(Key(time: t, rect: frame))
++            keys.sort { $0.time < $1.time }
++        }
++        mutating func motion(_ enabled: Bool, at time: Double) {
++            rect = position(time)
++            keys = enabled ? [Key(time: time, rect: rect)] : []
++        }
++    }
++
++    var trim: ClosedRange<Double>
++    var volume: Float = 1
++    var muted = false
++    var crop = unit
++    var aspect: CGFloat?
++    var layers: [Layer] = []
++    var silent: Bool { muted || volume == 0 }
++
++    static func bounded(_ frame: CGRect, ratio: CGFloat? = nil) -> CGRect {
++        var w = min(1, max(0.025, frame.width))
++        var h = min(1, max(0.015, frame.height))
++        if let ratio, ratio > 0 {
++            w = min(w, h * ratio)
++            h = w / ratio
++        }
++        return CGRect(x: max(0, min(1 - w, frame.midX - w / 2)), y: max(0, min(1 - h, frame.midY - h / 2)), width: w, height: h)
++    }
++
++    func pixels(_ size: CGSize) -> CGRect {
++        func even(_ value: CGFloat) -> CGFloat { max(2, floor(value / 2) * 2) }
++        return CGRect(x: floor(crop.minX * size.width), y: max(0, floor((1 - crop.maxY) * size.height)),
++                      width: even(size.width * crop.width), height: even(size.height * crop.height))
++    }
++
++    static func drag(_ range: ClosedRange<Double>, start: Bool, to seconds: Double, within limit: ClosedRange<Double>) -> ClosedRange<Double> {
++        let minimum = min(0.1, limit.upperBound - limit.lowerBound)
++        if start {
++            return max(limit.lowerBound, min(seconds, range.upperBound - minimum)) ... range.upperBound
++        }
++        return range.lowerBound ... min(limit.upperBound, max(range.lowerBound + minimum, seconds))
++    }
++}
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingEditor.swift b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingEditor.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..7e497a0638d5a978b7a3f24738dd4a92c4a6018c
+--- /dev/null
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingEditor.swift
+@@ -0,0 +1,615 @@
++import UIKit
++import AVFoundation
++import Display
++import TelegramPresentationData
++import NagramiXCore
++
++private final class NXFilmstrip: UIView {
++    var frames: [UIImage] = [] { didSet { setNeedsDisplay() } }
++    var duration = 1.0
++    var range = 0.0 ... 1.0
++    var time = 0.0
++    var keys: [Double] = []
++    var handle: Bool?
++    var change: ((Double, Bool?, Bool) -> Void)?
++
++    override func draw(_ rect: CGRect) {
++        let w = bounds.width - 22
++        func x(_ t: Double) -> CGFloat { 11 + w * CGFloat(t / duration) }
++        let strip = bounds.insetBy(dx: 10, dy: 8)
++        UIBezierPath(roundedRect: strip, cornerRadius: 8).addClip()
++        let step = strip.width / CGFloat(max(1, frames.count))
++        for (i, image) in frames.enumerated() {
++            image.draw(in: CGRect(x: 10 + CGFloat(i) * step, y: 8, width: step + 1, height: strip.height))
++        }
++        let left = x(range.lowerBound), right = x(range.upperBound)
++        UIColor.black.withAlphaComponent(0.65).setFill()
++        UIRectFillUsingBlendMode(CGRect(x: 0, y: 0, width: left, height: bounds.height), .normal)
++        UIRectFillUsingBlendMode(CGRect(x: right, y: 0, width: bounds.width - right, height: bounds.height), .normal)
++        UIColor.systemYellow.setStroke()
++        UIColor.systemYellow.setFill()
++        let outline = UIBezierPath(rect: CGRect(x: left, y: 9, width: right - left, height: strip.height - 2))
++        outline.lineWidth = 2
++        outline.stroke()
++        for edge in [left, right] {
++            UIBezierPath(roundedRect: CGRect(x: edge - 6, y: 8, width: 12, height: strip.height), cornerRadius: 4).fill()
++        }
++        for key in keys {
++            let path = UIBezierPath()
++            path.move(to: CGPoint(x: x(key), y: 13))
++            for (dx, y): (CGFloat, CGFloat) in [(6, 19), (0, 25), (-6, 19)] { path.addLine(to: CGPoint(x: x(key) + dx, y: y)) }
++            path.close()
++            path.fill()
++        }
++        UIColor.white.setFill()
++        UIRectFill(CGRect(x: x(time) - 1, y: 6, width: 2, height: bounds.height - 12))
++    }
++
++    private func drag(_ touches: Set<UITouch>, first: Bool, ended: Bool) {
++        guard let x = touches.first?.location(in: self).x else { return }
++        let width = max(1, bounds.width - 22)
++        let t = min(duration, max(0, Double((x - 11) / width) * duration))
++        if first {
++            let a = abs(t - range.lowerBound), b = abs(t - range.upperBound)
++            handle = min(a, b) * Double(width) / duration < 14 ? a < b : nil
++        }
++        change?(t, handle, ended)
++    }
++    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { drag(touches, first: true, ended: false) }
++    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) { drag(touches, first: false, ended: false) }
++    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { drag(touches, first: false, ended: true) }
++    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { drag(touches, first: false, ended: true) }
++}
++
++final class NXRecordingEditor: UIViewController {
++    private enum Tool: Int { case trim, sound, crop, blur, markup }
++    private let strings: PresentationStrings
++    private let take: NXRecordingJournal
++    private let asset: AVURLAsset
++    private let player: AVPlayer
++    private let video: AVPlayerLayer
++    private let size: CGSize
++    private let full: ClosedRange<Double>
++    private var edit: NXRecordingEdit
++    private var before: NXRecordingEdit?
++    private var undo: [NXRecordingEdit] = []
++    private var redo: [NXRecordingEdit] = []
++    private var tool = Tool.trim
++    private var selected: Int?
++    private var reviewing = false
++    private var position = 0.0
++    private var clock: Any?
++    private let canvas = UIView()
++    private let guide = CAShapeLayer()
++    private let shade = CAShapeLayer()
++    private let header = UIStackView()
++    private let transport = UIStackView()
++    private let tools = UIStackView()
++    private let options = UIStackView()
++    private let strip = NXFilmstrip()
++    private let reviewSlider = UISlider()
++    private let time = UILabel()
++    private let titleText = UILabel()
++    private let indicator = UIActivityIndicatorView(style: .large)
++    private var play: UIButton!
++    private var front: UIButton!
++    private var back: UIButton!
++    private var dragStart = CGRect.zero
++    private var corner = -1
++    var saved: (() -> Void)?
++
++    init?(take: NXRecordingJournal, strings: PresentationStrings) {
++        let source = AVURLAsset(url: take.movie)
++        guard !take.isPartial, let track = source.tracks(withMediaType: .video).first,
++              track.timeRange.duration.seconds.isFinite, track.timeRange.duration.seconds > 0 else { return nil }
++        self.size = CGRect(origin: .zero, size: track.naturalSize).applying(track.preferredTransform).standardized.size
++        self.take = take
++        self.strings = strings
++        self.asset = source
++        self.player = AVPlayer(playerItem: AVPlayerItem(asset: source))
++        self.video = AVPlayerLayer(player: player)
++        self.full = 0 ... track.timeRange.duration.seconds
++        self.edit = NXRecordingEdit(trim: full)
++        super.init(nibName: nil, bundle: nil)
++        modalPresentationStyle = .fullScreen
++        overrideUserInterfaceStyle = .dark
++    }
++
++    required init?(coder: NSCoder) { fatalError() }
++    deinit { if let clock { player.removeTimeObserver(clock) } }
++
++    private var active: Int? {
++        guard !reviewing, let i = selected, edit.layers.indices.contains(i), tool == (edit.layers[i].mask ? .blur : .markup) else { return nil }
++        return i
++    }
++
++    private func button(_ title: String, _ symbol: String? = nil, on: Bool = false, action: @escaping (NXRecordingEditor) -> Void) -> UIButton {
++        let button = UIButton(type: .system)
++        var config = UIButton.Configuration.plain()
++        config.title = title
++        config.image = symbol.flatMap { UIImage(systemName: $0) }
++        config.imagePlacement = .top
++        config.imagePadding = 3
++        config.baseForegroundColor = on ? .white : .systemBlue
++        config.contentInsets = NSDirectionalEdgeInsets(top: 2, leading: 2, bottom: 2, trailing: 2)
++        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { input in
++            var value = input
++            value.font = Font.medium(symbol == nil ? 14 : 11)
++            return value
++        }
++        button.configuration = config
++        button.titleLabel?.adjustsFontSizeToFitWidth = true
++        button.titleLabel?.minimumScaleFactor = 0.65
++        button.layer.cornerRadius = 13
++        if on { button.backgroundColor = .systemBlue }
++        button.addAction(UIAction { [weak self] _ in if let self { action(self) } }, for: .touchUpInside)
++        return button
++    }
++
++    override func viewDidLoad() {
++        super.viewDidLoad()
++        view.backgroundColor = UIColor(white: 0.035, alpha: 1)
++        for stack in [header, tools, options, transport] {
++            stack.spacing = 3
++            stack.distribution = .fillEqually
++            stack.layer.cornerRadius = 16
++            view.addSubview(stack)
++        }
++        options.axis = .vertical
++        for stack in [options, tools] { stack.backgroundColor = UIColor(white: 0.13, alpha: 0.88) }
++        titleText.font = Font.semibold(17)
++        titleText.adjustsFontSizeToFitWidth = true
++        titleText.textAlignment = .center
++        header.addArrangedSubview(button(strings.Common_Cancel) { editor in
++            editor.player.pause()
++            if editor.reviewing { editor.reviewing = false; editor.refresh() }
++            else { editor.dismiss(animated: true) }
++        })
++        header.addArrangedSubview(titleText)
++        header.addArrangedSubview(button(strings.Common_Done) { $0.done() })
++        let titles = [strings.nagramiXLocalized("NagramiX.Recording.Trim"), strings.GroupInfo_Sound,
++                      strings.VoiceOver_MediaEditor_Crop, strings.Story_Editor_Blur_Title, strings.Paint_Draw]
++        let symbols = ["scissors", "speaker.wave.2", "crop", "drop", "pencil.tip"]
++        for i in titles.indices {
++            tools.addArrangedSubview(button(titles[i], symbols[i]) { editor in
++                editor.player.pause()
++                editor.tool = Tool(rawValue: i) ?? .trim
++                editor.selected = editor.edit.layers.lastIndex { $0.mask == (editor.tool == .blur) }
++                editor.refresh()
++            })
++        }
++        back = button("", "arrow.uturn.backward") { $0.history(forward: false) }
++        play = button("", "play.fill") { $0.toggle() }
++        front = button("", "arrow.uturn.forward") { $0.history(forward: true) }
++        time.font = UIFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium)
++        time.textAlignment = .center
++        time.adjustsFontSizeToFitWidth = true
++        time.textColor = .systemYellow
++        transport.distribution = .fill
++        for item: UIView in [back, play, time, front] {
++            transport.addArrangedSubview(item)
++            if item !== time { item.widthAnchor.constraint(equalToConstant: 48).isActive = true }
++        }
++        view.addSubview(canvas)
++        canvas.layer.addSublayer(video)
++        canvas.layer.addSublayer(shade)
++        canvas.layer.addSublayer(guide)
++        canvas.clipsToBounds = true
++        shade.fillRule = .evenOdd
++        shade.fillColor = UIColor.black.withAlphaComponent(0.65).cgColor
++        guide.fillColor = UIColor.clear.cgColor
++        guide.strokeColor = UIColor.white.cgColor
++        guide.lineWidth = 1.5
++        canvas.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(pan(_:))))
++        canvas.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tap(_:))))
++        view.addSubview(strip)
++        view.addSubview(reviewSlider)
++        reviewSlider.addAction(UIAction { [weak self] _ in
++            guard let self else { return }
++            self.player.pause()
++            self.seek(Double(self.reviewSlider.value))
++        }, for: .valueChanged)
++        strip.backgroundColor = .clear
++        strip.duration = full.upperBound
++        strip.change = { [weak self] t, handle, ended in self?.scrub(t, handle: handle, ended: ended) }
++        view.addSubview(indicator)
++        let asset = self.asset, duration = self.full.upperBound
++        DispatchQueue.global(qos: .utility).async { [weak self] in
++            let generator = AVAssetImageGenerator(asset: asset)
++            generator.maximumSize = CGSize(width: 128, height: 128)
++            generator.appliesPreferredTrackTransform = true
++            let images = (0 ..< 14).compactMap { i -> UIImage? in
++                let t = CMTime(seconds: Double(i) * duration / 14, preferredTimescale: 600)
++                return (try? generator.copyCGImage(at: t, actualTime: nil)).map { UIImage(cgImage: $0) }
++            }
++            DispatchQueue.main.async { self?.strip.frames = images }
++        }
++        clock = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] t in
++            guard let self, self.player.rate != 0, t.seconds.isFinite else { return }
++            self.position = t.seconds
++            if t.seconds >= self.edit.trim.upperBound - 0.016 { self.player.pause() }
++            self.display()
++        }
++        refresh()
++    }
++
++    override func viewDidLayoutSubviews() {
++        super.viewDidLayoutSubviews()
++        let rect = view.bounds.inset(by: view.safeAreaInsets).insetBy(dx: 10, dy: 0)
++        let landscape = rect.height < 500 && rect.width > rect.height
++        let column = landscape ? CGRect(x: rect.midX, y: rect.minY, width: rect.width / 2, height: rect.height) : rect
++        header.frame = CGRect(x: column.minX, y: column.minY, width: column.width, height: 44)
++        strip.frame = CGRect(x: column.minX, y: column.maxY - 60, width: column.width, height: 60)
++        reviewSlider.frame = strip.frame.insetBy(dx: 14, dy: 0)
++        transport.frame = CGRect(x: column.minX, y: strip.frame.minY - 42, width: column.width, height: 42)
++        tools.frame = CGRect(x: column.minX, y: transport.frame.minY - 54, width: column.width, height: 52)
++        let h: CGFloat = min(landscape ? 98 : 118, CGFloat(options.arrangedSubviews.count) * 39)
++        options.frame = CGRect(x: column.minX, y: tools.frame.minY - h - 5, width: column.width, height: h)
++        let available = landscape ? CGRect(x: rect.minX, y: rect.minY, width: rect.width / 2 - 8, height: rect.height)
++            : CGRect(x: rect.minX, y: header.frame.maxY, width: rect.width, height: (reviewing ? transport.frame.minY : options.frame.minY) - header.frame.maxY - 4)
++        canvas.frame = AVMakeRect(aspectRatio: reviewing ? edit.pixels(size).size : size, insideRect: available)
++        video.frame = canvas.bounds
++        indicator.center = view.center
++        display()
++    }
++
++    private func checkpoint() { if before == nil { before = edit } }
++
++    private func commit() {
++        if let before, before != edit {
++            undo.append(before)
++            if undo.count > 60 { undo.removeFirst() }
++            redo.removeAll()
++        }
++        before = nil
++        refresh()
++    }
++
++    private func history(forward: Bool) {
++        player.pause()
++        if forward, let item = redo.popLast() { undo.append(edit); edit = item }
++        else if !forward, let item = undo.popLast() { redo.append(edit); edit = item }
++        selected = edit.layers.lastIndex { $0.mask == (tool == .blur) }
++        refresh()
++    }
++
++    private func seek(_ t: Double) {
++        position = min(full.upperBound, max(0, t))
++        player.seek(to: CMTime(seconds: position, preferredTimescale: 60000), toleranceBefore: .zero, toleranceAfter: .zero)
++        display()
++    }
++
++    private func toggle() {
++        if player.rate == 0 {
++            if !edit.trim.contains(position) || position >= edit.trim.upperBound - 0.05 { seek(edit.trim.lowerBound) }
++            player.play()
++        } else { player.pause() }
++        display()
++    }
++
++    private func scrub(_ t: Double, handle: Bool?, ended: Bool) {
++        player.pause()
++        if let start = handle, !reviewing, active != nil || tool == .trim {
++            checkpoint()
++            if let i = active {
++                edit.layers[i].range = NXRecordingEdit.drag(edit.layers[i].range, start: start, to: t, within: full)
++            } else {
++                edit.trim = NXRecordingEdit.drag(edit.trim, start: start, to: t, within: full)
++            }
++            let range = active.map { edit.layers[$0].range } ?? edit.trim
++            seek(start ? range.lowerBound : range.upperBound)
++            if ended { commit() }
++        } else {
++            seek(reviewing ? max(edit.trim.lowerBound, min(edit.trim.upperBound, t)) : t)
++        }
++    }
++
++    private func display() {
++        let range = active.map { edit.layers[$0].range } ?? edit.trim
++        if !reviewSlider.isTracking { reviewSlider.value = Float(position) }
++        strip.time = position
++        strip.range = range
++        strip.keys = active.map { edit.layers[$0].keys.map(\.time) } ?? []
++        strip.setNeedsDisplay()
++        func stamp(_ t: Double) -> String { nxTime(Int(t)) + String(format: ".%02d", Int(t * 100) % 100) }
++        if reviewing {
++            time.text = stamp(max(0, position - edit.trim.lowerBound)) + " / " + stamp(edit.trim.upperBound - edit.trim.lowerBound)
++        } else {
++            time.text = stamp(position) + " / " + stamp(edit.trim.upperBound)
++        }
++        play.configuration?.image = UIImage(systemName: player.rate == 0 ? "play.fill" : "pause.fill")
++        play.accessibilityLabel = player.rate == 0 ? strings.VoiceOver_Media_PlaybackPlay : strings.VoiceOver_Media_PlaybackPause
++        CATransaction.begin()
++        CATransaction.setDisableActions(true)
++        defer { CATransaction.commit() }
++        guide.path = nil
++        shade.path = nil
++        if reviewing || canvas.bounds.isEmpty { return }
++        let crop = screen(edit.crop)
++        let dark = UIBezierPath(rect: canvas.bounds)
++        dark.append(UIBezierPath(rect: crop))
++        shade.path = dark.cgPath
++        guard tool == .crop || (active != nil && range.contains(position)) else { return }
++        let frame = active.map { screen(edit.layers[$0].position(position)) } ?? crop
++        let outline = active.map { edit.layers[$0].kind == .avatar } == true ? UIBezierPath(ovalIn: frame) : UIBezierPath(rect: frame)
++        for point in corners(frame) { outline.append(UIBezierPath(ovalIn: CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8))) }
++        guide.path = outline.cgPath
++    }
++
++    private func screen(_ frame: CGRect) -> CGRect {
++        frame.applying(CGAffineTransform(scaleX: canvas.bounds.width, y: canvas.bounds.height))
++    }
++
++    private func corners(_ rect: CGRect) -> [CGPoint] {
++        [CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY),
++         CGPoint(x: rect.minX, y: rect.maxY), CGPoint(x: rect.maxX, y: rect.maxY)]
++    }
++
++    @objc private func tap(_ gesture: UITapGestureRecognizer) {
++        let point = gesture.location(in: canvas)
++        if !reviewing, let i = edit.layers.lastIndex(where: { $0.range.contains(position) && screen($0.position(position)).contains(point) }) {
++            selected = i
++            tool = edit.layers[i].mask ? .blur : .markup
++            player.pause()
++            refresh()
++        } else { toggle() }
++    }
++
++    @objc private func pan(_ gesture: UIPanGestureRecognizer) {
++        guard !reviewing, active != nil || tool == .crop else { return }
++        let point = gesture.location(in: canvas)
++        let delta = gesture.translation(in: canvas)
++        if gesture.state == .began {
++            player.pause()
++            checkpoint()
++            dragStart = active.map { screen(edit.layers[$0].position(position)) } ?? screen(edit.crop)
++            corner = corners(dragStart).enumerated().min { a, b in
++                hypot(a.element.x - point.x, a.element.y - point.y) < hypot(b.element.x - point.x, b.element.y - point.y)
++            }?.offset ?? 0
++            let near = corners(dragStart)[corner]
++            if hypot(near.x - point.x, near.y - point.y) > 24 { corner = -1 }
++        }
++        var result = dragStart.offsetBy(dx: delta.x, dy: delta.y)
++        if corner >= 0 {
++            let anchor = corners(dragStart)[3 - corner]
++            result = CGRect(x: anchor.x, y: anchor.y, width: point.x - anchor.x, height: point.y - anchor.y).standardized
++        }
++        let normalized = result.applying(CGAffineTransform(scaleX: 1 / canvas.bounds.width, y: 1 / canvas.bounds.height))
++        if let i = active {
++            if edit.layers[i].kind == .arrow && corner >= 0, let initial = before?.layers[i] {
++                let anchor = corners(dragStart)[3 - corner]
++                edit.layers[i].flipX = (point.x < anchor.x) != ((corner % 2 == 0) != initial.flipX)
++                edit.layers[i].flipY = (point.y < anchor.y) != ((corner < 2) != initial.flipY)
++            }
++            let ratio: CGFloat? = edit.layers[i].kind == .avatar ? size.height / size.width : nil
++            edit.layers[i].place(NXRecordingEdit.bounded(normalized, ratio: ratio), at: position)
++        } else {
++            edit.crop = NXRecordingEdit.bounded(normalized, ratio: edit.aspect.map { $0 * size.height / size.width })
++        }
++        display()
++        if gesture.state == .ended || gesture.state == .cancelled {
++            commit()
++        } else if active != nil && gesture.state == .changed {
++            var preview = edit
++            preview.crop = NXRecordingEdit.unit
++            player.currentItem?.videoComposition = NXRecordingRender(preview, size: size).composition(for: asset)
++        }
++    }
++
++    private func row(_ items: [UIView], equal: Bool = true) {
++        let stack = UIStackView(arrangedSubviews: items)
++        stack.spacing = 4
++        stack.distribution = equal ? .fillEqually : .fill
++        options.addArrangedSubview(stack)
++    }
++
++    private func slider(_ value: Float, change: @escaping (NXRecordingEditor, Float) -> Void) -> UISlider {
++        let slider = UISlider()
++        slider.value = value
++        slider.addAction(UIAction { [weak self, weak slider] _ in
++            guard let self, let slider else { return }
++            self.checkpoint()
++            change(self, slider.value)
++            self.player.volume = self.edit.volume
++        }, for: .valueChanged)
++        slider.addAction(UIAction { [weak self] _ in self?.commit() }, for: [.touchUpInside, .touchUpOutside, .touchCancel])
++        return slider
++    }
++
++    private func refresh() {
++        var preview = edit
++        if !reviewing { preview.crop = NXRecordingEdit.unit }
++        player.pause()
++        player.currentItem?.videoComposition = NXRecordingRender(preview, size: size).composition(for: asset)
++        player.currentItem?.forwardPlaybackEndTime = CMTime(seconds: edit.trim.upperBound, preferredTimescale: 60000)
++        player.volume = edit.volume
++        player.isMuted = edit.silent
++        if reviewing || !edit.trim.contains(position) { position = edit.trim.lowerBound }
++        seek(position)
++        titleText.text = reviewing ? strings.Privacy_Forwards_Preview : strings.nagramiXLocalized("NagramiX.Browser.Editor")
++        reviewSlider.minimumValue = Float(edit.trim.lowerBound)
++        reviewSlider.maximumValue = Float(edit.trim.upperBound)
++        reviewSlider.value = Float(position)
++        reviewSlider.isHidden = !reviewing
++        strip.isHidden = reviewing
++        tools.isHidden = reviewing
++        options.isHidden = reviewing
++        back.isEnabled = !undo.isEmpty && !reviewing
++        front.isEnabled = !redo.isEmpty && !reviewing
++        for (i, button) in tools.arrangedSubviews.enumerated() {
++            button.backgroundColor = tool.rawValue == i ? UIColor.systemBlue.withAlphaComponent(0.25) : .clear
++        }
++        options.arrangedSubviews.forEach { $0.removeFromSuperview() }
++        defer { view.setNeedsLayout() }
++        if reviewing { return }
++        switch tool {
++        case .trim:
++            let label = UILabel()
++            label.font = UIFont.monospacedDigitSystemFont(ofSize: 14, weight: .medium)
++            label.textAlignment = .center
++            label.adjustsFontSizeToFitWidth = true
++            let a = edit.trim.lowerBound, b = edit.trim.upperBound
++            label.text = nxTime(Int(a)) + "   →   " + nxTime(Int(b)) + "     ·     " + nxTime(Int(b - a))
++            row([label, button(strings.Notifications_Reset) { e in e.checkpoint(); e.edit.trim = e.full; e.commit() }])
++        case .sound:
++            let sound = button(strings.Conversation_Mute, edit.silent ? "speaker.slash.fill" : "speaker.wave.2", on: edit.silent) { e in
++                e.checkpoint()
++                e.edit.muted = !e.edit.silent
++                if !e.edit.muted && e.edit.volume == 0 { e.edit.volume = 1 }
++                e.commit()
++            }
++            let value = UILabel()
++            value.text = String(Int((edit.silent ? 0 : edit.volume) * 100)) + "%"
++            let level = slider(edit.volume) { e, v in
++                e.edit.volume = v
++                e.edit.muted = false
++                e.player.isMuted = false
++                value.text = String(Int(v * 100)) + "%"
++            }
++            row([sound, level, value], equal: false)
++        case .crop:
++            let ratios: [CGFloat?] = [nil, 9.0 / 16.0, 4.0 / 5.0, 1]
++            let labels = [strings.VoiceOver_MediaEditor_AspectRatio, "9:16", "4:5", "1:1"]
++            row(labels.indices.map { index in
++                button(labels[index], on: edit.aspect == ratios[index]) { e in
++                    e.checkpoint()
++                    e.edit.aspect = ratios[index]
++                    if let ratio = ratios[index] {
++                        e.edit.crop = NXRecordingEdit.bounded(NXRecordingEdit.unit, ratio: ratio * e.size.height / e.size.width)
++                    }
++                    e.commit()
++                }
++            } + [button("", "arrow.counterclockwise") { e in
++                e.checkpoint(); e.edit.crop = NXRecordingEdit.unit; e.edit.aspect = nil; e.commit()
++            }])
++        case .blur, .markup:
++            let presets: [(String, NXRecordingEdit.Kind)] = tool == .blur
++                ? [(strings.Checkout_Name, .name), (strings.nagramiXLocalized("NagramiX.Recording.Avatar"), .avatar), (strings.Paint_Rectangle, .region)]
++                : [(strings.Paint_Arrow, .arrow), (strings.Paint_Text, .caption), (strings.Paint_Rectangle, .box),
++                   (strings.Paint_Ellipse, .oval), (strings.Paint_Marker, .marker)]
++            row(presets.map { label, kind in
++                button(label, on: active.map { edit.layers[$0].kind == kind } == true) { e in
++                    if kind == .caption { e.caption(nil) } else { e.add(kind) }
++                }
++            })
++            guard let i = active else { return }
++            let layer = edit.layers[i]
++            let trash = button("", "trash") { e in
++                e.checkpoint()
++                e.edit.layers.remove(at: i)
++                e.selected = e.edit.layers.lastIndex { $0.mask == (e.tool == .blur) }
++                e.commit()
++            }
++            let adjust = slider(Float(layer.mask ? layer.strength : layer.weight)) { e, v in
++                if layer.mask { e.edit.layers[i].strength = CGFloat(v) }
++                else { e.edit.layers[i].weight = CGFloat(v) }
++            }
++            let cycle = button("\(i + 1)/\(edit.layers.count)", "square.stack") { e in
++                let n = (i + 1) % e.edit.layers.count
++                e.selected = n
++                e.tool = e.edit.layers[n].mask ? .blur : .markup
++                e.position = e.edit.layers[n].range.lowerBound
++                e.refresh()
++            }
++            if layer.mask {
++                let fill = button(strings.nagramiXLocalized("NagramiX.Recording.Fill"), on: layer.solid) { e in
++                    e.checkpoint(); e.edit.layers[i].solid.toggle(); e.commit()
++                }
++                adjust.isEnabled = !layer.solid
++                row([fill, adjust, trash], equal: false)
++                let motion = button(strings.nagramiXLocalized("NagramiX.Recording.Motion"), on: !layer.keys.isEmpty) { e in
++                    e.checkpoint()
++                    e.edit.layers[i].motion(layer.keys.isEmpty, at: e.position)
++                    e.commit()
++                }
++                let diamond = button("", "diamond.fill") { e in
++                    e.checkpoint()
++                    e.edit.layers[i].place(layer.position(e.position), at: e.position)
++                    e.commit()
++                }
++                diamond.isEnabled = !layer.keys.isEmpty && layer.range.contains(position)
++                let next = button("", "forward.end") { e in
++                    if let key = layer.keys.first(where: { $0.time > e.position + 0.01 }) ?? layer.keys.first { e.seek(key.time) }
++                }
++                row([cycle, motion, diamond, next])
++            } else {
++                var palette: [UIView] = NXRecordingRender.colors.enumerated().map { n, color in
++                    let swatch = button("", n == layer.color ? "largecircle.fill.circle" : "circle.fill") { e in
++                        e.checkpoint(); e.edit.layers[i].color = n; e.commit()
++                    }
++                    swatch.configuration?.baseForegroundColor = color
++                    return swatch
++                }
++                palette.append(trash)
++                row(palette)
++                var controls: [UIView] = [cycle, adjust]
++                if layer.kind == .caption {
++                    controls.append(button("", "pencil") { $0.caption(i) })
++                    controls.append(button(strings.Theme_Colors_Background, on: layer.background) { e in
++                        e.checkpoint(); e.edit.layers[i].background.toggle(); e.commit()
++                    })
++                }
++                row(controls, equal: false)
++            }
++        }
++    }
++
++    private func add(_ kind: NXRecordingEdit.Kind, text: String = "") {
++        checkpoint()
++        var rect = CGRect(x: 0.2, y: 0.45, width: 0.6, height: 0.09)
++        switch kind {
++        case .name: rect = CGRect(x: 0.28, y: 0.061, width: 0.44, height: 0.052)
++        case .avatar: rect = CGRect(x: 0.85, y: 0.06, width: 0.12, height: 0.12 * size.width / size.height)
++        case .arrow: rect = CGRect(x: 0.24, y: 0.4, width: 0.45, height: 0.2)
++        default: break
++        }
++        var layer = NXRecordingEdit.Layer(kind: kind, rect: rect, range: edit.trim)
++        layer.text = text
++        if kind == .caption { layer.color = 0 }
++        selected = edit.layers.count
++        edit.layers.append(layer)
++        commit()
++    }
++
++    private func caption(_ index: Int?) {
++        let dialog = UIAlertController(title: strings.Paint_Text, message: nil, preferredStyle: .alert)
++        dialog.addTextField { field in field.text = index.map { self.edit.layers[$0].text } }
++        dialog.addAction(UIAlertAction(title: strings.Common_Cancel, style: .cancel))
++        dialog.addAction(UIAlertAction(title: strings.Common_Done, style: .default) { [weak self, weak dialog] _ in
++            guard let self, let text = dialog?.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return }
++            if let index { self.checkpoint(); self.edit.layers[index].text = text; self.commit() }
++            else { self.add(.caption, text: text) }
++        })
++        dialog.nagramiXPrepareText(for: self)
++        present(dialog, animated: true)
++    }
++
++    private func done() {
++        player.pause()
++        if !reviewing {
++            reviewing = true
++            refresh()
++            return
++        }
++        if edit == NXRecordingEdit(trim: full) { dismiss(animated: true); return }
++        let dialog = UIAlertController(title: strings.Channel_Management_SaveChanges + "?",
++            message: strings.nagramiXLocalized("NagramiX.Recording.Replace"), preferredStyle: .alert)
++        dialog.addAction(UIAlertAction(title: strings.Common_Cancel, style: .cancel))
++        dialog.addAction(UIAlertAction(title: strings.ChannelBoost_Replace, style: .default) { [weak self] _ in
++            guard let self else { return }
++            self.view.isUserInteractionEnabled = false
++            self.indicator.startAnimating()
++            NXRecordingRender(self.edit, size: self.size).export(self.take) { [weak self] ok in
++                guard let self else { return }
++                self.view.isUserInteractionEnabled = true
++                self.indicator.stopAnimating()
++                if ok {
++                    NXRecordingLibrary.changed()
++                    self.dismiss(animated: true, completion: self.saved)
++                } else { self.nxRecordingFailure(self.strings) }
++            }
++        })
++        dialog.nagramiXPrepareText(for: self)
++        present(dialog, animated: true)
++    }
++}
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingJournal.swift b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingJournal.swift
+index e1a8e6b3e4e7b8bdfcddce0a7d4151ffd3dc4efb..2122ced65ef6fb5e08d3577f2d41f81a6bae39c8 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingJournal.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingJournal.swift
+@@ -134,3 +134,25 @@ extension NXRecordingJournal {
+     var wasShown: Bool { FileManager.default.fileExists(atPath: shown.path) }
+     func markShown() { try? Data().write(to: shown, options: .atomic) }
+ }
++
++// The per-recipient index has no media. Message ids are resolved against
++// Postbox on every subscription, including live deletions from another device.
++struct NXRecordingReceipt: Hashable {
++    let namespace: Int32
++    let id: Int32
++
++    func write(in directory: URL) throws {
++        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
++        let path = directory.appendingPathComponent("sent_\(namespace)_\(id)")
++        try Data().write(to: path, options: .atomic)
++    }
++
++    static func list(in directory: URL) -> [Self] {
++        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
++        return names.compactMap { name in
++            let parts = name.split(separator: "_", omittingEmptySubsequences: false)
++            guard parts.count == 3, parts[0] == "sent", let namespace = Int32(parts[1]), let id = Int32(parts[2]) else { return nil }
++            return Self(namespace: namespace, id: id)
++        }.sorted { $0.id > $1.id }
++    }
++}
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingLibrary.swift b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingLibrary.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..b3c774b601227a1e419d4d345514052f0ff41f80
+--- /dev/null
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingLibrary.swift
+@@ -0,0 +1,521 @@
++import Foundation
++import UIKit
++import AVKit
++import AVFoundation
++import AsyncDisplayKit
++import Display
++import SwiftSignalKit
++import Postbox
++import TelegramCore
++import TelegramPresentationData
++import AccountContext
++import ChatControllerInteraction
++import PeerInfoPaneNode
++import PeerInfoPanes
++import PeerInfoData
++import SaveToCameraRoll
++import NagramiXCore
++
++enum NXRecordingLibrary {
++    private static let libraryQueue = DispatchQueue(label: "NagramiX.Recording.Library", qos: .userInitiated)
++    private static let refresh = ValuePromise<Int>(0)
++    private static let installed: Void = {
++        PeerInfoPaneContainerNode.recordingTitle = { $0.nagramiXLocalized("NagramiX.Recording.Tab") }
++        PeerInfoPaneContainerNode.recordingPane = { context, peer, interaction, protected in
++            NXRecordingPane(context: context, peer: peer, interaction: interaction, protected: protected)
++        }
++        PeerInfoRecordingAvailability.signal = { context, peer in
++            return rows(context, peer) |> map { !$0.isEmpty } |> distinctUntilChanged
++        }
++    }()
++    static func install() { _ = installed }
++    static func changed() { refresh.set(0) }
++
++    private static func folder(_ context: AccountContext, _ peer: EnginePeer.Id) -> URL {
++        URL(fileURLWithPath: context.account.basePath, isDirectory: true)
++            .appendingPathComponent("screen-recordings", isDirectory: true)
++            .appendingPathComponent(String(peer.toInt64()), isDirectory: true)
++    }
++
++    fileprivate enum Row {
++        case local(NXRecordingJournal)
++        case sent(EngineMessage, TelegramMediaFile)
++        var key: String {
++            switch self {
++            case let .local(take): return take.folder.path
++            case let .sent(message, _): return "\(message.id.namespace)_\(message.id.id)"
++            }
++        }
++        var take: NXRecordingJournal? {
++            if case let .local(value) = self { return value }
++            return nil
++        }
++        var message: EngineMessage? {
++            if case let .sent(value, _) = self { return value }
++            return nil
++        }
++    }
++
++    fileprivate static func rows(_ context: AccountContext, _ peer: EnginePeer.Id) -> Signal<[Row], NoError> {
++        let directory = folder(context, peer)
++        return refresh.get()
++        |> mapToSignal { _ -> Signal<[Row], NoError> in
++            let snapshot = Signal<([Row], [NXRecordingReceipt]), NoError> { subscriber in
++                libraryQueue.async {
++                    let takes = (try? NXRecordingJournal.list(in: directory)) ?? []
++                    let local = takes.filter { $0.wasShown && FileManager.default.fileExists(atPath: $0.movie.path) }
++                    subscriber.putNext((local.map(Row.local), NXRecordingReceipt.list(in: directory)))
++                    subscriber.putCompletion()
++                }
++                return EmptyDisposable
++            }
++            return snapshot |> mapToSignal { local, receipts -> Signal<[Row], NoError> in
++                if receipts.isEmpty { return .single(local) }
++                let messages = receipts.map { receipt in
++                    context.engine.data.subscribe(TelegramEngine.EngineData.Item.Messages.Message(id:
++                        EngineMessage.Id(peerId: peer, namespace: receipt.namespace, id: receipt.id)))
++                }
++                return combineLatest(messages) |> map { messages -> [Row] in
++                    return local + messages.compactMap { item -> Row? in
++                        guard let message = item, message.id.peerId == peer,
++                              let file = message.media.compactMap({ $0 as? TelegramMediaFile }).first(where: { $0.isVideo }) else { return nil }
++                        return .sent(message, file)
++                    }
++                }
++            }
++        }
++        |> deliverOnMainQueue
++    }
++
++    static func prepare(_ take: NXRecordingJournal, context: AccountContext, completion: @escaping (TelegramMediaFile?) -> Void) {
++        NXRecordingExport.queue.async {
++            func build() -> TelegramMediaFile? {
++                guard let asset = NXRecordingExport.video(take.movie), let track = asset.tracks(withMediaType: .video).first,
++                      let bytes = try? take.movie.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return nil }
++                let size = CGRect(origin: .zero, size: track.naturalSize).applying(track.preferredTransform).standardized.size
++                let pixels = PixelDimensions(width: Int32(size.width), height: Int32(size.height))
++                let id = Int64.random(in: Int64.min ... Int64.max)
++                let resource = LocalFileMediaResource(fileId: id, size: Int64(bytes))
++                let box = context.account.postbox.mediaBox
++                guard box.copyResourceData(resource.id, fromTempPath: take.movie.path, synchronous: true) else { return nil }
++                let generator = AVAssetImageGenerator(asset: asset)
++                generator.appliesPreferredTrackTransform = true
++                generator.maximumSize = CGSize(width: 320, height: 320)
++                var previews: [TelegramMediaImageRepresentation] = []
++                if let frame = try? generator.copyCGImage(at: .zero, actualTime: nil), let data = UIImage(cgImage: frame).jpegData(compressionQuality: 0.72) {
++                    let thumb = LocalFileMediaResource(fileId: Int64.random(in: Int64.min ... Int64.max))
++                    box.storeResourceData(thumb.id, data: data, synchronous: true)
++                    previews.append(TelegramMediaImageRepresentation(dimensions: PixelDimensions(width: Int32(frame.width), height: Int32(frame.height)),
++                        resource: thumb, progressiveSizes: [], immediateThumbnailData: nil))
++                }
++                return TelegramMediaFile(fileId: MediaId(namespace: Namespaces.Media.LocalFile, id: id), partialReference: nil,
++                    resource: resource, previewRepresentations: previews, videoThumbnails: [], immediateThumbnailData: nil,
++                    mimeType: "video/mp4", size: Int64(bytes), attributes: [
++                        .FileName(fileName: "Recording.mp4"),
++                        .Video(duration: asset.duration.seconds, size: pixels, flags: [.supportsStreaming], preloadSize: nil, coverTime: nil, videoCodec: nil)
++                    ], alternativeRepresentations: [])
++            }
++            let file = build()
++            DispatchQueue.main.async { completion(file) }
++        }
++    }
++
++    static func send(_ context: AccountContext, subject: ShareControllerSubject, remove: NXRecordingJournal? = nil, cancelled: (() -> Void)? = nil) {
++        guard let window = context.sharedContext.mainWindow else { cancelled?(); return }
++        let params = ShareControllerParams(subject: subject, externalShare: false, dismissed: { shared in
++            guard !shared else { return }
++            // Discard only the disposable upload resources prepared by this
++            // screen. The journal and any existing cloud files stay intact.
++            if case let .media(.standalone(media), _) = subject, let file = media as? TelegramMediaFile,
++               file.resource is LocalFileMediaResource {
++                let resources = [file.resource.id] + file.previewRepresentations.map { $0.resource.id }
++                let _ = context.account.postbox.mediaBox.removeCachedResources(resources).startStandalone()
++            }
++            DispatchQueue.main.async { cancelled?() }
++        }, enqueued: { peers, correlations in
++            let ids = correlations.compactMap { context.engine.messages.synchronouslyLookupCorrelationId(correlationId: $0) }
++            NXRecordingExport.queue.async {
++                var indexed = Set<EnginePeer.Id>()
++                for id in ids where peers.contains(id.peerId) {
++                    do {
++                        try NXRecordingReceipt(namespace: id.namespace, id: id.id).write(in: folder(context, id.peerId))
++                        indexed.insert(id.peerId)
++                    } catch { continue }
++                }
++                let complete = !peers.isEmpty && indexed == Set(peers)
++                DispatchQueue.main.async {
++                    if complete, let remove { _ = NXScreenRecording.delete(remove) }
++                    changed()
++                }
++            }
++        })
++        window.present(context.sharedContext.makeShareScreen(context: context, params: params), on: .root)
++    }
++}
++
++private final class NXRecordingPane: ASDisplayNode, PeerInfoPaneNode, UITableViewDelegate, UITableViewDataSource {
++    typealias Row = NXRecordingLibrary.Row
++    private let context: AccountContext
++    private let interaction: ChatControllerInteraction
++    private let protected: Bool
++    private let table = UITableView(frame: .zero, style: .insetGrouped)
++    private let toolbar = UIStackView()
++    private let select = UIButton(type: .system)
++    private let share = UIButton(type: .system)
++    private let trash = UIButton(type: .system)
++    private var data: PresentationData
++    private var groups: [[Row]] = []
++    private var selected = Set<String>()
++    private var choosing = false
++    private let subscription = MetaDisposable()
++    private let ready = Promise<Bool>()
++    private let statusText = Promise<PeerInfoStatusData?>()
++    var isReady: Signal<Bool, NoError> { ready.get() }
++    weak var parentController: ViewController?
++    var status: Signal<PeerInfoStatusData?, NoError> { statusText.get() }
++    var tabBarOffsetUpdated: ((ContainedViewLayoutTransition) -> Void)?
++    var externalDataUpdated: (() -> Void)?
++    var tabBarOffset: CGFloat { 0 }
++    private var strings: PresentationStrings { data.strings }
++    private var root: UIViewController? { view.window?.rootViewController }
++    private var selection: [Row] { groups.flatMap { $0 }.filter { selected.contains($0.key) } }
++
++    init(context: AccountContext, peer: EnginePeer.Id, interaction: ChatControllerInteraction, protected: Bool) {
++        self.context = context
++        self.interaction = interaction
++        self.protected = protected
++        self.data = context.sharedContext.currentPresentationData.with { $0 }
++        super.init()
++        table.delegate = self
++        table.dataSource = self
++        table.contentInsetAdjustmentBehavior = .never
++        table.backgroundColor = .clear
++        table.sectionHeaderTopPadding = 0
++        view.addSubview(table)
++        toolbar.distribution = .fillEqually
++        for button in [share, trash, select] {
++            button.titleLabel?.font = Font.medium(15)
++            button.titleLabel?.adjustsFontSizeToFitWidth = true
++            toolbar.addArrangedSubview(button)
++        }
++        view.addSubview(toolbar)
++        select.addAction(UIAction { [weak self] _ in
++            guard let self else { return }
++            self.choosing.toggle()
++            self.selected.removeAll()
++            self.reload()
++        }, for: .touchUpInside)
++        trash.addAction(UIAction { [weak self] _ in
++            guard let self else { return }
++            self.confirm(self.selection)
++        }, for: .touchUpInside)
++        share.addAction(UIAction { [weak self] _ in self?.shareSelection() }, for: .touchUpInside)
++        subscription.set(NXRecordingLibrary.rows(context, peer).start(next: { [weak self] items in
++            guard let self else { return }
++            self.groups = [items.filter { $0.take != nil }, items.filter { $0.message != nil }].filter { !$0.isEmpty }
++            self.selected.formIntersection(items.map(\.key))
++            self.reload()
++            self.ready.set(.single(true))
++        }))
++    }
++
++    deinit { subscription.dispose() }
++
++    private func reload() {
++        let count = groups.reduce(0) { $0 + $1.count }
++        let title = strings.nagramiXLocalized("NagramiX.Recording.Tab")
++        statusText.set(.single(PeerInfoStatusData(text: title + " · \(count)", isActivity: false, key: .screenRecordings)))
++        select.setTitle(choosing ? strings.Common_Cancel : strings.Common_Select, for: .normal)
++        select.setTitleColor(data.theme.list.itemAccentColor, for: .normal)
++        share.setTitle(strings.Share_Title, for: .normal)
++        trash.setTitle(strings.Common_Delete + " (\(selected.count))", for: .normal)
++        trash.setTitleColor(.systemRed, for: .normal)
++        share.isEnabled = !selected.isEmpty && !protected && selection.allSatisfy { row in
++            guard let message = row.message?._asMessage() else { return true }
++            return !message.isCopyProtected() && message.id.peerId.namespace != Namespaces.Peer.SecretChat && message.minAutoremoveOrClearTimeout == nil
++        }
++        trash.isEnabled = !selected.isEmpty
++        share.isHidden = !choosing
++        trash.isHidden = !choosing
++        table.reloadData()
++    }
++
++    func update(size: CGSize, topInset: CGFloat, sideInset: CGFloat, bottomInset: CGFloat, deviceMetrics: DeviceMetrics, visibleHeight: CGFloat, isScrollingLockedAtTop: Bool, expandProgress: CGFloat, navigationHeight: CGFloat, presentationData: PresentationData, synchronous: Bool, transition: ContainedViewLayoutTransition) {
++        let changed = data.theme !== presentationData.theme || data.strings !== presentationData.strings
++        data = presentationData
++        table.overrideUserInterfaceStyle = data.theme.overallDarkAppearance ? .dark : .light
++        table.isScrollEnabled = !isScrollingLockedAtTop
++        if isScrollingLockedAtTop && table.contentOffset.y > 0 { table.setContentOffset(.zero, animated: false) }
++        toolbar.frame = CGRect(x: sideInset + 15, y: topInset, width: max(1, size.width - 30 - 2 * sideInset), height: 44)
++        table.frame = CGRect(x: sideInset, y: topInset + 44, width: max(1, size.width - 2 * sideInset), height: max(0, size.height - topInset - 44))
++        table.contentInset.bottom = bottomInset
++        if changed { reload() }
++    }
++
++    func scrollToTop() -> Bool { table.setContentOffset(.zero, animated: true); return true }
++    func transferVelocity(_ velocity: CGFloat) {}
++    func cancelPreviewGestures() {}
++    func findLoadedMessage(id: EngineMessage.Id) -> EngineMessage? { groups.flatMap { $0 }.compactMap(\.message).first { $0.id == id } }
++    func transitionNodeForGallery(messageId: EngineMessage.Id, media: EngineMedia) -> (ASDisplayNode, CGRect, () -> (UIView?, UIView?))? { nil }
++    func addToTransitionSurface(view: UIView) { self.view.addSubview(view) }
++    func updateHiddenMedia() {}
++    func updateSelectedMessages(animated: Bool) {}
++    func ensureMessageIsVisible(id: EngineMessage.Id) {}
++
++    func numberOfSections(in tableView: UITableView) -> Int { groups.count }
++    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { groups[section].count }
++    func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
++        let key = groups[section].first?.take == nil ? "NagramiX.Recording.Sent" : "NagramiX.Recording.Private"
++        return strings.nagramiXLocalized(key).uppercased()
++    }
++    func tableView(_ tableView: UITableView, willDisplayHeaderView view: UIView, forSection section: Int) {
++        guard let label = (view as? UITableViewHeaderFooterView)?.textLabel else { return }
++        label.font = Font.regular(13)
++        label.textColor = data.theme.list.itemSecondaryTextColor
++        if groups[section].first?.take != nil {
++            let lock = NSTextAttachment()
++            lock.image = UIImage(systemName: "lock")?.withTintColor(data.theme.list.itemSecondaryTextColor)
++            let title = NSMutableAttributedString(attachment: lock)
++            title.append(NSAttributedString(string: "  " + strings.nagramiXLocalized("NagramiX.Recording.Private").uppercased()))
++            label.attributedText = title
++        }
++    }
++    func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat { 84 }
++
++    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
++        let row = groups[indexPath.section][indexPath.row]
++        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
++        cell.backgroundColor = data.theme.list.itemBlocksBackgroundColor
++        let photo = UIImageView()
++        photo.backgroundColor = .black
++        photo.layer.cornerRadius = 9
++        photo.clipsToBounds = true
++        photo.contentMode = .scaleAspectFill
++        let duration = UILabel()
++        duration.backgroundColor = UIColor.black.withAlphaComponent(0.65)
++        duration.font = UIFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
++        duration.textColor = .white
++        duration.text = " ▶ "
++        let name = UILabel()
++        name.text = strings.DialogList_You
++        name.font = Font.semibold(17)
++        name.textColor = data.theme.list.itemPrimaryTextColor
++        let details = UILabel()
++        details.font = Font.regular(13)
++        details.textColor = data.theme.list.itemSecondaryTextColor
++        details.numberOfLines = 2
++        let labels = UIStackView(arrangedSubviews: [name, details])
++        labels.axis = .vertical
++        labels.spacing = 4
++        let menu = UIButton(type: .system)
++        menu.tintColor = data.theme.list.itemAccentColor
++        if choosing {
++            menu.setImage(UIImage(systemName: selected.contains(row.key) ? "checkmark.circle.fill" : "circle"), for: .normal)
++            menu.isUserInteractionEnabled = false
++        } else {
++            menu.setImage(UIImage(systemName: "ellipsis.circle"), for: .normal)
++            menu.accessibilityLabel = strings.Common_More
++            menu.menu = actions(row)
++            menu.showsMenuAsPrimaryAction = true
++        }
++        let stack = UIStackView(arrangedSubviews: [photo, labels, menu])
++        stack.spacing = 12
++        stack.alignment = .center
++        cell.contentView.addSubview(stack)
++        photo.addSubview(duration)
++        duration.translatesAutoresizingMaskIntoConstraints = false
++        stack.translatesAutoresizingMaskIntoConstraints = false
++        NSLayoutConstraint.activate([
++            stack.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor, constant: 12),
++            stack.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor, constant: -6),
++            stack.centerYAnchor.constraint(equalTo: cell.contentView.centerYAnchor),
++            menu.widthAnchor.constraint(equalToConstant: 44), menu.heightAnchor.constraint(equalToConstant: 44),
++            photo.widthAnchor.constraint(equalToConstant: 94), photo.heightAnchor.constraint(equalToConstant: 60),
++            duration.leadingAnchor.constraint(equalTo: photo.leadingAnchor, constant: 3),
++            duration.bottomAnchor.constraint(equalTo: photo.bottomAnchor, constant: -3)
++        ])
++        let box = context.account.postbox.mediaBox
++        DispatchQueue.global(qos: .utility).async { [weak photo, weak duration, weak details] in
++            let url: URL?
++            let date: Date
++            let bytes: Int64
++            var length = 0
++            var thumb: UIImage?
++            switch row {
++            case let .local(take):
++                url = take.movie
++                date = (try? take.folder.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
++                bytes = Int64((try? take.movie.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
++            case let .sent(message, file):
++                date = Date(timeIntervalSince1970: Double(message.timestamp))
++                bytes = file.size ?? 0
++                length = Int(file.duration ?? 0)
++                url = box.completedResourcePath(file.resource).map { URL(fileURLWithPath: $0) }
++                if let preview = file.previewRepresentations.first, let path = box.completedResourcePath(preview.resource) {
++                    thumb = UIImage(contentsOfFile: path)
++                }
++            }
++            if let url {
++                let asset = AVURLAsset(url: url)
++                if asset.duration.seconds.isFinite { length = Int(asset.duration.seconds) }
++                let generator = AVAssetImageGenerator(asset: asset)
++                generator.maximumSize = CGSize(width: 240, height: 240)
++                generator.appliesPreferredTrackTransform = true
++                if let frame = try? generator.copyCGImage(at: .zero, actualTime: nil) { thumb = UIImage(cgImage: frame) }
++            }
++            let info = DateFormatter.localizedString(from: date, dateStyle: .short, timeStyle: .short) + " · " + ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
++            let image = thumb
++            let stamp = " ▶ " + nxTime(length) + " "
++            DispatchQueue.main.async {
++                photo?.image = image
++                duration?.text = stamp
++                details?.text = info
++            }
++        }
++        return cell
++    }
++
++    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
++        tableView.deselectRow(at: indexPath, animated: true)
++        let row = groups[indexPath.section][indexPath.row]
++        if choosing {
++            if let first = selection.first, (first.take == nil) != (row.take == nil) { selected.removeAll() }
++            if !selected.insert(row.key).inserted { selected.remove(row.key) }
++            reload()
++        } else { open(row) }
++    }
++
++    func tableView(_ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath, point: CGPoint) -> UIContextMenuConfiguration? {
++        guard !choosing else { return nil }
++        let row = groups[indexPath.section][indexPath.row]
++        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in self?.actions(row) }
++    }
++
++    private func open(_ row: Row) {
++        switch row {
++        case let .local(take):
++            let controller = AVPlayerViewController()
++            controller.player = AVPlayer(url: take.movie)
++            root?.present(controller, animated: true) { controller.player?.play() }
++        case let .sent(message, _):
++            _ = interaction.openMessage(message._asMessage(), OpenMessageParams(mode: .default))
++        }
++    }
++
++    private func actions(_ row: Row) -> UIMenu {
++        var items: [UIAction] = []
++        func add(_ title: String, _ symbol: String, destructive: Bool = false, perform: @escaping (NXRecordingPane) -> Void) {
++            items.append(UIAction(title: title, image: UIImage(systemName: symbol), attributes: destructive ? .destructive : []) { [weak self] _ in
++                if let self { perform(self) }
++            })
++        }
++        add(strings.VoiceOver_Media_PlaybackPlay, "play") { $0.open(row) }
++        switch row {
++        case let .local(take):
++            if !take.isPartial {
++                add(strings.Common_Edit, "pencil") { pane in
++                    guard let editor = NXRecordingEditor(take: take, strings: pane.strings) else {
++                        pane.root?.nxRecordingFailure(pane.strings)
++                        return
++                    }
++                    pane.root?.present(editor, animated: true)
++                }
++            }
++            if !protected {
++                add(strings.MediaPicker_Send, "paperplane") { $0.send(take) }
++                add(strings.nagramiXLocalized("NagramiX.LongScreenshot.SavePhoto"), "square.and.arrow.down") { pane in
++                    nxSaveRecording(take.movie) { [weak pane] ok in
++                        if !ok, let pane { pane.root?.nxRecordingFailure(pane.strings) }
++                    }
++                }
++            }
++        case let .sent(message, file):
++            add(strings.VoiceOver_Chat_GoToOriginalMessage, "arrow.turn.up.right") { $0.interaction.navigateToMessageStandalone(message.id) }
++            if !protected && !message._asMessage().isCopyProtected() && message.id.peerId.namespace != Namespaces.Peer.SecretChat && message._asMessage().minAutoremoveOrClearTimeout == nil {
++                add(strings.Conversation_ContextMenuForward, "arrowshape.turn.up.right") {
++                    NXRecordingLibrary.send($0.context, subject: .messages([message._asMessage()]))
++                }
++                add(strings.nagramiXLocalized("NagramiX.LongScreenshot.SavePhoto"), "square.and.arrow.down") { pane in
++                    let ref = FileMediaReference.message(message: MessageReference(message._asMessage()), media: file)
++                    let _ = saveToCameraRoll(context: pane.context, userLocation: .peer(message.id.peerId), mediaReference: ref.abstract).startStandalone()
++                }
++            }
++        }
++        add(strings.Common_Delete, "trash", destructive: true) { $0.confirm([row]) }
++        return UIMenu(children: items)
++    }
++
++    private func send(_ take: NXRecordingJournal) {
++        NXRecordingLibrary.prepare(take, context: context) { [weak self] file in
++            guard let self else { return }
++            if let file {
++                NXRecordingLibrary.send(self.context, subject: .media(.standalone(media: file), nil))
++            } else { self.root?.nxRecordingFailure(self.strings) }
++        }
++    }
++
++    private func shareSelection() {
++        let local = selection.compactMap(\.take)
++        if let take = local.first {
++            if local.count == 1 { send(take); return }
++            let controller = UIActivityViewController(activityItems: local.map(\.movie), applicationActivities: nil)
++            controller.popoverPresentationController?.sourceView = share
++            controller.popoverPresentationController?.sourceRect = share.bounds
++            root?.present(controller, animated: true)
++        } else {
++            let messages = selection.compactMap { $0.message?._asMessage() }
++            guard !messages.isEmpty, !messages.contains(where: { $0.isCopyProtected() }) else { return }
++            NXRecordingLibrary.send(context, subject: .messages(messages))
++        }
++    }
++
++    private func endSelection() {
++        selected.removeAll()
++        choosing = false
++        reload()
++    }
++
++    private func confirm(_ rows: [Row]) {
++        guard !rows.isEmpty else { return }
++        let local = rows.compactMap(\.take)
++        if !local.isEmpty {
++            let alert = UIAlertController(title: strings.Common_Delete + " (\(local.count))?", message: strings.nagramiXLocalized("NagramiX.Recording.Private"), preferredStyle: .alert)
++            alert.addAction(UIAlertAction(title: strings.Common_Delete, style: .destructive) { [weak self] _ in
++                guard let self else { return }
++                let results = local.map { NXScreenRecording.delete($0) }
++                self.endSelection()
++                if results.contains(false) { self.root?.nxRecordingFailure(self.strings) }
++            })
++            show(alert)
++            return
++        }
++        let ids = Set(rows.compactMap { $0.message?.id })
++        let _ = (context.sharedContext.chatAvailableMessageActions(engine: context.engine, accountPeerId: context.account.peerId, messageIds: ids, keepUpdated: false)
++        |> take(1) |> deliverOnMainQueue).startStandalone(next: { [weak self] actions in
++            guard let self else { return }
++            let alert = UIAlertController(title: self.strings.PeerInfo_DeleteMessagesConfirmation_Title(Int32(ids.count)), message: nil, preferredStyle: .alert)
++            if actions.options.contains(.deleteLocally) {
++                alert.addAction(UIAlertAction(title: self.strings.Conversation_DeleteMessagesForMe, style: .destructive) { [weak self] _ in
++                    guard let self else { return }
++                    let _ = self.context.engine.messages.deleteMessagesInteractively(messageIds: Array(ids), type: .forLocalPeer).startStandalone()
++                    self.endSelection()
++                })
++            }
++            if actions.options.contains(.deleteGlobally) {
++                alert.addAction(UIAlertAction(title: self.strings.Conversation_DeleteMessagesForEveryone, style: .destructive) { [weak self] _ in
++                    guard let self else { return }
++                    let _ = self.context.engine.messages.deleteMessagesInteractively(messageIds: Array(ids), type: .forEveryone).startStandalone()
++                    self.endSelection()
++                })
++            }
++            self.show(alert)
++        })
++    }
++
++    private func show(_ alert: UIAlertController) {
++        guard let root else { return }
++        alert.addAction(UIAlertAction(title: strings.Common_Cancel, style: .cancel))
++        alert.nagramiXPrepareText(for: root)
++        root.present(alert, animated: true)
++    }
++}
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingMedia.swift b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingMedia.swift
+index c542e27bf8888655ee87763e669000dec965de94..fa54ca74b99de203cf21d3136492b6dd7a13d95a 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingMedia.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingMedia.swift
+@@ -203,7 +203,7 @@ final class NXRecordingSpool {
+ enum NXRecordingExport {
+     static let queue = DispatchQueue(label: NXRecordingQueueNames.export, qos: .userInitiated)
+ 
+-    private static func video(_ url: URL, checkEnd: Bool = false) -> AVURLAsset? {
++    static func video(_ url: URL, checkEnd: Bool = false) -> AVURLAsset? {
+         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+         let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+         guard asset.isPlayable, asset.duration.isNumeric, asset.duration > .zero,
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingRender.swift b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingRender.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..52ffc266704a4d6aebcb3227b56af4fd4c523c87
+--- /dev/null
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingRender.swift
+@@ -0,0 +1,173 @@
++import UIKit
++import CoreImage
++import AVFoundation
++
++// The player and exporter share the same immutable render plan. Never pass an
++// unfiltered frame through if a mask, source track or render request fails.
++struct NXRecordingRender {
++    static let colors: [UIColor] = [.white, .systemYellow, .systemRed, .systemBlue, .systemGreen]
++    let edit: NXRecordingEdit
++    let size: CGSize
++    let overlays: [CIImage?]
++
++    init(_ edit: NXRecordingEdit, size: CGSize) {
++        self.edit = edit
++        self.size = size
++        overlays = edit.layers.map { layer -> CIImage? in
++            if layer.mask && layer.kind != .avatar { return nil }
++            let width = max(4, round(size.width * layer.rect.width))
++            let height = max(4, round(size.height * layer.rect.height))
++            let format = UIGraphicsImageRendererFormat()
++            format.scale = 1
++            let rendered = UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).image { renderer in
++                let color = Self.colors[layer.color]
++                let bounds = CGRect(x: 0, y: 0, width: width, height: height)
++                let line = min(width / 4, height / 4, max(2, size.width * (0.002 + 0.012 * layer.weight)))
++                let inset = bounds.insetBy(dx: line, dy: line)
++                color.setStroke()
++                switch layer.kind {
++                case .avatar:
++                    UIColor.white.setFill()
++                    UIBezierPath(ovalIn: bounds).fill()
++                case .caption:
++                    if layer.background {
++                        UIColor.black.withAlphaComponent(0.82).setFill()
++                        UIBezierPath(roundedRect: bounds, cornerRadius: height * 0.19).fill()
++                    }
++                    let shadow = NSShadow()
++                    shadow.shadowColor = UIColor.black
++                    shadow.shadowBlurRadius = 3
++                    let string = layer.text as NSString
++                    var fontSize = height * (0.42 + 0.33 * layer.weight)
++                    var attributes: [NSAttributedString.Key: Any] = [.foregroundColor: color, .shadow: shadow]
++                    attributes[.font] = UIFont.boldSystemFont(ofSize: fontSize)
++                    fontSize *= min(1, width * 0.92 / max(1, string.size(withAttributes: attributes).width))
++                    attributes[.font] = UIFont.boldSystemFont(ofSize: fontSize)
++                    let textSize = string.size(withAttributes: attributes)
++                    string.draw(at: CGPoint(x: (width - textSize.width) / 2, y: (height - textSize.height) / 2), withAttributes: attributes)
++                case .marker:
++                    color.withAlphaComponent(0.4).setFill()
++                    UIBezierPath(roundedRect: bounds, cornerRadius: line).fill()
++                case .box, .oval:
++                    let path = layer.kind == .oval ? UIBezierPath(ovalIn: inset) : UIBezierPath(roundedRect: inset, cornerRadius: line)
++                    path.lineWidth = line
++                    path.stroke()
++                case .arrow:
++                    let start = CGPoint(x: layer.flipX ? inset.maxX : inset.minX, y: layer.flipY ? inset.maxY : inset.minY)
++                    let end = CGPoint(x: layer.flipX ? inset.minX : inset.maxX, y: layer.flipY ? inset.minY : inset.maxY)
++                    let angle = atan2(end.y - start.y, end.x - start.x)
++                    let length = min(5 * line, min(inset.width, inset.height) * 0.65)
++                    let path = UIBezierPath()
++                    path.lineCapStyle = .round
++                    path.lineWidth = line
++                    path.move(to: start)
++                    path.addLine(to: end)
++                    for delta: CGFloat in [-0.48, 0.48] {
++                        path.move(to: end)
++                        path.addLine(to: CGPoint(x: end.x - cos(angle + delta) * length, y: end.y - sin(angle + delta) * length))
++                    }
++                    path.stroke()
++                default: break
++                }
++            }
++            return rendered.cgImage.map { CIImage(cgImage: $0) }
++        }
++    }
++
++    func composition(for asset: AVAsset) -> AVVideoComposition {
++        let crop = edit.pixels(size)
++        let composition = AVMutableVideoComposition(asset: asset, applyingCIFiltersWithHandler: { request in
++            autoreleasepool {
++                let input = request.sourceImage
++                let bounds = input.extent
++                guard bounds.width >= size.width - 1, bounds.height >= size.height - 1 else {
++                    request.finish(with: CocoaError(.fileReadCorruptFile))
++                    return
++                }
++                var image = input.transformed(by: CGAffineTransform(translationX: -bounds.minX, y: -bounds.minY))
++                let seconds = request.compositionTime.seconds
++                for (i, layer) in edit.layers.enumerated() where layer.range.contains(seconds) {
++                    let unit = layer.position(seconds)
++                    let frame = CGRect(x: unit.minX * size.width, y: (1 - unit.maxY) * size.height,
++                                       width: unit.width * size.width, height: unit.height * size.height).integral
++                    let overlay = overlays[i].map { art in
++                        art.transformed(by: CGAffineTransform(a: frame.width / art.extent.width, b: 0, c: 0,
++                            d: frame.height / art.extent.height, tx: frame.minX, ty: frame.minY))
++                    }
++                    if layer.mask {
++                        var replacement: CIImage
++                        if layer.solid {
++                            replacement = CIImage(color: CIColor(red: 0.06, green: 0.10, blue: 0.14)).cropped(to: frame)
++                        } else {
++                            let radius = max(3, size.width * (0.006 + 0.043 * layer.strength))
++                            replacement = image.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: radius]).cropped(to: frame)
++                        }
++                        if let overlay {
++                            replacement = replacement.applyingFilter("CIBlendWithAlphaMask", parameters: [
++                                kCIInputBackgroundImageKey: image.cropped(to: frame), kCIInputMaskImageKey: overlay
++                            ])
++                        }
++                        image = replacement.composited(over: image)
++                    } else if let overlay {
++                        image = overlay.composited(over: image)
++                    }
++                }
++                let output = image.cropped(to: crop).transformed(by: CGAffineTransform(translationX: -crop.minX, y: -crop.minY))
++                request.finish(with: output, context: nil)
++            }
++        })
++        composition.renderSize = crop.size
++        return composition
++    }
++
++    func export(_ take: NXRecordingJournal, completed: @escaping (Bool) -> Void) {
++        let input = AVURLAsset(url: take.movie)
++        let movie = AVMutableComposition()
++        let duration = edit.trim.upperBound - edit.trim.lowerBound
++        let range = CMTimeRange(start: CMTime(seconds: edit.trim.lowerBound, preferredTimescale: 60000),
++                                duration: CMTime(seconds: duration, preferredTimescale: 60000))
++        let output = take.folder.appendingPathComponent("edit-" + UUID().uuidString + ".mp4")
++        do {
++            guard !take.isPartial, let video = input.tracks(withMediaType: .video).first,
++                  let picture = movie.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)
++            else { throw CocoaError(.fileReadCorruptFile) }
++            try picture.insertTimeRange(video.timeRange, of: video, at: video.timeRange.start)
++            picture.preferredTransform = video.preferredTransform
++            let mix = AVMutableAudioMix()
++            if !edit.silent {
++                for audio in input.tracks(withMediaType: .audio) where CMTimeRangeGetIntersection(audio.timeRange, otherRange: range).duration > .zero {
++                    guard let track = movie.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
++                    else { throw CocoaError(.fileReadCorruptFile) }
++                    try track.insertTimeRange(audio.timeRange, of: audio, at: audio.timeRange.start)
++                    let parameters = AVMutableAudioMixInputParameters(track: track)
++                    parameters.setVolume(edit.volume, at: .zero)
++                    mix.inputParameters = mix.inputParameters + [parameters]
++                }
++            }
++            guard let session = AVAssetExportSession(asset: movie, presetName: AVAssetExportPresetHighestQuality) else {
++                throw CocoaError(.fileWriteUnknown)
++            }
++            session.outputURL = output
++            session.outputFileType = .mp4
++            session.shouldOptimizeForNetworkUse = true
++            session.timeRange = range
++            session.videoComposition = composition(for: movie)
++            if !mix.inputParameters.isEmpty { session.audioMix = mix }
++            session.exportAsynchronously {
++                NXRecordingExport.queue.async {
++                    defer { try? FileManager.default.removeItem(at: output) }
++                    let success: Bool
++                    if session.status == .completed, let file = NXRecordingExport.video(output, checkEnd: true),
++                       abs(file.duration.seconds - duration) < 0.15,
++                       file.tracks(withMediaType: .video).first?.naturalSize == edit.pixels(size).size,
++                       file.tracks(withMediaType: .audio).isEmpty == mix.inputParameters.isEmpty {
++                        success = rename(output.path, take.movie.path) == 0
++                    } else {
++                        success = false
++                    }
++                    DispatchQueue.main.async { completed(success) }
++                }
++            }
++        } catch { completed(false) }
++    }
++}
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift
+index 5f425e1db878d522533dde5150c98441470ff172..e9deff0f7814c149ad1eac1352a65e1f3d188732 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift
+@@ -22,12 +22,48 @@ private func nxGlass(_ radius: CGFloat) -> UIVisualEffectView {
+     return surface
+ }
+ 
+-private func nxTime(_ seconds: Int) -> String {
++func nxTime(_ seconds: Int) -> String {
+     if seconds >= 3600 { return String(format: "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60) }
+     return String(format: "%02d:%02d", seconds / 60, seconds % 60)
+ }
+ 
++// ReplayKit captures the app's main window. Keep all controls in a
++// separate non-key scene window, transparent to touches outside the bar.
++final class NXRecordingWindow: UIWindow {
++    override var canBecomeKey: Bool { false }
++
++    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
++        let target = super.hitTest(point, with: event)
++        return target === self || target === rootViewController?.view ? nil : target
++    }
++}
++
+ extension ChatControllerImpl {
++    func nxMountRecordingBar(_ bar: NXRecordingBar) -> Bool {
++        guard let host = view.window, let scene = host.windowScene else { return false }
++        let overlay = NXRecordingWindow(windowScene: scene)
++        let controller = UIViewController()
++        controller.view.backgroundColor = .clear
++        overlay.backgroundColor = .clear
++        overlay.windowLevel = UIWindow.Level(rawValue: host.windowLevel.rawValue + 1)
++        overlay.rootViewController = controller
++        controller.view.addSubview(bar)
++        nxControlWindow = overlay
++        nagramiXRecordingBar = bar
++        overlay.isHidden = false
++        return true
++    }
++
++    func nxDismissRecordingBar() {
++        nxControlWindow?.isHidden = true
++        nxControlWindow?.rootViewController = nil
++        nxControlWindow = nil
++    }
++
++    func nxConfigure(_ sheet: NXRecordingResult) {
++        sheet.context = context
++    }
++
+     func nxPerformRecordingAction(_ action: AttachmentRecordingAction) {
+         guard self.attachmentController == nil, nxCanRecord, !NXScreenRecording.busy,
+               presentationInterfaceState.interfaceState.editMessage == nil,
+@@ -196,7 +232,11 @@ private final class NXRecordingHistory: UITableViewController {
+ }
+ 
+ final class NXRecordingResult: UIViewController {
++    var context: AccountContext?
+     var retry: (() -> Void)?
++    private let transient: Bool
++    private let play = UIButton(type: .system)
++    private var previewGeneration = 0
+     private let take: NXRecordingJournal
+     private let strings: PresentationStrings
+     private let save = UIButton(type: .system)
+@@ -205,6 +245,7 @@ final class NXRecordingResult: UIViewController {
+     private let glass = nxGlass(28)
+ 
+     init(take: NXRecordingJournal, strings: PresentationStrings) {
++        transient = !take.wasShown
+         self.take = take
+         self.strings = strings
+         super.init(nibName: nil, bundle: nil)
+@@ -226,7 +267,7 @@ final class NXRecordingResult: UIViewController {
+         let check = UIImageView(image: UIImage(systemName: partial ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"))
+         check.tintColor = partial ? .systemOrange : .systemBlue
+         let close = UIButton(type: .close)
+-        close.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) }, for: .touchUpInside)
++        close.addAction(UIAction { [weak self] _ in self?.closeResult() }, for: .touchUpInside)
+         top.addSubview(check)
+         top.addSubview(close)
+         check.translatesAutoresizingMaskIntoConstraints = false
+@@ -253,9 +294,9 @@ final class NXRecordingResult: UIViewController {
+         if partial {
+             label(strings.nagramiXLocalized("NagramiX.ScreenRecording.Partial"), heading: true)
+         } else {
+-            label(strings.nagramiXLocalized("NagramiX.ScreenRecording.Saved"), heading: true)
++            label(strings.nagramiXLocalized("NagramiX.Recording.Finished"), heading: true)
+         }
+-        let local = strings.nagramiXLocalized("NagramiX.ScreenRecording.Local")
++        let local = strings.nagramiXLocalized("NagramiX.Recording.Choose")
+         let subtitle: String
+         switch take.reason {
+         case .call: subtitle = strings.nagramiXLocalized("NagramiX.ScreenRecording.Call") + "\n" + local
+@@ -276,7 +317,6 @@ final class NXRecordingResult: UIViewController {
+             stack.addArrangedSubview(again)
+         }
+ 
+-        let play = UIButton(type: .system)
+         play.backgroundColor = .tertiarySystemFill
+         play.layer.cornerRadius = 16
+         play.setImage(UIImage(systemName: "play.circle.fill"), for: .normal)
+@@ -285,32 +325,24 @@ final class NXRecordingResult: UIViewController {
+         play.heightAnchor.constraint(equalToConstant: 74).isActive = true
+         play.addAction(UIAction { [weak self] _ in self?.preview() }, for: .touchUpInside)
+         stack.addArrangedSubview(play)
+-        let movie = take.movie
+-        NXRecordingExport.queue.async { [weak play] in
+-            let asset = AVURLAsset(url: movie)
+-            let generator = AVAssetImageGenerator(asset: asset)
+-            generator.appliesPreferredTrackTransform = true
+-            generator.maximumSize = CGSize(width: 240, height: 240)
+-            let image = try? generator.copyCGImage(at: .zero, actualTime: nil)
+-            let seconds = asset.duration.seconds
+-            DispatchQueue.main.async {
+-                guard let play else { return }
+-                if let image {
+-                    let preview = UIGraphicsImageRenderer(size: CGSize(width: 90, height: 54)).image { _ in
+-                        let rect = CGRect(x: 0, y: 0, width: 90, height: 54)
+-                        UIBezierPath(roundedRect: rect, cornerRadius: 9).addClip()
+-                        let frame = UIImage(cgImage: image)
+-                        let scale = max(rect.width / frame.size.width, rect.height / frame.size.height)
+-                        let size = CGSize(width: frame.size.width * scale, height: frame.size.height * scale)
+-                        frame.draw(in: CGRect(x: 45 - size.width / 2, y: 27 - size.height / 2, width: size.width, height: size.height))
+-                        UIImage(systemName: "play.fill")?.withTintColor(.white).draw(in: CGRect(x: 38, y: 19, width: 14, height: 16))
+-                    }
+-                    play.setImage(preview.withRenderingMode(.alwaysOriginal), for: .normal)
++        refreshPreview()
++        if !partial {
++            let edit = UIButton(type: .system)
++            edit.setImage(UIImage(systemName: "pencil"), for: .normal)
++            edit.setTitle("  " + strings.Common_Edit, for: .normal)
++            edit.titleLabel?.font = Font.medium(17)
++            edit.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
++            edit.addAction(UIAction { [weak self] _ in
++                guard let self else { return }
++                guard let editor = NXRecordingEditor(take: self.take, strings: self.strings) else {
++                    self.nxRecordingFailure(self.strings)
++                    return
+                 }
+-                play.setTitle("    " + nxTime(seconds.isFinite ? Int(seconds) : 0) + " · MP4", for: .normal)
+-            }
++                editor.saved = { [weak self] in self?.refreshPreview() }
++                self.present(editor, animated: true)
++            }, for: .touchUpInside)
++            stack.addArrangedSubview(edit)
+         }
+-
+         save.setTitle(strings.nagramiXLocalized("NagramiX.LongScreenshot.SavePhoto"), for: .normal)
+         save.titleLabel?.font = Font.semibold(17)
+         save.titleLabel?.numberOfLines = 0
+@@ -328,10 +360,7 @@ final class NXRecordingResult: UIViewController {
+         share.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+         share.addAction(UIAction { [weak self, weak share] _ in
+             guard let self, let share else { return }
+-            let controller = UIActivityViewController(activityItems: [self.take.movie], applicationActivities: nil)
+-            controller.popoverPresentationController?.sourceView = share
+-            controller.popoverPresentationController?.sourceRect = share.bounds
+-            self.present(controller, animated: true)
++            self.shareVideo(share)
+         }, for: .touchUpInside)
+         stack.addArrangedSubview(share)
+     }
+@@ -354,29 +383,134 @@ final class NXRecordingResult: UIViewController {
+         present(player, animated: true) { player.player?.play() }
+     }
+ 
+-    private func saveVideo() {
+-        save.isEnabled = false
+-        let url = take.movie
+-        func completed(_ success: Bool) {
+-            DispatchQueue.main.async { [weak self] in
+-                guard let self else { return }
+-                if success {
+-                    self.save.setTitle(self.strings.Gallery_VideoSaved, for: .normal)
+-                } else {
+-                    self.save.isEnabled = true
+-                    let alert = UIAlertController(title: self.strings.Login_UnknownError,
+-                        message: self.strings.nagramiXLocalized("NagramiX.ScreenRecording.Local"), preferredStyle: .alert)
+-                    alert.addAction(UIAlertAction(title: self.strings.Common_OK, style: .default))
+-                    alert.nagramiXPrepareText(for: self)
+-                    self.present(alert, animated: true)
++    private func refreshPreview() {
++        let movie = take.movie
++        previewGeneration += 1
++        let generation = previewGeneration
++        play.setImage(UIImage(systemName: "play.circle.fill"), for: .normal)
++        NXRecordingExport.queue.async { [weak self] in
++            let asset = AVURLAsset(url: movie)
++            let generator = AVAssetImageGenerator(asset: asset)
++            generator.appliesPreferredTrackTransform = true
++            generator.maximumSize = CGSize(width: 240, height: 240)
++            let image = try? generator.copyCGImage(at: .zero, actualTime: nil)
++            let seconds = asset.duration.seconds
++            DispatchQueue.main.async {
++                guard let self, self.previewGeneration == generation else { return }
++                let play = self.play
++                if let image {
++                    let preview = UIGraphicsImageRenderer(size: CGSize(width: 90, height: 54)).image { _ in
++                        let rect = CGRect(x: 0, y: 0, width: 90, height: 54)
++                        UIBezierPath(roundedRect: rect, cornerRadius: 9).addClip()
++                        let frame = UIImage(cgImage: image)
++                        let scale = max(rect.width / frame.size.width, rect.height / frame.size.height)
++                        let size = CGSize(width: frame.size.width * scale, height: frame.size.height * scale)
++                        frame.draw(in: CGRect(x: 45 - size.width / 2, y: 27 - size.height / 2, width: size.width, height: size.height))
++                        UIImage(systemName: "play.fill")?.withTintColor(.white).draw(in: CGRect(x: 38, y: 19, width: 14, height: 16))
++                    }
++                    play.setImage(preview.withRenderingMode(.alwaysOriginal), for: .normal)
+                 }
++                play.setTitle("    " + nxTime(seconds.isFinite ? Int(seconds) : 0) + " · MP4", for: .normal)
+             }
+         }
+-        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+-            guard status == .authorized || status == .limited else { completed(false); return }
+-            PHPhotoLibrary.shared().performChanges({
+-                PHAssetCreationRequest.forAsset().addResource(with: .video, fileURL: url, options: nil)
+-            }, completionHandler: { success, _ in completed(success) })
++
++    }
++
++    private func closeResult() {
++        if !transient {
++            dismiss(animated: true)
++            return
++        }
++        let alert = UIAlertController(title: strings.Common_Save + "?", message: nil, preferredStyle: .alert)
++        alert.addAction(UIAlertAction(title: strings.Common_Save + " · NagramiX", style: .default) { [weak self] _ in
++            self?.take.markShown()
++            NXRecordingLibrary.changed()
++            self?.dismiss(animated: true)
++        })
++        alert.addAction(UIAlertAction(title: strings.Common_Delete, style: .destructive) { [weak self] _ in
++            guard let self else { return }
++            if NXScreenRecording.delete(self.take) { self.dismiss(animated: true) }
++            else { self.nxRecordingFailure(self.strings) }
++        })
++        alert.addAction(UIAlertAction(title: strings.Common_Cancel, style: .cancel))
++        alert.nagramiXPrepareText(for: self)
++        present(alert, animated: true)
++    }
++
++    private func finishTransfer() {
++        if transient && !take.isPartial && !NXScreenRecording.delete(take) {
++            nxRecordingFailure(strings)
++            return
++        }
++        dismiss(animated: true)
++    }
++
++    private func shareVideo(_ sender: UIButton) {
++        let alert = UIAlertController(title: strings.Share_Title, message: nil, preferredStyle: .actionSheet)
++        alert.addAction(UIAlertAction(title: strings.MediaPicker_Send + " · NagramiX", style: .default) { [weak self] _ in
++            guard let self, let context = self.context else { return }
++            self.view.isUserInteractionEnabled = false
++            NXRecordingLibrary.prepare(self.take, context: context) { [weak self] file in
++                guard let self else { return }
++                self.view.isUserInteractionEnabled = true
++                guard let file, let root = self.presentingViewController, context.sharedContext.mainWindow != nil else {
++                    self.nxRecordingFailure(self.strings)
++                    return
++                }
++                self.dismiss(animated: true) {
++                    NXRecordingLibrary.send(context, subject: .media(.standalone(media: file), nil),
++                        remove: self.transient && !self.take.isPartial ? self.take : nil, cancelled: { [weak root] in
++                            if let root, root.presentedViewController == nil { root.present(self, animated: true) }
++                        })
++                }
++            }
++        })
++        alert.addAction(UIAlertAction(title: strings.Common_More, style: .default) { [weak self, weak sender] _ in
++            guard let self, let sender else { return }
++            let controller = UIActivityViewController(activityItems: [self.take.movie], applicationActivities: nil)
++            controller.popoverPresentationController?.sourceView = sender
++            controller.popoverPresentationController?.sourceRect = sender.bounds
++            controller.completionWithItemsHandler = { [weak self] _, success, _, error in
++                DispatchQueue.main.async {
++                    guard let self else { return }
++                    if success && error == nil { self.finishTransfer() }
++                    else if error != nil { self.nxRecordingFailure(self.strings) }
++                }
++            }
++            self.present(controller, animated: true)
++        })
++        alert.addAction(UIAlertAction(title: strings.Common_Cancel, style: .cancel))
++        alert.popoverPresentationController?.sourceView = sender
++        alert.popoverPresentationController?.sourceRect = sender.bounds
++        present(alert, animated: true)
++    }
++
++    private func saveVideo() {
++        view.isUserInteractionEnabled = false
++        nxSaveRecording(take.movie) { [weak self] success in
++            guard let self else { return }
++            self.view.isUserInteractionEnabled = true
++            if success { self.finishTransfer() }
++            else { self.nxRecordingFailure(self.strings) }
+         }
+     }
+ }
++
++extension UIViewController {
++    func nxRecordingFailure(_ strings: PresentationStrings) {
++        let alert = UIAlertController(title: strings.Login_UnknownError, message: nil, preferredStyle: .alert)
++        alert.addAction(UIAlertAction(title: strings.Common_OK, style: .default))
++        alert.nagramiXPrepareText(for: self)
++        present(alert, animated: true)
++    }
++}
++
++func nxSaveRecording(_ url: URL, completion: @escaping (Bool) -> Void) {
++    func completed(_ success: Bool) { DispatchQueue.main.async { completion(success) } }
++    PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
++        guard status == .authorized || status == .limited else { completed(false); return }
++        PHPhotoLibrary.shared().performChanges({
++            PHAssetCreationRequest.forAsset().addResource(with: .video, fileURL: url, options: nil)
++        }, completionHandler: { success, _ in completed(success) })
++    }
++}
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXScreenRecording.swift b/submodules/TelegramUI/Sources/Chat/NagramiXScreenRecording.swift
+index bf578bb575cdf90ac919a845c21114a383c61a49..680fca25952f87508f6cdf4e54733fc706405806 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXScreenRecording.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXScreenRecording.swift
+@@ -105,6 +105,7 @@ final class NXScreenRecording: NSObject, RPScreenRecorderDelegate, CXCallObserve
+         do {
+             try FileManager.default.removeItem(at: take.folder)
+             offered.remove(take.folder)
++            NXRecordingLibrary.changed()
+             return true
+         } catch { return false }
+     }
+@@ -244,8 +245,10 @@ final class NXScreenRecording: NSObject, RPScreenRecorderDelegate, CXCallObserve
+             }
+         }
+         bar.mic = { [weak self] in self?.toggleMicrophone() }
+-        chat.nagramiXRecordingBar = bar
+-        chat.view.addSubview(bar)
++        guard chat.nxMountRecordingBar(bar) else {
++            if !gate.stopped { stop(.interrupted) }
++            return
++        }
+         chat.requestLayout(transition: .immediate)
+         guard !gate.stopped else { return }
+         startedAt = ProcessInfo.processInfo.systemUptime
+@@ -350,6 +353,7 @@ final class NXScreenRecording: NSObject, RPScreenRecorderDelegate, CXCallObserve
+             if let bar = chat?.nagramiXRecordingBar {
+                 bar.removeFromSuperview()
+                 chat?.nagramiXRecordingBar = nil
++                chat?.nxDismissRecordingBar()
+                 chat?.requestLayout(transition: .immediate)
+             }
+             completeIfReady()
+@@ -433,6 +437,7 @@ final class NXScreenRecording: NSObject, RPScreenRecorderDelegate, CXCallObserve
+         sheet.overrideUserInterfaceStyle = chat.presentationData.theme.overallDarkAppearance ? .dark : .light
+         sheet.modalPresentationStyle = .overFullScreen
+         sheet.modalTransitionStyle = .crossDissolve
++        chat.nxConfigure(sheet)
+         root.present(sheet, animated: true) { take.markShown() }
+     }
+ }
+diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/TelegramUI/Sources/ChatController.swift
+index c344a926da2abca190a28b8d95cdb95266b27ac7..568278ca764d38e3edad4d4ab1829ad2e934ec0d 100644
+--- a/submodules/TelegramUI/Sources/ChatController.swift
++++ b/submodules/TelegramUI/Sources/ChatController.swift
+@@ -602,6 +602,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+     var screenCaptureManager: ScreenCaptureDetectionManager?
+     var nagramiXRecordingWatch: NXRecordingWatch?
+     var nagramiXRecordingBar: NXRecordingBar?
++    var nxControlWindow: NXRecordingWindow?
+     private var nagramiXLongShot: NagramiXLongShotBridge?
+     
+     var volumeButtonsListener: VolumeButtonsListener?
+@@ -8952,12 +8953,12 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+         }
+                 
+         var navigationBarTransition = transition
+-        var chatTop = self.navigationLayout(layout: layout).navigationFrame.maxY
++        let chatTop = self.navigationLayout(layout: layout).navigationFrame.maxY
+         if let bar = self.nagramiXRecordingBar {
+             let width = max(0, layout.size.width - layout.safeInsets.left - layout.safeInsets.right - 28)
+             let height = bar.height(for: width)
+-            bar.frame = CGRect(x: layout.safeInsets.left + 14, y: chatTop + 4, width: width, height: height)
+-            chatTop += height + 8
++            let frame = CGRect(x: layout.safeInsets.left + 14, y: chatTop + 4, width: width, height: height)
++            bar.frame = self.view.convert(frame, to: bar.superview)
+         }
+         self.chatDisplayNode.containerLayoutUpdated(layout, navigationBarHeight: chatTop, transition: transition, listViewTransaction: { updateSizeAndInsets, additionalScrollDistance, scrollToTop, completion in
+             self.chatDisplayNode.historyNode.updateLayout(transition: transition, updateSizeAndInsets: updateSizeAndInsets, additionalScrollDistance: additionalScrollDistance, scrollToTop: scrollToTop, completion: completion)

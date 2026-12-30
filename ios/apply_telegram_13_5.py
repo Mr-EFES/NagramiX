@@ -2301,6 +2301,33 @@ def apply(source):
             or engine_check['outputs'].keys() != {engine_panel}):
         raise ValueError('Invalid browser engine checkmark checkpoint')
 
+    rec_edit_patch = PORT / 'recording-editor.patch'
+    rec_edit = json.loads(rec_edit_patch.with_suffix('.json').read_text())
+    rec_catalog = PORT / 'recording-editor-localization.json'
+    rec_labels = json.loads(rec_catalog.read_text())
+    rec_root = 'submodules/TelegramUI/'
+    rec_chat = rec_root + 'Sources/Chat/NagramiX'
+    rec_new = {rec_chat + 'Recording' + kind + '.swift' for kind in ('Edit', 'Editor', 'Library', 'Render')}
+    rec_paths = rec_new | {
+        rec_root + 'Sources/AccountContext.swift', rec_root + 'Sources/ChatController.swift',
+        rec_root + 'Components/PeerInfo/PeerInfoPaneNode/Sources/PeerInfoPaneNode.swift',
+        rec_root + 'Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift',
+        rec_root + 'Components/PeerInfo/ProfileScreen/Sources/ProfilePaneInteraction.swift',
+        rec_root + 'Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMessageActions.swift',
+        rec_root + 'Components/PeerInfo/PeerInfoPanes/Sources/PeerInfoPaneContainerNode.swift',
+        rec_root + 'Components/PeerInfo/PeerInfoData/Sources/PeerInfoData.swift',
+        rec_chat + 'RecordingJournal.swift', rec_chat + 'RecordingMedia.swift',
+        rec_chat + 'RecordingUI.swift', rec_chat + 'ScreenRecording.swift',
+    }
+    if (hashlib.sha256(rec_edit_patch.read_bytes()).hexdigest() != rec_edit['patch_sha256']
+            or hashlib.sha256(rec_catalog.read_bytes()).hexdigest() != rec_edit['localization_sha256']
+            or rec_edit['upstream_pin'] != plan['target_pin'] or rec_edit['base_tree'] != engine_check['native_tree']
+            or rec_edit['inputs'].keys() != rec_paths or rec_edit['outputs'].keys() != rec_paths
+            or {path for path, digest in rec_edit['inputs'].items() if digest is None} != rec_new
+            or rec_edit['inputs'][rec_chat + 'RecordingUI.swift'] != presenters['outputs'][rec_chat + 'RecordingUI.swift']
+            or len(rec_labels) != 10 or any(set(values) != language_codes or not all(values.values()) for values in rec_labels.values())):
+        raise ValueError('Invalid recording editor checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3508,6 +3535,16 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + engine_panel, env=env)).hexdigest() != engine_check['outputs'][engine_panel]:
             raise ValueError('Browser engine checkmark output changed')
         verify_source_tree(engine_check_patch, engine_check, env)
+        if git('ls-files', '--', *sorted(rec_new), env=env) or any(
+                hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != rec_edit['inputs'][path]
+                for path in rec_paths - rec_new):
+            raise ValueError('Recording editor inputs changed')
+        git('apply', '--cached', '--whitespace=error', str(rec_edit_patch), env=env)
+        if any(hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest
+               for path, digest in rec_edit['outputs'].items()):
+            raise ValueError('Recording editor outputs changed')
+        append_catalog_labels(rec_edit_patch, rec_labels, env)
+        verify_source_tree(rec_edit_patch, rec_edit, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

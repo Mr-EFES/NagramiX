@@ -97,6 +97,7 @@ class NXRecordingBar: View {
     func microphone(enabled: Bool) {}
     func update(seconds: Int) {}
 }
+enum NXRecordingLibrary { static func changed() {} }
 class NXRecordingResult {
     var retry: (() -> Void)?
     enum Presentation { case overFullScreen, crossDissolve }
@@ -121,6 +122,16 @@ class ChatControllerImpl {
     var audioRecorderValue: Int?
     var videoRecorderValue: Int?
     var nagramiXRecordingBar: NXRecordingBar?
+    var overlay: View?
+    func nxMountRecordingBar(_ bar: NXRecordingBar) -> Bool {
+        let controls = View()
+        controls.addSubview(bar)
+        overlay = controls
+        nagramiXRecordingBar = bar
+        return true
+    }
+    func nxDismissRecordingBar() { overlay = nil }
+    func nxConfigure(_ result: NXRecordingResult) {}
     let presentationData = (strings: "en", theme: Theme())
     struct Theme { var overallDarkAppearance = true }
     var viewIfLoaded: View? = View()
@@ -193,6 +204,7 @@ class ChatControllerImpl {
                 session.screenRecorder(recorder, didStopRecordingWith: nil, error: NSError(domain: "RP", code: RPRecordingErrorCode.activePhoneCall.rawValue))
                 expected = .call
             case .micAndBackground:
+                precondition(chat.view.subviews.isEmpty && chat.overlay?.subviews.count == 1)
                 chat.nagramiXRecordingBar?.mic?()
                 wait { recorder.isMicrophoneEnabled }
                 phone()
@@ -212,7 +224,7 @@ class ChatControllerImpl {
                 recorder.onStop?(nil)
             }
             wait { !NXScreenRecording.busy && UIApplication.shared.pending == 0 }
-            precondition(!recorder.isMicrophoneEnabled && chat.nagramiXRecordingBar == nil)
+            precondition(!recorder.isMicrophoneEnabled && chat.nagramiXRecordingBar == nil && chat.overlay == nil)
             precondition(NXRecordingSpool.finishes == index + 1 && NXRecordingExport.exports == index + 1)
             precondition(chat.nxRecordingPresenter?.presentations == index + 1)
             let list = try NXRecordingJournal.list(in: root)

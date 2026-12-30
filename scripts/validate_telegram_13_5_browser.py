@@ -38,10 +38,15 @@ def check_native_alerts(source, swiftc, root, labels, messages):
     assert 'setValue(' not in helper and 'subviews' not in helper
     chat = source / 'submodules/TelegramUI/Sources/Chat'
     for file, count in [(source / 'submodules/MediaPickerUI/Sources/NagramiXAlbumEditorController.swift', 2),
-                        (chat / 'NagramiXLongScreenshot.swift', 1), (chat / 'NagramiXRecordingUI.swift', 2)]:
+                        (chat / 'NagramiXLongScreenshot.swift', 1), (chat / 'NagramiXRecordingUI.swift', 3)]:
         editor = file.read_text()
         assert 'import Display' in editor and editor.count('preferredStyle: .alert') == count
         assert len(re.findall(r'alert\.nagramiXPrepareText\(for: self\)\s+(?:self\.)?present\(alert,', editor)) == count
+    editor = (chat / 'NagramiXRecordingEditor.swift').read_text()
+    assert editor.count('preferredStyle: .alert') == editor.count('dialog.nagramiXPrepareText(for: self)') == 2
+    library = (chat / 'NagramiXRecordingLibrary.swift').read_text()
+    assert library.count('preferredStyle: .alert') == library.count('show(alert)') == 2
+    assert 'alert.nagramiXPrepareText(for: root)' in block(library, 'private func show(')
     session = (chat / 'NagramiXHiddenChatSession.swift').read_text()
     assert session.count('alert?.nagramiXUpdateMessage(') == 2 and 'alert?.message =' not in session
     algorithm = block(window, 'private enum NagramiXAlertText {')

@@ -528,7 +528,17 @@ def validate_recording(source, swiftc, folder):
     controller = (ui / 'ChatController.swift').read_text()
     validate_recording_attachment(source, swiftc, folder)
     assert 'NXScreenRecording.leave(self)' in controller and 'NXScreenRecording.recoverIfNeeded(in: self)' in controller
-    assert 'chatTop += height + 8' in controller
+    assert 'chatTop += height + 8' not in controller and 'self.view.convert(frame, to: bar.superview)' in controller
+    editing = verify_stage_outputs(source, 'recording-editor')
+    catalog = ROOT / 'ios/upstream_13_5/recording-editor-localization.json'
+    assert hashlib.sha256(catalog.read_bytes()).hexdigest() == editing['localization_sha256']
+    editor_labels = json.loads(catalog.read_text())
+    assert len(editor_labels) == 10 and all(set(values) == languages and all(values.values()) for values in editor_labels.values())
+    for language in languages:
+        catalog_file = (source / f'submodules/NagramiXCore/Resources/{language}.lproj/Localizable.strings').read_text()
+        for key, translations in editor_labels.items():
+            assert catalog_file.count(f'"{key}" = "{translations[language]}";') == 1
+    run([swiftc, '-frontend', '-parse', *(source / path for path in editing['outputs'])])
     check((source / 'submodules/SettingsUI/Sources/NagramiXSettingsController.swift').read_text())
     journal, media, capture, controls = [ui / 'Chat' / ('NagramiX' + name + '.swift') for name in
                                          ('RecordingJournal', 'RecordingMedia', 'ScreenRecording', 'RecordingUI')]
@@ -543,7 +553,42 @@ def validate_recording(source, swiftc, folder):
     assert 'UIActivityViewController(activityItems: [self.take.movie]' in controls.read_text()
     display = controls.read_text()
     assert 'let partial = take.isPartial' in display and 'if partial {' in display
-    assert display.index('NagramiX.ScreenRecording.Partial') < display.index('NagramiX.ScreenRecording.Saved')
+    assert display.index('NagramiX.ScreenRecording.Partial') < display.index('NagramiX.Recording.Finished')
+    assert 'class NXRecordingWindow: UIWindow' in display and 'chat.view.addSubview(bar)' not in code
+    assert 'controller.view.addSubview(bar)' in display and 'chat.nxMountRecordingBar(bar)' in code
+    assert 'nxDismissRecordingBar()' in code and 'overlay.isHidden = false' in display
+    assert 'self.finishTransfer()' in block(display, 'private func saveVideo(')
+    assert 'success && error == nil' in block(display, 'private func shareVideo(')
+    assert 'transient && !take.isPartial' in block(display, 'private func finishTransfer(')
+    assert 'NagramiX.ScreenRecording.Local' not in display
+    library = (ui / 'Chat/NagramiXRecordingLibrary.swift').read_text()
+    assert 'synchronouslyLookupCorrelationId' in library and 'Item.Messages.Message(id:' in library
+    assert 'if complete, let remove' in library and 'NXRecordingReceipt(namespace:' in library
+    assert 'actions.options.contains(.deleteGlobally)' in library and 'actions.options.contains(.deleteLocally)' in library
+    assert 'NagramiX.Recording.Private' in library and 'NagramiX.Recording.Sent' in library
+    assert 'NXRecordingLibrary.install()' in (ui / 'AccountContext.swift').read_text()
+    panes = source / 'submodules/TelegramUI/Components/PeerInfo'
+    assert 'panes.insert(.screenRecordings, at: index)' in (panes / 'PeerInfoData/Sources/PeerInfoData.swift').read_text()
+    assert (panes / 'PeerInfoPanes/Sources/PeerInfoPaneContainerNode.swift').read_text().count('case .screenRecordings:') == 2
+    assert 'openSharedMediaMessageInChat(message: message._asMessage())' in (panes / 'PeerInfoScreen/Sources/PeerInfoScreen.swift').read_text()
+    assert 'messageActions?.openRecordingInChat(id: id)' in (panes / 'ProfileScreen/Sources/ProfilePaneInteraction.swift').read_text()
+    assert 'openSharedMediaMessageInChat(id: id)' in (panes / 'ProfileScreen/Sources/Actions/ProfileMessageActions.swift').read_text()
+    model = ui / 'Chat/NagramiXRecordingEdit.swift'
+    render = ui / 'Chat/NagramiXRecordingRender.swift'
+    renderer = render.read_text()
+    assert 'if !edit.silent' in renderer and 'session.timeRange = range' in renderer
+    assert 'CIGaussianBlur' in renderer and 'CIBlendWithAlphaMask' in renderer and 'if layer.solid' in renderer
+    assert renderer.index('NXRecordingExport.video(output, checkEnd: true)') < renderer.index('rename(output.path, take.movie.path)')
+    tester = (ROOT / 'scripts/tests/NagramiXRecordingEdit.swift').read_text()
+    tester = tester.replace('// TRANSFER_CALLBACKS', block(display, 'private func saveVideo(') + '\n' +
+                            block(display, 'private func finishTransfer('))
+    for result in execute(swiftc, folder, 'RecordingEdit', model.read_text() + '\n' + journal.read_text() + '\n' + tester):
+        print(result['mode'], result['output'], flush=True)
+    share = (ROOT / 'scripts/tests/NagramiXRecordingShare.swift').read_text()
+    share = share.replace('// SHARE_CALLBACKS', block(library, 'private static func folder(') + '\n' +
+                          block(library, 'static func send('))
+    for result in execute(swiftc, folder, 'RecordingShare', journal.read_text() + '\n' + share):
+        print(result['mode'], result['output'], flush=True)
     assert 'NagramiX.ScreenRecording.StopFailed' in display and 'strings.ChatImportActivity_Retry' in display
     assert 'sheet.retry =' in code and 'self.checkCapture()' in code
     assert 'captureClosed, !recorder.isRecording' in block(code, 'private func completeIfReady(')
@@ -571,7 +616,7 @@ def validate_recording(source, swiftc, folder):
         sdk = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip()
         run([swiftc, '-swift-version', '5', '-parse-as-library', '-warnings-as-errors', '-typecheck',
              '-sdk', sdk, '-target', 'arm64-apple-ios15.0', '-module-cache-path', folder / 'ios-cache',
-             journal, media])
+             journal, media, model, render])
         print('Screen capture spool and export type-checked with iPhoneOS SDK', flush=True)
 
 

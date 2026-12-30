@@ -44,7 +44,7 @@ def stages():
                  'onboarding-neon-orbits', 'browser-tab', 'browser-toolbar', 'browser-protection',
                  'browser-source-recovery', 'round-preview-capture', 'orbit-scalar-types',
                  'message-glass-surface-resize', 'long-screenshot-rendering', 'message-glass-final-layout',
-                 'native-alert-word-wrap', 'native-alert-presenters', 'browser-engine-checkmark'):
+                 'native-alert-word-wrap', 'native-alert-presenters', 'browser-engine-checkmark', 'recording-editor'):
         patch = PORT / (name + '.patch')
         plan = json.loads(patch.with_suffix('.json').read_text())
         assert plan['upstream_pin'] == previous['upstream_pin']
