@@ -31,6 +31,8 @@ def validate(source, swiftc):
     assert live_layout['inputs'] == first_display['outputs']
     surface_resize = verify_stage_outputs(source, 'message-glass-surface-resize')
     assert surface_resize['inputs'] == live_layout['outputs']
+    final_layout = verify_stage_outputs(source, 'message-glass-final-layout')
+    assert final_layout['inputs'] == surface_resize['outputs']
     assert plan['inputs'] == {path: prior['outputs'][path] for path in plan['outputs']}
     background_module = source / 'submodules/ChatMessageBackground'
     background = (background_module / 'Sources/ChatMessageBackground.swift').read_text()
@@ -162,6 +164,8 @@ def validate(source, swiftc):
     assert 'animator.setAnimationProgress(0.5)' in pixel_test
     assert 'XCTAssertLessThan(delta, 4.0' in pixel_test
     assert 'testGlassFillsAWindowAfterScrollingALongMessage()' in pixel_test
+    assert 'oldHeight - scroll.bounds.height / 2' in pixel_test
+    assert 'previous.layer.frame = CGRect(origin: .zero, size: frame.size)' in pixel_test
     assert 'Glass missing behind the voice transcript' in pixel_test
     resize_cases = block(pixel_test, 'for (index, size) in sizes.enumerated()')
     assert 'let reference = GlassBackgroundView()' in resize_cases
@@ -218,7 +222,7 @@ def validate(source, swiftc):
                .replace('// HISTORY_OBSERVER', observer))
 
     swift_paths = (plan['outputs'].keys() | geometry['outputs'].keys() | reaction_footer['outputs'].keys()
-                   | long_send['outputs'].keys() | surface_resize['outputs'].keys())
+                   | long_send['outputs'].keys() | surface_resize['outputs'].keys() | final_layout['outputs'].keys())
     run([swiftc, '-frontend', '-parse', *(source / path for path in sorted(swift_paths) if path.endswith('.swift'))])
     with tempfile.TemporaryDirectory(prefix='nagramix-message-translucency-') as name:
         work = Path(name)
@@ -232,7 +236,7 @@ def validate(source, swiftc):
             suite = 'NagramiXMessageTranslucency-' + uuid.uuid4().hex
             for scenario in ('fresh', 'read-glass', 'read-translucent', 'read-off'):
                 run([binary, scenario, suite], env=env, timeout=30)
-            print(f'{mode}: edited replies, live transcription, native surface renewal, send completion, first-visible glass masks, chat and channel geometry, reaction resize, reuse, theme updates and cold settings passed', flush=True)
+            print(f'{mode}: long edits, expanding quotes, resize completion, live transcription, native surface renewal, send completion, first-visible glass masks, chat and channel geometry, reaction resize, reuse, theme updates and cold settings passed', flush=True)
 
 
 if __name__ == '__main__':

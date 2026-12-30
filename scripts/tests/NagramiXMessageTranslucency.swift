@@ -231,12 +231,40 @@ final class BubbleBackdropMaskView: UIView {
 
 final class ControlledTransitionAnimator {
     var pendingSend: ((Bool) -> Void)?
+    var defersCompletion = false
+    var pendingResize: ((Bool) -> Void)?
+    private var targetCenter: CGPoint?
+    private func complete(_ callback: ((Bool) -> Void)?) {
+        guard let callback else { return }
+        if self.defersCompletion {
+            precondition(self.pendingResize == nil)
+            self.pendingResize = callback
+        } else {
+            callback(true)
+        }
+    }
+
+    func updatePosition(layer: CALayer, position: CGPoint, completion: ((Bool) -> Void)?) {
+        self.targetCenter = position
+        if position != CGPoint(x: layer.frame.midX, y: layer.frame.midY) {
+            self.complete(completion)
+        }
+    }
+
+    func updateBounds(layer: CALayer, bounds: CGRect, completion: ((Bool) -> Void)?) {
+        let center = self.targetCenter!
+        self.targetCenter = nil
+        guard layer.frame.size != bounds.size else { return }
+        self.updateFrame(layer: layer, frame: CGRect(x: center.x - bounds.width / 2, y: center.y - bounds.height / 2,
+                                                     width: bounds.width, height: bounds.height), completion: completion)
+    }
+
     private(set) var writes: [ObjectIdentifier: Int] = [:]
     func updateFrame(layer: CALayer, frame: CGRect, completion: ((Bool) -> Void)?) {
         self.writes[ObjectIdentifier(layer), default: 0] += 1
         layer.presentationStart = layer.frame
         layer.frame = frame
-        completion?(true)
+        self.complete(completion)
     }
 }
 
@@ -657,6 +685,67 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
         }
     }
 
+    static func checkLongGlassResize(_ row: ChatMessageItemView) {
+        let backdrop = row.backdrop
+        let window = UIWindow()
+        window.addSubview(backdrop.view)
+        defer { backdrop.view.removeFromSuperview() }
+        let panel = backdrop.currentPanel()!
+        let glass = backdrop.currentGlass() as! NagramiXGlassBubbleBackgroundNode
+        func rect(_ height: CGFloat) -> CGRect {
+            // A stationary center never schedules the native position animation.
+            return CGRect(x: 8, y: 120 - height / 2, width: 336, height: height)
+        }
+        backdrop.frame = rect(820)
+        let initial = panel.transitionView
+        let target = rect(1170)
+        // Model a parent which has already resized the two layer bounds.
+        // The last size actually committed to UIKit is still the smaller one.
+        let frame = glass.shape.frame(in: CGRect(origin: .zero, size: target.size))
+        panel.layer.frame = frame
+        initial.layer.frame = CGRect(origin: .zero, size: frame.size)
+        backdrop.frame = target
+        precondition(initial !== panel.transitionView, "Pre-sized layers hid a height-only edit")
+        for i in 0 ..< 10 {
+            for (step, height) in [CGFloat(820), 2400, 3980, 2400, 1170].enumerated() {
+                let target = rect(height)
+                let animator = ControlledTransitionAnimator()
+                animator.defersCompletion = true
+                var completions = 0
+                switch (step + i) % 3 {
+                case 0: backdrop.updateFrame(target, animator: animator) { completions += 1 }
+                case 1: backdrop.updateFrame(target, transition: ContainedViewLayoutTransition(animator: animator)) { completions += 1 }
+                default: backdrop.updateFrame(target, transition: CombinedTransition(animator: animator)) { completions += 1 }
+                }
+                let surface = panel.transitionView
+                let firstMask = surface.mask
+                precondition(completions == 0 && firstMask != nil)
+                // Simulate a clipped content layer or a stale internal mask copy at the end of the animation.
+                glass.layer.frame.size.height = 300
+                animator.pendingResize!(true)
+                precondition(completions == 1 && backdrop.frame == target && glass.frame == backdrop.bounds)
+                precondition(panel.transitionView === surface && surface.mask !== firstMask)
+                precondition(surface.bounds.height == height - 2 && surface.mask?.bounds.height == height + 2)
+                backdrop.checkGlass(true, isDark: row.isDark)
+            }
+        }
+        // Return to the same size before the first completion arrives.
+        let delayed = ControlledTransitionAnimator()
+        delayed.defersCompletion = true
+        backdrop.updateFrame(rect(2400), animator: delayed)
+        backdrop.frame = rect(850)
+        backdrop.frame = rect(2400)
+        let newest = panel.transitionView.mask
+        delayed.pendingResize!(true)
+        precondition(panel.transitionView.mask === newest)
+        let cancelled = ControlledTransitionAnimator()
+        cancelled.defersCompletion = true
+        backdrop.updateFrame(rect(1170), animator: cancelled)
+        let current = panel.transitionView.mask
+        cancelled.pendingResize!(false)
+        precondition(panel.transitionView.mask === current)
+    }
+
     static func checkGlassSendAndReactions(_ row: ChatMessageItemView) {
         let backdrop = row.backdrop
         let window = UIWindow()
@@ -899,6 +988,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             rows.forEach(checkMasks)
             rows.forEach(checkFirstVisibleTail)
             rows.forEach(checkLiveTranscription)
+            rows.forEach(checkLongGlassResize)
             rows.forEach(checkReactionResize)
             rows.forEach(checkGlassSendAndReactions)
             rows.forEach { checkOversizedSend($0, nativeGlass: true) }

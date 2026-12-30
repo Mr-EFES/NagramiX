@@ -1,0 +1,219 @@
+diff --git a/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift b/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
+index 138c8e5adb4033da9597c6215c2b1dc58ed46fd1..8ed611deb43b1877a556f1dbf61af4e74efb8a79 100644
+--- a/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
++++ b/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
+@@ -702,4 +702,5 @@ final class NagramiXGlassBubbleBackgroundNode: ASDisplayNode, WallpaperBubbleBac
+     private var isDark: Bool
+     private var needsUpdate = true
++    private var appliedPanelSize: CGSize?
+     private var appliedImage: UIImage?
+     private var appliedMaskFrame: CGRect?
+@@ -739,11 +740,13 @@ final class NagramiXGlassBubbleBackgroundNode: ASDisplayNode, WallpaperBubbleBac
+     }
+ 
+-    func updatePanel(in bounds: CGRect, mask: BubbleBackdropMaskView, hasTears: Bool = false,
++    func updatePanel(in bounds: CGRect, mask: BubbleBackdropMaskView, hasTears: Bool = false, refreshMask: Bool = false,
+                      apply: (CALayer, CGRect) -> Void) {
+         let frame = self.shape.frame(in: bounds)
+         let surface = self.panel.transitionView
+-        let effectSizeChanged = surface.bounds.size != frame.size
++        // A parent can set both model-layer bounds before the panel sees the
++        // edit. Only a completed component update records a committed size.
++        let effectSizeChanged = self.appliedPanelSize != frame.size || surface.bounds.size != frame.size
+         let resized = self.panel.bounds.size != frame.size || effectSizeChanged
+-        let renewEffect = surface !== self.panel && !hasTears && !surface.bounds.isEmpty && effectSizeChanged
++        let renewEffect = surface !== self.panel && !hasTears && self.appliedPanelSize != nil && effectSizeChanged
+         let reconfiguresEffect = self.needsUpdate && !frame.isEmpty
+         if self.panel.frame != frame {
+@@ -771,7 +774,8 @@ final class NagramiXGlassBubbleBackgroundNode: ASDisplayNode, WallpaperBubbleBac
+                 }
+             }
++            self.appliedPanelSize = frame.size
+             self.needsUpdate = false
+         }
+-        self.updateMask(mask, hasTears: hasTears, force: resized || reconfiguresEffect)
++        self.updateMask(mask, hasTears: hasTears, force: resized || reconfiguresEffect || refreshMask)
+     }
+ 
+@@ -984,11 +988,5 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+                 self.contentSolidFill = nil
+             }
+-            let frame = self.maskFrame(in: self.bounds)
+-            if mask.frame != frame {
+-                mask.frame = frame
+-            }
+-            self.updateGlassFrames(in: self.bounds) { layer, frame in
+-                layer.frame = frame
+-            }
++            self.layoutGlass(glass, mask: mask, refreshMask: false)
+             return
+         }
+@@ -1066,4 +1064,38 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+     }
+ 
++    private func layoutGlass(_ glass: NagramiXGlassBubbleBackgroundNode, mask: BubbleBackdropMaskView, refreshMask: Bool) {
++        let bounds = self.bounds
++        if glass.frame != bounds {
++            glass.frame = bounds
++        }
++        let maskFrame = self.maskFrame(in: bounds)
++        if mask.frame != maskFrame {
++            mask.frame = maskFrame
++        }
++        glass.updatePanel(in: bounds, mask: mask, hasTears: !self.tearBands.isEmpty, refreshMask: refreshMask) { layer, frame in
++            layer.frame = frame
++        }
++    }
++
++    private func glassResizeCompletion(in bounds: CGRect) -> ((Bool) -> Void)? {
++        guard !bounds.isEmpty, !self.bounds.isEmpty, self.bounds.size != bounds.size,
++              let glass = self.backgroundContent as? NagramiXGlassBubbleBackgroundNode else {
++            return nil
++        }
++        // UIKit can copy the mask while the old bounds are still clipping
++        // the presentation. Rebind once at the destination, using the current
++        // Telegram shape. A rapid collapse/reopen can return to the same size
++        // with a different effect before this callback runs.
++        let surface = glass.panel.transitionView
++        return { [weak self, weak glass, weak surface] finished in
++            guard finished, let self, let glass, let surface, self.backgroundContent === glass,
++                  glass.panel.transitionView === surface, self.bounds.size == bounds.size,
++                  let mask = self.maskView else { return }
++            UIView.performWithoutAnimation {
++                self.layoutGlass(glass, mask: mask, refreshMask: self.nativeGlass != nil)
++            }
++        }
++    }
++
+     private var nativeGlass: NagramiXGlassBubbleBackgroundNode? {
+         guard self.tearBands.isEmpty, let glass = self.backgroundContent as? NagramiXGlassBubbleBackgroundNode,
+@@ -1109,7 +1141,17 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+             animator.updateFrame(layer: layer, frame: frame, completion: nil)
+         }
+-        animator.updateFrame(layer: self.layer, frame: value, completion: { _ in
+-            completion()
+-        })
++        if let finish = self.glassResizeCompletion(in: bounds) {
++            // NativeAnimator.updateFrame attaches its callback to position.
++            // A centered expansion only animates bounds.
++            animator.updatePosition(layer: self.layer, position: CGPoint(x: value.midX, y: value.midY), completion: nil)
++            animator.updateBounds(layer: self.layer, bounds: bounds, completion: { finished in
++                finish(finished)
++                completion()
++            })
++        } else {
++            animator.updateFrame(layer: self.layer, frame: value, completion: { _ in
++                completion()
++            })
++        }
+     }
+     
+@@ -1125,5 +1167,7 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+             transition.updateFrame(layer: layer, frame: frame)
+         }
+-        transition.updateFrame(node: self, frame: value, completion: { _ in
++        let finish = self.glassResizeCompletion(in: bounds)
++        transition.updateFrame(node: self, frame: value, completion: { finished in
++            finish?(finished)
+             completion()
+         })
+@@ -1141,5 +1185,7 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+             transition.updateFrame(layer: layer, frame: frame)
+         }
+-        transition.updateFrame(layer: self.layer, frame: value, completion: { _ in
++        let finish = self.glassResizeCompletion(in: bounds)
++        transition.updateFrame(layer: self.layer, frame: value, completion: { finished in
++            finish?(finished)
+             completion()
+         })
+diff --git a/submodules/ChatMessageBackground/Tests/NagramiXMessagePanelGlassTests.swift b/submodules/ChatMessageBackground/Tests/NagramiXMessagePanelGlassTests.swift
+index 3d580326ee532841d2582473788d8b6a8e34e685..164eb8347a97ba795ef016c5644f9ef22b9cfe16 100644
+--- a/submodules/ChatMessageBackground/Tests/NagramiXMessagePanelGlassTests.swift
++++ b/submodules/ChatMessageBackground/Tests/NagramiXMessagePanelGlassTests.swift
+@@ -227,11 +227,8 @@ final class NagramiXMessagePanelGlassTests: XCTestCase {
+         host.view.addSubview(scroll)
+ 
+-        let height: CGFloat = 1100
+         let corners = PresentationChatBubbleCorners(mainRadius: 14, auxiliaryRadius: 6, mergeBubbleCorners: true)
+         let shape = try XCTUnwrap(NagramiXGlassShape(type: .outgoing(.None), corners: corners))
+         let bubble = NagramiXGlassBubbleBackgroundNode(shape: shape, isDark: true)
+-        bubble.frame = CGRect(x: 12, y: 0, width: 166, height: height)
+         scroll.addSubview(bubble.view)
+-        scroll.contentSize = CGSize(width: scroll.bounds.width, height: height)
+ 
+         let mask = BubbleBackdropMaskView()
+@@ -241,30 +238,50 @@ final class NagramiXMessagePanelGlassTests: XCTestCase {
+             knockout: true, mask: true, extendedEdges: true
+         )
+-        let frame = shape.frame(in: bubble.bounds)
+-        mask.frame = bubble.bounds.insetBy(dx: -1, dy: -1).offsetBy(dx: -frame.minX, dy: -frame.minY)
+-        bubble.updatePanel(in: bubble.bounds, mask: mask) { layer, rect in layer.frame = rect }
+-        let reference = GlassBackgroundView()
+-        reference.frame = bubble.frame.offsetBy(dx: 198, dy: 0).insetBy(dx: 1, dy: 1)
+-        reference.update(size: frame.size, cornerRadii: shape.radii, isDark: true,
+-                         tintColor: .init(kind: .untinted), isInteractive: false, transition: .immediate)
+-        scroll.addSubview(reference)
++        // Keep this bubble attached while growing a caption, expanding a
++        // quote, collapsing it and expanding it again. The previous bottom
++        // edge must disappear even when the new footer starts offscreen.
++        for height: CGFloat in [1100, 1450, 3100, 1450, 3100] {
++            let previous = bubble.panel.transitionView
++            let oldHeight = bubble.bounds.height
++            bubble.frame = CGRect(x: 12, y: 0, width: 166, height: height)
++            scroll.contentSize = CGSize(width: scroll.bounds.width, height: height)
++            let frame = shape.frame(in: bubble.bounds)
++            mask.frame = bubble.bounds.insetBy(dx: -1, dy: -1).offsetBy(dx: -frame.minX, dy: -frame.minY)
++            if oldHeight == 1100 && previous !== bubble.panel {
++                bubble.panel.layer.frame = frame
++                previous.layer.frame = CGRect(origin: .zero, size: frame.size)
++            }
++            bubble.updatePanel(in: bubble.bounds, mask: mask) { layer, rect in layer.frame = rect }
++            if previous !== bubble.panel && oldHeight > 0 {
++                XCTAssertFalse(bubble.panel.transitionView === previous)
++            }
+ 
+-        let surface = bubble.panel.transitionView
+-        let initialMask = try XCTUnwrap(surface.mask)
+-        for offset in [CGFloat(0), 380, 760, 200, 760] {
+-            scroll.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
+-            window.layoutIfNeeded()
+-            XCTAssertTrue(bubble.panel.transitionView === surface)
+-            XCTAssertTrue(surface.mask === initialMask)
+-            XCTAssertEqual(surface.bounds.height, height - 2)
++            let reference = GlassBackgroundView()
++            reference.frame = bubble.frame.offsetBy(dx: 198, dy: 0).insetBy(dx: 1, dy: 1)
++            reference.update(size: frame.size, cornerRadii: shape.radii, isDark: true,
++                             tintColor: .init(kind: .untinted), isInteractive: false, transition: .immediate)
++            scroll.addSubview(reference)
++            defer { reference.removeFromSuperview() }
+ 
+-            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+-                XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
+-            }
+-            let rect = scroll.convert(CGRect(x: 12, y: offset, width: 166, height: scroll.bounds.height), to: window)
+-            let body = try self.rows(image: image, rect: rect)
+-            let control = try self.rows(image: image, rect: rect.offsetBy(dx: 198, dy: 0))
+-            for (row, reference) in zip(body, control) {
+-                XCTAssertEqual(row, reference, accuracy: 5.0, "Glass clipped at scroll offset \(offset)")
++            let surface = bubble.panel.transitionView
++            let initialMask = try XCTUnwrap(surface.mask)
++            let bottom = height - scroll.bounds.height
++            let seam = min(bottom, max(0, oldHeight - scroll.bounds.height / 2))
++            for offset in [CGFloat(0), 380, seam, bottom, 200, bottom] {
++                scroll.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
++                window.layoutIfNeeded()
++                XCTAssertTrue(bubble.panel.transitionView === surface)
++                XCTAssertTrue(surface.mask === initialMask)
++                XCTAssertEqual(surface.bounds.height, height - 2)
++
++                let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
++                    XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
++                }
++                let rect = scroll.convert(CGRect(x: 12, y: offset, width: 166, height: scroll.bounds.height), to: window)
++                let body = try self.rows(image: image, rect: rect)
++                let control = try self.rows(image: image, rect: rect.offsetBy(dx: 198, dy: 0))
++                for (row, reference) in zip(body, control) {
++                    XCTAssertEqual(row, reference, accuracy: 5.0, "Glass clipped at scroll offset \(offset)")
++                }
+             }
+         }

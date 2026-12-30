@@ -2255,6 +2255,15 @@ def apply(source):
             or shot_render['outputs'].keys() != {shot_scroll_path}):
         raise ValueError('Invalid long screenshot rendering checkpoint')
 
+    glass_layout_patch = PORT / 'message-glass-final-layout.patch'
+    glass_layout = json.loads(glass_layout_patch.with_suffix('.json').read_text())
+    if (hashlib.sha256(glass_layout_patch.read_bytes()).hexdigest() != glass_layout['patch_sha256']
+            or glass_layout['upstream_pin'] != plan['target_pin']
+            or glass_layout['base_tree'] != shot_render['native_tree']
+            or glass_layout['inputs'] != glass_surface['outputs']
+            or glass_layout['outputs'].keys() != glass_layout['inputs'].keys()):
+        raise ValueError('Invalid message glass final layout checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3434,6 +3443,14 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + shot_scroll_path, env=env)).hexdigest() != shot_render['outputs'][shot_scroll_path]:
             raise ValueError('Long screenshot rendering output changed')
         verify_source_tree(shot_render_patch, shot_render, env)
+        for path, digest in glass_layout['inputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Message glass final layout input changed: {path}')
+        git('apply', '--cached', '--whitespace=error', str(glass_layout_patch), env=env)
+        for path, digest in glass_layout['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Message glass final layout output changed: {path}')
+        verify_source_tree(glass_layout_patch, glass_layout, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
