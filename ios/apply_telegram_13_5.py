@@ -2345,6 +2345,18 @@ def apply(source):
             or any(set(values) != language_codes or not all(values.values()) for values in compact_labels.values())):
         raise ValueError('Invalid compact browser checkpoint')
 
+    resources_patch = PORT / 'recording-engine-resources.patch'
+    resources_plan = json.loads(resources_patch.with_suffix('.json').read_text())
+    engine_path = 'submodules/TelegramCore/Sources/TelegramEngine/Resources/TelegramEngineResources.swift'
+    library_path = rec_chat + 'RecordingLibrary.swift'
+    if (hashlib.sha256(resources_patch.read_bytes()).hexdigest() != resources_plan['patch_sha256']
+            or resources_plan['upstream_pin'] != plan['target_pin']
+            or resources_plan['base_tree'] != compact['native_tree']
+            or resources_plan['inputs'].keys() != {engine_path, library_path}
+            or resources_plan['outputs'].keys() != resources_plan['inputs'].keys()
+            or resources_plan['inputs'][library_path] != rec_edit['outputs'][library_path]):
+        raise ValueError('Invalid recording engine resources checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3571,6 +3583,16 @@ def apply(source):
                 raise ValueError(f'Compact browser output changed: {path}')
         append_catalog_labels(compact_patch, compact_labels, env)
         verify_source_tree(compact_patch, compact, env)
+        if hashlib.sha256(git('show', pin + ':' + engine_path, env=env)).hexdigest() != resources_plan['inputs'][engine_path]:
+            raise ValueError('Unexpected upstream TelegramEngine resources')
+        for path, digest in resources_plan['inputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Recording engine input changed: {path}')
+        git('apply', '--cached', '--whitespace=error', str(resources_patch), env=env)
+        for path, digest in resources_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Recording engine output changed: {path}')
+        verify_source_tree(resources_patch, resources_plan, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

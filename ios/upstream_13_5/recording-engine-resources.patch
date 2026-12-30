@@ -1,0 +1,90 @@
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Resources/TelegramEngineResources.swift b/submodules/TelegramCore/Sources/TelegramEngine/Resources/TelegramEngineResources.swift
+index 93b93e43bd165dbb1be02f0cb2ee035c1a360db9..0e77f4ebfadf19344a38e5d649e3044d3bdf2d6d 100644
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Resources/TelegramEngineResources.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Resources/TelegramEngineResources.swift
+@@ -638,6 +638,11 @@ public extension TelegramEngine {
+             self.account.postbox.mediaBox.copyResourceData(MediaResourceId(id.stringRepresentation), fromTempPath: fromTempPath)
+         }
+ 
++        // A share must not be enqueued until the media cache owns a complete copy.
++        public func copyResourceDataSynchronously(id: EngineMediaResource.Id, fromTempPath: String) -> Bool {
++            return self.account.postbox.mediaBox.copyResourceData(MediaResourceId(id.stringRepresentation), fromTempPath: fromTempPath, synchronous: true)
++        }
++
+         public func copyResourceData(from: EngineMediaResource.Id, to: EngineMediaResource.Id, synchronous: Bool = false) {
+             self.account.postbox.mediaBox.copyResourceData(from: MediaResourceId(from.stringRepresentation), to: MediaResourceId(to.stringRepresentation), synchronous: synchronous)
+         }
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingLibrary.swift b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingLibrary.swift
+index b3c774b601227a1e419d4d345514052f0ff41f80..18d5a2e4e27abf9c5e501bc5badde5b984beb439 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingLibrary.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingLibrary.swift
+@@ -5,7 +5,6 @@ import AVFoundation
+ import AsyncDisplayKit
+ import Display
+ import SwiftSignalKit
+-import Postbox
+ import TelegramCore
+ import TelegramPresentationData
+ import AccountContext
+@@ -88,6 +87,7 @@ enum NXRecordingLibrary {
+     }
+ 
+     static func prepare(_ take: NXRecordingJournal, context: AccountContext, completion: @escaping (TelegramMediaFile?) -> Void) {
++        let resources = context.engine.resources
+         NXRecordingExport.queue.async {
+             func build() -> TelegramMediaFile? {
+                 guard let asset = NXRecordingExport.video(take.movie), let track = asset.tracks(withMediaType: .video).first,
+@@ -96,19 +96,18 @@ enum NXRecordingLibrary {
+                 let pixels = PixelDimensions(width: Int32(size.width), height: Int32(size.height))
+                 let id = Int64.random(in: Int64.min ... Int64.max)
+                 let resource = LocalFileMediaResource(fileId: id, size: Int64(bytes))
+-                let box = context.account.postbox.mediaBox
+-                guard box.copyResourceData(resource.id, fromTempPath: take.movie.path, synchronous: true) else { return nil }
++                guard resources.copyResourceDataSynchronously(id: EngineMediaResource.Id(resource.id), fromTempPath: take.movie.path) else { return nil }
+                 let generator = AVAssetImageGenerator(asset: asset)
+                 generator.appliesPreferredTrackTransform = true
+                 generator.maximumSize = CGSize(width: 320, height: 320)
+                 var previews: [TelegramMediaImageRepresentation] = []
+                 if let frame = try? generator.copyCGImage(at: .zero, actualTime: nil), let data = UIImage(cgImage: frame).jpegData(compressionQuality: 0.72) {
+                     let thumb = LocalFileMediaResource(fileId: Int64.random(in: Int64.min ... Int64.max))
+-                    box.storeResourceData(thumb.id, data: data, synchronous: true)
++                    resources.storeResourceData(id: EngineMediaResource.Id(thumb.id), data: data, synchronous: true)
+                     previews.append(TelegramMediaImageRepresentation(dimensions: PixelDimensions(width: Int32(frame.width), height: Int32(frame.height)),
+                         resource: thumb, progressiveSizes: [], immediateThumbnailData: nil))
+                 }
+-                return TelegramMediaFile(fileId: MediaId(namespace: Namespaces.Media.LocalFile, id: id), partialReference: nil,
++                return TelegramMediaFile(fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: id), partialReference: nil,
+                     resource: resource, previewRepresentations: previews, videoThumbnails: [], immediateThumbnailData: nil,
+                     mimeType: "video/mp4", size: Int64(bytes), attributes: [
+                         .FileName(fileName: "Recording.mp4"),
+@@ -128,8 +127,8 @@ enum NXRecordingLibrary {
+             // screen. The journal and any existing cloud files stay intact.
+             if case let .media(.standalone(media), _) = subject, let file = media as? TelegramMediaFile,
+                file.resource is LocalFileMediaResource {
+-                let resources = [file.resource.id] + file.previewRepresentations.map { $0.resource.id }
+-                let _ = context.account.postbox.mediaBox.removeCachedResources(resources).startStandalone()
++                let ids = [EngineMediaResource.Id(file.resource.id)] + file.previewRepresentations.map { EngineMediaResource.Id($0.resource.id) }
++                let _ = context.engine.resources.removeCachedResources(ids: ids).startStandalone()
+             }
+             DispatchQueue.main.async { cancelled?() }
+         }, enqueued: { peers, correlations in
+@@ -334,7 +333,7 @@ private final class NXRecordingPane: ASDisplayNode, PeerInfoPaneNode, UITableVie
+             duration.leadingAnchor.constraint(equalTo: photo.leadingAnchor, constant: 3),
+             duration.bottomAnchor.constraint(equalTo: photo.bottomAnchor, constant: -3)
+         ])
+-        let box = context.account.postbox.mediaBox
++        let resources = context.engine.resources
+         DispatchQueue.global(qos: .utility).async { [weak photo, weak duration, weak details] in
+             let url: URL?
+             let date: Date
+@@ -350,8 +349,8 @@ private final class NXRecordingPane: ASDisplayNode, PeerInfoPaneNode, UITableVie
+                 date = Date(timeIntervalSince1970: Double(message.timestamp))
+                 bytes = file.size ?? 0
+                 length = Int(file.duration ?? 0)
+-                url = box.completedResourcePath(file.resource).map { URL(fileURLWithPath: $0) }
+-                if let preview = file.previewRepresentations.first, let path = box.completedResourcePath(preview.resource) {
++                url = resources.completedResourceStoragePath(id: EngineMediaResource.Id(file.resource.id)).map { URL(fileURLWithPath: $0) }
++                if let preview = file.previewRepresentations.first, let path = resources.completedResourceStoragePath(id: EngineMediaResource.Id(preview.resource.id)) {
+                     thumb = UIImage(contentsOfFile: path)
+                 }
+             }

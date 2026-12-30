@@ -10,6 +10,12 @@ enum EnginePeer {
 struct MessageID { let namespace: Int32 = 0; let id: Int32; let peerId: EnginePeer.Id }
 enum Subject { case standalone(media: Any) }
 enum ShareControllerSubject { case media(Subject, String?) }
+enum EngineMediaResource {
+    struct Id {
+        let value: Int
+        init(_ value: Int) { self.value = value }
+    }
+}
 class Resource { let id: Int; init(_ id: Int) { self.id = id } }
 class LocalFileMediaResource: Resource {}
 struct TelegramMediaFile {
@@ -30,14 +36,16 @@ class AccountContext {
     var sharedContext: AccountContext { self }
     var mainWindow: AccountContext? { self }
     var account: AccountContext { self }
-    var postbox: AccountContext { self }
-    var mediaBox: AccountContext { self }
+    var resources: AccountContext { self }
     var engine: AccountContext { self }
     var messages: AccountContext { self }
     var screen: ShareControllerParams!
     var deletedResources = [Int]()
     var delivered: [Int64: MessageID] = [:]
-    func removeCachedResources(_ keys: [Int]) -> AccountContext { self.deletedResources = keys; return self }
+    func removeCachedResources(ids: [EngineMediaResource.Id]) -> AccountContext {
+        self.deletedResources = ids.map(\.value)
+        return self
+    }
     func startStandalone() -> Int { 1 }
     func makeShareScreen(context: AccountContext, params: ShareControllerParams) -> ShareControllerParams { params }
     func present(_ params: ShareControllerParams, on: Level) { screen = params }

@@ -562,6 +562,15 @@ def validate_recording(source, swiftc, folder):
     assert 'transient && !take.isPartial' in block(display, 'private func finishTransfer(')
     assert 'NagramiX.ScreenRecording.Local' not in display
     library = (ui / 'Chat/NagramiXRecordingLibrary.swift').read_text()
+    resources = verify_stage_outputs(source, 'recording-engine-resources')
+    run([swiftc, '-frontend', '-parse', *(source / path for path in resources['outputs'])])
+    assert 'import Postbox' not in library and '.postbox' not in library
+    engine = (source / 'submodules/TelegramCore/Sources/TelegramEngine/Resources/TelegramEngineResources.swift').read_text()
+    copy = block(engine, 'public func copyResourceDataSynchronously(')
+    assert 'return self.account.postbox.mediaBox.copyResourceData(' in copy and 'synchronous: true' in copy
+    assert 'guard resources.copyResourceDataSynchronously(' in block(library, 'static func prepare(')
+    assert 'context.engine.resources.removeCachedResources(ids: ids)' in block(library, 'static func send(')
+    assert library.count('resources.completedResourceStoragePath(id:') == 2
     assert 'synchronouslyLookupCorrelationId' in library and 'Item.Messages.Message(id:' in library
     assert 'if complete, let remove' in library and 'NXRecordingReceipt(namespace:' in library
     assert 'actions.options.contains(.deleteGlobally)' in library and 'actions.options.contains(.deleteLocally)' in library
