@@ -2264,6 +2264,16 @@ def apply(source):
             or glass_layout['outputs'].keys() != glass_layout['inputs'].keys()):
         raise ValueError('Invalid message glass final layout checkpoint')
 
+    alert_path = 'submodules/Display/Source/NativeWindowHostView.swift'
+    alert_patch = PORT / 'native-alert-word-wrap.patch'
+    alert_plan = json.loads(alert_patch.with_suffix('.json').read_text())
+    if (hashlib.sha256(alert_patch.read_bytes()).hexdigest() != alert_plan['patch_sha256']
+            or alert_plan['upstream_pin'] != plan['target_pin']
+            or alert_plan['base_tree'] != glass_layout['native_tree']
+            or alert_plan['inputs'].keys() != {alert_path}
+            or alert_plan['outputs'].keys() != {alert_path}):
+        raise ValueError('Invalid native alert word wrap checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3451,6 +3461,12 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Message glass final layout output changed: {path}')
         verify_source_tree(glass_layout_patch, glass_layout, env)
+        if hashlib.sha256(git('show', ':' + alert_path, env=env)).hexdigest() != alert_plan['inputs'][alert_path]:
+            raise ValueError('Native alert word wrap input changed')
+        git('apply', '--cached', '--whitespace=error', str(alert_patch), env=env)
+        if hashlib.sha256(git('show', ':' + alert_path, env=env)).hexdigest() != alert_plan['outputs'][alert_path]:
+            raise ValueError('Native alert word wrap output changed')
+        verify_source_tree(alert_patch, alert_plan, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

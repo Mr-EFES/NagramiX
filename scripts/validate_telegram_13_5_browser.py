@@ -14,6 +14,28 @@ from validate_localization_standard import strings
 from validate_quick_format import block
 
 
+def check_native_alerts(source, swiftc, root, labels):
+    plan = verify_stage_outputs(source, 'native-alert-word-wrap')
+    path = 'submodules/Display/Source/NativeWindowHostView.swift'
+    assert plan['outputs'].keys() == {path}
+    subprocess.run([str(swiftc), '-frontend', '-parse', str(source / path)], check=True)
+    window = (source / path).read_text()
+    present = block(window, 'override public func present(_ viewControllerToPresent:')
+    assert 'as? UIAlertController, alert.preferredStyle == .alert' in present
+    assert 'UIFont.preferredFont(forTextStyle:' in present and 'NagramiXAlertText.balanced(' in present
+    assert 'alert.title = formatted' in present and 'alert.message = formatted' in present
+    assert present.count('super.present(') == 1
+    prompts = [text.replace('%1$@', 'EasyPrivacy').replace('%2$@', 'Social widgets')
+               for key in ('NagramiX.Browser.EnableAfter', 'NagramiX.Browser.EnableBoth')
+               for text in labels[key].values()]
+    fixture = (Path(__file__).with_name('tests') / 'NagramiXAlertText.swift').read_text()
+    code = '\n'.join(['import Foundation', '#if canImport(CoreGraphics)', 'import CoreGraphics', '#endif',
+                      block(window, 'private enum NagramiXAlertText {'),
+                      'private let prompts = ' + json.dumps(prompts, ensure_ascii=False), fixture])
+    for result in execute(swiftc, root, 'AlertText', code):
+        print(result['mode'], result['output'], flush=True)
+
+
 def check_browser_routes(swiftc, root, modules, home, sheet):
     """Compile the entry points and list typography against the pinned declarations."""
     factory = home[home.index('public func nagramiXBrowserSettings'):home.index('private enum NXFile')]
@@ -214,6 +236,7 @@ def validate(source, swiftc):
     with tempfile.TemporaryDirectory() as name:
         home = (browser / 'NagramiXBrowserHome.swift').read_text()
         sheet = (browser / 'NagramiXBrowserSheet.swift').read_text()
+        check_native_alerts(source, swiftc, Path(name), labels)
         check_browser_routes(swiftc, Path(name), modules, home, sheet)
         check_home_toolbar(home)
         assert 'icloud.and.arrow.down' not in home and 'NXBrowserSheet(' not in home

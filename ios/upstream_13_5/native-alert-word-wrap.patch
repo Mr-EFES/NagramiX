@@ -1,0 +1,79 @@
+diff --git a/submodules/Display/Source/NativeWindowHostView.swift b/submodules/Display/Source/NativeWindowHostView.swift
+index d6a4b25421bea9fc8114178b0f527a0d56dfdd2b..7905ad819b6107313cc1e097a9479e773ad514fb 100644
+--- a/submodules/Display/Source/NativeWindowHostView.swift
++++ b/submodules/Display/Source/NativeWindowHostView.swift
+@@ -88,4 +88,50 @@ private final class WindowRootViewControllerView: UIView {
+ }
+ 
++private enum NagramiXAlertText {
++    // Break only at existing spaces. Preserve intentional paragraph breaks,
++    // nonbreaking spaces, filenames and identifiers supplied by the caller.
++    static func balanced(_ text: String, width: CGFloat, measure: (String) -> CGFloat) -> String {
++        guard width > 0, text.utf8.count <= 4096 else { return text }
++        return text.components(separatedBy: "\n").map { paragraph -> String in
++            guard paragraph.contains(" "), measure(paragraph) > width else { return paragraph }
++            let words = paragraph.components(separatedBy: " ")
++            guard words.count <= 64, !words.contains(""), !paragraph.contains("\t") else { return paragraph }
++
++            // Minimize line count first, then raggedness. Prefer keeping
++            // two words together over leaving the final word on its own.
++            let count = words.count
++            var lines = Array(repeating: 0, count: count + 1)
++            var cost = Array(repeating: CGFloat.zero, count: count + 1)
++            var next = Array(repeating: count, count: count)
++            for start in (0 ..< count).reversed() {
++                var line = ""
++                for end in (start + 1) ... count {
++                    if !line.isEmpty { line += " " }
++                    line += words[end - 1]
++                    let length = measure(line)
++                    // A single oversized word needs UIKit's script-aware fallback.
++                    if length > width && end > start + 1 { break }
++                    let remaining = max(0, width - length)
++                    let orphan = end == count && start == count - 1 ? width * width / 4 : 0
++                    let score = cost[end] + remaining * remaining + orphan
++                    let total = 1 + lines[end]
++                    if lines[start] == 0 || total < lines[start] || (total == lines[start] && score < cost[start]) {
++                        lines[start] = total
++                        cost[start] = score
++                        next[start] = end
++                    }
++                }
++            }
++            var result: [String] = []
++            var start = 0
++            while start < count {
++                result.append(words[start ..< next[start]].joined(separator: " "))
++                start = next[start]
++            }
++            return result.joined(separator: "\n")
++        }.joined(separator: "\n")
++    }
++}
++
+ private final class WindowRootViewController: UIViewController {
+     private var voiceOverStatusObserver: AnyObject?
+@@ -238,4 +284,23 @@ private final class WindowRootViewController: UIViewController {
+     
+     override public func present(_ viewControllerToPresent: UIViewController, animated flag: Bool, completion: (() -> Void)? = nil) {
++        if let alert = viewControllerToPresent as? UIAlertController, alert.preferredStyle == .alert {
++            // Keep the system alert and its actions. Allow for the alert's
++            // margins on compact windows and use the user's Dynamic Type size.
++            let width = min(216, self.view.bounds.width - 112)
++            func format(_ text: String, style: UIFont.TextStyle) -> String {
++                let font = UIFont.preferredFont(forTextStyle: style, compatibleWith: self.traitCollection)
++                return NagramiXAlertText.balanced(text, width: width) { line in
++                    ceil((line as NSString).size(withAttributes: [.font: font]).width)
++                }
++            }
++            if let title = alert.title {
++                let formatted = format(title, style: .headline)
++                if formatted != title { alert.title = formatted }
++            }
++            if let message = alert.message {
++                let formatted = format(message, style: alert.title == nil ? .body : .callout)
++                if formatted != message { alert.message = formatted }
++            }
++        }
+         super.present(viewControllerToPresent, animated: flag, completion: completion)
+     }
