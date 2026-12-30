@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 
 from album_editor import PORT, verify_stage_outputs
@@ -14,23 +15,49 @@ from validate_localization_standard import strings
 from validate_quick_format import block
 
 
-def check_native_alerts(source, swiftc, root, labels):
+def check_native_alerts(source, swiftc, root, labels, messages):
     plan = verify_stage_outputs(source, 'native-alert-word-wrap')
+    presenters = verify_stage_outputs(source, 'native-alert-presenters')
     path = 'submodules/Display/Source/NativeWindowHostView.swift'
     assert plan['outputs'].keys() == {path}
-    subprocess.run([str(swiftc), '-frontend', '-parse', str(source / path)], check=True)
+    subprocess.run([swiftc, '-frontend', '-parse', *(source / name for name in presenters['outputs'])], check=True)
     window = (source / path).read_text()
     present = block(window, 'override public func present(_ viewControllerToPresent:')
-    assert 'as? UIAlertController, alert.preferredStyle == .alert' in present
-    assert 'UIFont.preferredFont(forTextStyle:' in present and 'NagramiXAlertText.balanced(' in present
-    assert 'alert.title = formatted' in present and 'alert.message = formatted' in present
+    assert 'as? UIAlertController' in present
+    assert present.index('alert.nagramiXPrepareText(for: self)') < present.index('super.present(')
     assert present.count('super.present(') == 1
+    display = source / 'submodules/Display/Source'
+    forwarding = block((display / 'ViewController.swift').read_text(), 'override open func present(_ viewControllerToPresent:')
+    assert 'rootViewController?.present(viewControllerToPresent' in forwarding
+    helper = block(window, 'public extension UIAlertController {')
+    for method in ('func nagramiXPrepareText(', 'func nagramiXUpdateMessage('):
+        assert 'guard self.preferredStyle == .alert else { return }' in block(helper, method)
+    assert 'UIFont.preferredFont(forTextStyle:' in helper and 'NagramiXAlertText.balanced(' in helper
+    assert 'self.title = formatted' in helper and 'self.message = formatted' in helper
+    assert 'self.nagramiXUpdateMessage(self.message, for: presenter)' in helper
+    assert 'setValue(' not in helper and 'subviews' not in helper
+    chat = source / 'submodules/TelegramUI/Sources/Chat'
+    for file, count in [(source / 'submodules/MediaPickerUI/Sources/NagramiXAlbumEditorController.swift', 2),
+                        (chat / 'NagramiXLongScreenshot.swift', 1), (chat / 'NagramiXRecordingUI.swift', 2)]:
+        editor = file.read_text()
+        assert 'import Display' in editor and editor.count('preferredStyle: .alert') == count
+        assert len(re.findall(r'alert\.nagramiXPrepareText\(for: self\)\s+(?:self\.)?present\(alert,', editor)) == count
+    session = (chat / 'NagramiXHiddenChatSession.swift').read_text()
+    assert session.count('alert?.nagramiXUpdateMessage(') == 2 and 'alert?.message =' not in session
+    algorithm = block(window, 'private enum NagramiXAlertText {')
+    if sys.platform == 'darwin':
+        sdk = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip()
+        probe = root / 'NativeAlertSDK.swift'
+        probe.write_text('\n'.join(['import UIKit', algorithm, helper,
+                                    'final class AlertHost: UIViewController {', present, '}']))
+        subprocess.run([swiftc, '-swift-version', '5', '-warnings-as-errors', '-typecheck', '-sdk', sdk,
+                        '-target', 'arm64-apple-ios15.0', '-module-cache-path', root / 'ios-cache', probe], check=True)
     prompts = [text.replace('%1$@', 'EasyPrivacy').replace('%2$@', 'Social widgets')
                for key in ('NagramiX.Browser.EnableAfter', 'NagramiX.Browser.EnableBoth')
                for text in labels[key].values()]
     fixture = (Path(__file__).with_name('tests') / 'NagramiXAlertText.swift').read_text()
     code = '\n'.join(['import Foundation', '#if canImport(CoreGraphics)', 'import CoreGraphics', '#endif',
-                      block(window, 'private enum NagramiXAlertText {'),
+                      algorithm, 'private let messages = ' + json.dumps(messages, ensure_ascii=False),
                       'private let prompts = ' + json.dumps(prompts, ensure_ascii=False), fixture])
     for result in execute(swiftc, root, 'AlertText', code):
         print(result['mode'], result['output'], flush=True)
@@ -211,8 +238,13 @@ def validate(source, swiftc):
     labels.update(json.loads((PORT / 'browser-protection-localization.json').read_text()))
     languages = set(next(iter(labels.values())))
     assert len(languages) == 71
-    for language in languages:
+    messages = []
+    for language in sorted(languages):
         catalog = strings(modules / f'NagramiXCore/Resources/{language}.lproj/Localizable.strings')
+        messages.extend(catalog['NagramiX.' + key] for key in (
+            'LongScreenshot.Failed', 'ScreenRecording.Local', 'HiddenChat.MinimumLength',
+            'HiddenChat.CodesDoNotMatch', 'HiddenChat.RestoreBody', 'SettingsTransfer.Undo.Confirm',
+            'Appearance.Reset.Title', 'Appearance.Reset.Info'))
         for key, values in labels.items():
             assert catalog[key] == values[language], (key, language)
     rules = (browser / 'NagramiXBrowserRules.swift').read_text()
@@ -236,7 +268,7 @@ def validate(source, swiftc):
     with tempfile.TemporaryDirectory() as name:
         home = (browser / 'NagramiXBrowserHome.swift').read_text()
         sheet = (browser / 'NagramiXBrowserSheet.swift').read_text()
-        check_native_alerts(source, swiftc, Path(name), labels)
+        check_native_alerts(source, swiftc, Path(name), labels, messages)
         check_browser_routes(swiftc, Path(name), modules, home, sheet)
         check_home_toolbar(home)
         assert 'icloud.and.arrow.down' not in home and 'NXBrowserSheet(' not in home

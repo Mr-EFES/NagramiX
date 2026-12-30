@@ -1,0 +1,161 @@
+diff --git a/submodules/Display/Source/NativeWindowHostView.swift b/submodules/Display/Source/NativeWindowHostView.swift
+index 7905ad819b6107313cc1e097a9479e773ad514fb..5eba62977b0beeac9f40e1aee061f3a6b5dbeaee 100644
+--- a/submodules/Display/Source/NativeWindowHostView.swift
++++ b/submodules/Display/Source/NativeWindowHostView.swift
+@@ -92,9 +92,33 @@ private enum NagramiXAlertText {
+     // nonbreaking spaces, filenames and identifiers supplied by the caller.
+     static func balanced(_ text: String, width: CGFloat, measure: (String) -> CGFloat) -> String {
+-        guard width > 0, text.utf8.count <= 4096 else { return text }
+-        return text.components(separatedBy: "\n").map { paragraph -> String in
+-            guard paragraph.contains(" "), measure(paragraph) > width else { return paragraph }
++        guard width > 0 else { return text }
++        // Discretionary hyphens are invisible until UIKit chooses one as a
++        // line break. Keep actual hyphens (including nonbreaking ones) intact.
++        let visible = text.replacingOccurrences(of: "\u{00ad}", with: "")
++        return visible.components(separatedBy: "\n").map { paragraph -> String in
++            guard paragraph.contains(" "), !paragraph.contains("\t") else { return paragraph }
+             let words = paragraph.components(separatedBy: " ")
+-            guard words.count <= 64, !words.contains(""), !paragraph.contains("\t") else { return paragraph }
++            // Keep deliberate indentation and runs of spaces. A long message
++            // still wraps at word boundaries without a quadratic layout pass.
++            if words.count > 64 || words.contains("") {
++                var lines: [String] = []
++                var line = ""
++                var spaces = ""
++                for (index, word) in words.enumerated() {
++                    if index > 0 { spaces += " " }
++                    if word.isEmpty { continue }
++                    let candidate = line + spaces + word
++                    if !line.isEmpty && spaces == " " && measure(candidate) > width {
++                        lines.append(line)
++                        line = word
++                    } else {
++                        line = candidate
++                    }
++                    spaces = ""
++                }
++                lines.append(line + spaces)
++                return lines.joined(separator: "\n")
++            }
++            guard measure(paragraph) > width else { return paragraph }
+ 
+             // Minimize line count first, then raggedness. Prefer keeping
+@@ -134,4 +158,37 @@ private enum NagramiXAlertText {
+ }
+ 
++public extension UIAlertController {
++    // Called by the window host and by UIKit editors that present directly.
++    // Only the two display strings change. UIKit owns layout, fields and actions.
++    func nagramiXPrepareText(for presenter: UIViewController) {
++        guard self.preferredStyle == .alert else { return }
++        if let title = self.title {
++            let formatted = self.nagramiXFormatted(title, style: .headline, presenter: presenter)
++            if formatted != title { self.title = formatted }
++        }
++        self.nagramiXUpdateMessage(self.message, for: presenter)
++    }
++
++    // Validation errors can replace the message while the alert is onscreen.
++    func nagramiXUpdateMessage(_ message: String?, for presenter: UIViewController? = nil) {
++        guard self.preferredStyle == .alert else { return }
++        let formatted = message.map {
++            self.nagramiXFormatted($0, style: self.title == nil ? .body : .callout,
++                presenter: presenter ?? self.presentingViewController ?? self)
++        }
++        if self.message != formatted { self.message = formatted }
++    }
++
++    private func nagramiXFormatted(_ text: String, style: UIFont.TextStyle, presenter: UIViewController) -> String {
++        let view = presenter.viewIfLoaded
++        let available = view?.window?.bounds.width ?? view?.bounds.width ?? 0
++        let width: CGFloat = available > 112 ? min(216, available - 112) : 216
++        let font = UIFont.preferredFont(forTextStyle: style, compatibleWith: presenter.traitCollection)
++        return NagramiXAlertText.balanced(text, width: width) { line in
++            ceil((line as NSString).size(withAttributes: [.font: font]).width)
++        }
++    }
++}
++
+ private final class WindowRootViewController: UIViewController {
+     private var voiceOverStatusObserver: AnyObject?
+@@ -284,22 +341,6 @@ private final class WindowRootViewController: UIViewController {
+     
+     override public func present(_ viewControllerToPresent: UIViewController, animated flag: Bool, completion: (() -> Void)? = nil) {
+-        if let alert = viewControllerToPresent as? UIAlertController, alert.preferredStyle == .alert {
+-            // Keep the system alert and its actions. Allow for the alert's
+-            // margins on compact windows and use the user's Dynamic Type size.
+-            let width = min(216, self.view.bounds.width - 112)
+-            func format(_ text: String, style: UIFont.TextStyle) -> String {
+-                let font = UIFont.preferredFont(forTextStyle: style, compatibleWith: self.traitCollection)
+-                return NagramiXAlertText.balanced(text, width: width) { line in
+-                    ceil((line as NSString).size(withAttributes: [.font: font]).width)
+-                }
+-            }
+-            if let title = alert.title {
+-                let formatted = format(title, style: .headline)
+-                if formatted != title { alert.title = formatted }
+-            }
+-            if let message = alert.message {
+-                let formatted = format(message, style: alert.title == nil ? .body : .callout)
+-                if formatted != message { alert.message = formatted }
+-            }
++        if let alert = viewControllerToPresent as? UIAlertController {
++            alert.nagramiXPrepareText(for: self)
+         }
+         super.present(viewControllerToPresent, animated: flag, completion: completion)
+diff --git a/submodules/MediaPickerUI/Sources/NagramiXAlbumEditorController.swift b/submodules/MediaPickerUI/Sources/NagramiXAlbumEditorController.swift
+index de8367e160d7ee2eb4c6ef2bd380c48116ab7aac..568fe7a41034c4391c5e53fd4abad058fd8bcb2c 100644
+--- a/submodules/MediaPickerUI/Sources/NagramiXAlbumEditorController.swift
++++ b/submodules/MediaPickerUI/Sources/NagramiXAlbumEditorController.swift
+@@ -355,4 +355,5 @@ public final class NagramiXAlbumEditorController: UIViewController {
+         let alert = UIAlertController(title: nil, message: text, preferredStyle: .alert)
+         alert.addAction(UIAlertAction(title: strings.Common_OK, style: .default))
++        alert.nagramiXPrepareText(for: self)
+         self.present(alert, animated: true)
+     }
+@@ -377,4 +378,5 @@ public final class NagramiXAlbumEditorController: UIViewController {
+                 self?.presentingViewController?.dismiss(animated: true)
+             }))
++            alert.nagramiXPrepareText(for: self)
+             self.present(alert, animated: true)
+         }
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXHiddenChatSession.swift b/submodules/TelegramUI/Sources/Chat/NagramiXHiddenChatSession.swift
+index 03a36a7d8b51740188cb20bc1aa675da55deb2c4..d0fb7a0db95e85cb5a4d045324d67b9e0aa78717 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXHiddenChatSession.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXHiddenChatSession.swift
+@@ -88,7 +88,7 @@ extension ChatControllerImpl {
+                 save?.isEnabled = isValid && code == repeated
+                 if !isValid {
+-                    alert?.message = code.count < 6 ? minimum : strings.Login_InvalidCodeError
++                    alert?.nagramiXUpdateMessage(code.count < 6 ? minimum : strings.Login_InvalidCodeError)
+                 } else {
+-                    alert?.message = !repeated.isEmpty && code != repeated ? mismatch : nil
++                    alert?.nagramiXUpdateMessage(!repeated.isEmpty && code != repeated ? mismatch : nil)
+                 }
+             }, for: .editingChanged)
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift b/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift
+index 8f7897e3fcc95f07c44f725fa58c2f22aae10cf1..2596196e4c3f8db85da0a38c9f48cb3efdd9321f 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift
+@@ -2293,4 +2293,5 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+             if self?.job.tiles.isEmpty == true { self?.goBack() }
+         })
++        alert.nagramiXPrepareText(for: self)
+         self.present(alert, animated: true)
+     }
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift
+index 7b47f8d7fc6324c31a9ab9a4f31c0ed58eb3364c..5f425e1db878d522533dde5150c98441470ff172 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift
+@@ -191,4 +191,5 @@ private final class NXRecordingHistory: UITableViewController {
+             tableView.deleteRows(at: [indexPath], with: .automatic)
+         })
++        alert.nagramiXPrepareText(for: self)
+         present(alert, animated: true)
+     }
+@@ -367,4 +368,5 @@ final class NXRecordingResult: UIViewController {
+                         message: self.strings.nagramiXLocalized("NagramiX.ScreenRecording.Local"), preferredStyle: .alert)
+                     alert.addAction(UIAlertAction(title: self.strings.Common_OK, style: .default))
++                    alert.nagramiXPrepareText(for: self)
+                     self.present(alert, animated: true)
+                 }

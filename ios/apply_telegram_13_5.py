@@ -2274,6 +2274,23 @@ def apply(source):
             or alert_plan['outputs'].keys() != {alert_path}):
         raise ValueError('Invalid native alert word wrap checkpoint')
 
+    presenters_patch = PORT / 'native-alert-presenters.patch'
+    presenters = json.loads(presenters_patch.with_suffix('.json').read_text())
+    presenter_paths = {
+        alert_path, shot_scroll_path,
+        'submodules/MediaPickerUI/Sources/NagramiXAlbumEditorController.swift',
+        'submodules/TelegramUI/Sources/Chat/NagramiXHiddenChatSession.swift',
+        'submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift',
+    }
+    if (hashlib.sha256(presenters_patch.read_bytes()).hexdigest() != presenters['patch_sha256']
+            or presenters['upstream_pin'] != plan['target_pin']
+            or presenters['base_tree'] != alert_plan['native_tree']
+            or presenters['inputs'].keys() != presenter_paths
+            or presenters['outputs'].keys() != presenter_paths
+            or presenters['inputs'][alert_path] != alert_plan['outputs'][alert_path]
+            or presenters['inputs'][shot_scroll_path] != shot_render['outputs'][shot_scroll_path]):
+        raise ValueError('Invalid native alert presenters checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3467,6 +3484,14 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + alert_path, env=env)).hexdigest() != alert_plan['outputs'][alert_path]:
             raise ValueError('Native alert word wrap output changed')
         verify_source_tree(alert_patch, alert_plan, env)
+        for path, digest in presenters['inputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Native alert presenter input changed: {path}')
+        git('apply', '--cached', '--whitespace=error', str(presenters_patch), env=env)
+        for path, digest in presenters['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Native alert presenter output changed: {path}')
+        verify_source_tree(presenters_patch, presenters, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
