@@ -1,0 +1,391 @@
+diff --git a/submodules/BrowserUI/Sources/BrowserScreen.swift b/submodules/BrowserUI/Sources/BrowserScreen.swift
+index 0749c65bd606ca3bb5473995190ae0d71d845bf2..a52b114552be1243dca606abd95ce1fb36bc9776 100644
+--- a/submodules/BrowserUI/Sources/BrowserScreen.swift
++++ b/submodules/BrowserUI/Sources/BrowserScreen.swift
+@@ -22,6 +22,7 @@ import GlassBarButtonComponent
+ import NagramiXCore
+ 
+ private let settingsTag = GenericComponentViewTag()
++private let siteProtectionTag = GenericComponentViewTag()
+ 
+ private final class BrowserScreenComponent: CombinedComponent {
+     typealias EnvironmentType = ViewControllerComponentContainer.Environment
+@@ -279,10 +280,10 @@ private final class BrowserScreenComponent: CombinedComponent {
+                             id: "nxProtection",
+                             component: AnyComponent(Button(
+                                 content: AnyComponent(BundleIconComponent(name: "Chat List/ProxyShieldIcon",
+-                                    tintColor: environment.theme.list.itemAccentColor, maxSize: CGSize(width: 23, height: 23))),
++                                    tintColor: environment.theme.list.itemAccentColor)),
+                                 action: { performAction.invoke(.siteProtection) },
+                                 accessibility: ComponentAccessibility(label: environment.strings.nagramiXLocalized("NagramiX.Browser.Site"))
+-                            ).minSize(CGSize(width: 40, height: 44)))
++                            ).minSize(CGSize(width: 40, height: 44)).tagged(siteProtectionTag))
+                         ))
+                     }
+                     if isTablet {
+@@ -823,8 +824,9 @@ public class BrowserScreen: ViewController, MinimizableController {
+                     }
+                 case .siteProtection:
+                     if let controller = self.controller, let page = self.content.last as? BrowserWebContent,
+-                       let host = NXBrowserInput.domain(page.currentState.url) {
+-                        nxSiteProtection(controller, context: self.context, host: host)
++                       let host = NXBrowserInput.domain(page.currentState.url),
++                       let shield = self.componentHost.findTaggedView(tag: siteProtectionTag) {
++                        nxSiteProtection(controller, context: self.context, host: host, anchor: shield)
+                     }
+                 case .openSettings:
+                     self.openSettings()
+diff --git a/submodules/BrowserUI/Sources/NagramiXBrowserLibrary.swift b/submodules/BrowserUI/Sources/NagramiXBrowserLibrary.swift
+index 15aff6633a83730f3800b429ac0c19e95212b40c..8b691811db69905dabc8d0ff2471c3f4fee9e911 100644
+--- a/submodules/BrowserUI/Sources/NagramiXBrowserLibrary.swift
++++ b/submodules/BrowserUI/Sources/NagramiXBrowserLibrary.swift
+@@ -77,7 +77,7 @@ enum NXBrowserGrid {
+     }
+ 
+     static func barHeight(fontSize: CGFloat) -> CGFloat {
+-        max(46, fontSize + 24) * 1.5
++        max(36, ceil(fontSize * 1.25) + 12)
+     }
+ }
+ 
+diff --git a/submodules/BrowserUI/Sources/NagramiXBrowserSheet.swift b/submodules/BrowserUI/Sources/NagramiXBrowserSheet.swift
+index 52134c97ec8e8322723436cd7da34af9b99a9700..bb161810c804b071a3806a748d3dd781cef657df 100644
+--- a/submodules/BrowserUI/Sources/NagramiXBrowserSheet.swift
++++ b/submodules/BrowserUI/Sources/NagramiXBrowserSheet.swift
+@@ -5,135 +5,178 @@ import ItemListUI
+ import NagramiXCore
+ import TelegramPresentationData
+ 
+-func nxSiteProtection(_ controller: ViewController, context: AccountContext, host: String) {
+-    let service = NagramiXBrowserProtection.shared
++func nxSiteProtection(_ controller: ViewController, context: AccountContext, host: String, anchor: UIView) {
++    guard anchor.window != nil else { return }
+     let data = context.sharedContext.currentPresentationData.with { $0 }
+-    let panel = NXBrowserSheet(data: data, heading: data.strings.nagramiXLocalized("NagramiX.Browser.Site"), detail: host,
+-                               action: data.strings.nagramiXLocalized("NagramiX.Browser.Blocking"), site: host) { [weak controller] in
++    let panel = NXSiteProtectionPopover(data: data, site: host) { [weak controller] in
+         controller?.push(nagramiXBrowserSettings(context: context))
+     }
+-    service.prepare()
++    guard let popover = panel.popoverPresentationController else { return }
++    popover.sourceView = anchor
++    popover.sourceRect = anchor.bounds
++    popover.permittedArrowDirections = .up
++    popover.delegate = panel
++    NagramiXBrowserProtection.shared.prepare()
++    panel.loadViewIfNeeded()
+     controller.present(panel, animated: true)
+ }
+ 
+-final class NXBrowserSheet: UIViewController {
++private final class NXSiteProtectionPopover: UIViewController, UIPopoverPresentationControllerDelegate {
+     private let data: PresentationData
+-    private let heading: String
+-    private let detail: String
+-    private let action: String
+-    private let site: String?
++    private let site: String
+     private let run: () -> Void
+     private let toggle = UISwitch()
+     private let service = NagramiXBrowserProtection.shared
+     private let note = UILabel()
++    private let scroll = UIScrollView()
++    private let stack = UIStackView()
+ 
+-    init(data: PresentationData, heading: String, detail: String, action: String, site: String? = nil, run: @escaping () -> Void) {
++    init(data: PresentationData, site: String, run: @escaping () -> Void) {
+         self.data = data
+-        self.heading = heading
+-        self.detail = detail
+-        self.action = action
+         self.site = site
+         self.run = run
+         super.init(nibName: nil, bundle: nil)
+-        modalPresentationStyle = .pageSheet
+-        sheetPresentationController?.prefersGrabberVisible = true
+-        sheetPresentationController?.detents = [.medium(), .large()]
+-        if site != nil {
+-            NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: NagramiXBrowserProtection.changed, object: nil)
+-        }
++        modalPresentationStyle = .popover
++        overrideUserInterfaceStyle = data.theme.overallDarkAppearance ? .dark : .light
+     }
+ 
+     required init?(coder: NSCoder) { preconditionFailure() }
+ 
++    // Keep UIKit's anchored glass and outside-tap dismissal even in compact width.
++    func adaptivePresentationStyle(for controller: UIPresentationController) -> UIModalPresentationStyle {
++        .none
++    }
++
++    func adaptivePresentationStyle(for controller: UIPresentationController, traitCollection: UITraitCollection) -> UIModalPresentationStyle {
++        .none
++    }
++
+     @objc private func refresh() {
+-        guard let site else { return }
+         toggle.isOn = service.settings.enabled && !service.settings.exceptions.contains(site)
+         toggle.isEnabled = service.settings.enabled && !service.busy
+         note.text = service.failed ? data.strings.Browser_ErrorTitle : nil
+         note.isHidden = !service.failed
++        view.setNeedsLayout()
++    }
++
++    private func contentSize(width: CGFloat) -> CGSize {
++        let fit = stack.systemLayoutSizeFitting(CGSize(width: width, height: 0),
++            withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
++        return CGSize(width: width, height: ceil(fit.height))
++    }
++
++    override func viewDidLayoutSubviews() {
++        super.viewDidLayoutSubviews()
++        // UIKit can limit either dimension for rotation, Split View or a keyboard.
++        scroll.frame = view.safeAreaLayoutGuide.layoutFrame
++        guard scroll.bounds.width > 0 else { return }
++        let size = contentSize(width: scroll.bounds.width)
++        stack.frame = CGRect(origin: .zero, size: size)
++        scroll.contentSize = size
++        if preferredContentSize.height != size.height {
++            preferredContentSize = CGSize(width: preferredContentSize.width, height: size.height)
++        }
+     }
+ 
+     override func viewDidLoad() {
+         super.viewDidLoad()
+         let list = data.theme.list
+         let size = data.listsFontSize.itemListBaseFontSize
+-        let scroll = UIScrollView()
+-        scroll.translatesAutoresizingMaskIntoConstraints = false
+-        let stack = UIStackView()
+-        stack.axis = .vertical
+-        stack.spacing = 16
+-        stack.translatesAutoresizingMaskIntoConstraints = false
+-        view.backgroundColor = list.blocksBackgroundColor.withAlphaComponent(0.86)
+-        let glass: UIVisualEffectView
+-        if #available(iOS 26.0, *) {
+-            glass = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
+-        } else {
+-            glass = UIVisualEffectView(effect: UIBlurEffect(style: .systemMaterial))
+-        }
+-        glass.frame = view.bounds
+-        glass.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+-        view.addSubview(glass)
++        let strings = data.strings
++        view.backgroundColor = .clear
++        scroll.contentInsetAdjustmentBehavior = .never
+         view.addSubview(scroll)
++        stack.axis = .vertical
++        stack.isLayoutMarginsRelativeArrangement = true
++        stack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 14, leading: 16, bottom: 4, trailing: 16)
+         scroll.addSubview(stack)
+-        NSLayoutConstraint.activate([
+-            scroll.topAnchor.constraint(equalTo: view.topAnchor),
+-            scroll.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+-            scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+-            scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+-            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 34),
+-            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -12),
+-            stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 20),
+-            stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -20),
+-            stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -40)
+-        ])
+-        for (index, text) in [heading, detail].enumerated() {
++
++        func label(_ text: String, font: UIFont, color: UIColor) -> UILabel {
+             let label = UILabel()
+             label.numberOfLines = 0
+             label.text = text
+-            label.textAlignment = .center
+-            label.font = index == 0 ? Font.semibold(size + 3) : Font.regular(size)
+-            label.textColor = index == 0 ? list.itemPrimaryTextColor : list.itemSecondaryTextColor
+-            stack.addArrangedSubview(label)
++            label.font = font
++            label.textColor = color
++            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
++            return label
+         }
+-        if let site {
+-            let label = UILabel()
+-            label.numberOfLines = 0
+-            label.text = data.strings.nagramiXLocalized("NagramiX.Browser.Block")
+-            label.font = Font.regular(size)
+-            label.textColor = list.itemPrimaryTextColor
+-            toggle.accessibilityLabel = label.text
+-            toggle.onTintColor = list.itemAccentColor
+-            toggle.addAction(UIAction { [weak self] _ in
+-                guard let self else { return }
+-                let on = self.toggle.isOn
+-                self.service.update(change: { state in
+-                    if on { state.exceptions.remove(site) } else { state.exceptions.insert(site) }
+-                })
+-            }, for: .valueChanged)
+-            let row = UIStackView(arrangedSubviews: [label, toggle])
+-            row.spacing = 12
+-            row.alignment = .center
+-            stack.addArrangedSubview(row)
+-            note.textColor = list.itemDestructiveColor
+-            note.numberOfLines = 0
+-            stack.addArrangedSubview(note)
+-            refresh()
++
++        func separate() {
++            let separator = UIView()
++            separator.backgroundColor = list.itemBlocksSeparatorColor
++            separator.heightAnchor.constraint(equalToConstant: UIScreenPixel).isActive = true
++            stack.addArrangedSubview(separator)
+         }
+-        for (i, text) in [action, data.strings.Common_Cancel].enumerated() {
+-            let button = UIButton(type: .system)
+-            var style = i == 0 ? UIButton.Configuration.filled() : UIButton.Configuration.plain()
+-            style.cornerStyle = .capsule
+-            style.baseBackgroundColor = list.itemAccentColor
+-            style.baseForegroundColor = i == 0 ? .white : list.itemAccentColor
+-            style.title = text
+-            style.titleLineBreakMode = .byWordWrapping
+-            button.configuration = style
+-            button.heightAnchor.constraint(greaterThanOrEqualToConstant: 48).isActive = true
+-            button.addAction(UIAction { [weak self] _ in
+-                guard let self else { return }
+-                self.dismiss(animated: true, completion: i == 0 ? self.run : nil)
+-            }, for: .touchUpInside)
+-            stack.addArrangedSubview(button)
++
++        func row(_ title: UILabel, accessory: UIView) -> UIStackView {
++            let row = UIStackView(arrangedSubviews: [title, accessory])
++            row.spacing = 10
++            row.alignment = .center
++            row.isLayoutMarginsRelativeArrangement = true
++            row.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0)
++            row.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
++            accessory.setContentHuggingPriority(.required, for: .horizontal)
++            accessory.setContentCompressionResistancePriority(.required, for: .horizontal)
++            return row
+         }
++
++        let heading = label(strings.nagramiXLocalized("NagramiX.Browser.Site"), font: Font.semibold(size + 2), color: list.itemPrimaryTextColor)
++        heading.accessibilityTraits = .header
++        stack.addArrangedSubview(heading)
++        stack.setCustomSpacing(4, after: heading)
++        let domain = label(site, font: Font.regular(size - 2), color: list.itemSecondaryTextColor)
++        domain.lineBreakMode = .byCharWrapping
++        stack.addArrangedSubview(domain)
++        stack.setCustomSpacing(10, after: domain)
++        separate()
++
++        let block = label(strings.nagramiXLocalized("NagramiX.Browser.Block"), font: Font.regular(size), color: list.itemPrimaryTextColor)
++        block.isAccessibilityElement = false
++        toggle.accessibilityLabel = block.text
++        toggle.onTintColor = list.itemAccentColor
++        toggle.addAction(UIAction { [weak self] _ in
++            guard let self else { return }
++            let on = self.toggle.isOn
++            let site = self.site
++            self.service.update(change: { state in
++                if on { state.exceptions.remove(site) } else { state.exceptions.insert(site) }
++            })
++        }, for: .valueChanged)
++        stack.addArrangedSubview(row(block, accessory: toggle))
++        note.textColor = list.itemDestructiveColor
++        note.font = Font.regular(size - 2)
++        note.numberOfLines = 0
++        stack.addArrangedSubview(note)
++        separate()
++
++        let settings = label(strings.nagramiXLocalized("NagramiX.Browser.BlockingSettings"), font: Font.regular(size), color: list.itemAccentColor)
++        let chevron = UIImageView(image: UIImage(systemName: "chevron.forward"))
++        chevron.tintColor = list.itemAccentColor
++        chevron.contentMode = .scaleAspectFit
++        chevron.widthAnchor.constraint(equalToConstant: 10).isActive = true
++        chevron.heightAnchor.constraint(equalToConstant: 15).isActive = true
++        let content = row(settings, accessory: chevron)
++        content.isUserInteractionEnabled = false
++        content.translatesAutoresizingMaskIntoConstraints = false
++        let button = UIControl()
++        button.isAccessibilityElement = true
++        button.accessibilityTraits = .button
++        button.accessibilityLabel = settings.text
++        button.addSubview(content)
++        NSLayoutConstraint.activate([
++            content.topAnchor.constraint(equalTo: button.topAnchor),
++            content.bottomAnchor.constraint(equalTo: button.bottomAnchor),
++            content.leadingAnchor.constraint(equalTo: button.leadingAnchor),
++            content.trailingAnchor.constraint(equalTo: button.trailingAnchor)
++        ])
++        button.addAction(UIAction { [weak self] _ in
++            guard let self else { return }
++            self.dismiss(animated: true, completion: self.run)
++        }, for: .touchUpInside)
++        stack.addArrangedSubview(button)
++
++        NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: NagramiXBrowserProtection.changed, object: nil)
++        refresh()
++        preferredContentSize = contentSize(width: max(280, size * 16))
+     }
+ }
+diff --git a/submodules/BrowserUI/Sources/NagramiXBrowserStart.swift b/submodules/BrowserUI/Sources/NagramiXBrowserStart.swift
+index 50f341ba4361217f7562d6502f97d357003666b9..cb03ba6c5e5809f0d295a6d200a9c681eefb772b 100644
+--- a/submodules/BrowserUI/Sources/NagramiXBrowserStart.swift
++++ b/submodules/BrowserUI/Sources/NagramiXBrowserStart.swift
+@@ -108,7 +108,7 @@ private final class NXSearchBar: UIStackView {
+ 
+ func nxBrowserStart(data: PresentationData, query: UITextField, editing: Bool,
+                     beginEditing: @escaping () -> Void, activate: @escaping (NXBrowserLink?) -> Void) -> UIView {
+-    let list = data.theme.list
++    let search = data.theme.rootController.navigationSearchBar
+     let size = data.listsFontSize.itemListBaseFontSize
+     let side = NXBrowserGrid.side
+     let rows = UIStackView()
+@@ -117,23 +117,31 @@ func nxBrowserStart(data: PresentationData, query: UITextField, editing: Bool,
+     let holder = UIView()
+     let bar = NXSearchBar()
+     bar.translatesAutoresizingMaskIntoConstraints = false
+-    bar.backgroundColor = list.itemSecondaryTextColor.withAlphaComponent(0.18)
++    // Keep a full touch target around the compact Telegram search field.
+     let height = NXBrowserGrid.barHeight(fontSize: size)
+-    bar.layer.cornerRadius = height * 0.5
++    let fill = UIView()
++    fill.translatesAutoresizingMaskIntoConstraints = false
++    fill.isUserInteractionEnabled = false
++    fill.backgroundColor = search.inputFillColor
++    fill.layer.cornerRadius = 10
++    fill.layer.cornerCurve = .continuous
++    bar.addSubview(fill)
+     bar.alignment = .center
+     bar.isLayoutMarginsRelativeArrangement = true
+-    bar.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 18, bottom: 0, trailing: 12)
+-    bar.spacing = 12
++    bar.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 8)
++    bar.spacing = 8
+     let glass = UIImageView(image: UIImage(systemName: "magnifyingglass"))
+-    glass.tintColor = list.itemSecondaryTextColor
++    glass.tintColor = search.inputIconColor
+     glass.contentMode = .scaleAspectFit
+-    glass.widthAnchor.constraint(equalToConstant: 20).isActive = true
++    glass.widthAnchor.constraint(equalToConstant: 16).isActive = true
++    glass.heightAnchor.constraint(equalTo: glass.widthAnchor).isActive = true
+     bar.addArrangedSubview(glass)
+     query.isEnabled = !editing
+     query.accessibilityLabel = data.strings.Common_Search
+-    query.attributedPlaceholder = NSAttributedString(string: data.strings.Common_Search, attributes: [.foregroundColor: list.itemSecondaryTextColor])
+-    query.font = Font.regular(size + 1)
+-    query.textColor = list.itemPrimaryTextColor
++    query.attributedPlaceholder = NSAttributedString(string: data.strings.Common_Search, attributes: [.foregroundColor: search.inputPlaceholderTextColor])
++    query.textAlignment = .natural
++    query.font = Font.regular(size)
++    query.textColor = search.inputTextColor
+     query.autocorrectionType = .no
+     query.autocapitalizationType = .none
+     query.returnKeyType = .search
+@@ -148,7 +156,11 @@ func nxBrowserStart(data: PresentationData, query: UITextField, editing: Bool,
+         bar.centerXAnchor.constraint(equalTo: holder.centerXAnchor),
+         bar.topAnchor.constraint(equalTo: holder.topAnchor),
+         bar.bottomAnchor.constraint(equalTo: holder.bottomAnchor),
+-        bar.heightAnchor.constraint(equalToConstant: height),
++        bar.heightAnchor.constraint(equalToConstant: max(44, height)),
++        fill.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
++        fill.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
++        fill.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
++        fill.heightAnchor.constraint(equalToConstant: height),
+         query.heightAnchor.constraint(equalTo: bar.heightAnchor)
+     ])
+     rows.addArrangedSubview(holder)

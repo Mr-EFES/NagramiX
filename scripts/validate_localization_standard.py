@@ -60,6 +60,9 @@ def source_files(source):
 
 
 def raw_sink(value, prefix):
+    # DispatchQueue(label:) names a queue for diagnostics, not a UI control.
+    if re.search(r'\bDispatchQueue\s*\(\s*label\s*:\s*$', prefix):
+        return False
     return re.search('[A-Za-zА-Яа-яЁё]', value) and SINK.search(prefix)
 
 

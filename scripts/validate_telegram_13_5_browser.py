@@ -145,6 +145,32 @@ def check_home_toolbar(home):
     assert 'showProtection' not in toolbar
 
 
+def check_site_protection(browser, sheet):
+    screen = (browser / 'BrowserScreen.swift').read_text()
+    shield = screen.split('id: "nxProtection",', 1)[1].split('if isTablet', 1)[0]
+    assert 'Chat List/ProxyShieldIcon' in shield and 'maxSize:' not in shield
+    assert '.tagged(siteProtectionTag)' in shield and '.siteProtection' in shield
+    action = screen.split('case .siteProtection:', 1)[1].split('case .openSettings:', 1)[0]
+    assert 'NXBrowserInput.domain(page.currentState.url)' in action
+    assert 'let shield = self.componentHost.findTaggedView(tag: siteProtectionTag)' in action
+    assert 'nxSiteProtection(controller, context: self.context, host: host, anchor: shield)' in action
+    present = block(sheet, 'func nxSiteProtection(')
+    assert 'popover.sourceView = anchor' in present and 'popover.sourceRect = anchor.bounds' in present
+    assert 'popover.permittedArrowDirections = .up' in present and 'popover.delegate = panel' in present
+    assert 'modalPresentationStyle = .popover' in sheet and '.pageSheet' not in sheet
+    for suffix in (')', ', traitCollection: UITraitCollection)'):
+        assert '.none' in block(sheet, 'func adaptivePresentationStyle(for controller: UIPresentationController' + suffix)
+    assert 'stack.systemLayoutSizeFitting(' in sheet and 'scroll.contentSize = size' in sheet
+    assert 'NagramiX.Browser.BlockingSettings' in sheet and 'chevron.forward' in sheet
+    assert 'controller?.push(nagramiXBrowserSettings(context: context))' in present
+    assert 'dismiss(animated: true, completion: self.run)' in sheet
+    refresh = block(sheet, 'private func refresh()')
+    assert 'service.settings.enabled && !service.settings.exceptions.contains(site)' in refresh
+    assert 'toggle.isEnabled = service.settings.enabled && !service.busy' in refresh
+    assert 'note.isHidden = !service.failed' in refresh
+    assert 'if on { state.exceptions.remove(site) } else { state.exceptions.insert(site) }' in sheet
+
+
 def check_browser_tab(source, swiftc):
     from doh_empty_action_runtime import library
     from full_244_parity_runtime import preferences_fixture
@@ -224,6 +250,7 @@ def validate(source, swiftc):
     verify_stage_outputs(source, 'browser-protection')
     verify_stage_outputs(source, 'browser-source-recovery')
     verify_stage_outputs(source, 'browser-engine-checkmark')
+    verify_stage_outputs(source, 'browser-compact')
     swift = [str(source / path) for path in sorted(plan['outputs'].keys() | start['outputs'].keys()) if path.endswith('.swift')]
     subprocess.run([str(swiftc), '-frontend', '-parse', *swift], check=True)
     modules = source / 'submodules'
@@ -236,12 +263,14 @@ def validate(source, swiftc):
     assert 'nagramiXBrowserSettings(context: context)' in screen
     assert 'NagramiXBrowserHome(context: self.context, tab: true)' in (modules / 'TelegramUI/Sources/TelegramRootController.swift').read_text()
     assert 'NagramiXBrowserProtection.shared.attach(self.webView, request: request)' in (browser / 'BrowserWebContent.swift').read_text()
-    assert 'nxSiteProtection(controller, context: self.context, host: host)' in (browser / 'BrowserScreen.swift').read_text()
+    sheet = (browser / 'NagramiXBrowserSheet.swift').read_text()
+    check_site_protection(browser, sheet)
     assert 'tabs.browser' in (settings / 'NagramiXTransferPreferences.swift').read_text()
     labels = json.loads((PORT / 'browser-localization.json').read_text())
     labels.update(json.loads((PORT / 'browser-start-localization.json').read_text()))
     labels.update(json.loads((PORT / 'browser-tab-localization.json').read_text()))
     labels.update(json.loads((PORT / 'browser-protection-localization.json').read_text()))
+    labels.update(json.loads((PORT / 'browser-compact-localization.json').read_text()))
     languages = set(next(iter(labels.values())))
     assert len(languages) == 71
     messages = []
@@ -276,6 +305,11 @@ def validate(source, swiftc):
     assert 'query.clearButtonMode = .whileEditing' in grid and 'strings.Common_Search' in grid
     assert 'UILongPressGestureRecognizer' in grid and 'UIAccessibility.isReduceMotionEnabled' in grid
     assert 'multiplier: NXBrowserGrid.barRatio, constant: side' in grid and 'NXBrowserGrid.barHeight(fontSize: size)' in grid
+    assert 'fill.heightAnchor.constraint(equalToConstant: height)' in grid and 'fill.layer.cornerRadius = 10' in grid
+    assert 'bar.heightAnchor.constraint(equalToConstant: max(44, height))' in grid
+    assert 'fill.isUserInteractionEnabled = false' in grid and 'search.inputFillColor' in grid
+    assert grid.index('bar.addArrangedSubview(glass)') < grid.index('bar.addArrangedSubview(query)')
+    assert 'leading: 12' in grid and 'query.textAlignment = .natural' in grid
     assert 'NXBrowserGrid.count(sites: sites.count, editing: editing)' in grid
     assert 'row.distribution = .fillEqually' in grid and 'by: NXBrowserGrid.columns' in grid
     service = (browser / 'NagramiXBrowserProtection.swift').read_text()
@@ -284,7 +318,6 @@ def validate(source, swiftc):
     start_checks = (Path(__file__).with_name('tests') / 'NagramiXBrowserStart.swift').read_text()
     with tempfile.TemporaryDirectory() as name:
         home = (browser / 'NagramiXBrowserHome.swift').read_text()
-        sheet = (browser / 'NagramiXBrowserSheet.swift').read_text()
         check_native_alerts(source, swiftc, Path(name), labels, messages)
         check_browser_routes(swiftc, Path(name), modules, home, sheet)
         check_home_toolbar(home)

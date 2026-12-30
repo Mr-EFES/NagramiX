@@ -2328,6 +2328,23 @@ def apply(source):
             or len(rec_labels) != 10 or any(set(values) != language_codes or not all(values.values()) for values in rec_labels.values())):
         raise ValueError('Invalid recording editor checkpoint')
 
+    compact_patch = PORT / 'browser-compact.patch'
+    compact = json.loads(compact_patch.with_suffix('.json').read_text())
+    compact_catalog = PORT / 'browser-compact-localization.json'
+    compact_labels = json.loads(compact_catalog.read_text())
+    compact_inputs = {}
+    for filename, previous in [('BrowserScreen', browser_plan), ('NagramiXBrowserSheet', update_labels),
+                               ('NagramiXBrowserLibrary', start_plan), ('NagramiXBrowserStart', start_plan)]:
+        path = f'submodules/BrowserUI/Sources/{filename}.swift'
+        compact_inputs[path] = previous['outputs'][path]
+    if (hashlib.sha256(compact_patch.read_bytes()).hexdigest() != compact['patch_sha256']
+            or hashlib.sha256(compact_catalog.read_bytes()).hexdigest() != compact['localization_sha256']
+            or compact['upstream_pin'] != plan['target_pin'] or compact['base_tree'] != rec_edit['native_tree']
+            or compact['inputs'] != compact_inputs or compact['outputs'].keys() != compact_inputs.keys()
+            or compact_labels.keys() != {'NagramiX.Browser.BlockingSettings'}
+            or any(set(values) != language_codes or not all(values.values()) for values in compact_labels.values())):
+        raise ValueError('Invalid compact browser checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3545,6 +3562,15 @@ def apply(source):
             raise ValueError('Recording editor outputs changed')
         append_catalog_labels(rec_edit_patch, rec_labels, env)
         verify_source_tree(rec_edit_patch, rec_edit, env)
+        for path, digest in compact_inputs.items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Compact browser input changed: {path}')
+        git('apply', '--cached', '--whitespace=error', str(compact_patch), env=env)
+        for path, digest in compact['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Compact browser output changed: {path}')
+        append_catalog_labels(compact_patch, compact_labels, env)
+        verify_source_tree(compact_patch, compact, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

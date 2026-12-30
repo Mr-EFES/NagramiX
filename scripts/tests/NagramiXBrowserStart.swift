@@ -8,7 +8,13 @@ private func checkBrowserStart() {
         precondition(margin >= 8 && (width - bar) / 2 == margin)
         precondition(width - margin == (width + bar) / 2)
     }
-    precondition(NXBrowserGrid.columns == 4 && NXBrowserGrid.barHeight(fontSize: 17) == 69)
+    precondition(NXBrowserGrid.columns == 4)
+    for font: CGFloat in [14, 15, 16, 17, 19] {
+        precondition(NXBrowserGrid.barHeight(fontSize: font) == 36)
+    }
+    for font: CGFloat in [23, 26] {
+        precondition(NXBrowserGrid.barHeight(fontSize: font) >= font * 1.25 + 12)
+    }
     for count in 4...12 {
         precondition(NXBrowserGrid.count(sites: count, editing: false) == count)
         precondition(NXBrowserGrid.count(sites: count, editing: true) == min(count + 1, 12))
