@@ -2291,6 +2291,16 @@ def apply(source):
             or presenters['inputs'][shot_scroll_path] != shot_render['outputs'][shot_scroll_path]):
         raise ValueError('Invalid native alert presenters checkpoint')
 
+    engine_panel = 'submodules/BrowserUI/Sources/NagramiXBrowserPanels.swift'
+    engine_check_patch = PORT / 'browser-engine-checkmark.patch'
+    engine_check = json.loads(engine_check_patch.with_suffix('.json').read_text())
+    if (hashlib.sha256(engine_check_patch.read_bytes()).hexdigest() != engine_check['patch_sha256']
+            or engine_check['upstream_pin'] != plan['target_pin']
+            or engine_check['base_tree'] != presenters['native_tree']
+            or engine_check['inputs'] != {engine_panel: start_plan['outputs'][engine_panel]}
+            or engine_check['outputs'].keys() != {engine_panel}):
+        raise ValueError('Invalid browser engine checkmark checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3492,6 +3502,12 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Native alert presenter output changed: {path}')
         verify_source_tree(presenters_patch, presenters, env)
+        if hashlib.sha256(git('show', ':' + engine_panel, env=env)).hexdigest() != engine_check['inputs'][engine_panel]:
+            raise ValueError('Browser engine checkmark input changed')
+        git('apply', '--cached', '--whitespace=error', str(engine_check_patch), env=env)
+        if hashlib.sha256(git('show', ':' + engine_panel, env=env)).hexdigest() != engine_check['outputs'][engine_panel]:
+            raise ValueError('Browser engine checkmark output changed')
+        verify_source_tree(engine_check_patch, engine_check, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

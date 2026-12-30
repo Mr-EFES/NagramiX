@@ -1,0 +1,18 @@
+diff --git a/submodules/BrowserUI/Sources/NagramiXBrowserPanels.swift b/submodules/BrowserUI/Sources/NagramiXBrowserPanels.swift
+index a070e1389ad8e553c323e2d3517c56ee671a6c59..8e2c717fad5f07d181828ff1b22e9c1236320f33 100644
+--- a/submodules/BrowserUI/Sources/NagramiXBrowserPanels.swift
++++ b/submodules/BrowserUI/Sources/NagramiXBrowserPanels.swift
+@@ -300,7 +300,12 @@ private final class NXEnginePicker: NXBrowserPanel, UITableViewDelegate, UITable
+         if indexPath.row == 0 {
+             let check = UIImageView(image: UIImage(systemName: "checkmark"))
+             check.tintColor = data.theme.list.itemAccentColor
+-            check.setContentCompressionResistancePriority(.required, for: .horizontal)
++            check.contentMode = .scaleAspectFit
++            check.translatesAutoresizingMaskIntoConstraints = false
++            NSLayoutConstraint.activate([
++                check.widthAnchor.constraint(equalToConstant: 16),
++                check.heightAnchor.constraint(equalTo: check.widthAnchor)
++            ])
+             row.addArrangedSubview(check)
+             name.accessibilityTraits.insert(.selected)
+             cell.accessibilityTraits.insert(.selected)

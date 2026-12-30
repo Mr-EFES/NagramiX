@@ -218,6 +218,7 @@ def validate(source, swiftc):
     verify_stage_outputs(source, 'browser-toolbar')
     verify_stage_outputs(source, 'browser-protection')
     verify_stage_outputs(source, 'browser-source-recovery')
+    verify_stage_outputs(source, 'browser-engine-checkmark')
     swift = [str(source / path) for path in sorted(plan['outputs'].keys() | start['outputs'].keys()) if path.endswith('.swift')]
     subprocess.run([str(swiftc), '-frontend', '-parse', *swift], check=True)
     modules = source / 'submodules'
@@ -256,6 +257,17 @@ def validate(source, swiftc):
     assert 'engine: NXBrowserLibrary.shared.selected' in (browser / 'BrowserAddressBarComponent.swift').read_text()
     assert 'library.moveEngine(from: source.row, to: destination.row)' in panels
     assert 'library.moveEngine(from: indexPath.row, to: 0)' in panels
+    cell = block(panels, 'func tableView(_ tableView: UITableView, cellForRowAt')
+    selected = block(cell, 'if indexPath.row == 0 {')
+    assert 'cell.showsReorderControl = true' in cell and 'row.alignment = .center' in cell
+    assert cell.count('row.addArrangedSubview(check)') == 1 and 'row.addArrangedSubview(check)' in selected
+    assert 'UIImage(systemName: "checkmark")' in selected and 'check.tintColor = data.theme.list.itemAccentColor' in selected
+    assert 'check.contentMode = .scaleAspectFit' in selected
+    assert 'check.translatesAutoresizingMaskIntoConstraints = false' in selected
+    constraints = selected.split('NSLayoutConstraint.activate([', 1)[1].split('])', 1)[0]
+    assert 'check.widthAnchor.constraint(equalToConstant: 16)' in constraints
+    assert 'check.heightAnchor.constraint(equalTo: check.widthAnchor)' in constraints
+    assert 'cell.accessibilityTraits.insert(.selected)' in selected
     assert 'query.clearButtonMode = .whileEditing' in grid and 'strings.Common_Search' in grid
     assert 'UILongPressGestureRecognizer' in grid and 'UIAccessibility.isReduceMotionEnabled' in grid
     assert 'multiplier: NXBrowserGrid.barRatio, constant: side' in grid and 'NXBrowserGrid.barHeight(fontSize: size)' in grid
