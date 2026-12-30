@@ -588,6 +588,7 @@ def validate_long_screenshot(source, swiftc, folder):
     verify_stage_outputs(source, 'long-screenshot-scroll-capture')
     verify_stage_outputs(source, 'long-screenshot-png-option')
     verify_stage_outputs(source, 'long-screenshot-live-rows')
+    verify_stage_outputs(source, 'long-screenshot-rendering')
     catalog = ROOT / 'ios/upstream_13_5/long-screenshot-capture-localization.json'
     assert hashlib.sha256(catalog.read_bytes()).hexdigest() == capture['localization_sha256']
     assert all(len(values) == 71 for values in json.loads(catalog.read_text()).values())
@@ -636,7 +637,29 @@ def validate_long_screenshot(source, swiftc, folder):
     capture_row = block(code, 'private func snapshot(')
     assert 'node.contentSize.height + node.insets.top + node.insets.bottom' in capture_row
     assert 'node.updateFrame(frame, within: size)' in capture_row and 'node.bounds.origin.y = -node.insets.top' in capture_row
-    assert 'clip(to: frame)' in capture_row and 'transitionNode(id: preview.id' in capture_row
+    still = block(code, 'private func installStill(')
+    assert 'clip(to: frame)' in capture_row and 'transitionNode(id: preview.id' in still
+    assert 'self.installStill(preview, in: messageNode)' in capture_row
+    assert 'video.videoFrame' in still and 'video.dateAndStatusNode.layer' in still
+    assert 'parent.insertSublayer(still, below: control)' in still and '!inner.captureProtected' in still
+    assert capture_row.index('host.addSubview(surface.canvas)') < capture_row.index('ShotHierarchy.image(surface.canvas')
+    assert capture_row.index('host.addSubview(surface.canvas)') < capture_row.index('self.requested != .greatestFiniteMagnitude')
+    assert 'self.stagingHost, belowSubview: self.scroller' in code and 'defer { surface.detach() }' in capture_row
+    assert 'self.mediaPreviews(entries)' in capture_row and 'self.preparing?.detach()' in code
+    preview = block(code, 'private func mediaPreviews(')
+    assert preview.index('MediaSpoilerMessageAttribute') < preview.index('photo = media')
+    for member in ('TelegramMediaWebpage', 'content.image', 'file.videoCover', 'file.isInstantVideo',
+                   'file.isSticker', 'AVAssetImageGenerator', 'completedResourcePath'):
+        assert member in preview
+    assert 'decodeTinyThumbnail' not in code and 'fetchedResource(' not in preview
+    assert 'messageIsEligibleForLargeCustomEmoji(message) ? .animatedEmoji : .largeEmoji' in code
+    system = block(code, 'private final class ShotSystemPDF {')
+    assert 'stream.finish(' in block(code, 'func exportSystemDocument(')
+    assert 'self.exportPDF(' not in block(code, 'func exportSystemDocument(')
+    write = block(code, 'private func writeRow(')
+    assert write.index('stream.append(row, frame: tile.frame)') < write.index('row.pngData()')
+    assert 'self.complete' in block(code, 'func exportSystemDocument(')
+    assert 'loaded.holeLater' in code and 'loaded.laterId == nil' in code
     captured = block(code, 'fileprivate static func captureVisibleRows(')
     assert 'ShotHierarchy.image(view, scale: scale)' in captured
     assert captured.index('guard safe') < captured.index('ShotHierarchy.image(')
@@ -660,7 +683,8 @@ def validate_long_screenshot(source, swiftc, folder):
         sdk = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip()
         probe = folder / 'LongScreenshotLiveSDK.swift'
         probe.write_text('import AVFoundation\nimport CoreImage\nimport UIKit\nimport PDFKit\n'
-                         + hierarchy + '\nprivate enum ShotPDF {\n'
+                         + block(code, 'struct NagramiXShotRange<') + '\nprivate typealias ShotRange = NagramiXShotRange<Int>\n'
+                         + system + '\n' + hierarchy + '\nprivate enum ShotPDF {\n'
                          + block(code, 'private static func replacingPrefix(') + '\n}\n')
         subprocess.run([swiftc, '-swift-version', '5', '-parse-as-library', '-warnings-as-errors', '-typecheck',
                         '-sdk', sdk, '-target', 'arm64-apple-ios15.0', '-module-cache-path', folder / 'ios-cache',
@@ -696,6 +720,18 @@ def validate_long_screenshot(source, swiftc, folder):
     fixture = fixture.replace('// INSERT_BRIDGE_METHODS', methods)
     # Apple Foundation alone does not provide CGRect.zero, initializers or equality.
     shared_source = LONG_SCREENSHOT_IMPORTS + block(code, 'struct NagramiXShotRange<') + '\n'
+    pdf = (ROOT / 'scripts/tests/NagramiXLongScreenshotPDF.swift').read_text()
+    sink = system.replace('CGImage', 'ImageProbe').replace('CGContext', 'ContextProbe')
+    sink = sink.replace('CGDataConsumer', 'ConsumerProbe').replace(' as CFMutableData', '')
+    sink = sink.replace('kCGPDFContextMediaBox as String', '"bounds"').replace(' as CFDictionary', '')
+    pdf = pdf.replace('// INSERT_SYSTEM_STREAM', sink).replace('// INSERT_DELIVERY', block(code, 'private final class Delivery {'))
+    for result in execute(swiftc, folder, 'LongScreenshotPDF', shared_source + pdf):
+        print(result['mode'], result['output'], flush=True)
+    media = (ROOT / 'scripts/tests/NagramiXLongScreenshotMedia.swift').read_text()
+    resolver = block(code, 'private struct MediaPreview {') + '\n' + preview
+    media = media.replace('// INSERT_MEDIA_RESOLVER', resolver)
+    for result in execute(swiftc, folder, 'LongScreenshotMedia', LONG_SCREENSHOT_IMPORTS + media):
+        print(result['mode'], result['output'], flush=True)
     source_code = shared_source + fixture
     for result in execute(swiftc, folder, 'LongScreenshot', source_code):
         print(result['mode'], result['output'], flush=True)

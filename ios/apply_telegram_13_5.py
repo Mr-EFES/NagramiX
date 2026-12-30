@@ -2246,6 +2246,15 @@ def apply(source):
             or glass_surface['outputs'].keys() != glass_surface['inputs'].keys()):
         raise ValueError('Invalid message glass surface resize checkpoint')
 
+    shot_render_patch = PORT / 'long-screenshot-rendering.patch'
+    shot_render = json.loads(shot_render_patch.with_suffix('.json').read_text())
+    if (hashlib.sha256(shot_render_patch.read_bytes()).hexdigest() != shot_render['patch_sha256']
+            or shot_render['upstream_pin'] != plan['target_pin']
+            or shot_render['base_tree'] != glass_surface['native_tree']
+            or shot_render['inputs'] != live_rows['outputs']
+            or shot_render['outputs'].keys() != {shot_scroll_path}):
+        raise ValueError('Invalid long screenshot rendering checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3419,6 +3428,12 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Message glass surface resize output changed: {path}')
         verify_source_tree(glass_surface_patch, glass_surface, env)
+        if hashlib.sha256(git('show', ':' + shot_scroll_path, env=env)).hexdigest() != shot_render['inputs'][shot_scroll_path]:
+            raise ValueError('Long screenshot rendering input changed')
+        git('apply', '--cached', '--whitespace=error', str(shot_render_patch), env=env)
+        if hashlib.sha256(git('show', ':' + shot_scroll_path, env=env)).hexdigest() != shot_render['outputs'][shot_scroll_path]:
+            raise ValueError('Long screenshot rendering output changed')
+        verify_source_tree(shot_render_patch, shot_render, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

@@ -114,6 +114,7 @@ private final class Scene {
     var windowScene: Scene? { self }
     var screenshotService: Scene? { self }
     var range = 1
+    var nagramiXAllowsLongShot = true
     var chatDisplayNode: Scene { self }
     var historyNode: Scene { self }
     let scrollEngine: ScrollEngine? = ScrollEngine()
@@ -174,6 +175,7 @@ private final class BridgeFixture {
     private var document: (Data, CGRect)?
     private var completions: [(Data?, Int, CGRect) -> Void] = []
     private var deadline: DispatchWorkItem?
+    private var deliveries = 0
     private var timer: Timer?
     private let renderedRows = ShotRenderedRows()
 
@@ -257,7 +259,16 @@ private final class BridgeFixture {
             precondition(data == nil && rect == .zero)
             lateReplies += 1
         })
-        precondition(bridge.renderedRows.pending != nil && lateReplies == 0)
+        precondition(bridge.renderedRows.pending != nil && lateReplies == 0 && bridge.deliveries == 1)
+        scene.nagramiXAllowsLongShot = false
+        bridge.renderedRows.pending?()
+        precondition(lateReplies == 1 && bridge.deliveries == 0)
+        scene.nagramiXAllowsLongShot = true
+        bridge.screenshotService(scene, generatePDFRepresentationWithCompletion: { data, _, rect in
+            precondition(data == nil && rect == .zero)
+            lateReplies += 1
+        })
+        precondition(bridge.deliveries == 1)
         bridge.renderedRows.deferred = false
         scene.range = 4
         bridge.screenshotService(scene, generatePDFRepresentationWithCompletion: { data, _, _ in
@@ -265,7 +276,7 @@ private final class BridgeFixture {
             replies += 1
         })
         bridge.renderedRows.pending?()
-        precondition(lateReplies == 1)
+        precondition(lateReplies == 2 && bridge.deliveries == 0)
         let cancelled = bridge.job!
         cancelled.complete = true
         cancelled.onChange?()
