@@ -155,7 +155,8 @@ def check_home_toolbar(home):
     assert 'displayNode.view.addSubview(homeBar)' in standalone
     start = block(home, 'private func home(_ tab: Bool)')
     assert 'if !tab { homeToolbar() }' in start
-    assert 'UIImage(systemName: "checkmark.shield")' in start and '#selector(showProtection)' in start
+    assert 'let shield = nxBrowserProtectionIcon?.withTintColor(data.theme.list.itemAccentColor, renderingMode: .alwaysOriginal)' in start
+    assert 'UIBarButtonItem(image: shield,' in start and '#selector(showProtection)' in start
     assert 'open(.protection)' in block(home, 'private func showProtection()')
     toolbar = block(home, 'private func homeToolbar()')
     assert re.findall(r'button\("([^"]+)"', toolbar) == [
@@ -166,8 +167,15 @@ def check_home_toolbar(home):
 
 def check_site_protection(browser, sheet):
     screen = (browser / 'BrowserScreen.swift').read_text()
+    icon = block(screen, 'let nxBrowserProtectionIcon: UIImage? =')
+    assert 'UIImage(bundleImageName: "Chat List/ProxyShieldIcon")' in icon
+    assert 'UIGraphicsImageRenderer(size: outline.size)' in icon and 'outline.draw(at: .zero)' in icon
+    assert 'checkmark.shield' in icon and icon.endswith('.withRenderingMode(.alwaysTemplate)\n}')
+    assert icon.count('context.addLine(to:') == 2 and 'context.strokePath()' in icon
     shield = screen.split('id: "nxProtection",', 1)[1].split('if isTablet', 1)[0]
-    assert 'Chat List/ProxyShieldIcon' in shield and 'maxSize:' not in shield
+    assert 'ComponentFlow.Image(image: nxBrowserProtectionIcon,' in shield and 'maxSize:' not in shield
+    assert 'tintColor: environment.theme.list.itemAccentColor, contentMode: .center' in shield
+    assert '.minSize(CGSize(width: 40, height: 44))' in shield
     assert '.tagged(siteProtectionTag)' in shield and '.siteProtection' in shield
     action = screen.split('case .siteProtection:', 1)[1].split('case .openSettings:', 1)[0]
     assert 'NXBrowserInput.domain(page.currentState.url)' in action
@@ -271,6 +279,7 @@ def validate(source, swiftc):
     verify_stage_outputs(source, 'browser-engine-checkmark')
     verify_stage_outputs(source, 'browser-compact')
     verify_stage_outputs(source, 'browser-bookmarks')
+    verify_stage_outputs(source, 'browser-protection-icon')
     swift = [str(source / path) for path in sorted(plan['outputs'].keys() | start['outputs'].keys()) if path.endswith('.swift')]
     subprocess.run([str(swiftc), '-frontend', '-parse', *swift], check=True)
     modules = source / 'submodules'

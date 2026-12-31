@@ -2383,6 +2383,17 @@ def apply(source):
             or any(set(values) != language_codes or not all(values.values()) for values in bookmarks_labels.values())):
         raise ValueError('Invalid browser bookmarks checkpoint')
 
+    shield_patch = PORT / 'browser-protection-icon.patch'
+    shield_plan = json.loads(shield_patch.with_suffix('.json').read_text())
+    shield_inputs = {}
+    for component, previous in [('BrowserScreen', compact), ('NagramiXBrowserHome', bookmarks)]:
+        path = f'submodules/BrowserUI/Sources/{component}.swift'
+        shield_inputs[path] = previous['outputs'][path]
+    if (hashlib.sha256(shield_patch.read_bytes()).hexdigest() != shield_plan['patch_sha256']
+            or shield_plan['upstream_pin'] != plan['target_pin'] or shield_plan['base_tree'] != bookmarks['native_tree']
+            or shield_plan['inputs'] != shield_inputs or shield_plan['outputs'].keys() != shield_inputs.keys()):
+        raise ValueError('Invalid browser protection icon checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3634,6 +3645,14 @@ def apply(source):
                 raise ValueError(f'Bookmark output changed: {path}')
         append_catalog_labels(bookmarks_patch, bookmarks_labels, env)
         verify_source_tree(bookmarks_patch, bookmarks, env)
+        for path, digest in shield_plan['inputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Browser shield input changed: {path}')
+        git('apply', '--cached', '--whitespace=error', str(shield_patch), env=env)
+        for path, digest in shield_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Browser shield output changed: {path}')
+        verify_source_tree(shield_patch, shield_plan, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

@@ -1,0 +1,55 @@
+diff --git a/submodules/BrowserUI/Sources/BrowserScreen.swift b/submodules/BrowserUI/Sources/BrowserScreen.swift
+index a52b114552be1243dca606abd95ce1fb36bc9776..77c9de92919ec074f8c86b26427415e55d79056b 100644
+--- a/submodules/BrowserUI/Sources/BrowserScreen.swift
++++ b/submodules/BrowserUI/Sources/BrowserScreen.swift
+@@ -24,6 +24,25 @@ import NagramiXCore
+ private let settingsTag = GenericComponentViewTag()
+ private let siteProtectionTag = GenericComponentViewTag()
+ 
++// Keep the address bar's 30 pt canvas and original shield outline in both browser headers.
++let nxBrowserProtectionIcon: UIImage? = {
++    guard let outline = UIImage(bundleImageName: "Chat List/ProxyShieldIcon") else {
++        return UIImage(systemName: "checkmark.shield", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20))?.withRenderingMode(.alwaysTemplate)
++    }
++    return UIGraphicsImageRenderer(size: outline.size).image { renderer in
++        outline.draw(at: .zero)
++        let context = renderer.cgContext
++        context.setStrokeColor(UIColor.black.cgColor)
++        context.setLineCap(.round)
++        context.setLineJoin(.round)
++        context.setLineWidth(1.4)
++        context.move(to: CGPoint(x: 11.0, y: 14.6))
++        context.addLine(to: CGPoint(x: 13.9, y: 17.6))
++        context.addLine(to: CGPoint(x: 19.0, y: 11.3))
++        context.strokePath()
++    }.withRenderingMode(.alwaysTemplate)
++}()
++
+ private final class BrowserScreenComponent: CombinedComponent {
+     typealias EnvironmentType = ViewControllerComponentContainer.Environment
+     
+@@ -279,8 +298,8 @@ private final class BrowserScreenComponent: CombinedComponent {
+                         navigationLeftItems.append(AnyComponentWithIdentity(
+                             id: "nxProtection",
+                             component: AnyComponent(Button(
+-                                content: AnyComponent(BundleIconComponent(name: "Chat List/ProxyShieldIcon",
+-                                    tintColor: environment.theme.list.itemAccentColor)),
++                                content: AnyComponent(ComponentFlow.Image(image: nxBrowserProtectionIcon,
++                                    tintColor: environment.theme.list.itemAccentColor, contentMode: .center)),
+                                 action: { performAction.invoke(.siteProtection) },
+                                 accessibility: ComponentAccessibility(label: environment.strings.nagramiXLocalized("NagramiX.Browser.Site"))
+                             ).minSize(CGSize(width: 40, height: 44)).tagged(siteProtectionTag))
+diff --git a/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift b/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift
+index 8a476facbb61d82e07c93abbe5bd0ca64bf70af6..a4f142bf9a7644c6a3332ba3156c1885697eaaa7 100644
+--- a/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift
++++ b/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift
+@@ -417,7 +417,8 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+ 
+     private func home(_ tab: Bool) {
+         title = strings.WebBrowser_Title
+-        navigationItem.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "checkmark.shield"), style: .plain, target: self, action: #selector(showProtection))
++        let shield = nxBrowserProtectionIcon?.withTintColor(data.theme.list.itemAccentColor, renderingMode: .alwaysOriginal)
++        navigationItem.rightBarButtonItem = UIBarButtonItem(image: shield, style: .plain, target: self, action: #selector(showProtection))
+         navigationItem.rightBarButtonItem?.accessibilityLabel = strings.nagramiXLocalized("NagramiX.Browser.Blocking")
+         navigationItem.leftBarButtonItem = nil
+         siteMode.reconcile(NXBrowserLibrary.shared.sites)
