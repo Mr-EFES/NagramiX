@@ -91,8 +91,11 @@ def checked_video_plan():
 
 
 @lru_cache(maxsize=6)
-def catalog_lines(labels_path):
+def catalog_lines(labels_path, *, apply_alert_edits=False):
     labels = json.loads(labels_path.read_text())
+    if apply_alert_edits:
+        for key, translations in json.loads((PORT / 'native-alert-layout-localization.json').read_text()).items():
+            labels[key].update(translations)
     return {
         f'{CATALOG}{language}.lproj/Localizable.strings': ''.join(
             f'{json.dumps(key, ensure_ascii=False)} = {json.dumps(translations[language], ensure_ascii=False)};\n'
@@ -148,6 +151,8 @@ def previous_catalog(path, data):
                    PORT / 'album-editor-localization.json', TRANSFER_LABELS,
                    PORT / 'app-icon-materials-localization.json', STORAGE_LABELS,
                    DRAFT_LABELS, VIDEO_LABELS, GRADIENT_LABELS, LABELS):
+        if labels.name == 'appearance-reset-localization.json':
+            data = data.removesuffix(catalog_lines(labels, apply_alert_edits=True)[path])
         data = data.removesuffix(catalog_lines(labels)[path])
     return data
 

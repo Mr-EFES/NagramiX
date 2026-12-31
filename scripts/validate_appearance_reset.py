@@ -43,6 +43,9 @@ def validate(source, swiftc):
     assert 'strings.Conversation_MessageDialogRetry, action: retry' in root
     assert 'NagramiX.Browser.UpdateFailed' in root and 'NagramiX.ChatWallpaper.Video' in confirmation
     labels = json.loads((PORT / 'appearance-reset-localization.json').read_text())
+    for key, edits in json.loads((PORT / 'native-alert-layout-localization.json').read_text()).items():
+        assert edits.keys() <= labels[key].keys()
+        labels[key].update(edits)
     for file, key in [('browser-protection', 'NagramiX.Browser.UpdateFailed'), ('chat-wallpaper', 'NagramiX.ChatWallpaper.Video')]:
         labels[key] = json.loads((PORT / (file + '-localization.json')).read_text())[key]
     for key, translations in labels.items():

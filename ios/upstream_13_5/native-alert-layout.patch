@@ -1,0 +1,65 @@
+diff --git a/submodules/Display/Source/NativeWindowHostView.swift b/submodules/Display/Source/NativeWindowHostView.swift
+index 5eba62977b0beeac9f40e1aee061f3a6b5dbeaee..fc3dcf6cfba5a4b03a654cb262ef832a7ff07eb6 100644
+--- a/submodules/Display/Source/NativeWindowHostView.swift
++++ b/submodules/Display/Source/NativeWindowHostView.swift
+@@ -88,6 +88,13 @@ private final class WindowRootViewControllerView: UIView {
+ }
+ 
+ private enum NagramiXAlertText {
++    static func columnWidth(available: CGFloat, glass: Bool) -> CGFloat {
++        // The glass alert has a 286 pt card with 27 pt text insets. Keep
++        // additional room for the outer margins on compact presentations.
++        let maximum: CGFloat = glass ? 232 : 216
++        return available > 112 ? min(maximum, available - 112) : maximum
++    }
++
+     // Break only at existing spaces. Preserve intentional paragraph breaks,
+     // nonbreaking spaces, filenames and identifiers supplied by the caller.
+     static func balanced(_ text: String, width: CGFloat, measure: (String) -> CGFloat) -> String {
+@@ -121,8 +128,8 @@ private enum NagramiXAlertText {
+             }
+             guard measure(paragraph) > width else { return paragraph }
+ 
+-            // Minimize line count first, then raggedness. Prefer keeping
+-            // two words together over leaving the final word on its own.
++            // Use the fewest lines. Allow a shorter final line in a paragraph
++            // instead of making every line narrow to match its ending.
+             let count = words.count
+             var lines = Array(repeating: 0, count: count + 1)
+             var cost = Array(repeating: CGFloat.zero, count: count + 1)
+@@ -136,8 +143,13 @@ private enum NagramiXAlertText {
+                     // A single oversized word needs UIKit's script-aware fallback.
+                     if length > width && end > start + 1 { break }
+                     let remaining = max(0, width - length)
+-                    let orphan = end == count && start == count - 1 ? width * width / 4 : 0
+-                    let score = cost[end] + remaining * remaining + orphan
++                    let last = end == count
++                    let orphan = last && start == count - 1
++                    let trailingLetter = !last && end > start + 1 && words[end - 1].count == 1
++                        && words[end - 1].first?.isLetter == true
++                    let penalty: CGFloat = orphan || trailingLetter ? width * width / 4 : 0
++                    let slack = remaining * remaining
++                    let score = cost[end] + (last ? slack / 8 : slack) + penalty
+                     let total = 1 + lines[end]
+                     if lines[start] == 0 || total < lines[start] || (total == lines[start] && score < cost[start]) {
+                         lines[start] = total
+@@ -182,8 +194,17 @@ public extension UIAlertController {
+     private func nagramiXFormatted(_ text: String, style: UIFont.TextStyle, presenter: UIViewController) -> String {
+         let view = presenter.viewIfLoaded
+         let available = view?.window?.bounds.width ?? view?.bounds.width ?? 0
+-        let width: CGFloat = available > 112 ? min(216, available - 112) : 216
+-        let font = UIFont.preferredFont(forTextStyle: style, compatibleWith: presenter.traitCollection)
++        // Measure the native alert body at its own text style. This does
++        // not change UIKit's font, alignment or Dynamic Type scaling.
++        let glass: Bool
++        if #available(iOS 26.0, *) {
++            glass = true
++        } else {
++            glass = false
++        }
++        let width = NagramiXAlertText.columnWidth(available: available, glass: glass)
++        let metric: UIFont.TextStyle = glass && style == .callout ? .subheadline : style
++        let font = UIFont.preferredFont(forTextStyle: metric, compatibleWith: presenter.traitCollection)
+         return NagramiXAlertText.balanced(text, width: width) { line in
+             ceil((line as NSString).size(withAttributes: [.font: font]).width)
+         }

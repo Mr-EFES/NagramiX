@@ -457,7 +457,8 @@ class CatalogTests(unittest.TestCase):
                          'recording-recovery-localization.json', 'browser-localization.json', 'browser-start-localization.json',
                          'attachment-recording-localization.json', 'browser-tab-localization.json',
                          'browser-protection-localization.json', 'recording-editor-localization.json',
-                         'browser-compact-localization.json', 'browser-bookmarks-localization.json'):
+                         'browser-compact-localization.json', 'browser-bookmarks-localization.json',
+                         'native-alert-layout-localization.json'):
             for key, translations in json.loads((port / filename).read_text()).items():
                 for code, value in translations.items():
                     expected[code][key] = value
@@ -522,7 +523,7 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(expected['ru']['NagramiX.Appearance.Reset'], 'Сбросить настройки оформления')
         self.assertEqual(expected['ru']['NagramiX.Appearance.Reset.Title'], 'Сбросить настройки оформления?')
         self.assertEqual(expected['ru']['NagramiX.Appearance.Reset.Info'],
-                         'Все настройки оформления будут возвращены к значениям по умолчанию.\nЭто действие нельзя отменить.')
+                         'Все настройки оформления будут возвращены к значениям по умолчанию.\nЭто действие отменить нельзя.')
         self.assertEqual(expected['ru']['NagramiX.SettingsTransfer.Review.Retry'], 'Повторить сравнение')
         self.assertEqual(expected['ru']['NagramiX.SettingsTransfer.Review.Cancel'], 'Отменить')
         self.assertEqual(expected['ru']['NagramiX.SettingsTransfer.Review.Tone'],

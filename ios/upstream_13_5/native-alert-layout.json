@@ -1,0 +1,13 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "ff2c17019790f049c47f3a7731ce38eecc3e341e",
+  "native_tree": "b8308004d0e444ed65f9265e4cd69b87b4fbfbc6",
+  "patch_sha256": "ed8ea207d9685781a07085a7bb289de0a918ac6fac18d3fd70a7e5d365de2312",
+  "localization_sha256": "a0edefc8ac277c45e3803bb72bebbfbcec3a9133e87d5c09308072794eb03d82",
+  "inputs": {
+    "submodules/Display/Source/NativeWindowHostView.swift": "55caaeeed14191eba24f391dbcb62da34ce3aa943fcac9c0523913874884e6f6"
+  },
+  "outputs": {
+    "submodules/Display/Source/NativeWindowHostView.swift": "430b682527bc0133bb14a12205b1b16d2f87e53e890a1c749ce827035545a0b7"
+  }
+}

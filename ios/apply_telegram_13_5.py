@@ -2421,6 +2421,22 @@ def apply(source):
             or offline['inputs'] != offline_inputs or offline['outputs'].keys() != offline_inputs.keys()):
         raise ValueError('Invalid offline appearance reset checkpoint')
 
+    layout_patch = PORT / 'native-alert-layout.patch'
+    alert_layout = json.loads(layout_patch.with_suffix('.json').read_text())
+    layout_catalog = PORT / 'native-alert-layout-localization.json'
+    alert_edits = json.loads(layout_catalog.read_bytes())
+    reset_info = 'NagramiX.Appearance.Reset.Info'
+    if (hashlib.sha256(layout_patch.read_bytes()).hexdigest() != alert_layout['patch_sha256']
+            or hashlib.sha256(layout_catalog.read_bytes()).hexdigest() != alert_layout['localization_sha256']
+            or alert_layout['upstream_pin'] != plan['target_pin'] or alert_layout['base_tree'] != offline['native_tree']
+            or alert_layout['inputs'] != {alert_path: presenters['outputs'][alert_path]}
+            or alert_layout['outputs'].keys() != {alert_path}
+            or alert_edits.keys() != {reset_info} or not alert_edits[reset_info]
+            or not alert_edits[reset_info].keys() <= appearance_labels[reset_info].keys()
+            or any(len(text.splitlines()) != 2 or '%' in text or not all(line.strip() for line in text.splitlines())
+                   for text in alert_edits[reset_info].values())):
+        raise ValueError('Invalid native alert layout checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3698,6 +3714,22 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Offline appearance reset output changed: {path}')
         verify_source_tree(offline_patch, offline, env)
+        if hashlib.sha256(git('show', ':' + alert_path, env=env)).hexdigest() != alert_layout['inputs'][alert_path]:
+            raise ValueError('Native alert layout input changed')
+        git('apply', '--cached', '--whitespace=error', str(layout_patch), env=env)
+        if hashlib.sha256(git('show', ':' + alert_path, env=env)).hexdigest() != alert_layout['outputs'][alert_path]:
+            raise ValueError('Native alert layout output changed')
+        # Correct only existing translations, preserving the original 71-language checkpoint.
+        for language in alert_edits[reset_info]:
+            name = f'submodules/NagramiXCore/Resources/{language}.lproj/Localizable.strings'
+            data = git('show', ':' + name, env=env)
+            before = catalog_entries({reset_info: appearance_labels[reset_info]}, language)
+            if data.count(before) != 1:
+                raise ValueError(f'Unexpected appearance confirmation: {name}')
+            updated = data.replace(before, catalog_entries(alert_edits, language))
+            blob = git('hash-object', '-w', '--stdin', data=updated, env=env).decode().strip()
+            git('update-index', '--cacheinfo', '100644', blob, name, env=env)
+        verify_source_tree(layout_patch, alert_layout, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

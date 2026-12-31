@@ -18,8 +18,10 @@ from validate_quick_format import block
 def check_native_alerts(source, swiftc, root, labels, messages):
     plan = verify_stage_outputs(source, 'native-alert-word-wrap')
     presenters = verify_stage_outputs(source, 'native-alert-presenters')
+    layout = verify_stage_outputs(source, 'native-alert-layout')
     path = 'submodules/Display/Source/NativeWindowHostView.swift'
-    assert plan['outputs'].keys() == {path}
+    assert plan['outputs'].keys() == layout['outputs'].keys() == {path}
+    assert layout['inputs'][path] == presenters['outputs'][path]
     subprocess.run([swiftc, '-frontend', '-parse', *(source / name for name in presenters['outputs'])], check=True)
     window = (source / path).read_text()
     present = block(window, 'override public func present(_ viewControllerToPresent:')
@@ -33,6 +35,9 @@ def check_native_alerts(source, swiftc, root, labels, messages):
     for method in ('func nagramiXPrepareText(', 'func nagramiXUpdateMessage('):
         assert 'guard self.preferredStyle == .alert else { return }' in block(helper, method)
     assert 'UIFont.preferredFont(forTextStyle:' in helper and 'NagramiXAlertText.balanced(' in helper
+    assert 'NagramiXAlertText.columnWidth(available: available, glass: glass)' in helper
+    assert 'glass && style == .callout ? .subheadline : style' in helper
+    assert 'compatibleWith: presenter.traitCollection' in helper
     assert 'self.title = formatted' in helper and 'self.message = formatted' in helper
     assert 'self.nagramiXUpdateMessage(self.message, for: presenter)' in helper
     assert 'setValue(' not in helper and 'subviews' not in helper

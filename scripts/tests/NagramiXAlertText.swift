@@ -9,6 +9,37 @@ struct AlertTextTests {
             NagramiXAlertText.balanced(text, width: CGFloat(width)) { CGFloat($0.count) }
         }
 
+        let reset = "Все настройки оформления будут возвращены к значениям по умолчанию.\nЭто действие отменить нельзя."
+        let expected = "Все настройки оформления\nбудут возвращены к значениям\nпо умолчанию.\nЭто действие отменить нельзя."
+        precondition(messages.contains(reset))
+        precondition(wrap(reset, 29) == expected)
+        precondition(wrap("Сбросить настройки оформления?", 22) == "Сбросить настройки\nоформления?")
+        let normal = NagramiXAlertText.columnWidth(available: 393, glass: true)
+        let compact = NagramiXAlertText.columnWidth(available: 320, glass: true)
+        precondition(normal == 232 && compact == 208)
+        precondition(NagramiXAlertText.columnWidth(available: 393, glass: false) == 216)
+        // Approximate word advances in points from the reference alert. The
+        // first sentence should occupy three lines at the ordinary text size.
+        let advances: [String: CGFloat] = ["Все": 26, "настройки": 75, "оформления": 89, "будут": 40,
+            "возвращены": 87, "к": 8, "значениям": 78, "по": 17, "умолчанию.": 84,
+            "Это": 27, "действие": 65, "отменить": 65, "нельзя.": 53]
+        for (width, scale) in [(normal, CGFloat(1)), (compact, 1), (normal, 1.4), (compact, 1.8)] {
+            func measure(_ part: String) -> CGFloat {
+                let words = part.components(separatedBy: " ")
+                return (words.reduce(CGFloat.zero) { $0 + advances[$1]! } + CGFloat(words.count - 1) * 4) * scale
+            }
+            let result = NagramiXAlertText.balanced(reset, width: width, measure: measure)
+            let lines = result.components(separatedBy: "\n")
+            precondition(lines.allSatisfy { measure($0) <= width })
+            precondition(lines.joined(separator: " ") == reset.replacingOccurrences(of: "\n", with: " "))
+            precondition(result.contains("\nЭто ") || result.contains("\nЭто\n"))
+            if width == normal && scale == 1 {
+                precondition(result == expected)
+            } else {
+                precondition(lines.count > 4)
+            }
+        }
+
         let single = "После загрузки фильтр «EasyPrivacy» включится автоматически."
         precondition(wrap(single, 26) == "После загрузки\nфильтр «EasyPrivacy»\nвключится автоматически.")
         let group = "После загрузки включатся фильтр «Фильтр виджетов социальных сетей» и группа «Социальные виджеты»."
@@ -43,6 +74,11 @@ struct AlertTextTests {
                     precondition(measure(line) <= 216)
                 }
             }
+            let result = NagramiXAlertText.balanced(reset, width: normal, measure: measure)
+            if expected.components(separatedBy: "\n").allSatisfy({ measure($0) <= normal }) {
+                precondition(result == expected)
+            }
+            precondition(result.components(separatedBy: "\n").allSatisfy { measure($0) <= normal })
         }
         #endif
 
@@ -73,6 +109,6 @@ struct AlertTextTests {
                 precondition(wrap(message, width) == expected.joined(separator: "\n"))
             }
         }
-        print("Native alerts: 142 download prompts and 568 other localized strings at five widths, both mockups and long messages passed")
+        print("Native alerts: reset layout at normal, compact and increased sizes, 142 download prompts and 568 other localized strings at five widths, both mockups and long messages passed")
     }
 }
