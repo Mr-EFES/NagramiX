@@ -130,6 +130,25 @@ def check_browser_icons(screen, item):
     assert 'appIcon: .resource(resource: OpenInAppIconResource(' in item
 
 
+def check_bookmark_controls(home, grid):
+    selection = grid.split('case let .selecting(ids):', 1)[1].split('case .editing:', 1)[0]
+    assert 'toggle(link.id)' in selection and 'checkmark.circle.fill' in selection
+    assert 'return' in selection and 'activate(link)' not in selection
+    editing = grid.split('case .editing:', 1)[1].split('case .browsing:', 1)[0]
+    assert 'pen = badge(on: icon, left: false)' in editing and 'pencil.circle.fill' in editing
+    assert 'minus = badge(on: icon, left: true)' in editing and 'minus.circle.fill' in editing
+    assert 'button.addAction(UIAction { _ in remove(link) }' in editing
+    assert 'strings.WebBrowser_DeleteBookmark' in editing
+    assert 'siteMode.selection == nil' in block(home, 'private func home(_ tab: Bool)')
+    confirm = block(home, 'private func confirmRemoval(')
+    assert 'preferredStyle: .alert' in confirm and 'strings.Common_Cancel' in confirm
+    assert confirm.index('style: .destructive') < confirm.index('removeSites([link])')
+    action = block(home, 'private func siteActionPressed()')
+    assert 'siteMode = .selecting([])' in action and 'ids.contains($0.id)' in action
+    assert 'targets.count == ids.count' in action and 'removeSites(targets)' in action
+    assert 'siteMode.finish()' in block(home, 'private func finishSites()')
+
+
 def check_home_toolbar(home):
     standalone = block(home, 'if case .home(false) = screen')
     assert 'homeBar.distribution = .fillEqually' in standalone
@@ -251,6 +270,7 @@ def validate(source, swiftc):
     verify_stage_outputs(source, 'browser-source-recovery')
     verify_stage_outputs(source, 'browser-engine-checkmark')
     verify_stage_outputs(source, 'browser-compact')
+    verify_stage_outputs(source, 'browser-bookmarks')
     swift = [str(source / path) for path in sorted(plan['outputs'].keys() | start['outputs'].keys()) if path.endswith('.swift')]
     subprocess.run([str(swiftc), '-frontend', '-parse', *swift], check=True)
     modules = source / 'submodules'
@@ -271,6 +291,7 @@ def validate(source, swiftc):
     labels.update(json.loads((PORT / 'browser-tab-localization.json').read_text()))
     labels.update(json.loads((PORT / 'browser-protection-localization.json').read_text()))
     labels.update(json.loads((PORT / 'browser-compact-localization.json').read_text()))
+    labels.update(json.loads((PORT / 'browser-bookmarks-localization.json').read_text()))
     languages = set(next(iter(labels.values())))
     assert len(languages) == 71
     messages = []
@@ -321,6 +342,7 @@ def validate(source, swiftc):
         check_native_alerts(source, swiftc, Path(name), labels, messages)
         check_browser_routes(swiftc, Path(name), modules, home, sheet)
         check_home_toolbar(home)
+        check_bookmark_controls(home, grid)
         assert 'icloud.and.arrow.down' not in home and 'NXBrowserSheet(' not in home
         assert 'preferredStyle: .alert' in block(home, 'private func downloadAlert(')
         assert 'strings.WebApp_Download_Download' in home and 'toggle.setOn(value, animated: false)' in home

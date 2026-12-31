@@ -2367,6 +2367,22 @@ def apply(source):
             or share_capture['outputs'].keys() != {recording_ui}):
         raise ValueError('Invalid recording share capture checkpoint')
 
+    bookmarks_patch = PORT / 'browser-bookmarks.patch'
+    bookmarks = json.loads(bookmarks_patch.with_suffix('.json').read_text())
+    bookmarks_catalog = PORT / 'browser-bookmarks-localization.json'
+    bookmarks_labels = json.loads(bookmarks_catalog.read_text())
+    bookmarks_inputs = {}
+    for component, previous in [('Home', protection_plan), ('Library', compact), ('Start', compact)]:
+        path = f'submodules/BrowserUI/Sources/NagramiXBrowser{component}.swift'
+        bookmarks_inputs[path] = previous['outputs'][path]
+    if (hashlib.sha256(bookmarks_patch.read_bytes()).hexdigest() != bookmarks['patch_sha256']
+            or hashlib.sha256(bookmarks_catalog.read_bytes()).hexdigest() != bookmarks['localization_sha256']
+            or bookmarks['upstream_pin'] != plan['target_pin'] or bookmarks['base_tree'] != share_capture['native_tree']
+            or bookmarks['inputs'] != bookmarks_inputs or bookmarks['outputs'].keys() != bookmarks_inputs.keys()
+            or bookmarks_labels.keys() != {'NagramiX.Browser.DeleteBookmarkPrompt'}
+            or any(set(values) != language_codes or not all(values.values()) for values in bookmarks_labels.values())):
+        raise ValueError('Invalid browser bookmarks checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3609,6 +3625,15 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + recording_ui, env=env)).hexdigest() != share_capture['outputs'][recording_ui]:
             raise ValueError('Recording share output changed')
         verify_source_tree(share_capture_patch, share_capture, env)
+        for path, digest in bookmarks['inputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Bookmark input changed: {path}')
+        git('apply', '--cached', '--whitespace=error', str(bookmarks_patch), env=env)
+        for path, digest in bookmarks['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Bookmark output changed: {path}')
+        append_catalog_labels(bookmarks_patch, bookmarks_labels, env)
+        verify_source_tree(bookmarks_patch, bookmarks, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

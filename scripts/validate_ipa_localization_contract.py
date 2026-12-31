@@ -457,13 +457,14 @@ class CatalogTests(unittest.TestCase):
                          'recording-recovery-localization.json', 'browser-localization.json', 'browser-start-localization.json',
                          'attachment-recording-localization.json', 'browser-tab-localization.json',
                          'browser-protection-localization.json', 'recording-editor-localization.json',
-                         'browser-compact-localization.json'):
+                         'browser-compact-localization.json', 'browser-bookmarks-localization.json'):
             for key, translations in json.loads((port / filename).read_text()).items():
                 for code, value in translations.items():
                     expected[code][key] = value
         self.assertEqual(expected['ru']['NagramiX.Settings.Tabs.HideNews'], 'Скрывать «Новости»')
         self.assertEqual(expected['ru']['NagramiX.Tabs.HideNewsAction'], 'Скрыть вкладку Новости')
         self.assertEqual(expected['ru']['NagramiX.Tabs.HideBrowserAction'], 'Скрыть вкладку «Браузер»')
+        self.assertEqual(expected['ru']['NagramiX.Browser.DeleteBookmarkPrompt'], 'Удалить закладку?')
         self.assertEqual(expected['ru']['NagramiX.Settings.Messages.Preview'], 'Предпросмотр сообщений')
         self.assertEqual(expected['ru']['NagramiX.Archive.SaveFile'], 'Сохранить файл')
         self.assertEqual(expected['ru']['NagramiX.TabOrder.Reset'], 'Сбросить порядок по умолчанию')
@@ -550,7 +551,7 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(expected['ru']['NagramiX.Recording.Tab'], 'Видео экрана')
         self.assertEqual(expected['ru']['NagramiX.Recording.Private'], 'Только у меня')
         self.assertEqual(expected['ru']['NagramiX.Recording.Sent'], 'Отправлены')
-        self.assertTrue(all(len(values) == 1022 for values in expected.values()))
+        self.assertTrue(all(len(values) == 1023 for values in expected.values()))
         with self.archive(expected) as archive:
             self.assertEqual(validate_settings_localizations(archive, PREFIX, version, upstream_pin=PIN_135), 71)
         # Only the ZIP changes between these cases. Reuse the exact catalogs
@@ -570,7 +571,7 @@ class CatalogTests(unittest.TestCase):
                             'NagramiX.ScreenRecording.Partial', 'NagramiX.ScreenRecording.StopFailed',
                             'NagramiX.Recording.Tab', 'NagramiX.Recording.Motion', 'NagramiX.Recording.Replace',
                             'NagramiX.Browser.Site', 'NagramiX.Browser.Download', 'NagramiX.Browser.BlockingSettings',
-                            'NagramiX.Browser.EnableBoth', 'NagramiX.Browser.FilterCount',
+                            'NagramiX.Browser.EnableBoth', 'NagramiX.Browser.FilterCount', 'NagramiX.Browser.DeleteBookmarkPrompt',
                             'NagramiX.Browser.AddEngine', 'NagramiX.Browser.QueryPattern', 'NagramiX.Browser.EditSite',
                             'NagramiX.LongScreenshot.Title', 'NagramiX.LongScreenshot.End', 'NagramiX.LongScreenshot.Menu',
                             'NagramiX.LongScreenshot.SavePhoto', 'NagramiX.LongScreenshot.SaveParts',

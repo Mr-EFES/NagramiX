@@ -15,10 +15,12 @@ private func checkBrowserStart() {
     for font: CGFloat in [23, 26] {
         precondition(NXBrowserGrid.barHeight(fontSize: font) >= font * 1.25 + 12)
     }
-    for count in 4...12 {
+    for count in 1...12 {
         precondition(NXBrowserGrid.count(sites: count, editing: false) == count)
         precondition(NXBrowserGrid.count(sites: count, editing: true) == min(count + 1, 12))
     }
+    precondition(NXBrowserGrid.count(sites: 0, editing: false) == 1)
+    precondition(NXBrowserGrid.count(sites: 0, editing: true) == 1)
     let suite = "NagramiX.Browser.Tests." + UUID().uuidString
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
@@ -76,8 +78,61 @@ private func checkBrowserStart() {
     precondition(restored.selected.search("a/b")?.absoluteString == "https://example.org/find/a%2Fb?src=test")
     restored.moveEngine(from: 0, to: 4)
     precondition(NXBrowserLibrary(defaults: defaults).selected.name == "DuckDuckGo")
+    checkBookmarkRemoval()
     defaults.set(Data([0]), forKey: "NagramiX.Browser.Engines.v1")
     let recovered = NXBrowserLibrary(defaults: defaults)
     precondition(recovered.engines == NXBrowserLink.engines && recovered.sites == library.sites)
     print("browser start: 12 sites, default and custom search, URL encoding, order and persistence passed")
+}
+
+private func checkBookmarkRemoval() {
+    let suite = "NagramiX.Bookmarks.Tests." + UUID().uuidString
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let library = NXBrowserLibrary(defaults: defaults)
+    library.moveEngine(from: 1, to: 0)
+    let engines = library.engines
+    let copy = NXBrowserLink(id: "", name: "nagramix.ru", address: "https://nagramix.ru")
+    for _ in 0..<8 { precondition(library.save(copy, replacing: nil, engine: false)) }
+    let all = library.sites
+    precondition(Set(all.map { $0.id }).count == 12)
+    precondition(!library.removeSites([]))
+    precondition(library.removeSites([all[5]]))
+    precondition(library.sites == all.filter { $0.id != all[5].id })
+    precondition(!library.removeSites([all[5], all[6]]) && library.sites.count == 11)
+
+    var mode = NXSiteMode.editing
+    precondition(!mode.toggle(all[7].id) && mode.selection == nil)
+    mode = .selecting([])
+    precondition(mode.toggle(all[7].id))
+    precondition(!mode.toggle(all[7].id) && mode.selection?.isEmpty == true)
+    precondition(mode.toggle(all[8].id))
+    mode.finish()
+    precondition(mode == .editing && library.sites.count == 11)
+    mode.finish()
+    precondition(mode == .browsing)
+
+    let renamed = NXBrowserLink(id: "", name: "Custom", address: copy.address)
+    precondition(library.save(renamed, replacing: all[6].id, engine: false))
+    precondition(!library.removeSites([all[6]]) && library.sites[5].name == "Custom")
+    mode = .selecting([])
+    for site in all.suffix(3) { precondition(mode.toggle(site.id)) }
+    mode.reconcile(library.sites)
+    let ids = mode.selection!
+    precondition(ids.count == 3)
+    let remaining = Array(library.sites.dropLast(3))
+    precondition(library.removeSites(library.sites.filter { ids.contains($0.id) }))
+    precondition(library.sites == remaining && NXBrowserLibrary(defaults: defaults).sites == remaining)
+    mode.reconcile(library.sites)
+    precondition(mode == .selecting([]))
+    precondition(library.removeSites(remaining))
+    mode.reconcile(library.sites)
+    precondition(mode == .editing)
+    let empty = NXBrowserLibrary(defaults: defaults)
+    precondition(empty.sites.isEmpty && empty.engines == engines)
+    precondition(empty.save(copy, replacing: nil, engine: false))
+    precondition(NXBrowserLibrary(defaults: defaults).sites == empty.sites && empty.sites.count == 1)
+    defaults.set(Data([0]), forKey: "NagramiX.Browser.Sites.v1")
+    precondition(NXBrowserLibrary(defaults: defaults).sites == NXBrowserLink.sites)
+    print("Bookmark selection, duplicate URLs, cancellation, stale confirmations, empty restart and re-add passed")
 }

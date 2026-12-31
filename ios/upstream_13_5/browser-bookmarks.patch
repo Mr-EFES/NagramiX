@@ -1,0 +1,434 @@
+diff --git a/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift b/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift
+index e46c117f8490d2df214574aed710e34d2912c5b2..8a476facbb61d82e07c93abbe5bd0ca64bf70af6 100644
+--- a/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift
++++ b/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift
+@@ -32,7 +32,8 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+     private let scroll = UIScrollView()
+     private let stack = UIStackView()
+     private let query = UITextField()
+-    private var editingSites = false
++    private var siteMode = NXSiteMode.browsing
++    private let siteAction = UIButton(type: .system)
+     private let nameField = UITextField()
+     private let editor = UITextView()
+     private var reading: NXFile = .filter
+@@ -118,6 +119,11 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+             stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -16),
+             stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -32)
+         ])
++        if case .home = screen {
++            siteAction.isHidden = true
++            siteAction.addTarget(self, action: #selector(siteActionPressed), for: .touchUpInside)
++            displayNode.view.addSubview(siteAction)
++        }
+         if case .home(false) = screen {
+             homeBar.distribution = .fillEqually
+             homeBar.layer.cornerRadius = 24
+@@ -143,8 +149,20 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+         let width = layout.size.width - layout.safeInsets.left - layout.safeInsets.right
+         let bottom = max(layout.intrinsicInsets.bottom, layout.safeInsets.bottom, layout.inputHeight ?? 0)
+         let height = layout.size.height - bottom
++        var scrollBottom = height - (homeBar.superview != nil ? 64 : 0)
++        if siteMode != .browsing {
++            let maxWidth = max(0, width - 32)
++            let size = siteAction.sizeThatFits(CGSize(width: maxWidth, height: .greatestFiniteMagnitude))
++            let actionWidth = min(maxWidth, max(144, ceil(size.width)))
++            let actionHeight = max(44, ceil(size.height))
++            scrollBottom -= actionHeight + 8
++            transition.updateFrame(view: siteAction, frame: CGRect(
++                x: layout.safeInsets.left + floor((width - actionWidth) / 2), y: scrollBottom,
++                width: actionWidth, height: actionHeight))
++            scrollBottom -= 8
++        }
+         transition.updateFrame(view: scroll, frame: CGRect(x: layout.safeInsets.left, y: top, width: width,
+-            height: max(0, height - top - (homeBar.superview != nil ? 64 : 0))))
++            height: max(0, scrollBottom - top)))
+         if case .home = screen, query.isFirstResponder, (layout.inputHeight ?? 0) > 0 {
+             scroll.layoutIfNeeded()
+             scroll.scrollRectToVisible(query.convert(query.bounds, to: scroll).insetBy(dx: 0, dy: -8), animated: false)
+@@ -402,8 +420,10 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+         navigationItem.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "checkmark.shield"), style: .plain, target: self, action: #selector(showProtection))
+         navigationItem.rightBarButtonItem?.accessibilityLabel = strings.nagramiXLocalized("NagramiX.Browser.Blocking")
+         navigationItem.leftBarButtonItem = nil
+-        if editingSites {
+-            navigationItem.leftBarButtonItem = UIBarButtonItem(title: strings.Common_Done, style: .plain, target: self, action: #selector(finishSites))
++        siteMode.reconcile(NXBrowserLibrary.shared.sites)
++        if siteMode != .browsing {
++            let title = siteMode.selection == nil ? strings.Common_Done : strings.Common_Cancel
++            navigationItem.leftBarButtonItem = UIBarButtonItem(title: title, style: .plain, target: self, action: #selector(finishSites))
+         } else if !tab {
+             navigationItem.leftBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "xmark"), style: .plain, target: self, action: #selector(closeHome))
+             navigationItem.leftBarButtonItem?.accessibilityLabel = strings.Common_Close
+@@ -419,24 +439,99 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+         brand.textAlignment = .center
+         brand.font = Font.bold(34)
+         stack.addArrangedSubview(brand)
+-        stack.addArrangedSubview(nxBrowserStart(data: data, query: query, editing: editingSites,
++        stack.addArrangedSubview(nxBrowserStart(data: data, query: query, mode: siteMode,
+             beginEditing: { [weak self] in
+-                guard let self, !self.editingSites else { return }
++                guard let self, self.siteMode == .browsing else { return }
+                 self.query.resignFirstResponder()
+-                self.editingSites = true
++                self.siteMode = .editing
+                 self.changed()
+             }, activate: { [weak self] link in
+-                guard let self else { return }
+-                if self.editingSites {
++                guard let self, self.siteMode.selection == nil else { return }
++                if self.siteMode == .editing || link == nil {
+                     self.present(NXBrowserLinkEditor(data: self.data, link: link, engine: false), animated: true)
+                 } else if let link {
+                     self.visit(link.address)
+                 }
++            }, remove: { [weak self] link in
++                self?.confirmRemoval(link)
++            }, toggle: { [weak self] id in
++                guard let self, self.siteMode.selection != nil else { return false }
++                let selected = self.siteMode.toggle(id)
++                self.updateSiteAction()
++                return selected
+             }))
++        updateSiteAction()
++    }
++
++    private func updateSiteAction() {
++        let hidden = siteMode == .browsing
++        if hidden && siteAction.isHidden { return }
++        siteAction.isHidden = hidden
++        if !hidden {
++            let count = siteMode.selection?.count
++            let deleting = count != nil
++            let list = data.theme.list
++            var config: UIButton.Configuration
++            if #available(iOS 26.0, *) {
++                config = .glass()
++            } else {
++                config = .filled()
++                config.baseBackgroundColor = list.itemBlocksBackgroundColor
++            }
++            config.cornerStyle = .capsule
++            config.image = UIImage(systemName: deleting ? "trash" : "checkmark.circle")
++            config.imagePadding = 7
++            config.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20)
++            config.baseForegroundColor = deleting ? list.itemDestructiveColor : list.itemAccentColor
++            config.title = deleting ? strings.Common_Delete : strings.Common_Select
++            if let count, count > 0 { config.title = strings.Common_Delete + " (\(count))" }
++            config.titleLineBreakMode = .byWordWrapping
++            let font = Font.regular(scale)
++            config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
++                var attributes = incoming
++                attributes.font = font
++                return attributes
++            }
++            siteAction.configuration = config
++            siteAction.isEnabled = !NXBrowserLibrary.shared.sites.isEmpty && count != 0
++        }
++        requestLayout(transition: .immediate)
++    }
++
++    @objc private func siteActionPressed() {
++        switch siteMode {
++        case .browsing:
++            return
++        case .editing:
++            guard !NXBrowserLibrary.shared.sites.isEmpty else { return }
++            siteMode = .selecting([])
++            changed()
++        case let .selecting(ids):
++            let targets = NXBrowserLibrary.shared.sites.filter { ids.contains($0.id) }
++            guard !ids.isEmpty, targets.count == ids.count else { return }
++            // The library synchronously notifies all open browser screens on success.
++            siteMode = .editing
++            if !NXBrowserLibrary.shared.removeSites(targets) {
++                siteMode = .selecting(ids)
++                errorAlert()
++            }
++        }
++    }
++
++    private func confirmRemoval(_ link: NXBrowserLink) {
++        guard siteMode == .editing else { return }
++        let title = strings.nagramiXLocalized("NagramiX.Browser.DeleteBookmarkPrompt")
++        let alert = UIAlertController(title: title, message: URL(string: link.address)?.host ?? link.name, preferredStyle: .alert)
++        alert.addAction(UIAlertAction(title: strings.Common_Cancel, style: .cancel))
++        alert.addAction(UIAlertAction(title: strings.Common_Delete, style: .destructive) { [weak self] _ in
++            guard let self, self.siteMode == .editing else { return }
++            if !NXBrowserLibrary.shared.removeSites([link]) { self.errorAlert() }
++        })
++        present(alert, animated: true)
+     }
+ 
+     @objc private func finishSites() {
+-        editingSites = false
++        siteMode.finish()
+         changed()
+     }
+ 
+diff --git a/submodules/BrowserUI/Sources/NagramiXBrowserLibrary.swift b/submodules/BrowserUI/Sources/NagramiXBrowserLibrary.swift
+index 8b691811db69905dabc8d0ff2471c3f4fee9e911..38d7c9c2dc1d85b4697ba48c5b8cbbcefdf6b4c2 100644
+--- a/submodules/BrowserUI/Sources/NagramiXBrowserLibrary.swift
++++ b/submodules/BrowserUI/Sources/NagramiXBrowserLibrary.swift
+@@ -66,6 +66,34 @@ struct NXBrowserLink: Codable, Equatable {
+     }
+ }
+ 
++enum NXSiteMode: Equatable {
++    case browsing
++    case editing
++    case selecting(Set<String>)
++
++    var selection: Set<String>? {
++        if case let .selecting(ids) = self { return ids }
++        return nil
++    }
++
++    mutating func toggle(_ id: String) -> Bool {
++        guard var ids = selection else { return false }
++        let selected = ids.remove(id) == nil
++        if selected { ids.insert(id) }
++        self = .selecting(ids)
++        return selected
++    }
++
++    mutating func finish() {
++        self = selection == nil ? .browsing : .editing
++    }
++
++    mutating func reconcile(_ sites: [NXBrowserLink]) {
++        guard let ids = selection else { return }
++        self = sites.isEmpty ? .editing : .selecting(ids.intersection(sites.map { $0.id }))
++    }
++}
++
+ enum NXBrowserGrid {
+     static let columns = 4
+     static let side: CGFloat = 52
+@@ -73,7 +101,8 @@ enum NXBrowserGrid {
+     static var limit: Int { columns * 3 }
+ 
+     static func count(sites: Int, editing: Bool) -> Int {
+-        min(sites + (editing ? 1 : 0), limit)
++        // The last bookmark can be removed. Keep a way to add one without a long press.
++        sites == 0 ? 1 : min(sites + (editing ? 1 : 0), limit)
+     }
+ 
+     static func barHeight(fontSize: CGFloat) -> CGFloat {
+@@ -96,20 +125,22 @@ final class NXBrowserLibrary {
+ 
+     init(defaults: UserDefaults) {
+         self.defaults = defaults
+-        func read(_ key: String, engine: Bool) -> [NXBrowserLink] {
++        func read(_ key: String, engine: Bool) -> [NXBrowserLink]? {
+             guard let data = defaults.data(forKey: key),
+-                  let links = try? JSONDecoder().decode([NXBrowserLink].self, from: data) else { return [] }
++                  let links = try? JSONDecoder().decode([NXBrowserLink].self, from: data) else { return nil }
+             var ids = Set<String>()
+-            return links.filter { link in
++            let valid = links.filter { link in
+                 guard !link.name.isEmpty, !link.id.isEmpty,
+                       NXBrowserLink.validatedAddress(link.address, engine: engine) != nil else { return false }
+                 if engine && link.builtInEngine && !NXBrowserLink.engines.contains(link) { return false }
+                 return ids.insert(link.id).inserted
+             }
++            // An explicitly saved empty list is different from missing or corrupt data.
++            return valid.isEmpty && !links.isEmpty ? nil : valid
+         }
+-        let savedSites = read(sitesKey, engine: false)
+-        sites = savedSites.isEmpty ? NXBrowserLink.sites : Array(savedSites.prefix(Self.siteLimit))
+-        let saved = read(enginesKey, engine: true)
++        let savedSites = read(sitesKey, engine: false) ?? NXBrowserLink.sites
++        sites = Array(savedSites.prefix(Self.siteLimit))
++        let saved = read(enginesKey, engine: true) ?? []
+         engines = saved + NXBrowserLink.engines.filter { !saved.contains($0) }
+         selectedName = ValuePromise(engines[0].name, ignoreRepeated: true)
+     }
+@@ -129,6 +160,13 @@ final class NXBrowserLibrary {
+         return store(items, engine: engine)
+     }
+ 
++    func removeSites(_ targets: [NXBrowserLink]) -> Bool {
++        // Reject stale confirmations, including a site edited while the alert was open.
++        guard !targets.isEmpty, targets.allSatisfy({ sites.contains($0) }) else { return false }
++        let ids = Set(targets.map { $0.id })
++        return store(sites.filter { !ids.contains($0.id) }, engine: false)
++    }
++
+     func moveEngine(from: Int, to: Int) {
+         guard engines.indices.contains(from), engines.indices.contains(to), from != to else { return }
+         var updated = engines
+diff --git a/submodules/BrowserUI/Sources/NagramiXBrowserStart.swift b/submodules/BrowserUI/Sources/NagramiXBrowserStart.swift
+index cb03ba6c5e5809f0d295a6d200a9c681eefb772b..749bc839a35dd3211ddee889502cdceac4206ba0 100644
+--- a/submodules/BrowserUI/Sources/NagramiXBrowserStart.swift
++++ b/submodules/BrowserUI/Sources/NagramiXBrowserStart.swift
+@@ -14,8 +14,11 @@ extension NXBrowserLink {
+ private final class NXSiteButton: UIControl {
+     private var beginEditing: (() -> Void)?
+ 
+-    init(link: NXBrowserLink?, data: PresentationData, side: CGFloat, editing: Bool,
+-         beginEditing: @escaping () -> Void, activate: @escaping (NXBrowserLink?) -> Void) {
++    static let badgeInset: CGFloat = 10
++
++    init(link: NXBrowserLink?, data: PresentationData, side: CGFloat, mode: NXSiteMode,
++         beginEditing: @escaping () -> Void, activate: @escaping (NXBrowserLink?) -> Void,
++         remove: @escaping (NXBrowserLink) -> Void, toggle: @escaping (String) -> Bool) {
+         super.init(frame: .zero)
+         let strings = data.strings
+         let name = link?.title(strings) ?? strings.VoiceOver_Common_Add
+@@ -35,7 +38,8 @@ private final class NXSiteButton: UIControl {
+         caption.translatesAutoresizingMaskIntoConstraints = false
+         addSubview(caption)
+         NSLayoutConstraint.activate([
+-            icon.topAnchor.constraint(equalTo: topAnchor), icon.centerXAnchor.constraint(equalTo: centerXAnchor),
++            icon.topAnchor.constraint(equalTo: topAnchor, constant: mode == .browsing ? 0 : Self.badgeInset),
++            icon.centerXAnchor.constraint(equalTo: centerXAnchor),
+             caption.topAnchor.constraint(equalTo: icon.bottomAnchor, constant: 6),
+             caption.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
+             caption.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
+@@ -43,21 +47,51 @@ private final class NXSiteButton: UIControl {
+         ])
+         if let link {
+             icon.show(link)
+-            if editing {
++            switch mode {
++            case let .selecting(ids):
++                let mark = badge(on: icon, left: false)
++                func displaySelection(_ selected: Bool) {
++                    mark.image = UIImage(systemName: selected ? "checkmark.circle.fill" : "circle")
++                    mark.tintColor = selected ? accent : data.theme.list.itemPrimaryTextColor
++                    mark.backgroundColor = selected ? .white : data.theme.list.blocksBackgroundColor
++                    icon.layer.borderColor = accent.cgColor
++                    icon.layer.borderWidth = selected ? 2 : 0
++                }
++                let selected = ids.contains(link.id)
++                displaySelection(selected)
++                if selected { accessibilityTraits.insert(.selected) }
++                addAction(UIAction { [weak self] _ in
++                    guard let self else { return }
++                    let selected = toggle(link.id)
++                    displaySelection(selected)
++                    self.accessibilityTraits = selected ? [.button, .selected] : .button
++                }, for: .touchUpInside)
++                return
++            case .editing:
+                 accessibilityLabel = [strings.Common_Edit, name].joined(separator: ", ")
+-                let pen = UIImageView(image: UIImage(systemName: "pencil.circle.fill"))
++                let pen = badge(on: icon, left: false)
++                pen.image = UIImage(systemName: "pencil.circle.fill")
+                 pen.tintColor = accent
+-                pen.backgroundColor = .white
+-                pen.layer.cornerRadius = 11
+-                pen.clipsToBounds = true
+-                pen.translatesAutoresizingMaskIntoConstraints = false
+-                addSubview(pen)
++                let minus = badge(on: icon, left: true)
++                minus.image = UIImage(systemName: "minus.circle.fill")
++                minus.tintColor = data.theme.list.itemDestructiveColor
++                // Only this corner intercepts the tile's edit action.
++                let button = UIButton(type: .custom)
++                button.isAccessibilityElement = false
++                button.translatesAutoresizingMaskIntoConstraints = false
++                addSubview(button)
+                 NSLayoutConstraint.activate([
+-                    pen.widthAnchor.constraint(equalToConstant: 22), pen.heightAnchor.constraint(equalToConstant: 22),
+-                    pen.centerXAnchor.constraint(equalTo: icon.trailingAnchor, constant: -3),
+-                    pen.centerYAnchor.constraint(equalTo: icon.topAnchor, constant: 4)
++                    button.widthAnchor.constraint(equalToConstant: 44),
++                    button.heightAnchor.constraint(equalToConstant: 44),
++                    button.rightAnchor.constraint(equalTo: icon.centerXAnchor, constant: -5),
++                    button.centerYAnchor.constraint(equalTo: minus.centerYAnchor)
+                 ])
+-                if !UIAccessibility.isReduceMotionEnabled {
++                button.addAction(UIAction { _ in remove(link) }, for: .touchUpInside)
++                accessibilityCustomActions = [UIAccessibilityCustomAction(name: strings.WebBrowser_DeleteBookmark, actionHandler: { _ in
++                    remove(link)
++                    return true
++                })]
++                if !data.reduceMotion && !UIAccessibility.isReduceMotionEnabled {
+                     let wobble = CABasicAnimation(keyPath: "transform.rotation.z")
+                     wobble.fromValue = -0.055
+                     wobble.toValue = 0.055
+@@ -67,7 +101,7 @@ private final class NXSiteButton: UIControl {
+                     wobble.timeOffset = Double.random(in: 0...0.28)
+                     icon.layer.add(wobble, forKey: "editing")
+                 }
+-            } else {
++            case .browsing:
+                 self.beginEditing = beginEditing
+                 let hold = UILongPressGestureRecognizer(target: self, action: #selector(held(_:)))
+                 hold.cancelsTouchesInView = true
+@@ -92,6 +126,22 @@ private final class NXSiteButton: UIControl {
+ 
+     required init?(coder: NSCoder) { preconditionFailure() }
+ 
++    private func badge(on icon: UIView, left: Bool) -> UIImageView {
++        let view = UIImageView()
++        view.backgroundColor = .white
++        view.layer.cornerRadius = 11
++        view.clipsToBounds = true
++        view.translatesAutoresizingMaskIntoConstraints = false
++        addSubview(view)
++        NSLayoutConstraint.activate([
++            view.widthAnchor.constraint(equalToConstant: 22),
++            view.heightAnchor.constraint(equalTo: view.widthAnchor),
++            view.centerXAnchor.constraint(equalTo: left ? icon.leftAnchor : icon.rightAnchor, constant: left ? 3 : -3),
++            view.centerYAnchor.constraint(equalTo: icon.topAnchor, constant: 4)
++        ])
++        return view
++    }
++
+     @objc private func held(_ gesture: UILongPressGestureRecognizer) {
+         if gesture.state == .began { beginEditing?() }
+     }
+@@ -106,14 +156,18 @@ private final class NXSearchBar: UIStackView {
+     }
+ }
+ 
+-func nxBrowserStart(data: PresentationData, query: UITextField, editing: Bool,
+-                    beginEditing: @escaping () -> Void, activate: @escaping (NXBrowserLink?) -> Void) -> UIView {
++func nxBrowserStart(data: PresentationData, query: UITextField, mode: NXSiteMode,
++                    beginEditing: @escaping () -> Void, activate: @escaping (NXBrowserLink?) -> Void,
++                    remove: @escaping (NXBrowserLink) -> Void, toggle: @escaping (String) -> Bool) -> UIView {
++    let editing = mode == .editing
++    // Include both badges in the row hit area without moving the icons.
++    let inset: CGFloat = mode == .browsing ? 0 : NXSiteButton.badgeInset
+     let search = data.theme.rootController.navigationSearchBar
+     let size = data.listsFontSize.itemListBaseFontSize
+     let side = NXBrowserGrid.side
+     let rows = UIStackView()
+     rows.axis = .vertical
+-    rows.spacing = 18
++    rows.spacing = 18 - inset
+     let holder = UIView()
+     let bar = NXSearchBar()
+     bar.translatesAutoresizingMaskIntoConstraints = false
+@@ -136,7 +190,7 @@ func nxBrowserStart(data: PresentationData, query: UITextField, editing: Bool,
+     glass.widthAnchor.constraint(equalToConstant: 16).isActive = true
+     glass.heightAnchor.constraint(equalTo: glass.widthAnchor).isActive = true
+     bar.addArrangedSubview(glass)
+-    query.isEnabled = !editing
++    query.isEnabled = mode == .browsing
+     query.accessibilityLabel = data.strings.Common_Search
+     query.attributedPlaceholder = NSAttributedString(string: data.strings.Common_Search, attributes: [.foregroundColor: search.inputPlaceholderTextColor])
+     query.textAlignment = .natural
+@@ -164,7 +218,7 @@ func nxBrowserStart(data: PresentationData, query: UITextField, editing: Bool,
+         query.heightAnchor.constraint(equalTo: bar.heightAnchor)
+     ])
+     rows.addArrangedSubview(holder)
+-    rows.setCustomSpacing(26, after: holder)
++    rows.setCustomSpacing(26 - inset, after: holder)
+     let sites = NXBrowserLibrary.shared.sites
+     let count = NXBrowserGrid.count(sites: sites.count, editing: editing)
+     for start in stride(from: 0, to: count, by: NXBrowserGrid.columns) {
+@@ -174,8 +228,9 @@ func nxBrowserStart(data: PresentationData, query: UITextField, editing: Bool,
+         for index in start..<(start + NXBrowserGrid.columns) {
+             if index < count {
+                 let link = index < sites.count ? sites[index] : nil
+-                row.addArrangedSubview(NXSiteButton(link: link, data: data, side: side, editing: editing,
+-                                                   beginEditing: beginEditing, activate: activate))
++                row.addArrangedSubview(NXSiteButton(link: link, data: data, side: side, mode: mode,
++                                                   beginEditing: beginEditing, activate: activate,
++                                                   remove: remove, toggle: toggle))
+             } else {
+                 row.addArrangedSubview(UIView())
+             }
