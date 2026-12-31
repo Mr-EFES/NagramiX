@@ -1,5 +1,48 @@
+// The host probe inserts the production visibility function and the actual xmark handler.
+final class UITextField {
+    enum ViewMode { case never, always }
+    enum Event { case editingChanged }
+    var rightViewMode = ViewMode.never
+    var isEnabled = true
+    var text: String?
+    var hasText: Bool { !(text ?? "").isEmpty }
+    var changes = 0
+
+    func sendActions(for event: Event) {
+        changes += 1
+        nxUpdateBrowserSearchClearButton(self)
+    }
+}
+
+// SEARCH_VISIBILITY
+
+private func checkSearchField() {
+    let query = UITextField()
+    // SEARCH_CLEAR
+    nxUpdateBrowserSearchClearButton(query)
+    precondition(query.rightViewMode == .never)
+    for text in ["с", "сайт с рекламой", "", "https://example.org/путь", "🔎"] {
+        query.text = text
+        query.sendActions(for: .editingChanged)
+        precondition(query.rightViewMode == (text.isEmpty ? .never : .always))
+        precondition(query.text == text)
+    }
+    query.isEnabled = false
+    nxUpdateBrowserSearchClearButton(query)
+    pressClear(0)
+    precondition(query.rightViewMode == .never && query.text == "🔎")
+    query.isEnabled = true
+    nxUpdateBrowserSearchClearButton(query)
+    precondition(query.rightViewMode == .always)
+    let changes = query.changes
+    pressClear(0)
+    precondition(query.text == "" && query.rightViewMode == .never && query.changes == changes + 1)
+    print("Browser search: empty, typing, deletion, paste, bookmark editing and clear passed")
+}
+
 // Exercised against the production library in a private defaults suite. No network or application data.
 private func checkBrowserStart() {
+    checkSearchField()
     for screen: CGFloat in [320, 375, 390, 393, 414, 430, 768] {
         let width = screen - 32
         let cell = width / CGFloat(NXBrowserGrid.columns)
@@ -10,9 +53,9 @@ private func checkBrowserStart() {
     }
     precondition(NXBrowserGrid.columns == 4)
     for font: CGFloat in [14, 15, 16, 17, 19] {
-        precondition(NXBrowserGrid.barHeight(fontSize: font) == 36)
+        precondition(NXBrowserGrid.barHeight(fontSize: font) == 42)
     }
-    for font: CGFloat in [23, 26] {
+    for font: CGFloat in [23, 26, 34, 48] {
         precondition(NXBrowserGrid.barHeight(fontSize: font) >= font * 1.25 + 12)
     }
     for count in 1...12 {

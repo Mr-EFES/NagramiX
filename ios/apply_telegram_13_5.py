@@ -2394,6 +2394,17 @@ def apply(source):
             or shield_plan['inputs'] != shield_inputs or shield_plan['outputs'].keys() != shield_inputs.keys()):
         raise ValueError('Invalid browser protection icon checkpoint')
 
+    search_patch = PORT / 'browser-search-field.patch'
+    search_plan = json.loads(search_patch.with_suffix('.json').read_text())
+    search_inputs = {}
+    for component, previous in [('Home', shield_plan), ('Library', bookmarks), ('Start', bookmarks)]:
+        path = f'submodules/BrowserUI/Sources/NagramiXBrowser{component}.swift'
+        search_inputs[path] = previous['outputs'][path]
+    if (hashlib.sha256(search_patch.read_bytes()).hexdigest() != search_plan['patch_sha256']
+            or search_plan['upstream_pin'] != plan['target_pin'] or search_plan['base_tree'] != shield_plan['native_tree']
+            or search_plan['inputs'] != search_inputs or search_plan['outputs'].keys() != search_inputs.keys()):
+        raise ValueError('Invalid browser search field checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3653,6 +3664,14 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Browser shield output changed: {path}')
         verify_source_tree(shield_patch, shield_plan, env)
+        for path, digest in search_plan['inputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Browser search field input changed: {path}')
+        git('apply', '--cached', '--whitespace=error', str(search_patch), env=env)
+        for path, digest in search_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Browser search field output changed: {path}')
+        verify_source_tree(search_patch, search_plan, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

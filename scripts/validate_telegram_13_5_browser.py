@@ -130,6 +130,27 @@ def check_browser_icons(screen, item):
     assert 'appIcon: .resource(resource: OpenInAppIconResource(' in item
 
 
+def browser_search_controls(home, grid):
+    start = block(grid, 'func nxBrowserStart(')
+    assert 'query.attributedPlaceholder = NSAttributedString(string: data.strings.Common_Search,' in start
+    assert 'query.clearButtonMode = .never' in start and 'query.rightView = clear' in start
+    for axis in ('width', 'height'):
+        assert f'clear.{axis}Anchor.constraint(equalToConstant: 44).isActive = true' in start
+    assert 'UIImage(systemName: "xmark"' in start and 'clear.accessibilityLabel = data.strings.WebSearch_RecentSectionClear' in start
+    assert 'query.isEnabled = mode == .browsing' in start
+    assert start.index('query.rightView = clear') < start.index('nxUpdateBrowserSearchClearButton(query)')
+    assert 'query.addTarget(self, action: #selector(edited(_:)), for: .editingChanged)' in home
+    assert 'case .home: nxUpdateBrowserSearchClearButton(sender)' in block(home, 'private func edited(')
+    assert 'fill.layer.cornerRadius = height / 2' in start and 'fill.layer.borderWidth = 1.2' in start
+    assert 'fill.layer.borderColor = accent.cgColor' in start and 'glass.tintColor = accent' in start
+    assert 'UIImage(systemName: "magnifyingglass")' in start
+    assert start.index('bar.addArrangedSubview(glass)') < start.index('bar.addArrangedSubview(query)')
+    assert 'leading: 14' in start and 'query.textAlignment = .natural' in start
+    handler = block(start, 'clear.addAction(UIAction { [weak query] _ in')
+    assert handler + ', for: .touchUpInside)' in start
+    return block(grid, 'func nxUpdateBrowserSearchClearButton('), handler[handler.index('{'):]
+
+
 def check_bookmark_controls(home, grid):
     selection = grid.split('case let .selecting(ids):', 1)[1].split('case .editing:', 1)[0]
     assert 'toggle(link.id)' in selection and 'checkmark.circle.fill' in selection
@@ -280,6 +301,7 @@ def validate(source, swiftc):
     verify_stage_outputs(source, 'browser-compact')
     verify_stage_outputs(source, 'browser-bookmarks')
     verify_stage_outputs(source, 'browser-protection-icon')
+    verify_stage_outputs(source, 'browser-search-field')
     swift = [str(source / path) for path in sorted(plan['outputs'].keys() | start['outputs'].keys()) if path.endswith('.swift')]
     subprocess.run([str(swiftc), '-frontend', '-parse', *swift], check=True)
     modules = source / 'submodules'
@@ -332,14 +354,11 @@ def validate(source, swiftc):
     assert 'check.widthAnchor.constraint(equalToConstant: 16)' in constraints
     assert 'check.heightAnchor.constraint(equalTo: check.widthAnchor)' in constraints
     assert 'cell.accessibilityTraits.insert(.selected)' in selected
-    assert 'query.clearButtonMode = .whileEditing' in grid and 'strings.Common_Search' in grid
     assert 'UILongPressGestureRecognizer' in grid and 'UIAccessibility.isReduceMotionEnabled' in grid
     assert 'multiplier: NXBrowserGrid.barRatio, constant: side' in grid and 'NXBrowserGrid.barHeight(fontSize: size)' in grid
-    assert 'fill.heightAnchor.constraint(equalToConstant: height)' in grid and 'fill.layer.cornerRadius = 10' in grid
+    assert 'fill.heightAnchor.constraint(equalToConstant: height)' in grid
     assert 'bar.heightAnchor.constraint(equalToConstant: max(44, height))' in grid
     assert 'fill.isUserInteractionEnabled = false' in grid and 'search.inputFillColor' in grid
-    assert grid.index('bar.addArrangedSubview(glass)') < grid.index('bar.addArrangedSubview(query)')
-    assert 'leading: 12' in grid and 'query.textAlignment = .natural' in grid
     assert 'NXBrowserGrid.count(sites: sites.count, editing: editing)' in grid
     assert 'row.distribution = .fillEqually' in grid and 'by: NXBrowserGrid.columns' in grid
     service = (browser / 'NagramiXBrowserProtection.swift').read_text()
@@ -348,6 +367,9 @@ def validate(source, swiftc):
     start_checks = (Path(__file__).with_name('tests') / 'NagramiXBrowserStart.swift').read_text()
     with tempfile.TemporaryDirectory() as name:
         home = (browser / 'NagramiXBrowserHome.swift').read_text()
+        visibility, clear = browser_search_controls(home, grid)
+        start_checks = start_checks.replace('// SEARCH_VISIBILITY', visibility).replace(
+            '// SEARCH_CLEAR', 'let pressClear: (Int) -> Void = ' + clear)
         check_native_alerts(source, swiftc, Path(name), labels, messages)
         check_browser_routes(swiftc, Path(name), modules, home, sheet)
         check_home_toolbar(home)

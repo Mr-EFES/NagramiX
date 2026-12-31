@@ -1,0 +1,106 @@
+diff --git a/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift b/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift
+index a4f142bf9a7644c6a3332ba3156c1885697eaaa7..db6ff5e2c1bcb0a0645cb8a1d8a8bfb328384175 100644
+--- a/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift
++++ b/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift
+@@ -588,6 +588,7 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+ 
+     @objc private func edited(_ sender: UITextField) {
+         switch screen {
++        case .home: nxUpdateBrowserSearchClearButton(sender)
+         case .catalog: renderResults()
+         case .group(7): renderResults(languageOnly: true)
+         case .add:
+diff --git a/submodules/BrowserUI/Sources/NagramiXBrowserLibrary.swift b/submodules/BrowserUI/Sources/NagramiXBrowserLibrary.swift
+index 38d7c9c2dc1d85b4697ba48c5b8cbbcefdf6b4c2..8814b8b0ebcf77c6bb82fdc510a64a69189d9450 100644
+--- a/submodules/BrowserUI/Sources/NagramiXBrowserLibrary.swift
++++ b/submodules/BrowserUI/Sources/NagramiXBrowserLibrary.swift
+@@ -106,7 +106,7 @@ enum NXBrowserGrid {
+     }
+ 
+     static func barHeight(fontSize: CGFloat) -> CGFloat {
+-        max(36, ceil(fontSize * 1.25) + 12)
++        max(42, ceil(fontSize * 1.25) + 12)
+     }
+ }
+ 
+diff --git a/submodules/BrowserUI/Sources/NagramiXBrowserStart.swift b/submodules/BrowserUI/Sources/NagramiXBrowserStart.swift
+index 749bc839a35dd3211ddee889502cdceac4206ba0..85bce38b9895ebeedd77d7d6b0152184330ae088 100644
+--- a/submodules/BrowserUI/Sources/NagramiXBrowserStart.swift
++++ b/submodules/BrowserUI/Sources/NagramiXBrowserStart.swift
+@@ -147,7 +147,11 @@ private final class NXSiteButton: UIControl {
+     }
+ }
+ 
+-// Taps on the magnifier and padding should focus the input too. Preserve the native clear control.
++func nxUpdateBrowserSearchClearButton(_ query: UITextField) {
++    query.rightViewMode = query.isEnabled && query.hasText ? .always : .never
++}
++
++// Taps on the magnifier and padding should focus the input too.
+ private final class NXSearchBar: UIStackView {
+     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+         let hit = super.hitTest(point, with: event)
+@@ -171,27 +175,32 @@ func nxBrowserStart(data: PresentationData, query: UITextField, mode: NXSiteMode
+     let holder = UIView()
+     let bar = NXSearchBar()
+     bar.translatesAutoresizingMaskIntoConstraints = false
+-    // Keep a full touch target around the compact Telegram search field.
++    // Keep a full touch target around the visible capsule.
+     let height = NXBrowserGrid.barHeight(fontSize: size)
++    let dark = data.theme.overallDarkAppearance
++    let accent = UIColor(rgb: dark ? 0xA8B1FA : 0x5963B2)
+     let fill = UIView()
+     fill.translatesAutoresizingMaskIntoConstraints = false
+     fill.isUserInteractionEnabled = false
+-    fill.backgroundColor = search.inputFillColor
+-    fill.layer.cornerRadius = 10
+-    fill.layer.cornerCurve = .continuous
++    fill.backgroundColor = dark ? UIColor(rgb: 0x22262A) : search.inputFillColor
++    fill.layer.cornerRadius = height / 2
++    fill.layer.borderWidth = 1.2
++    fill.layer.borderColor = accent.cgColor
+     bar.addSubview(fill)
+     bar.alignment = .center
+     bar.isLayoutMarginsRelativeArrangement = true
+-    bar.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 8)
+-    bar.spacing = 8
++    bar.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 0)
++    bar.spacing = 10
+     let glass = UIImageView(image: UIImage(systemName: "magnifyingglass"))
+-    glass.tintColor = search.inputIconColor
++    glass.tintColor = accent
++    glass.isAccessibilityElement = false
+     glass.contentMode = .scaleAspectFit
+-    glass.widthAnchor.constraint(equalToConstant: 16).isActive = true
++    glass.widthAnchor.constraint(equalToConstant: 18).isActive = true
+     glass.heightAnchor.constraint(equalTo: glass.widthAnchor).isActive = true
+     bar.addArrangedSubview(glass)
+     query.isEnabled = mode == .browsing
+     query.accessibilityLabel = data.strings.Common_Search
++    query.accessibilityTraits.insert(.searchField)
+     query.attributedPlaceholder = NSAttributedString(string: data.strings.Common_Search, attributes: [.foregroundColor: search.inputPlaceholderTextColor])
+     query.textAlignment = .natural
+     query.font = Font.regular(size)
+@@ -199,7 +208,21 @@ func nxBrowserStart(data: PresentationData, query: UITextField, mode: NXSiteMode
+     query.autocorrectionType = .no
+     query.autocapitalizationType = .none
+     query.returnKeyType = .search
+-    query.clearButtonMode = .whileEditing
++    query.clearButtonMode = .never
++    let clear = UIButton(type: .custom)
++    // UITextField measures its right view using Auto Layout, independently of the glyph.
++    clear.widthAnchor.constraint(equalToConstant: 44).isActive = true
++    clear.heightAnchor.constraint(equalToConstant: 44).isActive = true
++    clear.tintColor = accent.withAlphaComponent(0.7)
++    clear.setImage(UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .medium)), for: .normal)
++    clear.accessibilityLabel = data.strings.WebSearch_RecentSectionClear
++    clear.addAction(UIAction { [weak query] _ in
++        guard let query, query.isEnabled else { return }
++        query.text = ""
++        query.sendActions(for: .editingChanged)
++    }, for: .touchUpInside)
++    query.rightView = clear
++    nxUpdateBrowserSearchClearButton(query)
+     query.enablesReturnKeyAutomatically = true
+     query.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+     bar.addArrangedSubview(query)
