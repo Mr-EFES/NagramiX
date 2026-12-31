@@ -651,6 +651,7 @@ def validate_long_screenshot(source, swiftc, folder):
     verify_stage_outputs(source, 'long-screenshot-live-rows')
     verify_stage_outputs(source, 'long-screenshot-rendering')
     precision = verify_stage_outputs(source, 'long-screenshot-precision')
+    verify_stage_outputs(source, 'long-screenshot-send')
     controls = ROOT / 'ios/upstream_13_5/long-screenshot-precision-localization.json'
     assert hashlib.sha256(controls.read_bytes()).hexdigest() == precision['localization_sha256']
     labels = json.loads(controls.read_text())
@@ -787,6 +788,10 @@ def validate_long_screenshot(source, swiftc, folder):
     send = block(code, 'private func sendDocument(')
     assert 'mimeType: "image/png"' in send and 'copyResourceDataSynchronously' in send
     assert 'ShareControllerParams(subject: .media(.standalone(media: file)' in send and 'removeCachedResources' in send
+    send_fixture = (ROOT / 'scripts/tests/NagramiXLongScreenshotSend.swift').read_text()
+    send_fixture = send_fixture.replace('// INSERT_SEND_DOCUMENT', send)
+    for result in execute(swiftc, folder, 'LongScreenshotSend', send_fixture):
+        print(result['mode'], result['output'], flush=True)
     assert 'ShotResume.hide(in: view)' in captured and 'self.upper.addGestureRecognizer' in code
     assert 'self.fine = translation.x < -54' in code and 'self.pendingStep = true' in code
     validate_screenshot_png(code, swiftc, folder)

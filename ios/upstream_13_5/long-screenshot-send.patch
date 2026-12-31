@@ -1,0 +1,28 @@
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift b/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift
+index 311cfb709f8cbf4e708cf7b94955848bafc37d18..a5ed8505fc7a6b4123bb89bd9eb9b20520f21326 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift
+@@ -2960,20 +2960,20 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+             defer { withExtendedLifetime(lease) {} }
+             let id = Int64.random(in: Int64.min ... Int64.max)
+             guard let bytes = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else {
+-                DispatchQueue.main.async { self?.exporting(false); self?.error() }
++                DispatchQueue.main.async { [weak self] in self?.exporting(false); self?.error() }
+                 return
+             }
+             let resource = LocalFileMediaResource(fileId: id, size: Int64(bytes))
+             let key = EngineMediaResource.Id(resource.id)
+             guard resources.copyResourceDataSynchronously(id: key, fromTempPath: url.path) else {
+-                DispatchQueue.main.async { self?.exporting(false); self?.error() }
++                DispatchQueue.main.async { [weak self] in self?.exporting(false); self?.error() }
+                 return
+             }
+             let file = TelegramMediaFile(fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: id), partialReference: nil,
+                 resource: resource, previewRepresentations: [], videoThumbnails: [], immediateThumbnailData: nil,
+                 mimeType: "image/png", size: Int64(bytes), attributes: [.FileName(fileName: url.lastPathComponent)],
+                 alternativeRepresentations: [])
+-            DispatchQueue.main.async {
++            DispatchQueue.main.async { [weak self] in
+                 self?.exporting(false)
+                 guard let self, self.job.valid, let window = context.sharedContext.mainWindow,
+                       let root = self.presentingViewController else {

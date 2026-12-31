@@ -2484,6 +2484,15 @@ def apply(source):
             or tails['outputs'].keys() != tails['inputs'].keys()):
         raise ValueError('Invalid message glass tail checkpoint')
 
+    send_patch = PORT / 'long-screenshot-send.patch'
+    send_plan = json.loads(send_patch.with_suffix('.json').read_text())
+    if (hashlib.sha256(send_patch.read_bytes()).hexdigest() != send_plan['patch_sha256']
+            or send_plan['upstream_pin'] != plan['target_pin']
+            or send_plan['base_tree'] != tails['native_tree']
+            or send_plan['inputs'] != precision['outputs']
+            or send_plan['outputs'].keys() != {shot_scroll_path}):
+        raise ValueError('Invalid long screenshot send checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3800,6 +3809,12 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Message glass tail output changed: {path}')
         verify_source_tree(tails_patch, tails, env)
+        if hashlib.sha256(git('show', ':' + shot_scroll_path, env=env)).hexdigest() != send_plan['inputs'][shot_scroll_path]:
+            raise ValueError('Long screenshot send input changed')
+        git('apply', '--cached', '--whitespace=error', str(send_patch), env=env)
+        if hashlib.sha256(git('show', ':' + shot_scroll_path, env=env)).hexdigest() != send_plan['outputs'][shot_scroll_path]:
+            raise ValueError('Long screenshot send output changed')
+        verify_source_tree(send_patch, send_plan, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
