@@ -28,5 +28,18 @@
         }
         try writer.finish()
         try file.close()
+        let verified = try ShotPNGWriter.verify(url, width: width, height: height)
+        let mismatched = try ShotPNGWriter.verify(url, width: width + 1, height: height)
+        precondition(verified && !mismatched)
+        let corrupt = url.appendingPathExtension("bad")
+        defer { try? FileManager.default.removeItem(at: corrupt) }
+        var copy = try Data(contentsOf: url)
+        copy[77] ^= 0x80
+        try copy.write(to: corrupt)
+        let damaged = try ShotPNGWriter.verify(corrupt, width: width, height: height)
+        precondition(!damaged)
+        try copy.prefix(48).write(to: corrupt)
+        let truncated = try ShotPNGWriter.verify(corrupt, width: width, height: height)
+        precondition(!truncated)
     }
 }

@@ -68,6 +68,22 @@ private final class AVAssetImageGenerator {
     }
 }
 
+// Collect the real prepareMedia requests. Each test row uses its ID as the peer.
+private extension Int {
+    var peerId: Int { self }
+}
+private enum MediaResourceReference { case standalone(resource: EngineRawMediaResource) }
+private enum UserLocation { case peer(Int) }
+private enum ContentType { case other }
+private struct Request {
+    let resource: Int
+    func start() -> Int { resource }
+}
+private final class DisposableSet {
+    var started: [Int] = []
+    func add(_ id: Int) { started.append(id) }
+}
+
 @main
 private final class MediaTest {
     private var template: MediaTest { self }
@@ -86,6 +102,15 @@ private final class MediaTest {
     private func completedResourcePath(id: Int) -> String? {
         reads.append(id)
         return cached.contains(id) ? "/fixture/\(id)" : nil
+    }
+
+    private var fetches: MediaTest { self }
+    private var downloads: DisposableSet?
+    private var peers: [Int] = []
+    private func set(_ requests: DisposableSet?) { downloads = requests }
+    private func fetch(reference: MediaResourceReference, userLocation: UserLocation, userContentType: ContentType) -> Request {
+        switch userLocation { case let .peer(peer): peers.append(peer) }
+        switch reference { case let .standalone(resource): return Request(resource: resource.id) }
     }
 
     // INSERT_MEDIA_RESOLVER
@@ -108,9 +133,25 @@ private final class MediaTest {
         precondition(images.map { $0.label } == ["photo", "round", "photo", "🎯", "photo"])
         precondition(images[1].kind == .round && images[3].kind == .sticker)
         precondition(!reads.contains(777))
+        precondition(images.map { $0.ready } == [true, true, true, false, false])
+        let small = TelegramMediaImage([160])
+        precondition(!mediaPreviews([.init(id: 7, media: [small])])[0].ready)
+        let covered = TelegramMediaFile(isVideo: true, previewRepresentations: [.init(320)], resource: .init(id: 720))
+        precondition(mediaPreviews([.init(id: 8, media: [covered])])[0].thumbnail?.cgImage == 720)
+        let remoteMovie = TelegramMediaFile(isVideo: true, previewRepresentations: [.init(240), .init(800)],
+            resource: .init(id: 4096), videoCover: TelegramMediaImage([480, 1920, 1200]))
+        let remoteSticker = TelegramMediaFile(isSticker: true, isStaticSticker: true, resource: .init(id: 512))
+        let remotePage = TelegramMediaWebpage(content: .Loaded(.init(image: TelegramMediaImage([240]), file: nil)))
+        let remote = mediaPreviews([.init(id: 9, media: [remoteMovie, remoteSticker, remotePage])])
+        prepareMedia(images + remote)
+        precondition(downloads?.started == [960, 1200, 512, 240])
+        precondition(peers == [5, 9, 9, 9])
+        // No movie original, hidden spoiler or previously available image is requested.
         cached.insert(960)
+        prepareMedia(mediaPreviews(rows))
+        precondition(downloads?.started.isEmpty == true)
         precondition(mediaPreviews([rows[4]]).first?.thumbnail?.cgImage == 960)
-        print("Media: largest cached photo, round video frame, web preview, sticker, late image and untouched spoiler passed")
+        print("Media: largest cached photo, round video frame, web preview, sticker, cover-only fetch, late image and untouched spoiler passed")
     }
     static func main() { MediaTest().check() }
 }

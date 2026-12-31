@@ -2461,6 +2461,20 @@ def apply(source):
             or coverage['outputs'].keys() != coverage['inputs'].keys()):
         raise ValueError('Invalid alert text coverage checkpoint')
 
+    precision_patch = PORT / 'long-screenshot-precision.patch'
+    precision = json.loads(precision_patch.with_suffix('.json').read_text())
+    precision_catalog = PORT / 'long-screenshot-precision-localization.json'
+    precision_labels = json.loads(precision_catalog.read_bytes())
+    if (hashlib.sha256(precision_patch.read_bytes()).hexdigest() != precision['patch_sha256']
+            or hashlib.sha256(precision_catalog.read_bytes()).hexdigest() != precision['localization_sha256']
+            or precision['upstream_pin'] != plan['target_pin'] or precision['base_tree'] != coverage['native_tree']
+            or precision['inputs'] != {shot_scroll_path: presenters['outputs'][shot_scroll_path]}
+            or precision['outputs'].keys() != {shot_scroll_path}
+            or precision_labels.keys() != {'NagramiX.LongScreenshot.' + k for k in ('ResumePNG', 'Precise', 'Missing')}
+            or any(t.keys() != language_codes or not all(v.strip() and '%' not in v for v in t.values())
+                   for t in precision_labels.values())):
+        raise ValueError('Invalid long screenshot precision checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3762,6 +3776,13 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
                 raise ValueError(f'Unexpected alert text output: {name}')
         verify_source_tree(coverage_patch, coverage, env)
+        if hashlib.sha256(git('show', ':' + shot_scroll_path, env=env)).hexdigest() != precision['inputs'][shot_scroll_path]:
+            raise ValueError('Long screenshot precision input changed')
+        git('apply', '--cached', '--whitespace=error', str(precision_patch), env=env)
+        append_catalog_labels(precision_patch, precision_labels, env)
+        if hashlib.sha256(git('show', ':' + shot_scroll_path, env=env)).hexdigest() != precision['outputs'][shot_scroll_path]:
+            raise ValueError('Long screenshot precision output changed')
+        verify_source_tree(precision_patch, precision, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

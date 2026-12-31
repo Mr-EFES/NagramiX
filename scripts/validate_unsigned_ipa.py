@@ -435,7 +435,7 @@ def expected_nagramix_catalogs(version: str | None = None, *, source_commit: str
                                  ('browser-tab-localization.json', ''),
                                  ('browser-protection-localization.json', ''), ('recording-editor-localization.json', ''),
                                  ('browser-compact-localization.json', ''), ('browser-bookmarks-localization.json', ''),
-                                 ('native-alert-layout-localization.json', '')]:
+                                 ('native-alert-layout-localization.json', ''), ('long-screenshot-precision-localization.json', '')]:
             path = 'ios/upstream_13_5/' + filename
             if source_commit is None:
                 labels = json.loads((ROOT / path).read_bytes())

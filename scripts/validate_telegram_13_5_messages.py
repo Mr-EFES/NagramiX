@@ -375,7 +375,8 @@ def validate_screenshot_controls(code, swiftc, folder):
             style = style.replace('theme.list.' + member, 'UIColor.systemBlue')
         style = style.replace('Font.semibold(15)', 'UIFont.systemFont(ofSize: 15, weight: .semibold)')
         style = style.replace('Font.regular(15)', 'UIFont.systemFont(ofSize: 15)')
-        probe.write_text('import UIKit\n@MainActor private final class ShotControls {\n' + controls + style + '\n}\n')
+        sheet = block(code, 'private final class ShotExportSheet:')
+        probe.write_text('import UIKit\n' + sheet + '\n@MainActor private final class ShotControls {\n' + controls + style + '\n}\n')
         subprocess.run([swiftc, '-swift-version', '5', '-parse-as-library', '-warnings-as-errors', '-typecheck',
                         '-sdk', sdk, '-target', 'arm64-apple-ios15.0', '-module-cache-path', folder / 'ios-cache',
                         probe], check=True)
@@ -649,6 +650,12 @@ def validate_long_screenshot(source, swiftc, folder):
     verify_stage_outputs(source, 'long-screenshot-png-option')
     verify_stage_outputs(source, 'long-screenshot-live-rows')
     verify_stage_outputs(source, 'long-screenshot-rendering')
+    precision = verify_stage_outputs(source, 'long-screenshot-precision')
+    controls = ROOT / 'ios/upstream_13_5/long-screenshot-precision-localization.json'
+    assert hashlib.sha256(controls.read_bytes()).hexdigest() == precision['localization_sha256']
+    labels = json.loads(controls.read_text())
+    assert len(labels) == 3 and all(len(values) == 71 for values in labels.values())
+    assert labels['NagramiX.LongScreenshot.ResumePNG']['ru'] == 'Продолжить в PNG'
     catalog = ROOT / 'ios/upstream_13_5/long-screenshot-capture-localization.json'
     assert hashlib.sha256(catalog.read_bytes()).hexdigest() == capture['localization_sha256']
     assert all(len(values) == 71 for values in json.loads(catalog.read_text()).values())
@@ -685,7 +692,13 @@ def validate_long_screenshot(source, swiftc, folder):
     assert 'DispatchQueue.main.async { [weak self] in self?.prepareWhenVisible() }' in refresh
     preparation = block(code, 'private func prepareWhenVisible()')
     assert preparation.index('service.delegate = self') < preparation.index('self.currentRange(in: chat)')
-    assert 'userDidTakeScreenshotNotification' not in bridge_code and 'Continue' not in bridge_code
+    resume = block(code, 'private final class ShotResume:')
+    assert 'UIApplication.userDidTakeScreenshotNotification' in resume and 'self.resume.observe(chat: chat)' in bridge_code
+    assert 'self.resume.anchor(chat, start: start, frame: self.renderedRows.editorFrame)' in delegate and 'self.resume.clear()' in disconnect
+    assert 'window === chat.viewIfLoaded?.window' in resume and 'isTopmostChatController(chat)' in resume
+    assert 'fromScreen: true' in resume and 'UIApplication.didEnterBackgroundNotification' in resume
+    assert 'NagramiX.LongScreenshot.ResumePNG' in resume and 'self.pending = nil' in resume
+    assert 'self.start?(chat)' in resume and 'NagramiXLongShotBridge.allowed(start)' in resume
     assert 'NagramiX.LongScreenshot.Menu' in menu
     icon = block(menu, 'return generateImage(CGSize(width: 26, height: 26), rotatedContext: { size, context in')
     assert icon.splitlines()[1].strip() == 'context.clear(CGRect(origin: .zero, size: size))'
@@ -705,7 +718,13 @@ def validate_long_screenshot(source, swiftc, folder):
     assert capture_row.index('host.addSubview(surface.canvas)') < capture_row.index('ShotHierarchy.image(surface.canvas')
     assert capture_row.index('host.addSubview(surface.canvas)') < capture_row.index('self.requested != .greatestFiniteMagnitude')
     assert 'self.stagingHost, belowSubview: self.scroller' in code and 'defer { surface.detach() }' in capture_row
-    assert 'self.mediaPreviews(entries)' in capture_row and 'self.preparing?.detach()' in code
+    polling = block(code, 'private func awaitMedia(')
+    assert 'self.mediaPreviews(entries)' in polling and 'attempt < delays.count' in polling
+    assert 'self.awaitMedia(entries' in capture_row and 'self.preparing?.detach()' in code
+    assert 'self.systemPDF == nil && previews.contains' in capture_row
+    assert 'self.prepareMedia(previews)' in capture_row and 'self.fetches.dispose()' in code
+    assert 'self.unresolved[index] = (entries, self.currentNeighbors)' in capture_row and 'self.askAboutMissing(missing)' in code
+    assert 'let scale = self.snapshotScale' in capture_row and 'sqrt(12000000' not in capture_row
     preview = block(code, 'private func mediaPreviews(')
     assert preview.index('MediaSpoilerMessageAttribute') < preview.index('photo = media')
     for member in ('TelegramMediaWebpage', 'content.image', 'file.videoCover', 'file.isInstantVideo',
@@ -756,10 +775,20 @@ def validate_long_screenshot(source, swiftc, folder):
     assert 'try Self.writePNGStripes' in png and 'try? FileManager.default.removeItem(at: url)' in png
     stripes = block(code, 'private static func writePNGStripes(')
     assert 'bitmap.scaleBy(x: scale, y: -scale)' in stripes and 'try writer.appendRGBA' in stripes
-    assert 'options.uniformTypeIdentifier = UTType.png.identifier' in block(code, 'private func exportPNG(to destination:')
-    menu = block(code, '@objc private func advance()')
-    assert '" (PNG)"' in menu and 'self?.exportPNG(to: .photos)' in menu and 'self?.exportPNG(to: .files)' in menu
+    assert 'self.savePhotos([url]' in block(code, 'private func exportPNG(to destination:')
+    assert 'options.uniformTypeIdentifier = UTType.png.identifier' in block(code, 'private func savePhotos(')
+    menu = block(code, 'private func showExport()')
+    assert 'self.showExport()' in advance and 'self?.exportPNG(to: .photos)' in menu and 'self?.exportPNG(to: .files)' in menu
     assert '" (PDF)"' in menu and 'self?.exportPDF(share: false)' in menu
+    assert 'self?.exportPNG(to: .send)' in menu and 'self?.exportPNG(to: .share)' in menu
+    assert 'try ShotPNGWriter.verify(' in png
+    assert 'self.selection(first, count)' in png and 'self.selection(first, count)' in block(code, 'func exportPDF(count:')
+    assert 'self.saveParts(from: self.firstSelected' in code and 'from: self.firstSelected' in code
+    send = block(code, 'private func sendDocument(')
+    assert 'mimeType: "image/png"' in send and 'copyResourceDataSynchronously' in send
+    assert 'ShareControllerParams(subject: .media(.standalone(media: file)' in send and 'removeCachedResources' in send
+    assert 'ShotResume.hide(in: view)' in captured and 'self.upper.addGestureRecognizer' in code
+    assert 'self.fine = translation.x < -54' in code and 'self.pendingStep = true' in code
     validate_screenshot_png(code, swiftc, folder)
     assert 'self.io.async' in block(code, 'func exportSystemDocument(')
     assert 'self.prefetch()' in block(code, 'private func updateDragSelection()')
@@ -780,6 +809,12 @@ def validate_long_screenshot(source, swiftc, folder):
     fixture = fixture.replace('// INSERT_BRIDGE_METHODS', methods)
     # Apple Foundation alone does not provide CGRect.zero, initializers or equality.
     shared_source = LONG_SCREENSHOT_IMPORTS + block(code, 'struct NagramiXShotRange<') + '\n'
+    resume_fixture = (ROOT / 'scripts/tests/NagramiXLongScreenshotResume.swift').read_text()
+    actual = '\n'.join(block(resume, name).replace('@objc ', '') for name in (
+        '@objc func clear()', 'func anchor(_ chat:', '@objc private func captured()', '@objc private func resume()'))
+    resume_fixture = resume_fixture.replace('// INSERT_RESUME_METHODS', actual)
+    for result in execute(swiftc, folder, 'LongScreenshotResume', 'import Foundation\n' + resume_fixture):
+        print(result['mode'], result['output'], flush=True)
     pdf = (ROOT / 'scripts/tests/NagramiXLongScreenshotPDF.swift').read_text()
     sink = system.replace('CGImage', 'ImageProbe').replace('CGContext', 'ContextProbe')
     sink = sink.replace('CGDataConsumer', 'ConsumerProbe').replace(' as CFMutableData', '')
@@ -788,7 +823,7 @@ def validate_long_screenshot(source, swiftc, folder):
     for result in execute(swiftc, folder, 'LongScreenshotPDF', shared_source + pdf):
         print(result['mode'], result['output'], flush=True)
     media = (ROOT / 'scripts/tests/NagramiXLongScreenshotMedia.swift').read_text()
-    resolver = block(code, 'private struct MediaPreview {') + '\n' + preview
+    resolver = block(code, 'private struct MediaPreview {') + '\n' + preview + '\n' + block(code, 'private func prepareMedia(')
     media = media.replace('// INSERT_MEDIA_RESOLVER', resolver)
     for result in execute(swiftc, folder, 'LongScreenshotMedia', LONG_SCREENSHOT_IMPORTS + media):
         print(result['mode'], result['output'], flush=True)
@@ -808,7 +843,7 @@ def validate_long_screenshot(source, swiftc, folder):
     scroll = (ROOT / 'scripts/tests/NagramiXLongScreenshotScroll.swift').read_text()
     scroll = scroll.replace('// INSERT_FREEZE_METHOD', block(code, 'func freezePassingRows('))
     methods = '\n'.join(block(code, marker) for marker in (
-        'private func resizeDocument()', 'private var margin:', 'private func renderVisible()',
+        'private var reviewTop:', 'private func resizeDocument()', 'private var margin:', 'private func renderVisible()',
         'private func install(_ range:', 'private func prefetch()', 'private func follow()',
         'func scrollViewDidScroll(', 'func scrollViewDidEndDragging(',
         'private func updateDragSelection()', 'private func dragTick()'))

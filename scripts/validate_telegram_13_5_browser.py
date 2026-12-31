@@ -47,7 +47,7 @@ def check_alert_routes(source, swiftc):
             if 'private let titleNode:' in body:
                 assert 'alertHeading.measure(' in body or 'alertHeading.rendered(' in body, node
             assert not re.search(r'\b(?:title|subtitle|text)Node.maximumNumberOfLines = [1-9]', body), node
-    assert styles.count('alert') == 39 and styles.count('actionSheet') == 4, styles
+    assert styles.count('alert') == 40 and styles.count('actionSheet') == 4, styles
     assert len(legacy) == 11, legacy
     display = source / 'submodules/Display/Source'
     assert 'self.present(self.legacyController,' in (display / 'LegacyPresentedController.swift').read_text()
@@ -58,7 +58,7 @@ def check_alert_routes(source, swiftc):
     assert modern.count('horizontalAlignment: .natural') == 2 and 'textOffset = CGPoint(x: inset,' in modern
     assert 'hasCenterAlignment' not in modern and 'component.alignment == .center' not in modern
     assert 'self.accessibilityLabel = accessibilityDisplayedText(finalText)' in modern
-    print('Alert inventory: 39 alerts, 4 sheets, 11 legacy content nodes, modern titles and messages', flush=True)
+    print('Alert inventory: 40 alerts, 4 sheets, 11 legacy content nodes, modern titles and messages', flush=True)
 
 
 def check_native_alerts(source, swiftc, root, labels, messages):
@@ -92,7 +92,7 @@ def check_native_alerts(source, swiftc, root, labels, messages):
     assert 'setValue(' not in helper and 'subviews' not in helper
     chat = source / 'submodules/TelegramUI/Sources/Chat'
     for file, count in [(source / 'submodules/MediaPickerUI/Sources/NagramiXAlbumEditorController.swift', 2),
-                        (chat / 'NagramiXLongScreenshot.swift', 1), (chat / 'NagramiXRecordingUI.swift', 3)]:
+                        (chat / 'NagramiXLongScreenshot.swift', 2), (chat / 'NagramiXRecordingUI.swift', 3)]:
         editor = file.read_text()
         assert 'import Display' in editor and editor.count('preferredStyle: .alert') == count
         direct = len(re.findall(r'alert\.nagramiXPrepareText\(for: self\)\s+(?:self\.)?present\(alert,', editor))

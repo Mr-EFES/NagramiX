@@ -153,12 +153,14 @@ private final class PendingPDF {
 }
 
 private final class ShotRenderedRows {
+    var editorFrame = 0
     var shutterSamples = 0
     var deferred = false
     var pending: (() -> Void)?
     func sampleShutter(_ chat: Scene, start: Int) {
         precondition(start == chat.range)
         self.shutterSamples += 1
+        self.editorFrame = self.shutterSamples
     }
     func deliver(_ data: Data, completion: @escaping (Data) -> Void) {
         if deferred { pending = { completion(data) } } else { completion(data) }
@@ -167,7 +169,15 @@ private final class ShotRenderedRows {
     func removeAllObjects() {}
 }
 
+private final class ResumeProbe {
+    var anchors: [Int] = []
+    func anchor(_ chat: Scene, start: Int, frame: Int) { anchors.append(start); lastFrame = frame }
+    var lastFrame = 0
+    func clear() { anchors.removeAll() }
+}
+
 private final class BridgeFixture {
+    private let resume = ResumeProbe()
     weak var chat: Scene?
     private weak var service: UIScreenshotService?
     private var revision: Int?
@@ -220,6 +230,7 @@ private final class BridgeFixture {
         })
         precondition(replies == 1 && bridge.deadline == nil)
         precondition(bridge.renderedRows.shutterSamples == 1)
+        precondition(bridge.resume.anchors == [1] && bridge.resume.lastFrame == 1)
 
         scene.range = 2
         bridge.screenshotService(scene, generatePDFRepresentationWithCompletion: { data, _, rect in

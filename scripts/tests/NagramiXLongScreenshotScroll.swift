@@ -69,6 +69,12 @@ private final class Editor {
     private var dragTickTime: Double?
     private var now: Double = 0
     private var selected = 0
+    private var firstSelected = 0
+    private var editingTop = false
+    private var pendingStep = false
+    private var fine = false
+    private var edgeTime: CGFloat = 0
+    private var edgeDirection: CGFloat = 0
     private func CACurrentMediaTime() -> Double { now }
     private func boundary(animated: Bool) { precondition(!animated) }
 
@@ -122,6 +128,20 @@ private final class Editor {
         resizeDocument()
         renderVisible()
         precondition(images[0]!.frame.width == 420 && images.count <= 20)
+
+        firstSelected = 7
+        selected = 13
+        zoom.selectedSegmentIndex = 1
+        resizeDocument()
+        job.loaded.removeAll()
+        renderVisible()
+        precondition(images[7]!.frame.minY == 0)
+        precondition(job.loaded.flatMap { $0 } == Array(7...13))
+        precondition(abs(scroller.contentSize.height - (job.edges[13] - job.edges[6]) * ratio) < 0.001)
+        zoom.selectedSegmentIndex = 0
+        resizeDocument()
+        renderVisible()
+        precondition(images[7]!.frame.minY == 0 && images[6] == nil && images[14] == nil)
     }
 
     private func exerciseCrossing() {
@@ -159,7 +179,7 @@ private final class Editor {
         dragTouchY = scroller.frame.maxY - 5
         var previousOffset = scroller.contentOffset.y
         var previousRow = selected
-        for frame in 0..<300 {
+        for frame in 0..<480 {
             if frame > 0, frame % 40 == 0 {
                 let anchor = scroller.contentOffset
                 appendRows(9)
@@ -168,7 +188,9 @@ private final class Editor {
             now += 1.0 / 60.0
             dragTick()
             precondition(scroller.contentOffset.y >= previousOffset)
-            precondition(scroller.contentOffset.y - previousOffset <= 20)
+            let step = scroller.contentOffset.y - previousOffset
+            precondition(step <= 14.001)
+            if frame < 20 { precondition(step < 2) }
             precondition(selected >= previousRow)
             previousOffset = scroller.contentOffset.y
             previousRow = selected
@@ -188,7 +210,14 @@ private final class Editor {
         precondition(ShotRange.dragVelocity(at: 350, height: 700) == 0)
         precondition(ShotRange.dragVelocity(at: 680, height: 700) > 0)
         precondition(ShotRange.dragVelocity(at: 20, height: 700) < 0)
-        precondition(ShotRange.dragVelocity(at: 720, height: 700) == 1100)
+        precondition(ShotRange.dragVelocity(at: 720, height: 700) == 96)
+        precondition(ShotRange.dragVelocity(at: 720, height: 700, held: 3) == 840)
+        precondition(ShotRange.dragVelocity(at: 720, height: 700, held: 3, fine: true) == 24)
+        precondition(ShotRange.dragPosition(50, delta: 50, fine: true, bounds: 0...100) == 60)
+        precondition(ShotRange.dragPosition(50, delta: -90, fine: false, bounds: 0...100) == 0)
+        precondition(ShotRange.selectedEdges([25, 50, 90, 120], from: 1, through: 2) == [25, 65])
+        precondition(ShotRange.selectedEdges([25, 50, 90], from: 1, through: 1) == [25])
+        precondition(ShotRange.selectedEdges([25, 50, 90], from: 2, through: 1).isEmpty)
         precondition(ShotRange.dragVelocity(at: 0, height: 0) == 0)
         print("PASS: scroll both ways, stable offset while appending during edge drag, bounded previews, prefetch, zoom and rotation")
     }
