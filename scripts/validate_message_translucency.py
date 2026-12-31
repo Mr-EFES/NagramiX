@@ -33,6 +33,8 @@ def validate(source, swiftc):
     assert surface_resize['inputs'] == live_layout['outputs']
     final_layout = verify_stage_outputs(source, 'message-glass-final-layout')
     assert final_layout['inputs'] == surface_resize['outputs']
+    tails = verify_stage_outputs(source, 'message-glass-tails')
+    assert tails['inputs'] == final_layout['outputs']
     assert plan['inputs'] == {path: prior['outputs'][path] for path in plan['outputs']}
     background_module = source / 'submodules/ChatMessageBackground'
     background = (background_module / 'Sources/ChatMessageBackground.swift').read_text()
@@ -100,9 +102,12 @@ def validate(source, swiftc):
     render_background = block(background, 'public func setType(type: ChatMessageBackgroundType, highlighted:')
     assert 'hasWallpaper && !self.nagramiXUsesTranslucentFill && !self.nagramiXUsesGlass' in render_background
     assert render_background.count('if maskMode && !highlighted && (self.nagramiXUsesTranslucentFill ||') == 2
+    assert 'outlineImage = silhouette.outline(isDark: self.nagramiXGlassIsDark)' in render_background
+    assert 'self.outlineImageNode.image = outlineImage' in render_background
+    assert 'if maskMode, !highlighted, let corners = self.nagramiXGlassCorners,' in render_background
     properties = (
         'public private(set) var nagramiXFillOpacity:', 'private var nagramiXUsesTranslucentFill',
-        'private var nagramiXGlassCorners:', 'private var nagramiXUsesGlass:',
+        'private var nagramiXGlassCorners:', 'private var nagramiXGlassIsDark', 'private var nagramiXUsesGlass:',
     )
     background_properties = '\n'.join((
         block(background, 'public weak var backdropNode: ChatMessageBubbleBackdrop?'),
@@ -164,6 +169,9 @@ def validate(source, swiftc):
     assert 'animator.setAnimationProgress(0.5)' in pixel_test
     assert 'XCTAssertLessThan(delta, 4.0' in pixel_test
     assert 'testGlassFillsAWindowAfterScrollingALongMessage()' in pixel_test
+    assert 'testTelegramOutlineCoversOnlyTheNativeTailColumn()' in pixel_test
+    assert 'XCTAssertEqual(hasInk, tail,' in pixel_test
+    assert 'XCTAssertFalse(surface === previous)' in pixel_test
     assert 'oldHeight - scroll.bounds.height / 2' in pixel_test
     assert 'previous.layer.frame = CGRect(origin: .zero, size: frame.size)' in pixel_test
     assert 'Glass missing behind the voice transcript' in pixel_test
@@ -202,6 +210,7 @@ def validate(source, swiftc):
                .replace('// BACKDROP_PROPERTIES', backdrop_properties)
                .replace('// INITIAL_IMAGE_OPACITY', initial_opacity)
                .replace('// GLASS_NODE', glass_node)
+               .replace('// SHARED_SILHOUETTE', block(background, 'struct NagramiXBubbleSilhouette {'))
                .replace('// BUBBLE_GEOMETRY', bubble_geometry)
                .replace('// PANEL_API', panel_api)
                .replace('// LINE_MEASUREMENT', measurement)
@@ -222,7 +231,8 @@ def validate(source, swiftc):
                .replace('// HISTORY_OBSERVER', observer))
 
     swift_paths = (plan['outputs'].keys() | geometry['outputs'].keys() | reaction_footer['outputs'].keys()
-                   | long_send['outputs'].keys() | surface_resize['outputs'].keys() | final_layout['outputs'].keys())
+                   | long_send['outputs'].keys() | surface_resize['outputs'].keys() | final_layout['outputs'].keys()
+                   | tails['outputs'].keys())
     run([swiftc, '-frontend', '-parse', *(source / path for path in sorted(swift_paths) if path.endswith('.swift'))])
     with tempfile.TemporaryDirectory(prefix='nagramix-message-translucency-') as name:
         work = Path(name)
@@ -236,7 +246,7 @@ def validate(source, swiftc):
             suite = 'NagramiXMessageTranslucency-' + uuid.uuid4().hex
             for scenario in ('fresh', 'read-glass', 'read-translucent', 'read-off'):
                 run([binary, scenario, suite], env=env, timeout=30)
-            print(f'{mode}: long edits, expanding quotes, resize completion, live transcription, native surface renewal, send completion, first-visible glass masks, chat and channel geometry, reaction resize, reuse, theme updates and cold settings passed', flush=True)
+            print(f'{mode}: long edits, expanding quotes, resize completion, live transcription, native surface renewal, send completion, first-visible glass masks, equal-size tail changes, mask recovery, 280 outline combinations, chat and channel geometry, reaction resize, reuse, theme updates and cold settings passed', flush=True)
 
 
 if __name__ == '__main__':

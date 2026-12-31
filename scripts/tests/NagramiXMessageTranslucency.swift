@@ -54,6 +54,7 @@ class UIView {
         }
     }
     func didMoveToWindow() {}
+    func layoutSubviews() {}
     static func performWithoutAnimation(_ body: () -> Void) { body() }
 
     func addSubview(_ view: UIView) {
@@ -93,6 +94,7 @@ struct UIColor: Equatable {
     let alpha: CGFloat
     var palette = 0
     static let white = UIColor(alpha: 1)
+    static let clear = UIColor(alpha: 0)
     func withAlphaComponent(_ alpha: CGFloat) -> UIColor {
         UIColor(alpha: alpha, palette: self.palette)
     }
@@ -201,6 +203,22 @@ final class UIImage: NSObject {
     let name: String
     init(name: String) { self.name = name }
 }
+
+private enum TelegramWallpaper { case color(UInt32) }
+
+// Record the arguments at the boundary of the actual Telegram drawing function.
+// The UIKit target samples the resulting image, including the tail column.
+private func messageBubbleImage(maxCornerRadius: CGFloat, minCornerRadius: CGFloat, incoming: Bool,
+                                fillColor: UIColor, strokeColor: UIColor, neighbors: MessageBubbleImageNeighbors,
+                                shadow: Int?, wallpaper: TelegramWallpaper, knockout: Bool,
+                                extendedEdges: Bool, onlyOutline: Bool) -> UIImage {
+    precondition(!knockout && shadow == nil && onlyOutline && extendedEdges && fillColor == .clear)
+    let args = messageBubbleArguments(maxCornerRadius: maxCornerRadius, minCornerRadius: minCornerRadius,
+                                      incoming: incoming, neighbors: neighbors)
+    return UIImage(name: "\(incoming)-\(args.drawTail)-\(strokeColor.alpha)-\(minCornerRadius)")
+}
+
+// SHARED_SILHOUETTE
 
 final class UIImageView: UIView {
     enum Autoresizing { case flexibleWidth, flexibleHeight }
@@ -818,6 +836,66 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
         backdrop.checkGlass(true, isDark: row.isDark)
     }
 
+    static func checkTailRecovery(_ row: ChatMessageItemView) {
+        let backdrop = row.backdrop
+        let theme = ChatPresentationThemeData(isDark: row.isDark)
+        let panel = backdrop.currentPanel()!
+        let type: ChatMessageBackgroundType = row.outgoing ? .outgoing(.Bottom) : .incoming(.Bottom)
+        let other: ChatMessageBackgroundType = row.outgoing ? .incoming(.Bottom) : .outgoing(.Bottom)
+        backdrop.frame = CGRect(x: 0, y: 0, width: 180, height: 56)
+        backdrop.render(type: type, theme: theme)
+        let mask = backdrop.maskView!
+        let original = mask.image!
+        // A custom mask can clear the image without changing theme, type or size.
+        mask.image = nil
+        backdrop.render(type: type, theme: theme)
+        precondition(mask.image === original && backdrop.currentPanel() === panel,
+                     "Same-type reuse lost the Telegram tail mask and the entire glass background")
+        let current = panel.transitionView
+        if current !== panel {
+            let window = UIWindow()
+            window.addSubview(backdrop.view)
+            let host = backdrop.currentGlass()!.view
+            current.mask = nil
+            host.layoutSubviews()
+            precondition((current.mask as? UIImageView)?.image === original)
+            let restored = current.mask
+            for _ in 0 ..< 20 { host.layoutSubviews() }
+            precondition(current.mask === restored, "An unchanged screen must not continuously copy the mask")
+            mask.image = nil
+            host.layoutSubviews()
+            precondition(current.mask === restored, "Never install a blank template over a valid silhouette")
+            backdrop.render(type: type, theme: theme)
+            precondition(mask.image === original)
+            (current.mask as? UIImageView)?.image = UIImage(name: "wrong direction")
+            host.layoutSubviews()
+            precondition((current.mask as? UIImageView)?.image === original)
+            backdrop.view.removeFromSuperview()
+        }
+        backdrop.render(type: other, theme: theme)
+        if current !== panel {
+            precondition(panel.transitionView !== current && current.mask == nil,
+                         "A mirrored tail must renew its native clipping even at the same size")
+        }
+        backdrop.checkGlass(true, isDark: row.isDark)
+        backdrop.maskView = nil
+        backdrop.render(type: other, theme: theme)
+        precondition(backdrop.maskView?.image != nil && backdrop.currentPanel() === panel)
+        backdrop.checkGlass(true, isDark: row.isDark)
+        // The same backed cell alternates between the end and middle of a group.
+        let grouped: ChatMessageBackgroundType = row.outgoing ? .outgoing(.Both) : .incoming(.Both)
+        for cycle in 0 ..< 100 {
+            let rect = CGRect(x: 0, y: 0, width: cycle % 2 == 0 ? 180 : 240, height: cycle % 3 == 0 ? 156 : 56)
+            backdrop.render(type: grouped, theme: theme)
+            backdrop.updateFrame(rect, animator: ControlledTransitionAnimator())
+            precondition(panel.frame.width == rect.width - 2 - bubbleTearTailInset)
+            backdrop.render(type: type, theme: theme)
+            precondition(panel.frame.width == rect.width - 2 && backdrop.maskView?.image === original)
+            backdrop.checkGlass(true, isDark: row.isDark)
+        }
+        row.render()
+    }
+
     static func checkFirstVisibleTail(_ row: ChatMessageItemView) {
         let backdrop = row.backdrop
         let theme = ChatPresentationThemeData(isDark: row.isDark)
@@ -840,6 +918,44 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
         backdrop.checkGlass(true, isDark: !row.isDark)
         backdrop.view.removeFromSuperview()
         row.render()
+    }
+
+    static func checkContourVariants() {
+        let variants: [ChatMessageBackgroundMergeType] = [
+            .None, .Top(side: false), .Top(side: true), .Bottom, .Both, .Side, .Extracted
+        ]
+        for radius: CGFloat in [0, 8, 10, 14, 17] {
+            for mergeCorners in [false, true] {
+                var corners = PresentationChatBubbleCorners(bubbleMode: true)
+                corners.mainRadius = radius
+                corners.mergeBubbleCorners = mergeCorners
+                precondition(NagramiXBubbleSilhouette(type: .none, corners: corners) == nil)
+                for incoming in [true, false] {
+                    for (index, merge) in variants.enumerated() {
+                        let type: ChatMessageBackgroundType = incoming ? .incoming(merge) : .outgoing(merge)
+                        let shape = NagramiXGlassShape(type: type, corners: corners)!
+                        let geometry = NagramiXBubbleSilhouette(type: type, corners: corners)!
+                        let tail = index == 0 || index == 3
+                        let side = BubbleTearTailInsets(type: type)
+                        precondition(shape.tail == (tail ? side : .none) && shape.insets == (tail ? .none : side))
+                        let minimum: CGFloat = mergeCorners && radius >= 10 ? 6 : radius
+                        precondition(geometry.minimum == minimum && geometry.radius == radius)
+                        for dark in [false, true] {
+                            let ink = geometry.outline(isDark: dark)
+                            let alpha: CGFloat = dark ? 0.18 : 0.12
+                            precondition(ink.name == "\(incoming)-\(tail)-\(alpha)-\(minimum)")
+                            let next = geometry.outline(isDark: dark)
+                            // NSCache may evict a just-inserted image at its count limit.
+                            // Every regenerated contour must still have the same appearance.
+                            precondition(ink.name == next.name)
+                            if radius == 0 { precondition(ink === next) }
+                        }
+                    }
+                }
+            }
+        }
+        precondition(NagramiXBubbleSilhouette(type: .outgoing(.None),
+                    corners: PresentationChatBubbleCorners(bubbleMode: false)) == nil)
     }
 
     static func checkMasks(_ row: ChatMessageItemView) {
@@ -986,6 +1102,8 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             bubbleless.checkOpacity(1.0)
             roundVideo.checkOpacity(1.0)
             rows.forEach(checkMasks)
+            checkContourVariants()
+            rows.forEach(checkTailRecovery)
             rows.forEach(checkFirstVisibleTail)
             rows.forEach(checkLiveTranscription)
             rows.forEach(checkLongGlassResize)
@@ -1030,6 +1148,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             let fallback = ChatMessageItemView(ids: [9], isDark: false, outgoing: true)
             fallback.backdrop.frame = CGRect(x: 0, y: 0, width: 128, height: 33)
             checkMasks(fallback)
+            checkTailRecovery(fallback)
             checkReactionResize(fallback)
             checkReusedRow(fallback)
             checkOversizedSend(fallback, nativeGlass: false)

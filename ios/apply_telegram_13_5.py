@@ -2475,6 +2475,15 @@ def apply(source):
                    for t in precision_labels.values())):
         raise ValueError('Invalid long screenshot precision checkpoint')
 
+    tails_patch = PORT / 'message-glass-tails.patch'
+    tails = json.loads(tails_patch.with_suffix('.json').read_text())
+    if (hashlib.sha256(tails_patch.read_bytes()).hexdigest() != tails['patch_sha256']
+            or tails['upstream_pin'] != plan['target_pin']
+            or tails['base_tree'] != precision['native_tree']
+            or tails['inputs'] != glass_layout['outputs']
+            or tails['outputs'].keys() != tails['inputs'].keys()):
+        raise ValueError('Invalid message glass tail checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3783,6 +3792,14 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + shot_scroll_path, env=env)).hexdigest() != precision['outputs'][shot_scroll_path]:
             raise ValueError('Long screenshot precision output changed')
         verify_source_tree(precision_patch, precision, env)
+        for path, digest in tails['inputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Message glass tail input changed: {path}')
+        git('apply', '--cached', '--whitespace=error', str(tails_patch), env=env)
+        for path, digest in tails['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Message glass tail output changed: {path}')
+        verify_source_tree(tails_patch, tails, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
