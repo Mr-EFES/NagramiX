@@ -2437,6 +2437,30 @@ def apply(source):
                    for text in alert_edits[reset_info].values())):
         raise ValueError('Invalid native alert layout checkpoint')
 
+    coverage_patch = PORT / 'alert-text-coverage.patch'
+    coverage = json.loads(coverage_patch.with_suffix('.json').read_text())
+    alert_sources = {
+        'submodules/AlertUI/Sources/TextAlertWithEntitiesController.swift',
+        'submodules/ArchivedStickerPacksNotice/Sources/ArchivedStickerPacksNoticeController.swift',
+        'submodules/BotPaymentsUI/Sources/TipEditController.swift',
+        'submodules/BrowserUI/Sources/BrowserExceptionDomainAlertContentNode.swift',
+        'submodules/Display/Source/ActionSheetTextItem.swift',
+        'submodules/Display/Source/TextAlertController.swift',
+        'submodules/LanguageSuggestionUI/Sources/LanguageSuggestionController.swift',
+        'submodules/PromptUI/Sources/PromptController.swift',
+        'submodules/TelegramUI/Components/AlertComponent/Sources/AlertContent.swift',
+        'submodules/TelegramUI/Components/Stickers/StickerPackEditTitleController/Sources/StickerPackEditTitleController.swift',
+        'submodules/TelegramUI/Components/SuggestedPostApproveAlert/Sources/SuggestedPostApproveAlert.swift',
+        'submodules/TelegramUI/Sources/ChatMessageActionUrlAuthController.swift',
+    }
+    if (hashlib.sha256(coverage_patch.read_bytes()).hexdigest() != coverage['patch_sha256']
+            or coverage['upstream_pin'] != plan['target_pin'] or coverage['base_tree'] != alert_layout['native_tree']
+            or coverage['inputs'].keys() != alert_sources | {alert_path, recording_ui}
+            or coverage['inputs'][alert_path] != alert_layout['outputs'][alert_path]
+            or coverage['inputs'][recording_ui] != share_capture['outputs'][recording_ui]
+            or coverage['outputs'].keys() != coverage['inputs'].keys()):
+        raise ValueError('Invalid alert text coverage checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3730,6 +3754,14 @@ def apply(source):
             blob = git('hash-object', '-w', '--stdin', data=updated, env=env).decode().strip()
             git('update-index', '--cacheinfo', '100644', blob, name, env=env)
         verify_source_tree(layout_patch, alert_layout, env)
+        for name, digest in coverage['inputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Unexpected alert text input: {name}')
+        git('apply', '--cached', '--whitespace=error', str(coverage_patch), env=env)
+        for name, digest in coverage['outputs'].items():
+            if hashlib.sha256(git('show', ':' + name, env=env)).hexdigest() != digest:
+                raise ValueError(f'Unexpected alert text output: {name}')
+        verify_source_tree(coverage_patch, coverage, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

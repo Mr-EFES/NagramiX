@@ -1,0 +1,38 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "b8308004d0e444ed65f9265e4cd69b87b4fbfbc6",
+  "native_tree": "8a96738f2d1b1ce042b7cb9ad1a2cbe870a21aa8",
+  "patch_sha256": "52577dc0804e7f6011c6ea6be64c0c8d81a9036cc4eeaf2ef1af5fd6feebb463",
+  "inputs": {
+    "submodules/AlertUI/Sources/TextAlertWithEntitiesController.swift": "2304d95b4b4f976a2c2d7917c35ec44e7307934e6c179fe49e7551512d22debb",
+    "submodules/ArchivedStickerPacksNotice/Sources/ArchivedStickerPacksNoticeController.swift": "f386e8bfc81c2fd8a49b3b45cc34a8c3e25e57a1efcb7bea7f0c05659897d007",
+    "submodules/BotPaymentsUI/Sources/TipEditController.swift": "cc2aead4e7ef3006783025fcd1aadeb16abca084d45b7f44bd3c6be4903f2a2a",
+    "submodules/BrowserUI/Sources/BrowserExceptionDomainAlertContentNode.swift": "58469a7b401ae77f66435ea619e991b9f554ceb6d66cc9cfead7a04764d0e33a",
+    "submodules/Display/Source/ActionSheetTextItem.swift": "f84630065dbd3c4cfb828229ec154a6539417bf27f1e40e8e1ce24fab309e7bb",
+    "submodules/Display/Source/NativeWindowHostView.swift": "430b682527bc0133bb14a12205b1b16d2f87e53e890a1c749ce827035545a0b7",
+    "submodules/Display/Source/TextAlertController.swift": "bb6b8094719712224054c33232fc0bafaa79c68d88d065a56640df4a83331cbb",
+    "submodules/LanguageSuggestionUI/Sources/LanguageSuggestionController.swift": "344f82525cd766bae25c279a94ef457b5c0a44cdc33ed5579bb9a79a972b4937",
+    "submodules/PromptUI/Sources/PromptController.swift": "44390615465a08d2befb8f9e1086051b768b2ff0971644582aebec9d35484190",
+    "submodules/TelegramUI/Components/AlertComponent/Sources/AlertContent.swift": "1bd2f13584a40fcdf462b1e94b8fda38fa59b179190c692e26e6c34298b2086d",
+    "submodules/TelegramUI/Components/Stickers/StickerPackEditTitleController/Sources/StickerPackEditTitleController.swift": "6df85b3c6177defb7b5f20b74dff955a74c1322b37a4a50aa2484c25a6a7fec4",
+    "submodules/TelegramUI/Components/SuggestedPostApproveAlert/Sources/SuggestedPostApproveAlert.swift": "916a0f0ad59ba6941134748514d0b5b6fada941138b9e8cb7b0d1d6320489bdf",
+    "submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift": "690001aef2b1611f6dc26bfda9a6beeac42377c6f196418fc0133f1d8b70ab68",
+    "submodules/TelegramUI/Sources/ChatMessageActionUrlAuthController.swift": "7be5bf5571e71c6232dd71df12cde69a4c9d8d37bf562e2901bb4bb6cf975a04"
+  },
+  "outputs": {
+    "submodules/AlertUI/Sources/TextAlertWithEntitiesController.swift": "5ea6c7ca0288e9eeb2d4e367d1f70dd97d5d9139fe5cd3d6bbe250159bb4ee2c",
+    "submodules/ArchivedStickerPacksNotice/Sources/ArchivedStickerPacksNoticeController.swift": "0134f9081fc565eb13c3f5f9c43b4f47e8e1753ed2fcc2ca54b2f1c00246cd82",
+    "submodules/BotPaymentsUI/Sources/TipEditController.swift": "54ad4e55ac60c5fd36f3dc51f52e0964d26b064ff95e35dfb87e054e61d0b2df",
+    "submodules/BrowserUI/Sources/BrowserExceptionDomainAlertContentNode.swift": "20566a28c872f19257109ac376c6267a1f4c0342ad1ca754d1822a32cc339f69",
+    "submodules/Display/Source/ActionSheetTextItem.swift": "d01baef6eaee4bc74b885273c5dc0abca704c7aef1c055ebaa22fb6b027fa946",
+    "submodules/Display/Source/NativeWindowHostView.swift": "abd8099dba8107dbb7d209726d40e23b4c955e8ae9beb2eda11122e62c4dc372",
+    "submodules/Display/Source/TextAlertController.swift": "6dc390863bd80218158be9918e46ee31373c3856e76ad9b65f68d3e2bc236be2",
+    "submodules/LanguageSuggestionUI/Sources/LanguageSuggestionController.swift": "fc36450f133ce0c05e66986476dae9cec24e8dd0d576b13149f94f0f83d3fe2a",
+    "submodules/PromptUI/Sources/PromptController.swift": "ab139ad774b65f4e1966817f5f62ada5ec67976d199a2c9aa2245b070f69066f",
+    "submodules/TelegramUI/Components/AlertComponent/Sources/AlertContent.swift": "d39f7d131fed1d4de64e9bb13a36d8ac72a8e5a2b7c94dd7923d65e2c1a9df0c",
+    "submodules/TelegramUI/Components/Stickers/StickerPackEditTitleController/Sources/StickerPackEditTitleController.swift": "4ac73e9d09f2c15db59990d7a688b46f4b74a628d89e7bd57af8ceaec7337337",
+    "submodules/TelegramUI/Components/SuggestedPostApproveAlert/Sources/SuggestedPostApproveAlert.swift": "a527d5aaf4ab2e9e18ef1e4bc60cec598346677862e0157db46ca6bd7db384fa",
+    "submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift": "2554478e33839dfc251e00e0da854408dc7a396ac46dc171c3d8795128ea14b4",
+    "submodules/TelegramUI/Sources/ChatMessageActionUrlAuthController.swift": "786b18adf203652cef3e9467b3a700e0a467403a1694fd36d43f4e16fabdef85"
+  }
+}

@@ -15,7 +15,54 @@ from validate_localization_standard import strings
 from validate_quick_format import block
 
 
+def check_alert_routes(source, swiftc):
+    """Inventory the app, including controllers that bypass Display.ViewController."""
+    plan = verify_stage_outputs(source, 'alert-text-coverage')
+    subprocess.run([swiftc, '-frontend', '-parse', *(source / name for name in plan['outputs'])], check=True)
+    files = subprocess.check_output([
+        'git', '-C', source, 'grep', '-l', '-z', '-E',
+        'UIAlertController|alertControllerWithTitle:|UIAlertView alloc|: (Display[.])?AlertContentNode',
+        '--', 'submodules', 'Telegram'
+    ]).decode().split('\0')
+    styles = []
+    legacy = []
+    for path in files:
+        if not path.endswith(('.swift', '.m', '.mm')) or '/Demo/' in path or '/Host/Engine/App/' in path:
+            continue
+        code = (source / path).read_text()
+        assert 'alertControllerWithTitle:' not in code and 'UIAlertView alloc' not in code, path
+        count = len(re.findall(r'\bUIAlertController(?:\.init)?\s*\(', code))
+        if count:
+            found = re.findall(r'\bUIAlertController(?:\.init)?\s*\((?:(?!UIAlertController).)*?'
+                               r'preferredStyle:\s*\.(alert|actionSheet)\s*\)', code, re.S)
+            assert len(found) == count, path
+            styles.extend(found)
+            assert not re.search(r'\b(?:alert|progress|dialog|panel|confirmation)\??\.message\s*=(?!=)', code), path
+        for node in re.findall(r'class (\w+): (?:Display\.)?AlertContentNode\b', code):
+            legacy.append(node)
+            assert path in plan['outputs'], path
+            body = block(code, 'class ' + node + ':')
+            assert 'alertBody.source =' in body, node
+            assert 'alertBody.measure(' in body or 'alertBody.rendered(' in body, node
+            if 'private let titleNode:' in body:
+                assert 'alertHeading.measure(' in body or 'alertHeading.rendered(' in body, node
+            assert not re.search(r'\b(?:title|subtitle|text)Node.maximumNumberOfLines = [1-9]', body), node
+    assert styles.count('alert') == 39 and styles.count('actionSheet') == 4, styles
+    assert len(legacy) == 11, legacy
+    display = source / 'submodules/Display/Source'
+    assert 'self.present(self.legacyController,' in (display / 'LegacyPresentedController.swift').read_text()
+    assert 'self.alertBody.rendered(width: width)' in (display / 'ActionSheetTextItem.swift').read_text()
+    modern = (source / 'submodules/TelegramUI/Components/AlertComponent/Sources/AlertContent.swift').read_text()
+    assert 'width: titleConstrainedSize.width))' in modern and 'titleFrame = CGRect(origin: CGPoint(x: inset,' in modern
+    assert 'nagramiXAlertDisplayText(finalText, width: textConstrainedSize.width)' in modern
+    assert modern.count('horizontalAlignment: .natural') == 2 and 'textOffset = CGPoint(x: inset,' in modern
+    assert 'hasCenterAlignment' not in modern and 'component.alignment == .center' not in modern
+    assert 'self.accessibilityLabel = accessibilityDisplayedText(finalText)' in modern
+    print('Alert inventory: 39 alerts, 4 sheets, 11 legacy content nodes, modern titles and messages', flush=True)
+
+
 def check_native_alerts(source, swiftc, root, labels, messages):
+    check_alert_routes(source, swiftc)
     plan = verify_stage_outputs(source, 'native-alert-word-wrap')
     presenters = verify_stage_outputs(source, 'native-alert-presenters')
     layout = verify_stage_outputs(source, 'native-alert-layout')
@@ -33,7 +80,9 @@ def check_native_alerts(source, swiftc, root, labels, messages):
     assert 'rootViewController?.present(viewControllerToPresent' in forwarding
     helper = block(window, 'public extension UIAlertController {')
     for method in ('func nagramiXPrepareText(', 'func nagramiXUpdateMessage('):
-        assert 'guard self.preferredStyle == .alert else { return }' in block(helper, method)
+        assert 'guard self.preferredStyle == .alert || self.preferredStyle == .actionSheet else { return }' in block(helper, method)
+    assert 'sheet ? NagramiXAlertText.sheetWidth(available: available)' in helper
+    assert 'sheet ? .footnote' in helper
     assert 'UIFont.preferredFont(forTextStyle:' in helper and 'NagramiXAlertText.balanced(' in helper
     assert 'NagramiXAlertText.columnWidth(available: available, glass: glass)' in helper
     assert 'glass && style == .callout ? .subheadline : style' in helper
@@ -46,7 +95,9 @@ def check_native_alerts(source, swiftc, root, labels, messages):
                         (chat / 'NagramiXLongScreenshot.swift', 1), (chat / 'NagramiXRecordingUI.swift', 3)]:
         editor = file.read_text()
         assert 'import Display' in editor and editor.count('preferredStyle: .alert') == count
-        assert len(re.findall(r'alert\.nagramiXPrepareText\(for: self\)\s+(?:self\.)?present\(alert,', editor)) == count
+        direct = len(re.findall(r'alert\.nagramiXPrepareText\(for: self\)\s+(?:self\.)?present\(alert,', editor))
+        assert direct == count + int(file.name == 'NagramiXRecordingUI.swift')
+        assert direct == editor.count('present(alert,')
     editor = (chat / 'NagramiXRecordingEditor.swift').read_text()
     assert editor.count('preferredStyle: .alert') == editor.count('dialog.nagramiXPrepareText(for: self)') == 2
     library = (chat / 'NagramiXRecordingLibrary.swift').read_text()
@@ -55,10 +106,14 @@ def check_native_alerts(source, swiftc, root, labels, messages):
     session = (chat / 'NagramiXHiddenChatSession.swift').read_text()
     assert session.count('alert?.nagramiXUpdateMessage(') == 2 and 'alert?.message =' not in session
     algorithm = block(window, 'private enum NagramiXAlertText {')
+    rich = block(window, 'public func nagramiXAlertDisplayText(')
+    cache = block((display / 'TextAlertController.swift').read_text(), 'public final class NagramiXAlertLabelLayout {')
+    assert 'style.lineBreakMode = .byWordWrapping' in rich and 'style.hyphenationFactor = 0' in rich
+    assert 'style.alignment = .natural' in rich
     if sys.platform == 'darwin':
         sdk = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip()
         probe = root / 'NativeAlertSDK.swift'
-        probe.write_text('\n'.join(['import UIKit', algorithm, helper,
+        probe.write_text('\n'.join(['import UIKit', algorithm, rich, helper,
                                     'final class AlertHost: UIViewController {', present, '}']))
         subprocess.run([swiftc, '-swift-version', '5', '-warnings-as-errors', '-typecheck', '-sdk', sdk,
                         '-target', 'arm64-apple-ios15.0', '-module-cache-path', root / 'ios-cache', probe], check=True)
@@ -67,7 +122,7 @@ def check_native_alerts(source, swiftc, root, labels, messages):
                for text in labels[key].values()]
     fixture = (Path(__file__).with_name('tests') / 'NagramiXAlertText.swift').read_text()
     code = '\n'.join(['import Foundation', '#if canImport(CoreGraphics)', 'import CoreGraphics', '#endif',
-                      algorithm, 'private let messages = ' + json.dumps(messages, ensure_ascii=False),
+                      algorithm, cache, 'private let messages = ' + json.dumps(messages, ensure_ascii=False),
                       'private let prompts = ' + json.dumps(prompts, ensure_ascii=False), fixture])
     for result in execute(swiftc, root, 'AlertText', code):
         print(result['mode'], result['output'], flush=True)

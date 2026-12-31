@@ -1,0 +1,937 @@
+diff --git a/submodules/AlertUI/Sources/TextAlertWithEntitiesController.swift b/submodules/AlertUI/Sources/TextAlertWithEntitiesController.swift
+index a9e506b81cea16257b9822aa2d94ff7bb041c470..26f1c0282a0b694f10d7fd4cf5940ebc5311409a 100644
+--- a/submodules/AlertUI/Sources/TextAlertWithEntitiesController.swift
++++ b/submodules/AlertUI/Sources/TextAlertWithEntitiesController.swift
+@@ -12,4 +12,6 @@ final class TextAlertWithEntitiesContentNode: AlertContentNode {
+     private let actionLayout: TextAlertContentActionLayout
+     
++    private let alertHeading = NagramiXAlertLabelLayout()
++    private let alertBody = NagramiXAlertLabelLayout()
+     private let titleNode: ImmediateTextNode?
+     private let textNode: ImmediateTextNodeWithEntities
+@@ -57,8 +59,8 @@ final class TextAlertWithEntitiesContentNode: AlertContentNode {
+         if let title = title {
+             let titleNode = ImmediateTextNode()
+-            titleNode.attributedText = title
++            self.alertHeading.source = title
+             titleNode.displaysAsynchronously = false
+             titleNode.isUserInteractionEnabled = false
+-            titleNode.maximumNumberOfLines = 4
++            titleNode.maximumNumberOfLines = 0
+             titleNode.truncationType = .end
+             titleNode.isAccessibilityElement = true
+@@ -71,5 +73,5 @@ final class TextAlertWithEntitiesContentNode: AlertContentNode {
+         self.textNode = ImmediateTextNodeWithEntities()
+         self.textNode.maximumNumberOfLines = 0
+-        self.textNode.attributedText = text
++        self.alertBody.source = text
+         self.textNode.displaysAsynchronously = false
+         self.textNode.isLayerBacked = false
+@@ -77,9 +79,5 @@ final class TextAlertWithEntitiesContentNode: AlertContentNode {
+         self.textNode.accessibilityLabel = text.string
+         self.textNode.insets = UIEdgeInsets(top: 1.0, left: 1.0, bottom: 1.0, right: 1.0)
+-        if text.length != 0 {
+-            if let paragraphStyle = text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle {
+-                self.textNode.textAlignment = paragraphStyle.alignment
+-            }
+-        }
++        self.textNode.textAlignment = .natural
+         self.textNode.spoilerColor = theme.secondaryColor
+         
+@@ -176,13 +174,13 @@ final class TextAlertWithEntitiesContentNode: AlertContentNode {
+         self.theme = theme
+         
+-        if let titleNode = self.titleNode, let attributedText = titleNode.attributedText {
++        if let attributedText = self.alertHeading.source {
+             let updatedText = NSMutableAttributedString(attributedString: attributedText)
+             updatedText.addAttribute(NSAttributedString.Key.foregroundColor, value: theme.primaryColor, range: NSRange(location: 0, length: updatedText.length))
+-            titleNode.attributedText = updatedText
++            self.alertHeading.source = updatedText
+         }
+-        if let attributedText = self.textNode.attributedText {
++        if let attributedText = self.alertBody.source {
+             let updatedText = NSMutableAttributedString(attributedString: attributedText)
+             updatedText.addAttribute(NSAttributedString.Key.foregroundColor, value: theme.primaryColor, range: NSRange(location: 0, length: updatedText.length))
+-            self.textNode.attributedText = updatedText
++            self.alertBody.source = updatedText
+         }
+         self.textNode.spoilerColor = theme.secondaryColor
+@@ -209,9 +207,13 @@ final class TextAlertWithEntitiesContentNode: AlertContentNode {
+         size.width = min(size.width, alertWidth)
+         
++        let contentWidth = max(1.0, size.width - insets.left - insets.right)
++        let column = CGSize(width: contentWidth, height: CGFloat.greatestFiniteMagnitude)
+         var titleSize: CGSize?
+         if let titleNode = self.titleNode {
+-            titleSize = titleNode.updateLayout(CGSize(width: size.width - insets.left - insets.right, height: CGFloat.greatestFiniteMagnitude))
++            titleNode.attributedText = self.alertHeading.rendered(width: contentWidth)
++            titleSize = titleNode.updateLayout(column)
+         }
+-        let textSize = self.textNode.updateLayout(CGSize(width: size.width - insets.left - insets.right, height: CGFloat.greatestFiniteMagnitude))
++        self.textNode.attributedText = self.alertBody.rendered(width: contentWidth)
++        let textSize = self.textNode.updateLayout(column)
+         
+         let actionButtonHeight: CGFloat = 44.0
+@@ -245,16 +247,15 @@ final class TextAlertWithEntitiesContentNode: AlertContentNode {
+         }
+         
+-        let contentWidth = alertWidth - insets.left - insets.right
+         if let titleNode = self.titleNode, let titleSize = titleSize {
+             let spacing: CGFloat = 6.0
+-            let titleFrame = CGRect(origin: CGPoint(x: insets.left + floor((contentWidth - titleSize.width) / 2.0), y: insets.top), size: titleSize)
++            let titleFrame = CGRect(x: insets.left, y: insets.top, width: contentWidth, height: titleSize.height)
+             transition.updateFrame(node: titleNode, frame: titleFrame)
+             
+-            let textFrame = CGRect(origin: CGPoint(x: insets.left + floor((contentWidth - textSize.width) / 2.0), y: titleFrame.maxY + spacing), size: textSize)
++            let textFrame = CGRect(x: insets.left, y: titleFrame.maxY + spacing, width: contentWidth, height: textSize.height)
+             transition.updateFrame(node: self.textNode, frame: textFrame.offsetBy(dx: -1.0, dy: -1.0))
+             
+             resultSize = CGSize(width: contentWidth + insets.left + insets.right, height: titleSize.height + spacing + textSize.height + actionsHeight + insets.top + insets.bottom)
+         } else {
+-            let textFrame = CGRect(origin: CGPoint(x: insets.left + floor((contentWidth - textSize.width) / 2.0), y: insets.top), size: textSize)
++            let textFrame = CGRect(x: insets.left, y: insets.top, width: contentWidth, height: textSize.height)
+             transition.updateFrame(node: self.textNode, frame: textFrame)
+             
+diff --git a/submodules/ArchivedStickerPacksNotice/Sources/ArchivedStickerPacksNoticeController.swift b/submodules/ArchivedStickerPacksNotice/Sources/ArchivedStickerPacksNoticeController.swift
+index d56c1bcec0cc9016f6b7f6a626fefd448e565916..22fe1bdb896b5dfb3fdb5d6ef1c7707ff8360cfd 100644
+--- a/submodules/ArchivedStickerPacksNotice/Sources/ArchivedStickerPacksNoticeController.swift
++++ b/submodules/ArchivedStickerPacksNotice/Sources/ArchivedStickerPacksNoticeController.swift
+@@ -64,4 +64,5 @@ private final class ArchivedStickersNoticeAlertContentNode: AlertContentNode {
+     
+     private let textNode: ASTextNode
++    private let alertBody = NagramiXAlertLabelLayout()
+     private let listView: ListView
+     
+@@ -85,5 +86,5 @@ private final class ArchivedStickersNoticeAlertContentNode: AlertContentNode {
+         
+         self.textNode = ASTextNode()
+-        self.textNode.maximumNumberOfLines = 4
++        self.textNode.maximumNumberOfLines = 0
+         
+         self.listView = ListViewImpl()
+@@ -171,5 +172,5 @@ private final class ArchivedStickersNoticeAlertContentNode: AlertContentNode {
+     
+     override func updateTheme(_ theme: AlertControllerTheme) {
+-        self.textNode.attributedText = NSAttributedString(string: self.presentationData.strings.ArchivedPacksAlert_Title, font: Font.regular(13.0), textColor: theme.primaryColor, paragraphAlignment: .center)
++        self.alertBody.source = NSAttributedString(string: self.presentationData.strings.ArchivedPacksAlert_Title, font: Font.regular(13.0), textColor: theme.primaryColor, paragraphAlignment: .natural)
+         
+         self.actionNodesSeparator.backgroundColor = theme.separatorColor
+@@ -189,5 +190,4 @@ private final class ArchivedStickersNoticeAlertContentNode: AlertContentNode {
+         var size = size
+         size.width = min(size.width, 270.0)
+-        let measureSize = CGSize(width: size.width - 16.0 * 2.0, height: CGFloat.greatestFiniteMagnitude)
+         
+         let hadValidLayout = self.validLayout != nil
+@@ -197,5 +197,5 @@ private final class ArchivedStickersNoticeAlertContentNode: AlertContentNode {
+         var origin: CGPoint = CGPoint(x: 0.0, y: 20.0)
+         
+-        let textSize = self.textNode.measure(measureSize)
++        let textSize = self.alertBody.measure(self.textNode, width: size.width - 36.0)
+         transition.updateFrame(node: self.textNode, frame: CGRect(origin: CGPoint(x: floorToScreenPixels((size.width - textSize.width) / 2.0), y: origin.y), size: textSize))
+         origin.y += textSize.height + 16.0
+diff --git a/submodules/BotPaymentsUI/Sources/TipEditController.swift b/submodules/BotPaymentsUI/Sources/TipEditController.swift
+index ceb2581edfcd3722b2a126a06eff3f441bade4af..e2dc10130abce6edccc3a7f43a2b3a8eefe4e312 100644
+--- a/submodules/BotPaymentsUI/Sources/TipEditController.swift
++++ b/submodules/BotPaymentsUI/Sources/TipEditController.swift
+@@ -180,5 +180,7 @@ private final class TipEditAlertContentNode: AlertContentNode {
+     
+     private let titleNode: ASTextNode
++    private let alertHeading = NagramiXAlertLabelLayout()
+     private let textNode: ASTextNode
++    private let alertBody = NagramiXAlertLabelLayout()
+     let inputFieldNode: TipEditInputFieldNode
+     
+@@ -209,7 +211,7 @@ private final class TipEditAlertContentNode: AlertContentNode {
+         
+         self.titleNode = ASTextNode()
+-        self.titleNode.maximumNumberOfLines = 2
++        self.titleNode.maximumNumberOfLines = 0
+         self.textNode = ASTextNode()
+-        self.textNode.maximumNumberOfLines = 8
++        self.textNode.maximumNumberOfLines = 0
+         
+         self.inputFieldNode = TipEditInputFieldNode(theme: ptheme, placeholder: placeholder)
+@@ -270,6 +272,6 @@ private final class TipEditAlertContentNode: AlertContentNode {
+ 
+     override func updateTheme(_ theme: AlertControllerTheme) {
+-        self.titleNode.attributedText = NSAttributedString(string: self.title, font: Font.bold(17.0), textColor: theme.primaryColor, paragraphAlignment: .center)
+-        self.textNode.attributedText = NSAttributedString(string: self.text, font: Font.regular(13.0), textColor: theme.primaryColor, paragraphAlignment: .center)
++        self.alertHeading.source = NSAttributedString(string: self.title, font: Font.bold(17.0), textColor: theme.primaryColor, paragraphAlignment: .natural)
++        self.alertBody.source = NSAttributedString(string: self.text, font: Font.regular(13.0), textColor: theme.primaryColor, paragraphAlignment: .natural)
+ 
+         self.actionNodesSeparator.backgroundColor = theme.separatorColor
+@@ -289,5 +291,4 @@ private final class TipEditAlertContentNode: AlertContentNode {
+         var size = size
+         size.width = min(size.width, 270.0)
+-        let measureSize = CGSize(width: size.width - 16.0 * 2.0, height: CGFloat.greatestFiniteMagnitude)
+         
+         let hadValidLayout = self.validLayout != nil
+@@ -298,9 +299,9 @@ private final class TipEditAlertContentNode: AlertContentNode {
+         let spacing: CGFloat = 5.0
+         
+-        let titleSize = self.titleNode.measure(measureSize)
++        let titleSize = self.alertHeading.measure(self.titleNode, width: size.width - 36.0)
+         transition.updateFrame(node: self.titleNode, frame: CGRect(origin: CGPoint(x: floorToScreenPixels((size.width - titleSize.width) / 2.0), y: origin.y), size: titleSize))
+         origin.y += titleSize.height + 4.0
+         
+-        let textSize = self.textNode.measure(measureSize)
++        let textSize = self.alertBody.measure(self.textNode, width: size.width - 36.0)
+         transition.updateFrame(node: self.textNode, frame: CGRect(origin: CGPoint(x: floorToScreenPixels((size.width - textSize.width) / 2.0), y: origin.y), size: textSize))
+         origin.y += textSize.height + 6.0 + spacing
+diff --git a/submodules/BrowserUI/Sources/BrowserExceptionDomainAlertContentNode.swift b/submodules/BrowserUI/Sources/BrowserExceptionDomainAlertContentNode.swift
+index 40fd6164902c04642ac5bd391e69c56accf15151..e5ee8905479494a1c403bf0d1fedb54d4d2ad720 100644
+--- a/submodules/BrowserUI/Sources/BrowserExceptionDomainAlertContentNode.swift
++++ b/submodules/BrowserUI/Sources/BrowserExceptionDomainAlertContentNode.swift
+@@ -25,5 +25,7 @@ private final class BrowserExceptionDomainAlertContentNode: AlertContentNode {
+     
+     private let titleNode: ASTextNode
++    private let alertHeading = NagramiXAlertLabelLayout()
+     private let textNode: ASTextNode
++    private let alertBody = NagramiXAlertLabelLayout()
+     
+     private let allowWriteCheckNode: InteractiveCheckNode
+@@ -127,6 +129,6 @@ private final class BrowserExceptionDomainAlertContentNode: AlertContentNode {
+     
+     override func updateTheme(_ theme: AlertControllerTheme) {
+-        self.titleNode.attributedText = NSAttributedString(string: "Open in Browser", font: Font.bold(17.0), textColor: theme.primaryColor, paragraphAlignment: .center)
+-        self.textNode.attributedText = NSAttributedString(string: "Do you want to open this link in your default browser?", font: Font.regular(13.0), textColor: theme.primaryColor, paragraphAlignment: .center)
++        self.alertHeading.source = NSAttributedString(string: "Open in Browser", font: Font.bold(17.0), textColor: theme.primaryColor, paragraphAlignment: .natural)
++        self.alertBody.source = NSAttributedString(string: "Do you want to open this link in your default browser?", font: Font.regular(13.0), textColor: theme.primaryColor, paragraphAlignment: .natural)
+                 
+         self.allowWriteLabelNode.attributedText = formattedText("Always open links from **\(self.domain)** in browser", color: theme.primaryColor)
+@@ -153,9 +155,9 @@ private final class BrowserExceptionDomainAlertContentNode: AlertContentNode {
+         var origin: CGPoint = CGPoint(x: 0.0, y: 20.0)
+         
+-        let titleSize = self.titleNode.measure(size)
++        let titleSize = self.alertHeading.measure(self.titleNode, width: size.width - 36.0)
+         transition.updateFrame(node: self.titleNode, frame: CGRect(origin: CGPoint(x: floorToScreenPixels((size.width - titleSize.width) / 2.0), y: origin.y), size: titleSize))
+         origin.y += titleSize.height + 13.0
+         
+-        let textSize = self.textNode.measure(size)
++        let textSize = self.alertBody.measure(self.textNode, width: size.width - 36.0)
+         var textFrame = CGRect(origin: CGPoint(x: floorToScreenPixels((size.width - textSize.width) / 2.0), y: origin.y), size: textSize)
+         origin.y += textSize.height
+diff --git a/submodules/Display/Source/ActionSheetTextItem.swift b/submodules/Display/Source/ActionSheetTextItem.swift
+index 7921a5fe45a664b515bd506bd8c0f79cf41f75d6..1ca0abfc19263412f32855cb192802ffdd7c994a 100644
+--- a/submodules/Display/Source/ActionSheetTextItem.swift
++++ b/submodules/Display/Source/ActionSheetTextItem.swift
+@@ -42,4 +42,5 @@ public class ActionSheetTextNode: ActionSheetItemNode {
+     private var item: ActionSheetTextItem?
+     
++    private let alertBody = NagramiXAlertLabelLayout()
+     private let label: ImmediateTextNode
+     
+@@ -55,5 +56,5 @@ public class ActionSheetTextNode: ActionSheetItemNode {
+         self.label.truncationType = .end
+         self.label.isAccessibilityElement = false
+-        self.label.textAlignment = .center
++        self.label.textAlignment = .natural
+         
+         self.accessibilityArea = AccessibilityAreaNode()
+@@ -87,9 +88,9 @@ public class ActionSheetTextNode: ActionSheetItemNode {
+             let link = body
+             
+-            self.label.attributedText = parseMarkdownIntoAttributedString(item.title, attributes: MarkdownAttributes(body: body, bold: bold, link: link, linkAttribute: { _ in
++            self.alertBody.source = parseMarkdownIntoAttributedString(item.title, attributes: MarkdownAttributes(body: body, bold: bold, link: link, linkAttribute: { _ in
+                 return nil
+             }))
+         } else {
+-            self.label.attributedText = NSAttributedString(string: item.title, font: defaultFont, textColor: self.theme.secondaryTextColor, paragraphAlignment: .center)
++            self.alertBody.source = NSAttributedString(string: item.title, font: defaultFont, textColor: self.theme.secondaryTextColor, paragraphAlignment: .natural)
+         }
+         
+@@ -98,8 +99,10 @@ public class ActionSheetTextNode: ActionSheetItemNode {
+     
+     public override func updateLayout(constrainedSize: CGSize, transition: ContainedViewLayoutTransition) -> CGSize {
+-        let labelSize = self.label.updateLayout(CGSize(width: max(1.0, constrainedSize.width - 20.0), height: constrainedSize.height))
++        let width = max(1.0, constrainedSize.width - 36.0)
++        self.label.attributedText = self.alertBody.rendered(width: width)
++        let labelSize = self.label.updateLayout(CGSize(width: width, height: constrainedSize.height))
+         let size = CGSize(width: constrainedSize.width, height: max(57.0, labelSize.height + 32.0))
+        
+-        self.label.frame = CGRect(origin: CGPoint(x: floorToScreenPixels((size.width - labelSize.width) / 2.0), y: floorToScreenPixels((size.height - labelSize.height) / 2.0)), size: labelSize)
++        self.label.frame = CGRect(x: 18.0, y: floorToScreenPixels((size.height - labelSize.height) / 2.0), width: width, height: labelSize.height)
+         
+         self.accessibilityArea.frame = CGRect(origin: CGPoint(), size: size)
+diff --git a/submodules/Display/Source/NativeWindowHostView.swift b/submodules/Display/Source/NativeWindowHostView.swift
+index fc3dcf6cfba5a4b03a654cb262ef832a7ff07eb6..b5745828bfa6ad91ace09733ed9874102387d649 100644
+--- a/submodules/Display/Source/NativeWindowHostView.swift
++++ b/submodules/Display/Source/NativeWindowHostView.swift
+@@ -96,4 +96,32 @@ private enum NagramiXAlertText {
+     }
+ 
++    static func sheetWidth(available: CGFloat) -> CGFloat {
++        // Sheets use most of the window on iPhone and a popover on iPad.
++        return available > 64 ? min(320, available - 64) : 320
++    }
++
++    // Keep UTF-16 offsets stable for links, spoilers and emoji. Measure the
++    // actual attributed ranges, never a flattened copy in a substitute font.
++    static func attributed(_ source: NSAttributedString, width: CGFloat,
++                           measure: (NSAttributedString) -> CGFloat) -> NSAttributedString {
++        guard width > 0, source.length > 0 else { return source }
++        let result = NSMutableAttributedString(attributedString: source)
++        let visible = source.string.replacingOccurrences(of: "\u{00ad}", with: "\u{2060}")
++        if visible != source.string {
++            for (index, unit) in source.string.utf16.enumerated() where unit == 0xad {
++                result.mutableString.replaceCharacters(in: NSRange(location: index, length: 1), with: "\u{2060}")
++            }
++        }
++        // The text engine handles attachments and very long rich messages.
++        guard source.length <= 1024, !visible.contains("\u{fffc}") else { return result }
++        let wrapped = layout(visible, width: width) { line, offset in
++            measure(result.attributedSubstring(from: NSRange(location: offset, length: line.utf16.count)))
++        }
++        for (index, units) in zip(visible.utf16, wrapped.utf16).enumerated() where units.0 == 32 && units.1 == 10 {
++            result.mutableString.replaceCharacters(in: NSRange(location: index, length: 1), with: "\n")
++        }
++        return result
++    }
++
+     // Break only at existing spaces. Preserve intentional paragraph breaks,
+     // nonbreaking spaces, filenames and identifiers supplied by the caller.
+@@ -103,5 +131,11 @@ private enum NagramiXAlertText {
+         // line break. Keep actual hyphens (including nonbreaking ones) intact.
+         let visible = text.replacingOccurrences(of: "\u{00ad}", with: "")
++        return layout(visible, width: width) { line, _ in measure(line) }
++    }
++
++    private static func layout(_ visible: String, width: CGFloat, measure: (String, Int) -> CGFloat) -> String {
++        var offset = 0
+         return visible.components(separatedBy: "\n").map { paragraph -> String in
++            defer { offset += paragraph.utf16.count + 1 }
+             guard paragraph.contains(" "), !paragraph.contains("\t") else { return paragraph }
+             let words = paragraph.components(separatedBy: " ")
+@@ -112,9 +146,11 @@ private enum NagramiXAlertText {
+                 var line = ""
+                 var spaces = ""
++                var lineStart = offset
+                 for (index, word) in words.enumerated() {
+                     if index > 0 { spaces += " " }
+                     if word.isEmpty { continue }
+                     let candidate = line + spaces + word
+-                    if !line.isEmpty && spaces == " " && measure(candidate) > width {
++                    if !line.isEmpty && spaces == " " && measure(candidate, lineStart) > width {
++                        lineStart += line.utf16.count + 1
+                         lines.append(line)
+                         line = word
+@@ -127,5 +163,5 @@ private enum NagramiXAlertText {
+                 return lines.joined(separator: "\n")
+             }
+-            guard measure(paragraph) > width else { return paragraph }
++            guard measure(paragraph, offset) > width else { return paragraph }
+ 
+             // Use the fewest lines. Allow a shorter final line in a paragraph
+@@ -135,10 +171,12 @@ private enum NagramiXAlertText {
+             var cost = Array(repeating: CGFloat.zero, count: count + 1)
+             var next = Array(repeating: count, count: count)
++            var lineStart = offset + paragraph.utf16.count + 1
+             for start in (0 ..< count).reversed() {
++                lineStart -= words[start].utf16.count + 1
+                 var line = ""
+                 for end in (start + 1) ... count {
+                     if !line.isEmpty { line += " " }
+                     line += words[end - 1]
+-                    let length = measure(line)
++                    let length = measure(line, lineStart)
+                     // A single oversized word needs UIKit's script-aware fallback.
+                     if length > width && end > start + 1 { break }
+@@ -170,9 +208,23 @@ private enum NagramiXAlertText {
+ }
+ 
++// Render only the display copy. Callers retain the original paragraphs for
++// accessibility, theme changes and reflow when the available width changes.
++public func nagramiXAlertDisplayText(_ source: NSAttributedString, width: CGFloat) -> NSAttributedString {
++    let styled = NSMutableAttributedString(attributedString: source)
++    source.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: source.length)) { value, range, _ in
++        let style = (value as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
++        style.alignment = .natural
++        style.lineBreakMode = .byWordWrapping
++        style.hyphenationFactor = 0
++        styled.addAttribute(.paragraphStyle, value: style, range: range)
++    }
++    return NagramiXAlertText.attributed(styled, width: width) { ceil($0.size().width) }
++}
++
+ public extension UIAlertController {
+     // Called by the window host and by UIKit editors that present directly.
+     // Only the two display strings change. UIKit owns layout, fields and actions.
+     func nagramiXPrepareText(for presenter: UIViewController) {
+-        guard self.preferredStyle == .alert else { return }
++        guard self.preferredStyle == .alert || self.preferredStyle == .actionSheet else { return }
+         if let title = self.title {
+             let formatted = self.nagramiXFormatted(title, style: .headline, presenter: presenter)
+@@ -184,5 +236,5 @@ public extension UIAlertController {
+     // Validation errors can replace the message while the alert is onscreen.
+     func nagramiXUpdateMessage(_ message: String?, for presenter: UIViewController? = nil) {
+-        guard self.preferredStyle == .alert else { return }
++        guard self.preferredStyle == .alert || self.preferredStyle == .actionSheet else { return }
+         let formatted = message.map {
+             self.nagramiXFormatted($0, style: self.title == nil ? .body : .callout,
+@@ -203,6 +255,8 @@ public extension UIAlertController {
+             glass = false
+         }
+-        let width = NagramiXAlertText.columnWidth(available: available, glass: glass)
+-        let metric: UIFont.TextStyle = glass && style == .callout ? .subheadline : style
++        let sheet = self.preferredStyle == .actionSheet
++        let width = sheet ? NagramiXAlertText.sheetWidth(available: available)
++            : NagramiXAlertText.columnWidth(available: available, glass: glass)
++        let metric: UIFont.TextStyle = sheet ? .footnote : (glass && style == .callout ? .subheadline : style)
+         let font = UIFont.preferredFont(forTextStyle: metric, compatibleWith: presenter.traitCollection)
+         return NagramiXAlertText.balanced(text, width: width) { line in
+diff --git a/submodules/Display/Source/TextAlertController.swift b/submodules/Display/Source/TextAlertController.swift
+index 170c6d7876d922f71264541291719e0df34e8a5f..0dc893aa2ecdfe24f05413c34107b2947219c0e4 100644
+--- a/submodules/Display/Source/TextAlertController.swift
++++ b/submodules/Display/Source/TextAlertController.swift
+@@ -6,4 +6,31 @@ import Markdown
+ private let alertWidth: CGFloat = 270.0
+ 
++// Legacy alerts may lay out the same label many times while the keyboard
++// moves. Always reflow from the unmodified text, including after a theme edit.
++public final class NagramiXAlertLabelLayout {
++    public var source: NSAttributedString? {
++        didSet { self.cached = nil }
++    }
++    private var cached: (width: CGFloat, text: NSAttributedString)?
++
++    public init() {}
++
++    public func rendered(width: CGFloat) -> NSAttributedString? {
++        guard let source = self.source else { return nil }
++        if let cached = self.cached, cached.width == width { return cached.text }
++        let text = nagramiXAlertDisplayText(source, width: width)
++        self.cached = (width, text)
++        return text
++    }
++
++    public func measure(_ node: ASTextNode, width: CGFloat) -> CGSize {
++        let width = max(1.0, width)
++        node.attributedText = self.rendered(width: width)
++        node.accessibilityLabel = self.source?.string
++        let size = node.measure(CGSize(width: width, height: CGFloat.greatestFiniteMagnitude))
++        return CGSize(width: width, height: size.height)
++    }
++}
++
+ public enum TextAlertActionType {
+     case genericAction
+@@ -243,4 +270,6 @@ public final class TextAlertContentNode: AlertContentNode {
+     private let actionLayout: TextAlertContentActionLayout
+     
++    private let alertHeading = NagramiXAlertLabelLayout()
++    private let alertBody = NagramiXAlertLabelLayout()
+     private let titleNode: ImmediateTextNode?
+     private let textNode: ImmediateTextNode
+@@ -288,5 +317,5 @@ public final class TextAlertContentNode: AlertContentNode {
+     /// the element computes its label and links when VoiceOver asks (`TextAlertTextAccessibilityNode`).
+     private func updateTextAccessibility() {
+-        self.textAccessibilityNode.text = self.textNode.attributedText
++        self.textAccessibilityNode.text = self.alertBody.source
+         if let (attribute, textAttributeAction) = self.textAttributeAction {
+             self.textAccessibilityNode.linkAttribute = attribute
+@@ -298,5 +327,5 @@ public final class TextAlertContentNode: AlertContentNode {
+             self.textAccessibilityNode.linkAttribute = attribute
+             self.textAccessibilityNode.open = { [weak self] value in
+-                guard let self, let tapAttributeAction = self.textNode.tapAttributeAction, let text = self.textNode.attributedText else {
++                guard let self, let tapAttributeAction = self.textNode.tapAttributeAction, let text = self.alertBody.source else {
+                     return
+                 }
+@@ -324,8 +353,8 @@ public final class TextAlertContentNode: AlertContentNode {
+         if let title = title {
+             let titleNode = ImmediateTextNode()
+-            titleNode.attributedText = title
++            self.alertHeading.source = title
+             titleNode.displaysAsynchronously = false
+             titleNode.isUserInteractionEnabled = false
+-            titleNode.maximumNumberOfLines = 4
++            titleNode.maximumNumberOfLines = 0
+             titleNode.truncationType = .end
+             titleNode.isAccessibilityElement = true
+@@ -339,5 +368,5 @@ public final class TextAlertContentNode: AlertContentNode {
+         self.textNode = ImmediateTextNode()
+         self.textNode.maximumNumberOfLines = 0
+-        self.textNode.attributedText = text
++        self.alertBody.source = text
+         self.textNode.displaysAsynchronously = false
+         self.textNode.isLayerBacked = false
+@@ -354,9 +383,5 @@ public final class TextAlertContentNode: AlertContentNode {
+         }
+         self.textNode.linkHighlightColor = theme.accentColor.withMultipliedAlpha(0.1)
+-        if text.length != 0 {
+-            if let paragraphStyle = text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle {
+-                self.textNode.textAlignment = paragraphStyle.alignment
+-            }
+-        }
++        self.textNode.textAlignment = .natural
+         
+         self.actionNodesSeparator = ASDisplayNode()
+@@ -454,13 +479,13 @@ public final class TextAlertContentNode: AlertContentNode {
+         self.theme = theme
+         
+-        if let titleNode = self.titleNode, let attributedText = titleNode.attributedText {
++        if let attributedText = self.alertHeading.source {
+             let updatedText = NSMutableAttributedString(attributedString: attributedText)
+             updatedText.addAttribute(NSAttributedString.Key.foregroundColor, value: theme.primaryColor, range: NSRange(location: 0, length: updatedText.length))
+-            titleNode.attributedText = updatedText
++            self.alertHeading.source = updatedText
+         }
+-        if let attributedText = self.textNode.attributedText {
++        if let attributedText = self.alertBody.source {
+             let updatedText = NSMutableAttributedString(attributedString: attributedText)
+             updatedText.addAttribute(NSAttributedString.Key.foregroundColor, value: theme.primaryColor, range: NSRange(location: 0, length: updatedText.length))
+-            self.textNode.attributedText = updatedText
++            self.alertBody.source = updatedText
+         }
+ 
+@@ -486,9 +511,13 @@ public final class TextAlertContentNode: AlertContentNode {
+         size.width = min(size.width, alertWidth)
+         
++        let contentWidth = max(1.0, size.width - insets.left - insets.right)
++        let column = CGSize(width: contentWidth, height: CGFloat.greatestFiniteMagnitude)
+         var titleSize: CGSize?
+         if let titleNode = self.titleNode {
+-            titleSize = titleNode.updateLayout(CGSize(width: size.width - insets.left - insets.right, height: CGFloat.greatestFiniteMagnitude))
++            titleNode.attributedText = self.alertHeading.rendered(width: contentWidth)
++            titleSize = titleNode.updateLayout(column)
+         }
+-        let textSize = self.textNode.updateLayout(CGSize(width: size.width - insets.left - insets.right, height: CGFloat.greatestFiniteMagnitude))
++        self.textNode.attributedText = self.alertBody.rendered(width: contentWidth)
++        let textSize = self.textNode.updateLayout(column)
+         
+         let actionButtonHeight: CGFloat = 44.0
+@@ -522,11 +551,10 @@ public final class TextAlertContentNode: AlertContentNode {
+         }
+         
+-        let contentWidth = alertWidth - insets.left - insets.right
+         if let titleNode = self.titleNode, let titleSize = titleSize {
+             let spacing: CGFloat = 6.0
+-            let titleFrame = CGRect(origin: CGPoint(x: insets.left + floor((contentWidth - titleSize.width) / 2.0), y: insets.top), size: titleSize)
++            let titleFrame = CGRect(x: insets.left, y: insets.top, width: contentWidth, height: titleSize.height)
+             transition.updateFrame(node: titleNode, frame: titleFrame)
+             
+-            let textFrame = CGRect(origin: CGPoint(x: insets.left + floor((contentWidth - textSize.width) / 2.0), y: titleFrame.maxY + spacing), size: textSize)
++            let textFrame = CGRect(x: insets.left, y: titleFrame.maxY + spacing, width: contentWidth, height: textSize.height)
+             transition.updateFrame(node: self.textNode, frame: textFrame.offsetBy(dx: -1.0, dy: -1.0))
+             self.textAccessibilityNode.frame = textFrame
+@@ -534,5 +562,5 @@ public final class TextAlertContentNode: AlertContentNode {
+             resultSize = CGSize(width: contentWidth + insets.left + insets.right, height: titleSize.height + spacing + textSize.height + actionsHeight + insets.top + insets.bottom)
+         } else {
+-            let textFrame = CGRect(origin: CGPoint(x: insets.left + floor((contentWidth - textSize.width) / 2.0), y: insets.top), size: textSize)
++            let textFrame = CGRect(x: insets.left, y: insets.top, width: contentWidth, height: textSize.height)
+             transition.updateFrame(node: self.textNode, frame: textFrame)
+             self.textAccessibilityNode.frame = textFrame
+diff --git a/submodules/LanguageSuggestionUI/Sources/LanguageSuggestionController.swift b/submodules/LanguageSuggestionUI/Sources/LanguageSuggestionController.swift
+index 06632d40d4222950687bf47312327101096d27c9..d300540d2db57f9d7c74d1b808aa966409b1ce08 100644
+--- a/submodules/LanguageSuggestionUI/Sources/LanguageSuggestionController.swift
++++ b/submodules/LanguageSuggestionUI/Sources/LanguageSuggestionController.swift
+@@ -205,5 +205,7 @@ private final class LanguageSuggestionAlertContentNode: AlertContentNode {
+     
+     private let titleNode: ASTextNode
++    private let alertHeading = NagramiXAlertLabelLayout()
+     private let subtitleNode: ASTextNode
++    private let alertBody = NagramiXAlertLabelLayout()
+     private let titleSeparatorNode: ASDisplayNode
+     private let activityIndicator: ActivityIndicator
+@@ -221,10 +223,10 @@ private final class LanguageSuggestionAlertContentNode: AlertContentNode {
+         
+         self.titleNode = ASTextNode()
+-        self.titleNode.attributedText = NSAttributedString(string: strings.ChooseLanguage, font: Font.bold(presentationData.listsFontSize.baseDisplaySize), textColor: presentationData.theme.actionSheet.primaryTextColor, paragraphAlignment: .center)
+-        self.titleNode.maximumNumberOfLines = 2
++        self.alertHeading.source = NSAttributedString(string: strings.ChooseLanguage, font: Font.bold(presentationData.listsFontSize.baseDisplaySize), textColor: presentationData.theme.actionSheet.primaryTextColor, paragraphAlignment: .natural)
++        self.titleNode.maximumNumberOfLines = 0
+         
+         self.subtitleNode = ASTextNode()
+-        self.subtitleNode.attributedText = NSAttributedString(string: englishStrings.ChooseLanguage, font: Font.regular(floor(presentationData.listsFontSize.baseDisplaySize * 14.0 / 17.0)), textColor: presentationData.theme.actionSheet.secondaryTextColor, paragraphAlignment: .center)
+-        self.subtitleNode.maximumNumberOfLines = 2
++        self.alertBody.source = NSAttributedString(string: englishStrings.ChooseLanguage, font: Font.regular(floor(presentationData.listsFontSize.baseDisplaySize * 14.0 / 17.0)), textColor: presentationData.theme.actionSheet.secondaryTextColor, paragraphAlignment: .natural)
++        self.subtitleNode.maximumNumberOfLines = 0
+         
+         self.titleSeparatorNode = ASDisplayNode()
+@@ -303,9 +305,9 @@ private final class LanguageSuggestionAlertContentNode: AlertContentNode {
+         var origin: CGPoint = CGPoint(x: 0.0, y: 17.0)
+         
+-        let titleSize = self.titleNode.measure(size)
++        let titleSize = self.alertHeading.measure(self.titleNode, width: size.width - 36.0)
+         transition.updateFrame(node: self.titleNode, frame: CGRect(origin: CGPoint(x: floorToScreenPixels((size.width - titleSize.width) / 2.0), y: origin.y), size: titleSize))
+         origin.y += titleSize.height + 3.0
+         
+-        let subtitleSize = self.subtitleNode.measure(size)
++        let subtitleSize = self.alertBody.measure(self.subtitleNode, width: size.width - 36.0)
+         transition.updateFrame(node: self.subtitleNode, frame: CGRect(origin: CGPoint(x: floorToScreenPixels((size.width - subtitleSize.width) / 2.0), y: origin.y), size: subtitleSize))
+         origin.y += subtitleSize.height + 17.0
+diff --git a/submodules/PromptUI/Sources/PromptController.swift b/submodules/PromptUI/Sources/PromptController.swift
+index 27f583cee8fba57a2d9c79f959ed4fcecd690163..cde54cc9204f427f0ebcc3bc80000c2350407b16 100644
+--- a/submodules/PromptUI/Sources/PromptController.swift
++++ b/submodules/PromptUI/Sources/PromptController.swift
+@@ -295,5 +295,7 @@ private final class AuthAlertContentNode: AlertContentNode {
+ 
+     private let titleNode: ASTextNode
++    private let alertHeading = NagramiXAlertLabelLayout()
+     private let textNode: ASTextNode
++    private let alertBody = NagramiXAlertLabelLayout()
+     let inputFieldNode: PromptInputFieldNode
+     let passwordFieldNode: PromptInputFieldNode
+@@ -325,8 +327,8 @@ private final class AuthAlertContentNode: AlertContentNode {
+         
+         self.titleNode = ASTextNode()
+-        self.titleNode.maximumNumberOfLines = 2
++        self.titleNode.maximumNumberOfLines = 0
+         
+         self.textNode = ASTextNode()
+-        self.textNode.maximumNumberOfLines = 2
++        self.textNode.maximumNumberOfLines = 0
+         
+         self.inputFieldNode = PromptInputFieldNode(theme: ptheme, placeholder: "User Name", characterLimit: 1024, displayCharacterLimit: false)
+@@ -393,6 +395,6 @@ private final class AuthAlertContentNode: AlertContentNode {
+ 
+     override func updateTheme(_ theme: AlertControllerTheme) {
+-        self.titleNode.attributedText = NSAttributedString(string: self.title, font: Font.semibold(17.0), textColor: theme.primaryColor, paragraphAlignment: .center)
+-        self.textNode.attributedText = NSAttributedString(string: self.text, font: Font.regular(13.0), textColor: theme.primaryColor, paragraphAlignment: .center)
++        self.alertHeading.source = NSAttributedString(string: self.title, font: Font.semibold(17.0), textColor: theme.primaryColor, paragraphAlignment: .natural)
++        self.alertBody.source = NSAttributedString(string: self.text, font: Font.regular(13.0), textColor: theme.primaryColor, paragraphAlignment: .natural)
+ 
+         self.actionNodesSeparator.backgroundColor = theme.separatorColor
+@@ -412,5 +414,4 @@ private final class AuthAlertContentNode: AlertContentNode {
+         var size = size
+         size.width = min(size.width, 270.0)
+-        let measureSize = CGSize(width: size.width - 16.0 * 2.0, height: CGFloat.greatestFiniteMagnitude)
+         
+         let hadValidLayout = self.validLayout != nil
+@@ -421,9 +422,9 @@ private final class AuthAlertContentNode: AlertContentNode {
+         let spacing: CGFloat = 5.0
+         
+-        let titleSize = self.titleNode.measure(measureSize)
++        let titleSize = self.alertHeading.measure(self.titleNode, width: size.width - 36.0)
+         transition.updateFrame(node: self.titleNode, frame: CGRect(origin: CGPoint(x: floorToScreenPixels((size.width - titleSize.width) / 2.0), y: origin.y), size: titleSize))
+         origin.y += titleSize.height + 4.0
+         
+-        let textSize = self.textNode.measure(measureSize)
++        let textSize = self.alertBody.measure(self.textNode, width: size.width - 36.0)
+         transition.updateFrame(node: self.textNode, frame: CGRect(origin: CGPoint(x: floorToScreenPixels((size.width - textSize.width) / 2.0), y: origin.y), size: textSize))
+         origin.y += textSize.height + 6.0 + spacing
+@@ -593,5 +594,7 @@ private final class ProgressAlertContentNode: AlertContentNode {
+ 
+     private let titleNode: ASTextNode
++    private let alertHeading = NagramiXAlertLabelLayout()
+     private let textNode: ASTextNode
++    private let alertBody = NagramiXAlertLabelLayout()
+     
+     private let actionNodesSeparator: ASDisplayNode
+@@ -616,8 +619,8 @@ private final class ProgressAlertContentNode: AlertContentNode {
+         
+         self.titleNode = ASTextNode()
+-        self.titleNode.maximumNumberOfLines = 2
++        self.titleNode.maximumNumberOfLines = 0
+         
+         self.textNode = ASTextNode()
+-        self.textNode.maximumNumberOfLines = 2
++        self.textNode.maximumNumberOfLines = 0
+         
+         self.actionNodesSeparator = ASDisplayNode()
+@@ -663,6 +666,6 @@ private final class ProgressAlertContentNode: AlertContentNode {
+     
+     override func updateTheme(_ theme: AlertControllerTheme) {
+-        self.titleNode.attributedText = NSAttributedString(string: self.title, font: Font.semibold(17.0), textColor: theme.primaryColor, paragraphAlignment: .center)
+-        self.textNode.attributedText = NSAttributedString(string: self.text, font: Font.regular(13.0), textColor: theme.primaryColor, paragraphAlignment: .center)
++        self.alertHeading.source = NSAttributedString(string: self.title, font: Font.semibold(17.0), textColor: theme.primaryColor, paragraphAlignment: .natural)
++        self.alertBody.source = NSAttributedString(string: self.text, font: Font.regular(13.0), textColor: theme.primaryColor, paragraphAlignment: .natural)
+ 
+         self.actionNodesSeparator.backgroundColor = theme.separatorColor
+@@ -682,5 +685,4 @@ private final class ProgressAlertContentNode: AlertContentNode {
+         var size = size
+         size.width = min(size.width, 270.0)
+-        let measureSize = CGSize(width: size.width - 16.0 * 2.0, height: CGFloat.greatestFiniteMagnitude)
+                 
+         self.validLayout = size
+@@ -689,9 +691,9 @@ private final class ProgressAlertContentNode: AlertContentNode {
+         let spacing: CGFloat = 5.0
+         
+-        let titleSize = self.titleNode.measure(measureSize)
++        let titleSize = self.alertHeading.measure(self.titleNode, width: size.width - 36.0)
+         transition.updateFrame(node: self.titleNode, frame: CGRect(origin: CGPoint(x: floorToScreenPixels((size.width - titleSize.width) / 2.0), y: origin.y), size: titleSize))
+         origin.y += titleSize.height + 4.0
+         
+-        let textSize = self.textNode.measure(measureSize)
++        let textSize = self.alertBody.measure(self.textNode, width: size.width - 36.0)
+         transition.updateFrame(node: self.textNode, frame: CGRect(origin: CGPoint(x: floorToScreenPixels((size.width - textSize.width) / 2.0), y: origin.y), size: textSize))
+         origin.y += textSize.height + 6.0 + spacing
+diff --git a/submodules/TelegramUI/Components/AlertComponent/Sources/AlertContent.swift b/submodules/TelegramUI/Components/AlertComponent/Sources/AlertContent.swift
+index d07465bf10282f5cea22767c3c526baccf860411..938ed2a7567d13dd3ce7d6c59eaa4b9951e1d7c7 100644
+--- a/submodules/TelegramUI/Components/AlertComponent/Sources/AlertContent.swift
++++ b/submodules/TelegramUI/Components/AlertComponent/Sources/AlertContent.swift
+@@ -71,10 +71,10 @@ public final class AlertTitleComponent: Component {
+                 transition: transition,
+                 component: AnyComponent(MultilineTextComponent(
+-                    text: .plain(NSAttributedString(
++                    text: .plain(nagramiXAlertDisplayText(NSAttributedString(
+                         string: component.title,
+                         font: titleFont,
+                         textColor: environment.theme.actionSheet.primaryTextColor
+-                    )),
+-                    horizontalAlignment: component.alignment == .center ? .center : .natural,
++                    ), width: titleConstrainedSize.width)),
++                    horizontalAlignment: .natural,
+                     maximumNumberOfLines: 0
+                 )),
+@@ -83,11 +83,6 @@ public final class AlertTitleComponent: Component {
+             )
+             
+-            let titleOriginX: CGFloat
+-            switch component.alignment {
+-            case .default:
+-                titleOriginX = inset
+-            case .center:
+-                titleOriginX = floorToScreenPixels((availableSize.width - titleSize.width) / 2.0)
+-            }
++            // Keep the upstream alignment parameters source-compatible. Dialog
++            // headings and messages share one leading edge, including login prompts.
+             // VoiceOver: the alert's title is its heading.
+             self.isAccessibilityElement = true
+@@ -95,5 +90,5 @@ public final class AlertTitleComponent: Component {
+             self.accessibilityTraits = .header
+             
+-            let titleFrame = CGRect(origin: CGPoint(x: titleOriginX, y: 0.0), size: titleSize)
++            let titleFrame = CGRect(origin: CGPoint(x: inset, y: 0.0), size: titleSize)
+             if let titleView = self.title.view {
+                 if titleView.superview == nil {
+@@ -317,12 +312,4 @@ public final class AlertTextComponent: Component {
+             }
+             
+-            var hasCenterAlignment = component.alignment == .center
+-            switch component.style {
+-            case .background:
+-                hasCenterAlignment = true
+-            default:
+-                break
+-            }
+-            
+             let inset: CGFloat = -6.0
+             let textConstrainedSize = CGSize(width: availableSize.width - inset * 2.0, height: availableSize.height)
+@@ -336,6 +323,6 @@ public final class AlertTextComponent: Component {
+                         animationRenderer: context?.animationRenderer,
+                         placeholderColor: textColor.withMultipliedAlpha(0.1),
+-                        text: .plain(finalText),
+-                        horizontalAlignment: hasCenterAlignment ? .center : .natural,
++                        text: .plain(nagramiXAlertDisplayText(finalText, width: textConstrainedSize.width)),
++                        horizontalAlignment: .natural,
+                         maximumNumberOfLines: 0,
+                         lineSpacing: 0.2,
+@@ -361,7 +348,4 @@ public final class AlertTextComponent: Component {
+             
+             var textOffset = CGPoint(x: inset, y: 0.0)
+-            if hasCenterAlignment {
+-                textOffset.x = floorToScreenPixels((availableSize.width - textSize.width) / 2.0)
+-            }
+             var size = CGSize(width: availableSize.width, height: textSize.height)
+             if case .background = component.style {
+diff --git a/submodules/TelegramUI/Components/Stickers/StickerPackEditTitleController/Sources/StickerPackEditTitleController.swift b/submodules/TelegramUI/Components/Stickers/StickerPackEditTitleController/Sources/StickerPackEditTitleController.swift
+index b8f4df35b1f1a328e55a546c4b3c260db26b7e9c..6a8a0597844f5dd8d139ae04ce58fe04f74ff9da 100644
+--- a/submodules/TelegramUI/Components/Stickers/StickerPackEditTitleController/Sources/StickerPackEditTitleController.swift
++++ b/submodules/TelegramUI/Components/Stickers/StickerPackEditTitleController/Sources/StickerPackEditTitleController.swift
+@@ -498,5 +498,5 @@ private final class ImportStickerPackTitleAlertContentNode: AlertContentNode {
+                 color = self.alertTheme.primaryColor
+             }
+-            self.textNode.attributedText = NSAttributedString(string: text, font: Font.regular(13.0), textColor: color)
++            self.alertBody.source = NSAttributedString(string: text, font: Font.regular(13.0), textColor: color)
+             if let size = self.validLayout {
+                 _ = self.updateLayout(size: size, transition: .immediate)
+@@ -506,5 +506,7 @@ private final class ImportStickerPackTitleAlertContentNode: AlertContentNode {
+     
+     private let titleNode: ASTextNode
++    private let alertHeading = NagramiXAlertLabelLayout()
+     private let textNode: ASTextNode
++    private let alertBody = NagramiXAlertLabelLayout()
+     private let activityIndicator: ActivityIndicator
+     let inputFieldNode: ImportStickerPackTitleInputFieldNode
+@@ -538,9 +540,9 @@ private final class ImportStickerPackTitleAlertContentNode: AlertContentNode {
+         
+         self.titleNode = ASTextNode()
+-        self.titleNode.maximumNumberOfLines = 2
++        self.titleNode.maximumNumberOfLines = 0
+         self.titleNode.displaysAsynchronously = false
+         
+         self.textNode = ASTextNode()
+-        self.textNode.maximumNumberOfLines = 8
++        self.textNode.maximumNumberOfLines = 0
+         self.textNode.displaysAsynchronously = false
+         
+@@ -611,6 +613,6 @@ private final class ImportStickerPackTitleAlertContentNode: AlertContentNode {
+         self.alertTheme = theme
+         
+-        self.titleNode.attributedText = NSAttributedString(string: self.title, font: Font.bold(17.0), textColor: theme.primaryColor, paragraphAlignment: .center)
+-        self.textNode.attributedText = NSAttributedString(string: self.text, font: Font.regular(13.0), textColor: theme.primaryColor, paragraphAlignment: .center)
++        self.alertHeading.source = NSAttributedString(string: self.title, font: Font.bold(17.0), textColor: theme.primaryColor, paragraphAlignment: .natural)
++        self.alertBody.source = NSAttributedString(string: self.text, font: Font.regular(13.0), textColor: theme.primaryColor, paragraphAlignment: .natural)
+ 
+         self.actionNodesSeparator.backgroundColor = theme.separatorColor
+@@ -630,5 +632,4 @@ private final class ImportStickerPackTitleAlertContentNode: AlertContentNode {
+         var size = size
+         size.width = min(size.width, 270.0)
+-        let measureSize = CGSize(width: size.width - 16.0 * 2.0, height: CGFloat.greatestFiniteMagnitude)
+         
+         let hadValidLayout = self.validLayout != nil
+@@ -639,11 +640,11 @@ private final class ImportStickerPackTitleAlertContentNode: AlertContentNode {
+         let spacing: CGFloat = 5.0
+         
+-        let titleSize = self.titleNode.measure(measureSize)
++        let titleSize = self.alertHeading.measure(self.titleNode, width: size.width - 36.0)
+         transition.updateFrame(node: self.titleNode, frame: CGRect(origin: CGPoint(x: floorToScreenPixels((size.width - titleSize.width) / 2.0), y: origin.y), size: titleSize))
+         origin.y += titleSize.height + 4.0
+         
+         let activitySize = CGSize(width: 20.0, height: 20.0)
+-        let textSize = self.textNode.measure(measureSize)
+         let activityInset: CGFloat = self.activityIndicator.isHidden ? 0.0 : activitySize.width + 5.0
++        let textSize = self.alertBody.measure(self.textNode, width: size.width - 36.0 - activityInset)
+         let totalWidth = textSize.width + activityInset
+         transition.updateFrame(node: self.activityIndicator, frame: CGRect(origin: CGPoint(x: floorToScreenPixels((size.width - totalWidth) / 2.0), y: origin.y - 1.0), size: activitySize))
+diff --git a/submodules/TelegramUI/Components/SuggestedPostApproveAlert/Sources/SuggestedPostApproveAlert.swift b/submodules/TelegramUI/Components/SuggestedPostApproveAlert/Sources/SuggestedPostApproveAlert.swift
+index a0ee0834e6f6bf91d02fa0651f209e7577721922..2473336c3707cba0d1d991aa69f55aee70b8c9bc 100644
+--- a/submodules/TelegramUI/Components/SuggestedPostApproveAlert/Sources/SuggestedPostApproveAlert.swift
++++ b/submodules/TelegramUI/Components/SuggestedPostApproveAlert/Sources/SuggestedPostApproveAlert.swift
+@@ -18,4 +18,6 @@ private final class SuggestedPostApproveAlertContentNode: AlertContentNode {
+     private let actionLayout: TextAlertContentActionLayout
+     
++    private let alertHeading = NagramiXAlertLabelLayout()
++    private let alertBody = NagramiXAlertLabelLayout()
+     private let titleNode: ImmediateTextNode?
+     private let textNode: ImmediateTextNode
+@@ -63,8 +65,8 @@ private final class SuggestedPostApproveAlertContentNode: AlertContentNode {
+         if let title = title {
+             let titleNode = ImmediateTextNode()
+-            titleNode.attributedText = title
++            self.alertHeading.source = title
+             titleNode.displaysAsynchronously = false
+             titleNode.isUserInteractionEnabled = false
+-            titleNode.maximumNumberOfLines = 4
++            titleNode.maximumNumberOfLines = 0
+             titleNode.truncationType = .end
+             titleNode.isAccessibilityElement = true
+@@ -77,5 +79,5 @@ private final class SuggestedPostApproveAlertContentNode: AlertContentNode {
+         self.textNode = ImmediateTextNode()
+         self.textNode.maximumNumberOfLines = 0
+-        self.textNode.attributedText = text
++        self.alertBody.source = text
+         self.textNode.displaysAsynchronously = false
+         self.textNode.isLayerBacked = false
+@@ -92,9 +94,5 @@ private final class SuggestedPostApproveAlertContentNode: AlertContentNode {
+         }
+         self.textNode.linkHighlightColor = theme.accentColor.withMultipliedAlpha(0.1)
+-        if text.length != 0 {
+-            if let paragraphStyle = text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle {
+-                self.textNode.textAlignment = paragraphStyle.alignment
+-            }
+-        }
++        self.textNode.textAlignment = .natural
+         
+         self.actionNodesSeparator = ASDisplayNode()
+@@ -190,13 +188,13 @@ private final class SuggestedPostApproveAlertContentNode: AlertContentNode {
+         self.theme = theme
+         
+-        if let titleNode = self.titleNode, let attributedText = titleNode.attributedText {
++        if let attributedText = self.alertHeading.source {
+             let updatedText = NSMutableAttributedString(attributedString: attributedText)
+             updatedText.addAttribute(NSAttributedString.Key.foregroundColor, value: theme.primaryColor, range: NSRange(location: 0, length: updatedText.length))
+-            titleNode.attributedText = updatedText
++            self.alertHeading.source = updatedText
+         }
+-        if let attributedText = self.textNode.attributedText {
++        if let attributedText = self.alertBody.source {
+             let updatedText = NSMutableAttributedString(attributedString: attributedText)
+             updatedText.addAttribute(NSAttributedString.Key.foregroundColor, value: theme.primaryColor, range: NSRange(location: 0, length: updatedText.length))
+-            self.textNode.attributedText = updatedText
++            self.alertBody.source = updatedText
+         }
+ 
+@@ -222,9 +220,13 @@ private final class SuggestedPostApproveAlertContentNode: AlertContentNode {
+         size.width = min(size.width, alertWidth)
+         
++        let contentWidth = max(1.0, size.width - insets.left - insets.right)
++        let column = CGSize(width: contentWidth, height: CGFloat.greatestFiniteMagnitude)
+         var titleSize: CGSize?
+         if let titleNode = self.titleNode {
+-            titleSize = titleNode.updateLayout(CGSize(width: size.width - insets.left - insets.right, height: CGFloat.greatestFiniteMagnitude))
++            titleNode.attributedText = self.alertHeading.rendered(width: contentWidth)
++            titleSize = titleNode.updateLayout(column)
+         }
+-        let textSize = self.textNode.updateLayout(CGSize(width: size.width - insets.left - insets.right, height: CGFloat.greatestFiniteMagnitude))
++        self.textNode.attributedText = self.alertBody.rendered(width: contentWidth)
++        let textSize = self.textNode.updateLayout(column)
+         
+         let actionButtonHeight: CGFloat = 44.0
+@@ -258,16 +260,15 @@ private final class SuggestedPostApproveAlertContentNode: AlertContentNode {
+         }
+         
+-        let contentWidth = alertWidth - insets.left - insets.right
+         if let titleNode = self.titleNode, let titleSize = titleSize {
+             let spacing: CGFloat = 6.0
+-            let titleFrame = CGRect(origin: CGPoint(x: insets.left + floor((contentWidth - titleSize.width) / 2.0), y: insets.top), size: titleSize)
++            let titleFrame = CGRect(x: insets.left, y: insets.top, width: contentWidth, height: titleSize.height)
+             transition.updateFrame(node: titleNode, frame: titleFrame)
+             
+-            let textFrame = CGRect(origin: CGPoint(x: insets.left + floor((contentWidth - textSize.width) / 2.0), y: titleFrame.maxY + spacing), size: textSize)
++            let textFrame = CGRect(x: insets.left, y: titleFrame.maxY + spacing, width: contentWidth, height: textSize.height)
+             transition.updateFrame(node: self.textNode, frame: textFrame.offsetBy(dx: -1.0, dy: -1.0))
+             
+             resultSize = CGSize(width: contentWidth + insets.left + insets.right, height: titleSize.height + spacing + textSize.height + actionsHeight + insets.top + insets.bottom)
+         } else {
+-            let textFrame = CGRect(origin: CGPoint(x: insets.left + floor((contentWidth - textSize.width) / 2.0), y: insets.top), size: textSize)
++            let textFrame = CGRect(x: insets.left, y: insets.top, width: contentWidth, height: textSize.height)
+             transition.updateFrame(node: self.textNode, frame: textFrame)
+             
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift
+index 5146b394fee91272ce5997059eeb165969a85dc4..9a2a4fcf68961c00e27a290b3fcfd2ea6e954edd 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift
+@@ -484,4 +484,5 @@ final class NXRecordingResult: UIViewController {
+         alert.popoverPresentationController?.sourceView = sender
+         alert.popoverPresentationController?.sourceRect = sender.bounds
++        alert.nagramiXPrepareText(for: self)
+         present(alert, animated: true)
+     }
+diff --git a/submodules/TelegramUI/Sources/ChatMessageActionUrlAuthController.swift b/submodules/TelegramUI/Sources/ChatMessageActionUrlAuthController.swift
+index 1b29e65e763c94c0e095b8116fe187a93dd4aa3c..c316f8e1174dd0b16c3ea8dc8b05cf836b66e134 100644
+--- a/submodules/TelegramUI/Sources/ChatMessageActionUrlAuthController.swift
++++ b/submodules/TelegramUI/Sources/ChatMessageActionUrlAuthController.swift
+@@ -28,5 +28,7 @@ private final class ChatMessageActionUrlAuthAlertContentNode: AlertContentNode {
+     
+     private let titleNode: ASTextNode
++    private let alertHeading = NagramiXAlertLabelLayout()
+     private let textNode: ASTextNode
++    private let alertBody = NagramiXAlertLabelLayout()
+     private let authorizeCheckNode: InteractiveCheckNode
+     private let authorizeLabelNode: ASTextNode
+@@ -71,5 +73,5 @@ private final class ChatMessageActionUrlAuthAlertContentNode: AlertContentNode {
+         
+         self.titleNode = ASTextNode()
+-        self.titleNode.maximumNumberOfLines = 2
++        self.titleNode.maximumNumberOfLines = 0
+         
+         self.textNode = ASTextNode()
+@@ -159,7 +161,7 @@ private final class ChatMessageActionUrlAuthAlertContentNode: AlertContentNode {
+     
+     override func updateTheme(_ theme: AlertControllerTheme) {
+-        self.titleNode.attributedText = NSAttributedString(string: strings.Conversation_OpenBotLinkTitle, font: Font.bold(17.0), textColor: theme.primaryColor, paragraphAlignment: .center)
++        self.alertHeading.source = NSAttributedString(string: strings.Conversation_OpenBotLinkTitle, font: Font.bold(17.0), textColor: theme.primaryColor, paragraphAlignment: .natural)
+         
+-        self.textNode.attributedText = formattedText(strings.Conversation_OpenBotLinkText(self.defaultUrl).string, color: theme.primaryColor, textAlignment: .center)
++        self.alertBody.source = formattedText(strings.Conversation_OpenBotLinkText(self.defaultUrl).string, color: theme.primaryColor, textAlignment: .natural)
+         self.authorizeLabelNode.attributedText = formattedText(strings.Conversation_OpenBotLinkLogin(self.domain, self.displayName).string, color: theme.primaryColor)
+         self.allowWriteLabelNode.attributedText = formattedText(strings.Conversation_OpenBotLinkAllowMessages(self.bot.displayTitle(strings: self.strings, displayOrder: self.nameDisplayOrder)).string, color: theme.primaryColor)
+@@ -181,5 +183,4 @@ private final class ChatMessageActionUrlAuthAlertContentNode: AlertContentNode {
+         var size = size
+         size.width = min(size.width, 270.0)
+-        let measureSize = CGSize(width: size.width - 16.0 * 2.0, height: CGFloat.greatestFiniteMagnitude)
+         
+         self.validLayout = size
+@@ -187,9 +188,9 @@ private final class ChatMessageActionUrlAuthAlertContentNode: AlertContentNode {
+         var origin: CGPoint = CGPoint(x: 0.0, y: 20.0)
+         
+-        let titleSize = self.titleNode.measure(measureSize)
++        let titleSize = self.alertHeading.measure(self.titleNode, width: size.width - 36.0)
+         transition.updateFrame(node: self.titleNode, frame: CGRect(origin: CGPoint(x: floorToScreenPixels((size.width - titleSize.width) / 2.0), y: origin.y), size: titleSize))
+         origin.y += titleSize.height + 9.0
+         
+-        let textSize = self.textNode.measure(measureSize)
++        let textSize = self.alertBody.measure(self.textNode, width: size.width - 36.0)
+         transition.updateFrame(node: self.textNode, frame: CGRect(origin: CGPoint(x: floorToScreenPixels((size.width - textSize.width) / 2.0), y: origin.y), size: textSize))
+         origin.y += textSize.height + 16.0

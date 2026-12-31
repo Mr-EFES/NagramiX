@@ -2,6 +2,22 @@
 import AppKit
 #endif
 
+// Exercise the real legacy label cache with deterministic word advances.
+// The iOS SDK probe checks the production attributed renderer separately.
+public final class ASTextNode {
+    var attributedText: NSAttributedString?
+    var accessibilityLabel: String?
+
+    func measure(_ limit: CGSize) -> CGSize {
+        let lines = attributedText?.string.components(separatedBy: "\n") ?? []
+        return CGSize(width: lines.map { $0.count }.max() ?? 0, height: lines.count)
+    }
+}
+
+private func nagramiXAlertDisplayText(_ source: NSAttributedString, width: CGFloat) -> NSAttributedString {
+    NagramiXAlertText.attributed(source, width: width) { CGFloat($0.string.count) }
+}
+
 @main
 struct AlertTextTests {
     static func main() {
@@ -18,6 +34,57 @@ struct AlertTextTests {
         let compact = NagramiXAlertText.columnWidth(available: 320, glass: true)
         precondition(normal == 232 && compact == 208)
         precondition(NagramiXAlertText.columnWidth(available: 393, glass: false) == 216)
+        precondition(NagramiXAlertText.sheetWidth(available: 320) == 256)
+        precondition(NagramiXAlertText.sheetWidth(available: 393) == 320)
+        precondition(NagramiXAlertText.sheetWidth(available: 1024) == 320)
+        func rich(_ source: NSAttributedString, _ width: Int) -> NSAttributedString {
+            NagramiXAlertText.attributed(source, width: CGFloat(width)) { CGFloat($0.string.count) }
+        }
+        let resetSource = NSAttributedString(string: reset)
+        let label = ASTextNode()
+        let layout = NagramiXAlertLabelLayout()
+        layout.source = resetSource
+        precondition(layout.measure(label, width: 29) == CGSize(width: 29, height: 4))
+        precondition(layout.rendered(width: 29) === label.attributedText)
+        precondition(label.accessibilityLabel == reset && label.attributedText?.string == expected)
+        precondition(layout.rendered(width: 120)?.string == reset)
+        layout.source = NSAttributedString(string: "Обновлено")
+        precondition(layout.measure(label, width: 120) == CGSize(width: 120, height: 1))
+        precondition(label.attributedText?.string == "Обновлено")
+        layout.source = nil
+        precondition(layout.rendered(width: 120) == nil)
+        precondition(rich(resetSource, 29).string == expected)
+        precondition(rich(resetSource, 16).string == wrap(reset, 16))
+        precondition(rich(resetSource, 120).string == reset)
+        let source = "👨‍👩‍👧‍👦 Это ссылка на сайт\n\nОткрыть файл на сайте"
+        let link = NSAttributedString.Key("AlertTestLink")
+        let range = (source as NSString).range(of: "ссылка на сайт")
+        let original = NSMutableAttributedString(string: source)
+        original.addAttribute(link, value: "site", range: range)
+        for width in [7, 18, 30, 7] {
+            let result = rich(original, width)
+            precondition(result.string == wrap(source, width) && result.length == original.length)
+            var actual = NSRange()
+            precondition(result.attribute(link, at: range.location, effectiveRange: &actual) as? String == "site")
+            precondition(actual == range && original.string == source)
+        }
+        let weighted = NSMutableAttributedString(string: "abc def ghi")
+        weighted.addAttribute(link, value: "wide", range: NSRange(location: 0, length: 3))
+        let mixed = NagramiXAlertText.attributed(weighted, width: 7) { part in
+            let extra = part.attribute(link, at: 0, effectiveRange: nil) == nil ? 0 : 3
+            return CGFloat(part.string.count + extra)
+        }
+        precondition(mixed.string == "abc\ndef ghi")
+        for value in ["  первый  текст   вопрос", "пункт\n\nтекст", "слово\u{a0}1 и вопрос", "نص عربي طويل",
+                      Array(repeating: "слово", count: 80).joined(separator: " ")] {
+            precondition(rich(NSAttributedString(string: value), 10).string == wrap(value, 10))
+        }
+        let soft = "Easy\u{ad}Privacy включён"
+        let protected = rich(NSAttributedString(string: soft), 14)
+        precondition(protected.string == "Easy\u{2060}Privacy\nвключён" && protected.length == soft.utf16.count)
+        for value in ["до \u{fffc} после", String(repeating: "пример ", count: 200)] {
+            precondition(rich(NSAttributedString(string: value), 4).string == value)
+        }
         // Approximate word advances in points from the reference alert. The
         // first sentence should occupy three lines at the ordinary text size.
         let advances: [String: CGFloat] = ["Все": 26, "настройки": 75, "оформления": 89, "будут": 40,
