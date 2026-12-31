@@ -1,0 +1,22 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "77f61562874b04c244ed7fa9b490fc86116bee36",
+  "native_tree": "ff2c17019790f049c47f3a7731ce38eecc3e341e",
+  "patch_sha256": "f21545d0f6876e8dd0a9c367db52afee7dbda57dfa2d343ade46c50b2c127cfc",
+  "inputs": {
+    "submodules/SettingsUI/Sources/Themes/NagramiXAppearanceReset.swift": "fed8314356702f382c594dae56ae2dc703465c15a795e95844415d2ca422cbe2",
+    "submodules/TelegramCore/Sources/NagramiXAppearanceSync.swift": null,
+    "submodules/TelegramUI/Sources/TelegramRootController.swift": "637ec43a03416c18c96a9f85a4be0a6aa2d482439348b840a22e083e4c8ed07d",
+    "submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift": "eac41ebf1e67dd712114962c0a812322cced654b1b25d585f07cb8bc21f772bd",
+    "submodules/TelegramCore/Sources/TelegramEngine/AccountData/UpdateAccountPeerName.swift": "8e9bbb4ab846c478f93f77985f437f5d3f753559844633e5d8a62776c384d854",
+    "submodules/TelegramCore/Sources/Wallpapers.swift": "ffe524c8f559dac389cdd2b2c20382e0a756b58a28f9e518cf2b75ec4fe9f7a7"
+  },
+  "outputs": {
+    "submodules/SettingsUI/Sources/Themes/NagramiXAppearanceReset.swift": "b1e04c29c8a7af3d9692db81a59128d27ec39778fd80aebfd7592cbbfe29f9a5",
+    "submodules/TelegramCore/Sources/NagramiXAppearanceSync.swift": "69da2cd61325126a214bfe43ca66d86058a122e76d0f1f6e48ae10d8ec3c9755",
+    "submodules/TelegramUI/Sources/TelegramRootController.swift": "60fa0c874ccbe46ca2b0ecbb52a8dbcdbbeffabcf0c98c0202a5b09d5d4287eb",
+    "submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift": "2fe60a8fa3a0157c23f8fa76ebe4047a4c44562cfd642b6965e03e8262de9ff4",
+    "submodules/TelegramCore/Sources/TelegramEngine/AccountData/UpdateAccountPeerName.swift": "83d5bf315227a17ad961a590e4b51b6b37c52afe28f844758825feb6be39c845",
+    "submodules/TelegramCore/Sources/Wallpapers.swift": "a4cde0e39c6ae4aa64a81f4f6eb29f7943794c1e07fc6043b94b5a4545b0d407"
+  }
+}

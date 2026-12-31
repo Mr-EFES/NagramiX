@@ -2405,6 +2405,22 @@ def apply(source):
             or search_plan['inputs'] != search_inputs or search_plan['outputs'].keys() != search_inputs.keys()):
         raise ValueError('Invalid browser search field checkpoint')
 
+    offline_patch = PORT / 'appearance-offline.patch'
+    offline = json.loads(offline_patch.with_suffix('.json').read_text())
+    root_controller = 'submodules/TelegramUI/Sources/TelegramRootController.swift'
+    sync_path = 'submodules/TelegramCore/Sources/NagramiXAppearanceSync.swift'
+    offline_inputs = {
+        **appearance['outputs'],
+        root_controller: browser_tab['outputs'][root_controller],
+        sync_path: None,
+        'submodules/TelegramCore/Sources/TelegramEngine/AccountData/UpdateAccountPeerName.swift':
+            '8e9bbb4ab846c478f93f77985f437f5d3f753559844633e5d8a62776c384d854',
+    }
+    if (hashlib.sha256(offline_patch.read_bytes()).hexdigest() != offline['patch_sha256']
+            or offline['upstream_pin'] != plan['target_pin'] or offline['base_tree'] != search_plan['native_tree']
+            or offline['inputs'] != offline_inputs or offline['outputs'].keys() != offline_inputs.keys()):
+        raise ValueError('Invalid offline appearance reset checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3672,6 +3688,16 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Browser search field output changed: {path}')
         verify_source_tree(search_patch, search_plan, env)
+        if git('ls-files', '--', sync_path, env=env):
+            raise ValueError('Appearance sync already exists in base tree')
+        for path, digest in offline_inputs.items():
+            if digest is not None and hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Offline appearance reset input changed: {path}')
+        git('apply', '--cached', '--whitespace=error', str(offline_patch), env=env)
+        for path, digest in offline['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Offline appearance reset output changed: {path}')
+        verify_source_tree(offline_patch, offline, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

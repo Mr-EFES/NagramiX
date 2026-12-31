@@ -11,8 +11,9 @@ from validate_quick_format import block
 
 
 def validate(source, swiftc):
-    plan = verify_stage_outputs(source, 'appearance-reset')
-    run([swiftc, '-frontend', '-parse', *(source / name for name in plan['outputs'])])
+    for stage in ('appearance-reset', 'appearance-offline'):
+        plan = verify_stage_outputs(source, stage)
+        run([swiftc, '-frontend', '-parse', *(source / name for name in plan['outputs'])])
     folder = source / 'submodules/SettingsUI/Sources/Themes'
     controller = (folder / 'ThemeSettingsController.swift').read_text()
     helper = (folder / 'NagramiXAppearanceReset.swift').read_text()
@@ -29,12 +30,25 @@ def validate(source, swiftc):
     assert 'preferredStyle: .alert' in helper
     assert 'UIAlertAction(title: strings.Common_Cancel, style: .cancel))' in helper
     assert 'arguments?.selectAppIcon(primary)' in confirmation and '$0.isDefault' in confirmation
+    assert 'getAlternateIconName() != nil' in confirmation
     assert 'requestSetAlternateIconName(icon.isDefault ? nil : icon.name' in controller
     assert confirmation.index('NagramiXAppearanceReset.confirmation(') < confirmation.index('NagramiXAppearanceReset.apply(')
     assert 'UserDefaults' not in helper and 'setChatTheme(' not in helper and 'setChatWallpaper(' not in helper
+    assert 'NagramiXAppearanceSync.enqueue(account: context.account)' in helper
+    assert 'timeout(' not in helper and 'combineLatest(' not in helper and '.network' not in helper
+    assert 'NagramiX.Appearance.Reset.Failed' not in controller + helper
+    root = (source / 'submodules/TelegramUI/Sources/TelegramRootController.swift').read_text()
+    assert 'self.appearanceSync = NagramiXAppearanceSync(account: context.account' in root
+    assert 'titles.append(strings.Settings_ChatBackground)' in root and 'titles.append(strings.Settings_YourColor)' in root
+    assert 'strings.Conversation_MessageDialogRetry, action: retry' in root
+    assert 'NagramiX.Browser.UpdateFailed' in root and 'NagramiX.ChatWallpaper.Video' in confirmation
     labels = json.loads((PORT / 'appearance-reset-localization.json').read_text())
+    for file, key in [('browser-protection', 'NagramiX.Browser.UpdateFailed'), ('chat-wallpaper', 'NagramiX.ChatWallpaper.Video')]:
+        labels[key] = json.loads((PORT / (file + '-localization.json')).read_text())[key]
     for key, translations in labels.items():
-        assert len(translations) == 71 and f'strings.nagramiXLocalized("{key}")' in controller + helper
+        assert len(translations) == 71 and all(translations.values())
+        if key != 'NagramiX.Appearance.Reset.Failed':
+            assert f'strings.nagramiXLocalized("{key}")' in controller + helper
         for code, text in translations.items():
             catalog = source / f'submodules/NagramiXCore/Resources/{code}.lproj/Localizable.strings'
             assert catalog.read_text().splitlines().count(f'"{key}" = {json.dumps(text, ensure_ascii=False)};') == 1
@@ -54,7 +68,7 @@ def validate(source, swiftc):
     fields = theme[theme.index('    public var theme: PresentationThemeReference\n    public var themePreferredBaseTheme:'):theme.index('    private func wallpaperResources(')]
     models = [energy.replace('Codable, ', ''), bubbles.replace('Codable, ', ''),
               'struct PresentationThemeSettings: Equatable {\n' + fields + 'static let defaultUseSystemFont = true\n' + defaults + '\n}']
-    for name in ('StickerSettings', 'MediaDisplaySettings'):
+    for name in ('StickerSettings', 'MediaDisplaySettings', 'ChatSettings'):
         code = (prefs / (name + '.swift')).read_text()
         models.append(code[code.index('public '):code.index('    public init(from decoder:')].replace('Codable, ', '') + '}')
     kit = source / SIGNALS
@@ -64,14 +78,24 @@ def validate(source, swiftc):
     core = source / 'submodules/TelegramCore/Sources'
     assert 'self.id.id._internalGetInt64Value() % 7' in block((core / 'Utils/PeerUtils.swift').read_text(), 'var hasCustomNameColor: Bool')
     assert 'func updateNameColorAndEmoji(nameColor: UpdateNameColor, profileColor: PeerNameColor?, profileBackgroundEmojiId: Int64?)' in (core / 'TelegramEngine/AccountData/TelegramEngineAccountData.swift').read_text()
-    wallpaper = block((core / 'Wallpapers.swift').read_text(), 'public func resetWallpapersWithResult(')
+    wallpapers = (core / 'Wallpapers.swift').read_text()
+    wallpaper = block(wallpapers, 'public func resetWallpapersWithResult(')
+    for action in ('saveWallpaper', 'installWallpaper', 'uploadWallpaper'):
+        assert 'NagramiXAppearanceSync.supersede([.wallpapers]' in block(wallpapers, 'public func ' + action + '(')
+    colors = (core / 'TelegramEngine/AccountData/UpdateAccountPeerName.swift').read_text()
+    assert 'NagramiXAppearanceSync.supersede([.nameColor, .profileColor]' in block(colors, 'func _internal_updateNameColorAndEmoji(')
+    color = colors[colors.index('private final class AccountPeerColorRequestDependencyTag'):colors.index('func _internal_updateNameColorAndEmoji(')]
+    sync = block((core / 'NagramiXAppearanceSync.swift').read_text(), 'public final class NagramiXAppearanceSync {')
+    # Isolate storage and advance the backoff clock explicitly. Signal timeouts use the real Timer.
+    sync = sync.replace('public ', '').replace('SwiftSignalKit.Timer', 'RetryTimer')
     fonts = (source / 'submodules/NagramiXMediaSettings/Sources/NagramiXFontSettings.swift').read_text()
+    fonts = fonts.replace('from: .standard', 'from: testDefaults').replace('UserDefaults.standard', 'testDefaults')
     fixture = (Path(__file__).parent / 'tests/NagramiXAppearanceReset.swift').read_text()
     video = (source / 'submodules/NagramiXCore/Sources/NagramiXChatWallpaperSettings.swift').read_text()
     video = video.replace('UserDefaults = .standard', 'UserDefaults = testDefaults')
     video = video.replace('fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]', 'testFolder')
     assert 'return testFolder' in video
-    code = '\n'.join([*signals, fonts, *models, video, fixture, wallpaper.replace('public func', 'func'),
+    code = '\n'.join([*signals, fonts, *models, video, fixture, wallpaper.replace('public func', 'func'), color, sync,
                       block(helper, 'enum NagramiXAppearanceReset {')])
     with tempfile.TemporaryDirectory(prefix='nagramix-appearance-') as name:
         for result in execute(swiftc, Path(name), 'AppearanceReset', code):

@@ -1,0 +1,445 @@
+diff --git a/submodules/SettingsUI/Sources/Themes/NagramiXAppearanceReset.swift b/submodules/SettingsUI/Sources/Themes/NagramiXAppearanceReset.swift
+index f5cb3dc096fb64f88b2de26c3501f4b39c0b1cb1..f2647235149f8651b20d268e84817776702a5693 100644
+--- a/submodules/SettingsUI/Sources/Themes/NagramiXAppearanceReset.swift
++++ b/submodules/SettingsUI/Sources/Themes/NagramiXAppearanceReset.swift
+@@ -3,6 +3,7 @@ import UIKit
+ import TelegramPresentationData
+ import AccountContext
+ import NagramiXCore
++import NagramiXMediaSettings
+ import SwiftSignalKit
+ import TelegramCore
+ import TelegramUIPreferences
+@@ -21,14 +22,6 @@ enum NagramiXAppearanceReset {
+         return alert
+     }
+ 
+-    // Use Telegram's own device-specific defaults. The selected typeface is
+-    // independent of text size, including the optional serif chat font.
+-    static func theme(_ current: PresentationThemeSettings) -> PresentationThemeSettings {
+-        var result = PresentationThemeSettings.defaultSettings
+-        result.chatBubbleSettings.serifMessageFont = current.chatBubbleSettings.serifMessageFont
+-        return result
+-    }
+-
+     static func animations(_ current: MediaAutoDownloadSettings) -> MediaAutoDownloadSettings {
+         var result = current
+         let defaults = EnergyUsageSettings.default
+@@ -42,9 +35,11 @@ enum NagramiXAppearanceReset {
+     }
+ 
+     static func applyLocal(_ transaction: AccountManagerModifier<TelegramAccountManagerTypes>) {
+-        transaction.updateSharedData(ApplicationSpecificSharedDataKeys.presentationThemeSettings, { entry in
+-            let current = entry?.get(PresentationThemeSettings.self) ?? .defaultSettings
+-            return SharedPreferencesEntry(theme(current))
++        transaction.updateSharedData(ApplicationSpecificSharedDataKeys.presentationThemeSettings, { _ in
++            return SharedPreferencesEntry(PresentationThemeSettings.defaultSettings)
++        })
++        transaction.updateSharedData(ApplicationSpecificSharedDataKeys.chatSettings, { _ in
++            return SharedPreferencesEntry(ChatSettings.defaultSettings)
+         })
+         transaction.updateSharedData(SharedDataKeys.themeSettings, { _ in
+             return SharedPreferencesEntry(ThemeSettings(currentTheme: nil))
+@@ -62,27 +57,6 @@ enum NagramiXAppearanceReset {
+         })
+     }
+ 
+-    private static func resetPersonalColors(_ context: AccountContext) -> Signal<Bool, NoError> {
+-        return context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
+-        |> mapToSignal { peer -> Signal<Bool, NoError> in
+-            guard let peer else { return .single(false) }
+-            guard peer.hasCustomNameColor || peer.backgroundEmojiId != nil ||
+-                    peer.profileColor != nil || peer.profileBackgroundEmojiId != nil else {
+-                return .single(true)
+-            }
+-            // Same fallback as TelegramCore's Peer.hasCustomNameColor.
+-            let color = PeerNameColor(rawValue: Int32(peer.id.id._internalGetInt64Value() % 7))
+-            return context.engine.accountData.updateNameColorAndEmoji(
+-                nameColor: .preset(color: color, backgroundEmojiId: nil),
+-                profileColor: nil, profileBackgroundEmojiId: nil
+-            )
+-            |> map { _ in true }
+-            |> then(.single(true))
+-            |> `catch` { _ -> Signal<Bool, NoError> in .single(false) }
+-            |> take(1)
+-        }
+-    }
+-
+     static func apply(context: AccountContext) -> Signal<Bool, NoError> {
+         let videoId = NagramiXChatWallpaperSettings.configuration().video?.id
+         return context.sharedContext.accountManager.transaction { transaction -> Void in
+@@ -90,20 +64,14 @@ enum NagramiXAppearanceReset {
+         }
+         |> deliverOnMainQueue
+         |> mapToSignal { _ -> Signal<Bool, NoError> in
++            NagramiXFontSettings.update { $0 = NagramiXFontSettings() }
+             let cleared = NagramiXChatWallpaperSettings.clearVideo(ifCurrent: videoId)
+-            // Reset the account's wallpaper gallery, never send changes to other chat participants.
+-            let wallpapers = resetWallpapersWithResult(account: context.account)
+-            |> map { accepted -> Bool in
+-                if accepted {
+-                    let _ = context.engine.themes.wallpapers(forceUpdate: true).start()
+-                }
+-                return accepted
++            if cleared {
++                NagramiXChatWallpaperSettings.setEnabled(NagramiXChatWallpaperConfiguration().enabled)
+             }
+-            return combineLatest(wallpapers, resetPersonalColors(context))
+-            |> map { backgrounds, colors in cleared && backgrounds && colors }
+-            |> timeout(20.0, queue: .mainQueue(), alternate: .single(false))
+-            |> take(1)
++            let videoCleared = cleared || NagramiXChatWallpaperSettings.configuration().video?.id != videoId
++            return NagramiXAppearanceSync.enqueue(account: context.account)
++            |> map { _ in videoCleared }
+         }
+-        |> deliverOnMainQueue
+     }
+ }
+diff --git a/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift b/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
+index df7c89a5f5e4e119410e9d24030a61ace46a65b3..42a521dc4b6851dec701fc761a915d8701d97892 100644
+--- a/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
++++ b/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
+@@ -1233,13 +1233,16 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+         let alert = NagramiXAppearanceReset.confirmation(strings: strings) {
+             guard !isResettingAppearance else { return }
+             isResettingAppearance = true
+-            if let primary = appIcons.first(where: { $0.isDefault }) {
++            if context.sharedContext.applicationBindings.getAlternateIconName() != nil,
++               let primary = appIcons.first(where: { $0.isDefault }) {
+                 arguments?.selectAppIcon(primary)
+             }
+-            let _ = NagramiXAppearanceReset.apply(context: context).start(next: { success in
++            let _ = NagramiXAppearanceReset.apply(context: context).start(next: { videoCleared in
+                 isResettingAppearance = false
+-                if !success {
+-                    presentControllerImpl?(textAlertController(context: context, title: nil, text: strings.nagramiXLocalized("NagramiX.Appearance.Reset.Failed"), actions: [
++                if !videoCleared {
++                    presentControllerImpl?(textAlertController(context: context,
++                        title: strings.nagramiXLocalized("NagramiX.ChatWallpaper.Video"),
++                        text: strings.nagramiXLocalized("NagramiX.Browser.UpdateFailed"), actions: [
+                         TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: {})
+                     ]), nil)
+                 }
+diff --git a/submodules/TelegramCore/Sources/NagramiXAppearanceSync.swift b/submodules/TelegramCore/Sources/NagramiXAppearanceSync.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..1e5cac23f3f5d0e919741c48185c02233358b476
+--- /dev/null
++++ b/submodules/TelegramCore/Sources/NagramiXAppearanceSync.swift
+@@ -0,0 +1,206 @@
++import Foundation
++import Postbox
++import SwiftSignalKit
++
++/// Lifetime follows the active account, not the appearance settings controller.
++/// Persist only unconfirmed operations. Never replay a local reset on reconnect.
++public final class NagramiXAppearanceSync {
++    public enum Part: String, CaseIterable {
++        case wallpapers
++        case nameColor
++        case profileColor
++    }
++
++    private static let key = applicationSpecificPreferencesKey(0x4e474152)
++    private struct Pending: Codable {
++        var id: String
++        var parts: [String]
++        var needsPeer: Bool
++    }
++
++    static func needsReset(_ peer: TelegramUser, color: PeerNameColor, profile: Bool) -> Bool {
++        if profile {
++            return peer.profileColor != nil || peer.profileBackgroundEmojiId != nil
++        }
++        return (peer.nameColor ?? .preset(color)) != .preset(color) || peer.backgroundEmojiId != nil
++    }
++
++    // Persist the work in the same account transaction as the optimistic changes.
++    // Repeated offline resets must keep the original unacknowledged fields.
++    public static func enqueue(account: Account) -> Signal<Void, NoError> {
++        return account.postbox.transaction { transaction -> Void in
++            let previous = transaction.getPreferencesEntry(key: key)?.get(Pending.self)
++            var parts = Set(previous?.parts ?? [])
++            transaction.replaceOrderedItemListItems(collectionId: Namespaces.OrderedItemList.CloudWallpapers, items: [])
++            parts.insert(Part.wallpapers.rawValue)
++            let peerId = account.peerId
++            let peer = transaction.getPeer(peerId) as? TelegramUser
++            if let peer {
++                if previous?.needsPeer == true {
++                    parts.remove(Part.nameColor.rawValue)
++                    parts.remove(Part.profileColor.rawValue)
++                }
++                let color = PeerNameColor(rawValue: Int32(peerId.id._internalGetInt64Value() % 7))
++                let name = needsReset(peer, color: color, profile: false)
++                let profile = needsReset(peer, color: color, profile: true)
++                if name { parts.insert(Part.nameColor.rawValue) }
++                if profile { parts.insert(Part.profileColor.rawValue) }
++                if name || profile {
++                    let updated = peer.withUpdatedNameColor(.preset(color)).withUpdatedBackgroundEmojiId(nil)
++                        .withUpdatedProfileColor(nil).withUpdatedProfileBackgroundEmojiId(nil)
++                    updatePeersCustom(transaction: transaction, peers: [updated], update: { _, value in value })
++                }
++            } else {
++                parts.insert(Part.nameColor.rawValue)
++                parts.insert(Part.profileColor.rawValue)
++            }
++            let pending = Pending(id: UUID().uuidString, parts: parts.sorted(), needsPeer: peer == nil)
++            transaction.setPreferencesEntry(key: key, value: PreferencesEntry(pending))
++        }
++        |> deliverOnMainQueue
++    }
++
++    // A newer explicit edit supersedes an offline reset, including a scheduled retry.
++    static func supersede(_ parts: Set<Part>, account: Account) {
++        let _ = account.postbox.transaction { transaction -> Void in
++            guard var pending = transaction.getPreferencesEntry(key: key)?.get(Pending.self) else { return }
++            let count = pending.parts.count
++            let removed = Set(parts.map(\.rawValue))
++            pending.parts.removeAll { removed.contains($0) }
++            guard count != pending.parts.count else { return }
++            pending.id = UUID().uuidString
++            transaction.setPreferencesEntry(key: key, value: pending.parts.isEmpty ? nil : PreferencesEntry(pending))
++        }.start()
++    }
++
++    private let account: Account
++    private let report: ([Part], @escaping () -> Void) -> Void
++    private let connectivity = MetaDisposable()
++    private let requests = DisposableDict<Part>()
++    private let changes = MetaDisposable()
++    private var pending: Pending?
++    private var retry: SwiftSignalKit.Timer?
++    private var ready = false
++    private var foreground = false
++    private var generation = 0
++    private var attempts = 0
++    private var rejections: [Part: Int] = [:]
++    private var reported = Set<Part>()
++    private var waiting = Set<Part>()
++
++    public init(account: Account, foreground: Signal<Bool, NoError>, report: @escaping ([Part], @escaping () -> Void) -> Void) {
++        self.account = account
++        self.report = report
++        self.changes.set((account.postbox.preferencesView(keys: [Self.key])
++        |> deliverOnMainQueue).start(next: { [weak self] view in
++            guard let self else { return }
++            let pending = view.values[Self.key]?.get(Pending.self)
++            let changed = self.pending?.id != pending?.id
++            self.pending = pending
++            if changed {
++                self.reported.removeAll()
++                self.restart()
++            }
++        }))
++        self.connectivity.set((combineLatest(account.networkState, foreground)
++        |> deliverOnMainQueue).start(next: { [weak self] state, active in
++            guard let self else { return }
++            let online: Bool
++            if case .online = state { online = true } else { online = false }
++            self.foreground = active
++            if online != self.ready {
++                self.ready = online
++                self.restart()
++            } else if active && online && self.waiting.isEmpty {
++                self.reportFailures()
++            }
++        }))
++    }
++
++    deinit {
++        changes.dispose()
++        connectivity.dispose()
++        requests.dispose()
++        retry?.invalidate()
++    }
++
++    private func restart() {
++        generation += 1
++        retry?.invalidate()
++        retry = nil
++        for part in Part.allCases { requests.set(nil, forKey: part) }
++        rejections.removeAll()
++        attempts = 0
++        waiting.removeAll()
++        if ready { drain() }
++    }
++
++    private func drain() {
++        let generation = self.generation
++        guard let pending else { return }
++        waiting = Set(pending.parts.compactMap(Part.init(rawValue:)))
++        for part in Part.allCases where waiting.contains(part) {
++            let request: Signal<Bool, NoError>
++            switch part {
++            case .wallpapers:
++                request = resetWallpapersWithResult(account: account)
++            case .nameColor, .profileColor:
++                request = nagramiXResetPersonalColor(account: account, profile: part == .profileColor, needsPeer: pending.needsPeer)
++            }
++            let slot = MetaDisposable()
++            requests.set(slot, forKey: part)
++            slot.set((request
++            |> map { Optional($0) }
++            |> then(.single(nil))
++            |> timeout(30.0, queue: .mainQueue(), alternate: .single(nil))
++            |> take(1)
++            |> deliverOnMainQueue).start(next: { [weak self] accepted in
++                guard let self, self.generation == generation else { return }
++                self.finish(part, accepted: accepted)
++            }))
++        }
++    }
++
++    private func finish(_ part: Part, accepted: Bool?) {
++        guard waiting.remove(part) != nil else { return }
++        guard let id = pending?.id else { return }
++        if accepted == true {
++            pending?.parts.removeAll { $0 == part.rawValue }
++            let _ = account.postbox.transaction { transaction -> Void in
++                guard var current = transaction.getPreferencesEntry(key: Self.key)?.get(Pending.self), current.id == id else { return }
++                current.parts.removeAll { $0 == part.rawValue }
++                transaction.setPreferencesEntry(key: Self.key, value: current.parts.isEmpty ? nil : PreferencesEntry(current))
++            }.start()
++            if part == .wallpapers {
++                let _ = _internal_telegramWallpapers(postbox: account.postbox, network: account.network, forceUpdate: true).start()
++            }
++        } else if accepted == false {
++            rejections[part, default: 0] += 1
++        }
++        guard waiting.isEmpty, pending?.parts.isEmpty == false else { return }
++        let delays: [Double] = [5, 20, 60, 300, 1800]
++        let delay = delays[min(attempts, delays.count - 1)]
++        attempts += 1
++        retry = SwiftSignalKit.Timer(timeout: delay, repeat: false, completion: { [weak self] in
++            self?.drain()
++        }, queue: .mainQueue())
++        retry?.start()
++        reportFailures()
++    }
++
++    private func reportFailures() {
++        guard foreground else { return }
++        // Timeouts are not server refusals. Keep the queue across suspension or restart.
++        guard let pending else { return }
++        let failed = Part.allCases.filter { pending.parts.contains($0.rawValue) && !reported.contains($0) && rejections[$0, default: 0] >= 3 }
++        if !failed.isEmpty {
++            let generation = self.generation
++            reported.formUnion(failed)
++            report(failed, { [weak self] in
++                guard let self, self.generation == generation else { return }
++                self.reported.removeAll()
++                self.restart()
++            })
++        }
++    }
++}
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/AccountData/UpdateAccountPeerName.swift b/submodules/TelegramCore/Sources/TelegramEngine/AccountData/UpdateAccountPeerName.swift
+index 9b41b948b16dee59dd31942f8956bdcf43f1fe85..46ac21bc27c1ed71009ee27347b22303ba6ada36 100644
+--- a/submodules/TelegramCore/Sources/TelegramEngine/AccountData/UpdateAccountPeerName.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/AccountData/UpdateAccountPeerName.swift
+@@ -101,10 +101,39 @@ private func _internal_applyAccountPeerColor(postbox: Postbox, network: Network,
+     }
+ }
+ 
++func nagramiXResetPersonalColor(account: Account, profile: Bool, needsPeer: Bool) -> Signal<Bool, NoError> {
++    let peerId = account.peerId
++    let color = PeerNameColor(rawValue: Int32(peerId.id._internalGetInt64Value() % 7))
++    let send: () -> Signal<Bool, NoError> = {
++        if profile {
++            return _internal_applyAccountPeerColor(
++                postbox: account.postbox, network: account.network, peerId: peerId, forProfile: true,
++                color: .peerColor(.init(flags: 0, color: nil, backgroundEmojiId: nil)), update: { peer in
++                    return peer.withUpdatedProfileColor(nil).withUpdatedProfileBackgroundEmojiId(nil)
++                })
++        }
++        return _internal_applyAccountPeerColor(
++            postbox: account.postbox, network: account.network, peerId: peerId, forProfile: false,
++            color: .peerColor(.init(flags: 1, color: color.rawValue, backgroundEmojiId: nil)), update: { peer in
++                return peer.withUpdatedNameColor(.preset(color)).withUpdatedBackgroundEmojiId(nil)
++            })
++    }
++    guard needsPeer else { return send() }
++    // A cold account may not have had its own user available at reset time.
++    return account.postbox.transaction { transaction -> TelegramUser? in
++        return transaction.getPeer(peerId) as? TelegramUser
++    }
++    |> mapToSignal { peer -> Signal<Bool, NoError> in
++        guard let peer else { return .complete() }
++        return NagramiXAppearanceSync.needsReset(peer, color: color, profile: profile) ? send() : .single(true)
++    }
++}
++
+ func _internal_updateNameColorAndEmoji(account: Account, nameColor: UpdateNameColor, profileColor: PeerNameColor?, profileBackgroundEmojiId: Int64?) -> Signal<Void, UpdateNameColorAndEmojiError> {
+     let peerId = account.peerId
+     let postbox = account.postbox
+     let network = account.network
++    NagramiXAppearanceSync.supersede([.nameColor, .profileColor], account: account)
+     let inputRepliesColor: Api.PeerColor
+     let nameColorValue: PeerColor
+     let backgroundEmojiIdValue: Int64?
+diff --git a/submodules/TelegramCore/Sources/Wallpapers.swift b/submodules/TelegramCore/Sources/Wallpapers.swift
+index fbe31dbd186e13d38c729a133c935a6956a5c1e6..8056e0212ebd93161f926235f30a70593c21204f 100644
+--- a/submodules/TelegramCore/Sources/Wallpapers.swift
++++ b/submodules/TelegramCore/Sources/Wallpapers.swift
+@@ -123,6 +123,7 @@ private func uploadedWallpaper(postbox: Postbox, network: Network, resource: Med
+ }
+ 
+ public func uploadWallpaper(account: Account, resource: MediaResource, mimeType: String = "image/jpeg", settings: WallpaperSettings, forChat: Bool) -> Signal<UploadWallpaperStatus, UploadWallpaperError> {
++    if !forChat { NagramiXAppearanceSync.supersede([.wallpapers], account: account) }
+     return _internal_uploadWallpaper(postbox: account.postbox, network: account.network, resource: resource, settings: settings, forChat: forChat)
+ }
+ 
+@@ -170,6 +171,7 @@ public func getWallpaper(network: Network, slug: String) -> Signal<TelegramWallp
+ }
+ 
+ public func saveWallpaper(account: Account, wallpaper: TelegramWallpaper) -> Signal<Void, NoError> {
++    NagramiXAppearanceSync.supersede([.wallpapers], account: account)
+     return saveUnsaveWallpaper(account: account, wallpaper: wallpaper, unsave: false)
+ }
+ 
+@@ -194,6 +196,7 @@ public func installWallpaper(account: Account, wallpaper: TelegramWallpaper) ->
+     guard case let .file(file) = wallpaper else {
+         return .complete()
+     }
++    NagramiXAppearanceSync.supersede([.wallpapers], account: account)
+     let inputWallpaper: Api.InputWallPaper
+     if file.id != 0 && file.accessHash != 0 {
+         inputWallpaper = .inputWallPaper(.init(id: file.id, accessHash: file.accessHash))
+diff --git a/submodules/TelegramUI/Sources/TelegramRootController.swift b/submodules/TelegramUI/Sources/TelegramRootController.swift
+index ebd092d590c5d57388d25b3e4456d1fb15c367ff..24073222e5a353e4a63d2decfcfe43b6ee7eea63 100644
+--- a/submodules/TelegramUI/Sources/TelegramRootController.swift
++++ b/submodules/TelegramUI/Sources/TelegramRootController.swift
+@@ -6,6 +6,7 @@ import AsyncDisplayKit
+ import TelegramCore
+ import SwiftSignalKit
+ import TelegramPresentationData
++import PresentationDataUtils
+ import AccountContext
+ import ProfileScreen
+ import ContactListUI
+@@ -96,6 +97,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
+     
+     private var detailsPlaceholderNode: DetailsChatPlaceholderNode?
+     
++    private var appearanceSync: NagramiXAppearanceSync?
+     private var applicationInFocusDisposable: Disposable?
+     private var storyUploadEventsDisposable: Disposable?
+     private var nagramiXTabSettingsObserver: NSObjectProtocol?
+@@ -144,6 +146,18 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
+         })
+         
+         if context.sharedContext.applicationBindings.isMainApp {
++            self.appearanceSync = NagramiXAppearanceSync(account: context.account, foreground: context.sharedContext.applicationBindings.applicationInForeground) { [weak self] parts, retry in
++                guard let self else { return }
++                let strings = self.presentationData.strings
++                var titles: [String] = []
++                if parts.contains(.wallpapers) { titles.append(strings.Settings_ChatBackground) }
++                if parts.contains(.nameColor) || parts.contains(.profileColor) { titles.append(strings.Settings_YourColor) }
++                self.context.sharedContext.mainWindow?.present(textAlertController(context: self.context, title: strings.nagramiXLocalized("NagramiX.Browser.UpdateFailed"),
++                    text: titles.joined(separator: "\n"), actions: [
++                        TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: {}),
++                        TextAlertAction(type: .genericAction, title: strings.Conversation_MessageDialogRetry, action: retry)
++                    ]), on: .root)
++            }
+             self.applicationInFocusDisposable = (context.sharedContext.applicationBindings.applicationIsActive
+             |> distinctUntilChanged
+             |> deliverOn(Queue.mainQueue())).startStrict(next: { value in
