@@ -1,0 +1,20 @@
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift
+index e9deff0f7814c149ad1eac1352a65e1f3d188732..5146b394fee91272ce5997059eeb165969a85dc4 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift
+@@ -457,11 +457,12 @@ final class NXRecordingResult: UIViewController {
+                     self.nxRecordingFailure(self.strings)
+                     return
+                 }
++                let restoreOnCancel = { [weak root] in
++                    if let root, root.presentedViewController == nil { root.present(self, animated: true) }
++                }
+                 self.dismiss(animated: true) {
+                     NXRecordingLibrary.send(context, subject: .media(.standalone(media: file), nil),
+-                        remove: self.transient && !self.take.isPartial ? self.take : nil, cancelled: { [weak root] in
+-                            if let root, root.presentedViewController == nil { root.present(self, animated: true) }
+-                        })
++                        remove: self.transient && !self.take.isPartial ? self.take : nil, cancelled: restoreOnCancel)
+                 }
+             }
+         })

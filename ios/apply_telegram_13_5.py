@@ -2357,6 +2357,16 @@ def apply(source):
             or resources_plan['inputs'][library_path] != rec_edit['outputs'][library_path]):
         raise ValueError('Invalid recording engine resources checkpoint')
 
+    share_capture_patch = PORT / 'recording-share-capture.patch'
+    share_capture = json.loads(share_capture_patch.with_suffix('.json').read_text())
+    recording_ui = rec_chat + 'RecordingUI.swift'
+    if (hashlib.sha256(share_capture_patch.read_bytes()).hexdigest() != share_capture['patch_sha256']
+            or share_capture['upstream_pin'] != plan['target_pin']
+            or share_capture['base_tree'] != resources_plan['native_tree']
+            or share_capture['inputs'] != {recording_ui: rec_edit['outputs'][recording_ui]}
+            or share_capture['outputs'].keys() != {recording_ui}):
+        raise ValueError('Invalid recording share capture checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3593,6 +3603,12 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Recording engine output changed: {path}')
         verify_source_tree(resources_patch, resources_plan, env)
+        if hashlib.sha256(git('show', ':' + recording_ui, env=env)).hexdigest() != share_capture['inputs'][recording_ui]:
+            raise ValueError('Recording share input changed')
+        git('apply', '--cached', '--whitespace=error', str(share_capture_patch), env=env)
+        if hashlib.sha256(git('show', ':' + recording_ui, env=env)).hexdigest() != share_capture['outputs'][recording_ui]:
+            raise ValueError('Recording share output changed')
+        verify_source_tree(share_capture_patch, share_capture, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

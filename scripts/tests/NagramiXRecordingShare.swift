@@ -58,6 +58,25 @@ enum NXScreenRecording {
         catch { return false }
     }
 }
+final class Presenter {
+    var presentedViewController: RecordingResult?
+    func present(_ result: RecordingResult, animated: Bool) {
+        precondition(presentedViewController == nil)
+        presentedViewController = result
+    }
+}
+final class PresenterProbe {
+    weak var value: Presenter?
+}
+final class RecordingResult {
+    let take: NXRecordingJournal
+    let transient = true
+    init(_ take: NXRecordingJournal) { self.take = take }
+    func dismiss(animated: Bool, completion: @escaping () -> Void) { completion() }
+    func share(_ context: AccountContext, file: TelegramMediaFile, root: Presenter) {
+        // SHARE_PRESENTATION
+    }
+}
 @main struct NXRecordingLibrary {
     static var changedCount = 0
     static func changed() { changedCount += 1 }
@@ -75,6 +94,20 @@ enum NXScreenRecording {
         let take = try NXRecordingJournal.begin(in: folder(context,origin))
         try Data([1]).write(to: take.movie)
         let subject = ShareControllerSubject.media(.standalone(media: TelegramMediaFile()), nil)
+        let result = RecordingResult(take)
+        let presenter = Presenter()
+        result.share(context, file: TelegramMediaFile(), root: presenter)
+        precondition(presenter.presentedViewController == nil)
+        context.screen.dismissed(false)
+        wait { presenter.presentedViewController === result }
+        var closed: Presenter? = Presenter()
+        let previous = PresenterProbe()
+        previous.value = closed
+        result.share(context, file: TelegramMediaFile(), root: closed!)
+        closed = nil
+        precondition(previous.value == nil)
+        context.screen.dismissed(false)
+        precondition(FileManager.default.fileExists(atPath: take.movie.path))
         var cancelled = false
         send(context, subject: subject, remove: take, cancelled: { cancelled = true })
         context.screen.dismissed(false)

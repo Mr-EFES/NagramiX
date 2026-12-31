@@ -552,6 +552,7 @@ def validate_recording(source, swiftc, folder):
     assert 'requestAuthorization(for: .addOnly)' in controls.read_text()
     assert 'UIActivityViewController(activityItems: [self.take.movie]' in controls.read_text()
     display = controls.read_text()
+    verify_stage_outputs(source, 'recording-share-capture')
     assert 'let partial = take.isPartial' in display and 'if partial {' in display
     assert display.index('NagramiX.ScreenRecording.Partial') < display.index('NagramiX.Recording.Finished')
     assert 'class NXRecordingWindow: UIWindow' in display and 'chat.view.addSubview(bar)' not in code
@@ -594,6 +595,11 @@ def validate_recording(source, swiftc, folder):
     for result in execute(swiftc, folder, 'RecordingEdit', model.read_text() + '\n' + journal.read_text() + '\n' + tester):
         print(result['mode'], result['output'], flush=True)
     share = (ROOT / 'scripts/tests/NagramiXRecordingShare.swift').read_text()
+    # Compile the actual dismiss and cancel closures together. Parsing the UI
+    # file alone does not diagnose conflicting capture ownership on Apple Swift.
+    prepared = block(block(display, 'private func shareVideo('), 'NXRecordingLibrary.prepare(')
+    failure = block(prepared, 'guard let file, let root = self.presentingViewController')
+    share = share.replace('// SHARE_PRESENTATION', prepared.split(failure, 1)[1].rsplit('}', 1)[0])
     share = share.replace('// SHARE_CALLBACKS', block(library, 'private static func folder(') + '\n' +
                           block(library, 'static func send('))
     for result in execute(swiftc, folder, 'RecordingShare', journal.read_text() + '\n' + share):
