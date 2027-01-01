@@ -135,6 +135,8 @@ def check_story_download(source, swiftc, work):
 
 
 def validate(source, swiftc):
+    from validate_snapshot_audio_wallpaper import validate as validate_snapshot_audio_wallpaper
+    validate_snapshot_audio_wallpaper(source, swiftc)
     pin = json.loads((ROOT / 'ios/upstream_13_5/dependencies.json').read_text())['target_pin']
     policy = (source / 'submodules/TelegramCore/Sources/Utils/NagramiXCaptureProtectionPolicy.swift').read_text()
     restored_messages = 'public func nagramiXTemporaryMessagesEnabled()' in policy

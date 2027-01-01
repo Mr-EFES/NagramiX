@@ -14,6 +14,8 @@ def validate(source, swiftc):
     if 'public func temporaryInteractionMessage(' in archive:
         from validate_telegram_13_5_messages import validate_archive
         validate_archive(source, swiftc)
+        from validate_archive_performance import validate as validate_archive_performance
+        validate_archive_performance(source, swiftc)
         return
     store = (utils / 'NagramiXArchivedMediaStore.swift').read_text()
     processing = (utils.parent / 'TelegramEngine/Messages/NagramiXLocalMessageData.swift').read_text()

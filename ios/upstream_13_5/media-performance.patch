@@ -1,0 +1,1780 @@
+diff --git a/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift b/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift
+index db6ff5e2c1bcb0a0645cb8a1d8a8bfb328384175..a67a932a3fbd066e4f72999796c5c70c2007ee60 100644
+--- a/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift
++++ b/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift
+@@ -21,6 +21,90 @@ private enum NXPage {
+ 
+ private enum NXFile { case filter, rules, exceptions }
+ 
++// Two surrounding cells keep Add and file transfer in the same scroll view.
++// UIKit only asks for visible domains and measures wrapped addresses as needed.
++private final class NXExceptionRows: NSObject, UITableViewDataSource {
++    let table = UITableView(frame: .zero, style: .plain)
++    private var revision: UInt64?
++    private var domains: [String] = []
++    private var render: ((UIStackView, Int, [String], Bool) -> Void)?
++    private var sorting = false
++
++    override init() {
++        super.init()
++        table.backgroundColor = .clear
++        table.separatorStyle = .none
++        table.allowsSelection = false
++        table.rowHeight = UITableView.automaticDimension
++        table.estimatedRowHeight = 50
++        table.contentInsetAdjustmentBehavior = .never
++        table.dataSource = self
++    }
++
++    func display(_ hosts: Set<String>, version: UInt64, render: @escaping (UIStackView, Int, [String], Bool) -> Void) {
++        self.render = render
++        if revision != version {
++            revision = version
++            sorting = !hosts.isEmpty
++            if hosts.isEmpty {
++                domains = []
++            } else {
++                DispatchQueue.global(qos: .userInitiated).async { [weak self] in
++                    let sorted = hosts.sorted()
++                    DispatchQueue.main.async { [weak self] in
++                        guard let self, self.revision == version else { return }
++                        self.domains = sorted
++                        self.sorting = false
++                        self.table.reloadData()
++                    }
++                }
++            }
++        }
++        table.reloadData()
++    }
++
++    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
++        return domains.count + 2
++    }
++
++    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
++        let cell = tableView.dequeueReusableCell(withIdentifier: "exception") ?? UITableViewCell(style: .default, reuseIdentifier: "exception")
++        cell.backgroundColor = .clear
++        let box: UIStackView
++        if let existing = cell.contentView.subviews.first as? UIStackView {
++            box = existing
++            box.arrangedSubviews.forEach { $0.removeFromSuperview() }
++        } else {
++            box = UIStackView()
++            box.axis = .vertical
++            box.spacing = 16
++            box.isLayoutMarginsRelativeArrangement = true
++            box.insetsLayoutMarginsFromSafeArea = false
++            box.translatesAutoresizingMaskIntoConstraints = false
++            cell.contentView.addSubview(box)
++            NSLayoutConstraint.activate([
++                box.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor),
++                box.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor),
++                box.topAnchor.constraint(equalTo: cell.contentView.topAnchor),
++                box.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor)
++            ])
++        }
++        let last = indexPath.row == domains.count + 1
++        box.layoutMargins = UIEdgeInsets(top: indexPath.row <= 1 || last ? 16 : 0, left: 16, bottom: last ? 24 : 0, right: 16)
++        render?(box, indexPath.row, domains, sorting)
++        return cell
++    }
++}
++
++private func nxImportedExceptions(_ input: String) -> [String]? {
++    var hosts = [String]()
++    for line in input.split(whereSeparator: \.isNewline) {
++        guard let host = NXBrowserInput.domain(String(line)) else { return nil }
++        hosts.append(host)
++    }
++    return hosts.isEmpty ? nil : hosts
++}
++
+ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UIDocumentPickerDelegate, UITextViewDelegate {
+     private let context: AccountContext
+     private let screen: NXPage
+@@ -30,6 +114,7 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+     private var settings: NXBrowserPreferences { service.settings }
+     private let changes = MetaDisposable()
+     private let scroll = UIScrollView()
++    private var exceptionRows: NXExceptionRows?
+     private let stack = UIStackView()
+     private let query = UITextField()
+     private var siteMode = NXSiteMode.browsing
+@@ -49,6 +134,7 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+     private var checking = false
+     private var subscribe = true
+     private var exportFolder: URL?
++    private var exporting = false
+     private var searchResults: UIStackView?
+     private var translated = [String: [String: String]]()
+     private var history = NXBrowserHistory()
+@@ -85,7 +171,7 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+     deinit {
+         changes.dispose()
+         NotificationCenter.default.removeObserver(self)
+-        if let exportFolder { try? FileManager.default.removeItem(at: exportFolder) }
++        if let exportFolder { DispatchQueue.global(qos: .utility).async { try? FileManager.default.removeItem(at: exportFolder) } }
+     }
+ 
+     private func applyTheme(_ value: PresentationData) {
+@@ -105,6 +191,15 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+ 
+     public override func loadDisplayNode() {
+         displayNode = ASDisplayNode()
++        if case .exceptions = screen {
++            let rows = NXExceptionRows()
++            exceptionRows = rows
++            displayNode.view.addSubview(rows.table)
++            displayNodeDidLoad()
++            changed()
++            service.prepare()
++            return
++        }
+         displayNode.view.addSubview(scroll)
+         scroll.contentInsetAdjustmentBehavior = .never
+         scroll.keyboardDismissMode = .interactive
+@@ -161,7 +256,7 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+                 width: actionWidth, height: actionHeight))
+             scrollBottom -= 8
+         }
+-        transition.updateFrame(view: scroll, frame: CGRect(x: layout.safeInsets.left, y: top, width: width,
++        transition.updateFrame(view: (exceptionRows?.table as UIScrollView?) ?? scroll, frame: CGRect(x: layout.safeInsets.left, y: top, width: width,
+             height: max(0, scrollBottom - top)))
+         if case .home = screen, query.isFirstResponder, (layout.inputHeight ?? 0) > 0 {
+             scroll.layoutIfNeeded()
+@@ -196,7 +291,7 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+                 let card = group()
+                 for line in lines { row(card, line) }
+             case .rules: rules()
+-            case .exceptions: exceptions()
++            case .exceptions: exceptions(); return
+             case .updates: updates()
+             }
+             if service.failed && !service.refreshFailed && !service.busy && settings.enabled {
+@@ -1116,13 +1211,42 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+             searchResults?.addArrangedSubview(issue)
+         }
+         stack.addArrangedSubview(label(strings.nagramiXLocalized("NagramiX.Browser.OnePerLine"), size: scale * 0.85, secondary: true))
+-        transfer(.rules, text: { $0.editor.text ?? "" })
++        transfer(.rules)
+     }
+ 
+     private func exceptions() {
+         title = strings.Notifications_ExceptionsTitle
+-        let card = group()
+-        row(card, strings.WebBrowser_Exceptions_AddException, icon: "plus", enabled: !service.busy, accent: true, action: { owner in
++        exceptionRows?.display(settings.exceptions, version: service.exceptionRevision) { [weak self] box, index, hosts, sorting in
++            guard let self else { return }
++            if index == 0 {
++                self.addException(in: box)
++            } else if index > hosts.count {
++                box.addArrangedSubview(self.label(self.strings.nagramiXLocalized("NagramiX.Browser.Bypass"), size: self.scale * 0.85, secondary: true))
++                self.transfer(.exceptions, in: box)
++                if self.service.failed && !self.service.refreshFailed && !self.service.busy && self.settings.enabled {
++                    self.row(self.group(in: box), self.strings.Browser_ErrorTitle, icon: "exclamationmark.circle", destructive: true)
++                }
++            } else {
++                let host = hosts[index - 1]
++                let heading = index == 1 ? self.strings.nagramiXLocalized("NagramiX.Browser.SitesDetail") + " · " + String(hosts.count) : nil
++                let card = self.group(heading, in: box)
++                var corners: CACornerMask = []
++                if index == 1 { corners.formUnion([.layerMinXMinYCorner, .layerMaxXMinYCorner]) }
++                if index == hosts.count { corners.formUnion([.layerMinXMaxYCorner, .layerMaxXMaxYCorner]) }
++                card.layer.maskedCorners = corners
++                self.row(card, host, icon: "globe", trailingIcon: "ellipsis.circle", enabled: !sorting && !self.service.busy && !self.checking, action: { owner in
++                    owner.sheet(host, [(owner.strings.nagramiXLocalized("NagramiX.Browser.Enable"), { [weak owner] in
++                        owner?.service.update(change: { $0.exceptions.remove(host) })
++                    })])
++                })
++                if index < hosts.count { self.separate(card, inset: 49) }
++            }
++        }
++    }
++
++    private func addException(in box: UIStackView) {
++        let card = group(in: box)
++        row(card, strings.WebBrowser_Exceptions_AddException, icon: "plus", enabled: !service.busy && !checking, accent: true, action: { owner in
+             let alert = UIAlertController(title: owner.strings.WebBrowser_Exceptions_AddException, message: nil, preferredStyle: .alert)
+             alert.addTextField { field in
+                 field.keyboardType = .URL
+@@ -1137,37 +1261,47 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+             })
+             owner.present(alert, animated: true)
+         })
+-        if !settings.exceptions.isEmpty {
+-            let domains = group(strings.nagramiXLocalized("NagramiX.Browser.SitesDetail") + " · " + String(settings.exceptions.count))
+-            for host in settings.exceptions.sorted() {
+-                row(domains, host, icon: "globe", trailingIcon: "ellipsis.circle", enabled: !service.busy, action: { owner in
+-                    owner.sheet(host, [(owner.strings.nagramiXLocalized("NagramiX.Browser.Enable"), { [weak owner] in
+-                        owner?.service.update(change: { $0.exceptions.remove(host) })
+-                    })])
+-                })
+-            }
+-        }
+-        stack.addArrangedSubview(label(strings.nagramiXLocalized("NagramiX.Browser.Bypass"), size: scale * 0.85, secondary: true))
+-        transfer(.exceptions, text: { $0.settings.exceptions.sorted().joined(separator: "\n") })
+     }
+ 
+-    private func transfer(_ kind: NXFile, text: @escaping (NagramiXBrowserHome) -> String) {
+-        let card = group()
+-        row(card, strings.nagramiXLocalized("NagramiX.SettingsTransfer.Home.Import"), icon: "square.and.arrow.down", enabled: !service.busy, accent: true, action: { $0.pick(kind) })
+-        row(card, strings.nagramiXLocalized("NagramiX.SettingsTransfer.Home.Export"), icon: "square.and.arrow.up", accent: true, action: { owner in
+-            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
++    private func transfer(_ kind: NXFile, in box: UIStackView? = nil) {
++        let card = group(in: box)
++        row(card, strings.nagramiXLocalized("NagramiX.SettingsTransfer.Home.Import"), icon: "square.and.arrow.down", enabled: !service.busy && !checking, accent: true, action: { $0.pick(kind) })
++        row(card, strings.nagramiXLocalized("NagramiX.SettingsTransfer.Home.Export"), icon: "square.and.arrow.up", enabled: !checking, accent: true, action: { $0.export(kind) })
++    }
++
++    private func export(_ kind: NXFile) {
++        guard !checking, !exporting else { return }
++        let rules: String? = kind == .rules ? (editor.text ?? "") : nil
++        let hosts = settings.exceptions
++        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
++        let previous = exportFolder
++        exportFolder = folder
++        exporting = true
++        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
++            let url = folder.appendingPathComponent(kind == .rules ? "NagramiX-rules.txt" : "NagramiX-exceptions.txt")
++            let saved: Bool
+             do {
+-                if let previous = owner.exportFolder { try? FileManager.default.removeItem(at: previous) }
++                if let previous { try? FileManager.default.removeItem(at: previous) }
+                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+-                owner.exportFolder = folder
+-                let url = folder.appendingPathComponent(kind == .rules ? "NagramiX-rules.txt" : "NagramiX-exceptions.txt")
+-                try text(owner).write(to: url, atomically: true, encoding: .utf8)
+-                owner.present(UIDocumentPickerViewController(forExporting: [url], asCopy: true), animated: true)
+-            } catch { owner.errorAlert() }
+-        })
++                let text = rules ?? hosts.sorted().joined(separator: "\n")
++                try text.write(to: url, atomically: true, encoding: .utf8)
++                saved = true
++            } catch { saved = false }
++            DispatchQueue.main.async { [weak self] in
++                guard let self else {
++                    DispatchQueue.global(qos: .utility).async { try? FileManager.default.removeItem(at: folder) }
++                    return
++                }
++                self.exporting = false
++                guard self.viewIfLoaded?.window != nil, self.presentedViewController == nil else { return }
++                guard saved else { self.errorAlert(); return }
++                self.present(UIDocumentPickerViewController(forExporting: [url], asCopy: true), animated: true)
++            }
++        }
+     }
+ 
+     private func pick(_ kind: NXFile) {
++        guard !exporting else { return }
+         reading = kind
+         let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.plainText, .data], asCopy: true)
+         picker.delegate = self
+@@ -1177,13 +1311,22 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+     public func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+         guard let url = urls.first else { return }
+         let kind = reading
++        if kind == .exceptions {
++            guard !checking else { return }
++            checking = true
++            changed()
++        }
+         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+             let maxBytes = kind == .filter ? 12 * 1024 * 1024 : 512 * 1024
+             guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 0, size <= maxBytes,
+-                  let bytes = try? Data(contentsOf: url), let input = String(data: bytes, encoding: .utf8) else {
+-                DispatchQueue.main.async { [weak self] in self?.errorAlert() }
++                  let bytes = try? Data(contentsOf: url), bytes.count <= maxBytes, let input = String(data: bytes, encoding: .utf8) else {
++                DispatchQueue.main.async { [weak self] in
++                    if kind == .exceptions { self?.checking = false; self?.changed() }
++                    self?.errorAlert()
++                }
+                 return
+             }
++            let imported = kind == .exceptions ? nxImportedExceptions(input) : nil
+             DispatchQueue.main.async { [weak self] in
+                 guard let self else { return }
+                 switch kind {
+@@ -1202,9 +1345,8 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+                     self.editor.text = input
+                     self.textViewDidChange(self.editor)
+                 case .exceptions:
+-                    let lines = input.split(whereSeparator: \.isNewline)
+-                    let hosts = lines.compactMap { NXBrowserInput.domain(String($0)) }
+-                    guard !hosts.isEmpty, hosts.count == lines.count else { self.errorAlert(); return }
++                    self.checking = false
++                    guard let hosts = imported, !self.service.busy else { self.changed(); self.errorAlert(); return }
+                     self.service.update(change: { $0.exceptions.formUnion(hosts) })
+                 }
+             }
+diff --git a/submodules/BrowserUI/Sources/NagramiXBrowserProtection.swift b/submodules/BrowserUI/Sources/NagramiXBrowserProtection.swift
+index e0d45f58b1c0d50c3af39f212fcbf78c7eda1f15..d65a955de51c4966050bfd2d2345ac1b80f7cce8 100644
+--- a/submodules/BrowserUI/Sources/NagramiXBrowserProtection.swift
++++ b/submodules/BrowserUI/Sources/NagramiXBrowserProtection.swift
+@@ -263,6 +263,7 @@ public final class NagramiXBrowserProtection {
+     private let enabledValue: ValuePromise<Bool>
+     public var enabled: Signal<Bool, NoError> { enabledValue.get() }
+     private(set) var settings: NXBrowserPreferences
++    private(set) var exceptionRevision: UInt64 = 0
+     private(set) var busy = true
+     private(set) var failed = false
+     private(set) var pendingFilter: Int?
+@@ -343,15 +344,31 @@ public final class NagramiXBrowserProtection {
+         guard !busy else { return }
+         var next = settings
+         change(&next)
+-        do {
+-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+-            try JSONEncoder().encode(next).write(to: folder.appendingPathComponent("settings.json"), options: .atomic)
+-            let toggled = settings.enabled != next.enabled
+-            settings = next
+-            if toggled { install(current, reload: true) }
+-            notify()
+-            if settings.enabled { checkUpdates() }
+-        } catch { failed = true; notify() }
++        let snapshot = next
++        // Serialize options with rule transactions. Only publish an accepted,
++        // durably written snapshot, so a failed toggle never changes live rules.
++        busy = true
++        notify()
++        ruleQueue.async { [folder] in
++            let saved: Bool
++            do {
++                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
++                try JSONEncoder().encode(snapshot).write(to: folder.appendingPathComponent("settings.json"), options: .atomic)
++                saved = true
++            } catch {
++                saved = false
++            }
++            DispatchQueue.main.async { [weak self] in
++                guard let self else { return }
++                self.busy = false
++                guard saved else { self.failed = true; self.notify(); return }
++                let toggled = self.settings.enabled != snapshot.enabled
++                self.settings = snapshot
++                if toggled { self.install(self.current, reload: true) }
++                self.notify()
++                if self.settings.enabled { self.checkUpdates() }
++            }
++        }
+     }
+ 
+     func select(_ filter: NXFilter, on: Bool, confirmed: Bool = false, completion: @escaping (Bool) -> Void) {
+@@ -368,36 +385,42 @@ public final class NagramiXBrowserProtection {
+ 
+     func update(refresh: Bool = false, manual: String? = nil, staged: [String: Data] = [:],
+                 rebuild: Bool = false, completion: ((Bool) -> Void)? = nil,
+-                change: (inout NXBrowserPreferences) -> Void = { _ in }) {
++                change: @escaping @Sendable (inout NXBrowserPreferences) -> Void = { _ in }) {
+         guard (rebuild ? !restored : (restored && !busy)) else { completion?(false); return }
+         busy = true
+         refreshing = refresh
+         if refresh { lastAttempt = Date() }
+         failed = false
+-        var next = settings
+-        change(&next)
++        let previous = settings
+         notify()
+-        NXListUpdate(folder: folder, state: next, previous: settings, refresh: refresh, manual: manual, staged: staged, rebuild: rebuild) { [weak self] result, lists in
+-            guard let self else { return }
+-            self.busy = rebuild
+-            self.pendingFilter = nil
+-            self.refreshing = false
+-            if refresh { self.refreshFailed = result == nil }
+-            if let result {
+-                let old = self.settings.compiled
+-                let hosts = self.settings.exceptions.symmetricDifference(result.exceptions)
+-                self.settings = result
+-                if old != result.compiled || rebuild {
+-                    self.install(lists, reload: !refresh && !rebuild, changedHosts: hosts)
+-                    removeCompiled(old.filter { !result.compiled.contains($0) })
++        // Changes capture values only. Copy-on-write of an entire domain set
++        // and figuring out which tabs require a reload both stay off the UI.
++        ruleQueue.async { [folder] in
++            var next = previous
++            change(&next)
++            let hosts = previous.exceptions.symmetricDifference(next.exceptions)
++            NXListUpdate(folder: folder, state: next, previous: previous, refresh: refresh, manual: manual, staged: staged, rebuild: rebuild) { [weak self] result, lists in
++                guard let self else { return }
++                self.busy = rebuild
++                self.pendingFilter = nil
++                self.refreshing = false
++                if refresh { self.refreshFailed = result == nil }
++                if let result {
++                    let old = self.settings.compiled
++                    if !hosts.isEmpty { self.exceptionRevision &+= 1 }
++                    self.settings = result
++                    if old != result.compiled || rebuild {
++                        self.install(lists, reload: !refresh && !rebuild, changedHosts: hosts)
++                        removeCompiled(old.filter { !result.compiled.contains($0) })
++                    }
++                } else {
++                    self.failed = true
++                    if rebuild { self.settings.compiledFormat = nil }
+                 }
+-            } else {
+-                self.failed = true
+-                if rebuild { self.settings.compiledFormat = nil }
+-            }
+-            if !rebuild { self.notify() }
+-            completion?(result != nil)
+-        }.start()
++                if !rebuild { self.notify() }
++                completion?(result != nil)
++            }.start()
++        }
+     }
+ 
+     private func install(_ lists: [WKContentRuleList], reload: Bool, changedHosts: Set<String> = []) {
+diff --git a/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift b/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
+index 5fc8cdb6d14079b148145f9f732f51a68bfec55a..5d0a8017d091035e6baf449eaadad937c37d23af 100644
+--- a/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
++++ b/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
+@@ -1295,3 +1295,41 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+         }
+     }
+ }
++
++// Only detached rows constructed for long screenshots call these methods.
++// Live and offscreen rows both use the mask selected by Telegram's merge type.
++extension ChatMessageBubbleBackdrop {
++    public func nagramiXPrepareScreenshot(hasBubbleImage: Bool) {
++        guard !hasBubbleImage, !self.hasImage, !self.overrideMask, !self.isHidden,
++              let mask = self.maskView, mask.image != nil, self.view.mask === mask,
++              let theme = self.theme, let tint = self.currentType?.nagramiXMaterialTint(theme: theme) else { return }
++        // A missing wallpaper provider can leave only the native mask. Fill
++        // inside that mask, never behind the row or beneath an existing fill.
++        self.view.backgroundColor = tint.withAlphaComponent(self.fillOpacity)
++    }
++
++    public func nagramiXRenderSnapshotLayer(_ render: () -> Void) {
++        // CALayer.render cannot sample the live UIKit backdrop. Substitute a
++        // single tinted native silhouette for this draw, then restore the panel.
++        guard let glass = self.backgroundContent as? NagramiXGlassBubbleBackgroundNode,
++              !self.overrideMask, !self.isHidden, !glass.layer.isHidden, self.tearBands.isEmpty,
++              let mask = self.maskView?.image, let theme = self.theme,
++              let tint = self.currentType?.nagramiXMaterialTint(theme: theme) else {
++            render()
++            return
++        }
++        let fill = UIImageView(image: mask.withRenderingMode(.alwaysTemplate))
++        fill.tintColor = tint.withAlphaComponent(theme.theme.overallDarkAppearance ? 0.44 : 0.57)
++        fill.frame = self.bounds.insetBy(dx: -maskInset, dy: -maskInset)
++        CATransaction.begin()
++        CATransaction.setDisableActions(true)
++        glass.layer.isHidden = true
++        self.view.insertSubview(fill, at: 0)
++        defer {
++            fill.removeFromSuperview()
++            glass.layer.isHidden = false
++            CATransaction.commit()
++        }
++        render()
++    }
++}
+diff --git a/submodules/TelegramAudio/Sources/ManagedAudioSession.swift b/submodules/TelegramAudio/Sources/ManagedAudioSession.swift
+index 1458001820b5e1e9d8b5254a08429aaab68adaaf..a89f2885f27b05be9114ecf0c7e6f6b3dd3eb671 100644
+--- a/submodules/TelegramAudio/Sources/ManagedAudioSession.swift
++++ b/submodules/TelegramAudio/Sources/ManagedAudioSession.swift
+@@ -279,8 +279,8 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
+     private let isPlaybackActiveSubscribers = Bag<(Bool) -> Void>()
+     
+     private var isActiveValue: Bool = false
+-    private var nagramiXMixedReleaseGeneration: UInt64 = 0
+-    private var nagramiXMixedReleasePending = false
++    private var nagramiXReleaseGeneration: UInt64 = 0
++    private var nagramiXReleasePending = false
+     private var callKitAudioSessionIsActive: Bool = false
+     
+     private var outputVolumeObservation: NSKeyValueObservation?
+@@ -802,8 +802,9 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
+         self.deactivateTimer?.invalidate()
+         self.deactivateTimer = nil
+         
++        // A system call owns the hardware even when our holder list is empty.
+         let wasPlaybackActive = self.currentTypeAndOutputMode?.0.isPlay ?? false
+-        if self.currentTypeAndOutputMode == nil && self.nagramiXMixedReleasePending {
++        if self.currentTypeAndOutputMode == nil && (self.nagramiXReleasePending || self.callKitAudioSessionIsActive) {
+             return
+         }
+         let wasMixedRecording: Bool
+@@ -819,8 +820,8 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
+             wasMixedRecording = false
+             preserveSystemRoute = false
+         }
+-        self.nagramiXMixedReleaseGeneration &+= 1
+-        let releaseGeneration = self.nagramiXMixedReleaseGeneration
++        self.nagramiXReleaseGeneration &+= 1
++        let releaseGeneration = self.nagramiXReleaseGeneration
+         self.currentTypeAndOutputMode = nil
+         self.repairedReceiverForMedia = false
+         func releaseSession() throws {
+@@ -839,29 +840,20 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
+             try releaseSession()
+         } catch let error {
+             managedAudioSessionLog("ManagedAudioSession applyNone error \(error), waiting")
+-            if wasMixedRecording {
+-                // Camera/audio units may still be draining. Keep the native retry delay,
+-                // but let the next holder acquire the queue immediately.
+-                self.nagramiXMixedReleasePending = true
+-                self.queue.after(2.0, { [weak self] in
+-                    guard let self, self.nagramiXMixedReleaseGeneration == releaseGeneration else { return }
+-                    self.nagramiXMixedReleasePending = false
+-                    guard self.currentTypeAndOutputMode == nil, self.holders.isEmpty,
+-                          !self.callKitAudioSessionIsActive else { return }
+-                    do {
+-                        try releaseSession()
+-                    } catch let error {
+-                        managedAudioSessionLog("ManagedAudioSession applyNone repeated error \(error), giving up")
+-                    }
+-                })
+-            } else {
+-                Thread.sleep(forTimeInterval: 2.0)
++            // The camera, output unit or call can still be draining. Keep the
++            // queue available to a new owner while waiting for the single retry.
++            self.nagramiXReleasePending = true
++            self.queue.after(2.0, { [weak self] in
++                guard let self, self.nagramiXReleaseGeneration == releaseGeneration else { return }
++                self.nagramiXReleasePending = false
++                guard self.currentTypeAndOutputMode == nil, self.holders.isEmpty,
++                      !self.callKitAudioSessionIsActive else { return }
+                 do {
+                     try releaseSession()
+                 } catch let error {
+                     managedAudioSessionLog("ManagedAudioSession applyNone repeated error \(error), giving up")
+                 }
+-            }
++            })
+         }
+         
+         self.isActiveValue = false
+@@ -877,8 +869,8 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
+     
+     private func setup(type: ManagedAudioSessionType, outputMode: AudioSessionOutputMode, activateNow: Bool) {
+         // A pending release retry must never deactivate a newly acquired session.
+-        self.nagramiXMixedReleaseGeneration &+= 1
+-        self.nagramiXMixedReleasePending = false
++        self.nagramiXReleaseGeneration &+= 1
++        self.nagramiXReleasePending = false
+         self.deactivateTimer?.invalidate()
+         self.deactivateTimer = nil
+ 
+@@ -1022,6 +1014,10 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
+     public func callKitActivatedAudioSession() {
+         self.queue.async {
+             managedAudioSessionLog("ManagedAudioSession callKitActivatedAudioSession")
++            self.nagramiXReleaseGeneration &+= 1
++            self.nagramiXReleasePending = false
++            self.deactivateTimer?.invalidate()
++            self.deactivateTimer = nil
+             self.callKitAudioSessionIsActive = true
+             self.updateHolders()
+             
+diff --git a/submodules/TelegramCore/Sources/Utils/NagramiXMessageArchive.swift b/submodules/TelegramCore/Sources/Utils/NagramiXMessageArchive.swift
+index bb92919375b227af2c1f55be91a3e7ba5f2fc965..4c5c48fc8bf05418f79a935cd3f07d23fce2aa7c 100644
+--- a/submodules/TelegramCore/Sources/Utils/NagramiXMessageArchive.swift
++++ b/submodules/TelegramCore/Sources/Utils/NagramiXMessageArchive.swift
+@@ -42,7 +42,7 @@ public func nagramiXPollMediaAttachments(_ poll: TelegramMediaPoll) -> [Media] {
+ /// module in the Bazel dependency graph. Read the persisted switches from
+ /// the same UserDefaults keys used by NagramiXTabSettings without introducing
+ /// a TelegramCore -> NagramiXCore dependency cycle.
+-private struct NagramiXMessageArchiveSettings {
++private struct NagramiXMessageArchiveSettings: Equatable {
+     static let changedNotification = Notification.Name("NagramiXSettingsChanged")
+ 
+     let showDeletedMessages: Bool
+@@ -247,6 +247,155 @@ private struct NagramiXMessageArchiveState: Codable, Equatable {
+     var purgedMessageKeys: Set<String>? = nil
+     var pendingHistories: [String: NagramiXArchiveHistoryBoundary]? = nil
+ 
++    // Derived only on the archive queue. Persist the original JSON schema and
++    // publish a single snapshot containing both the records and their index.
++    private enum CodingKeys: String, CodingKey {
++        case legacyTemporaryImported, records, purgedMessageKeys, pendingHistories
++    }
++
++    static func == (lhs: Self, rhs: Self) -> Bool {
++        return lhs.legacyTemporaryImported == rhs.legacyTemporaryImported
++            && lhs.records == rhs.records && lhs.purgedMessageKeys == rhs.purgedMessageKeys
++            && lhs.pendingHistories == rhs.pendingHistories
++    }
++
++    struct Scope: Hashable {
++        let peer: Int64
++        let topic: Int64?
++    }
++
++    private struct Row {
++        let index: MessageIndex
++        let key: String
++    }
++
++    private var buckets: [Scope: [Row]] = [:]
++    private var revisions: [Scope: UInt32] = [:]
++    private var peerResets: [Int64: UInt32] = [:]
++    private var rowRevisions: [String: UInt32] = [:]
++    private var generation: UInt32 = 0
++    private var baseline: UInt32 = 0
++    private var dirty = Set<String>()
++
++    mutating func store(_ record: NagramiXArchivedRecord?, key: String) {
++        self.records[key] = record
++        self.dirty.insert(key)
++    }
++
++    private static func scopes(_ record: NagramiXArchivedRecord) -> [Scope] {
++        let chat = Scope(peer: record.peerId, topic: nil)
++        if let threadId = record.threadId { return [chat, Scope(peer: record.peerId, topic: threadId)] }
++        return [chat]
++    }
++
++    // First row at or beyond the requested bound, or strictly beyond for an inclusive upper limit.
++    private static func position(_ rows: [Row], _ index: MessageIndex, after: Bool = false) -> Int {
++        var low = 0
++        var high = rows.count
++        while low < high {
++            let mid = low + (high - low) / 2
++            if rows[mid].index < index || (after && rows[mid].index == index) { low = mid + 1 }
++            else { high = mid }
++        }
++        return low
++    }
++
++    mutating func rebuildHistory(after previous: Self) {
++        self.generation = previous.generation &+ 1
++        self.baseline = self.generation
++        self.buckets.removeAll()
++        self.revisions.removeAll()
++        self.rowRevisions.removeAll()
++        self.peerResets.removeAll()
++        self.dirty.removeAll()
++        for (key, record) in self.records where record.hasLocalRemovalOwnership && !record.hiddenFromChat {
++            let row = Row(index: MessageIndex(id: record.messageId, timestamp: record.timestamp), key: key)
++            for scope in Self.scopes(record) { self.buckets[scope, default: []].append(row) }
++        }
++        for scope in Array(self.buckets.keys) {
++            self.buckets[scope]?.sort { $0.index < $1.index }
++        }
++    }
++
++    // Failed writes accumulate dirty keys in the pending snapshot. Only the
++    // successful commit advances the public index, including on a delayed retry.
++    mutating func commitHistory(after previous: Self) {
++        if self.generation == 0 || self.dirty.count > 256 {
++            self.rebuildHistory(after: previous)
++            return
++        }
++        self.generation &+= 1
++        for key in self.dirty {
++            let old = previous.records[key]
++            let new = self.records[key]
++            guard let peer = new?.peerId ?? old?.peerId else {
++                // A tombstone without a stored row can still hide a native entry.
++                self.rebuildHistory(after: previous)
++                return
++            }
++            if self.pendingHistories?[String(peer)] != previous.pendingHistories?[String(peer)] {
++                self.peerResets[peer] = self.generation
++            }
++            guard old != new else { continue }
++            if let old {
++                for scope in Self.scopes(old) {
++                    self.revisions[scope] = self.generation
++                    if old.hasLocalRemovalOwnership && !old.hiddenFromChat {
++                        let index = MessageIndex(id: old.messageId, timestamp: old.timestamp)
++                        let pos = Self.position(self.buckets[scope] ?? [], index)
++                        if pos < (self.buckets[scope]?.count ?? 0), self.buckets[scope]?[pos].key == key {
++                            self.buckets[scope]?.remove(at: pos)
++                            if self.buckets[scope]?.isEmpty == true { self.buckets.removeValue(forKey: scope) }
++                        }
++                    }
++                }
++            }
++            if let new {
++                if new.hasLocalRemovalOwnership || new.wasTemporary {
++                    self.rowRevisions[key] = self.generation
++                } else {
++                    self.rowRevisions.removeValue(forKey: key)
++                }
++                for scope in Self.scopes(new) {
++                    self.revisions[scope] = self.generation
++                    if new.hasLocalRemovalOwnership && !new.hiddenFromChat {
++                        let row = Row(index: MessageIndex(id: new.messageId, timestamp: new.timestamp), key: key)
++                        let pos = Self.position(self.buckets[scope] ?? [], row.index)
++                        self.buckets[scope, default: []].insert(row, at: pos)
++                    }
++                }
++            } else {
++                self.rowRevisions.removeValue(forKey: key)
++            }
++        }
++        self.dirty.removeAll()
++    }
++
++    func revision(for peer: Int64, threadId: Int64?) -> UInt32 {
++        return max(self.peerResets[peer] ?? self.baseline, self.revisions[Scope(peer: peer, topic: threadId)] ?? self.baseline)
++    }
++
++    func revision(forKey key: String) -> UInt32 { return self.rowRevisions[key] ?? self.baseline }
++
++    func history(peer: Int64, threadId: Int64?, minIndex: MessageIndex?, maxIndex: MessageIndex?, limit: Int,
++                 settings: NagramiXMessageArchiveSettings) -> [NagramiXArchivedRecord] {
++        guard self.pendingHistories?[String(peer)] == nil,
++              let rows = self.buckets[Scope(peer: peer, topic: threadId)] else { return [] }
++        let lower = minIndex.map { Self.position(rows, $0) } ?? 0
++        let upper = maxIndex.map { Self.position(rows, $0, after: true) } ?? rows.count
++        guard lower < upper else { return [] }
++        var result: [NagramiXArchivedRecord] = []
++        for row in rows[lower ..< upper].reversed() {
++            guard let record = self.records[row.key], !record.hiddenFromChat,
++                  record.deletedAt != nil || (settings.saveTemporaryMessages && record.wasTemporary && record.mediaExpiredAt != nil),
++                  settings.showDeletedMessages || (settings.saveTemporaryMessages && record.wasTemporary) else { continue }
++            result.append(record)
++            if result.count >= max(1, limit) { break }
++        }
++        result.reverse()
++        return result
++    }
++
+     mutating func suspendHistory(peerId: PeerId, topCloudId: Int32, clearedAt: Int32) {
+         let peerKey = String(peerId.toInt64())
+         var maxId = max(topCloudId, self.pendingHistories?[peerKey]?.maxCloudId ?? 0)
+@@ -257,7 +406,7 @@ private struct NagramiXMessageArchiveState: Codable, Equatable {
+             if record.namespace == Namespaces.Message.Cloud { maxId = max(maxId, record.id) }
+             record.deletedAt = record.deletedAt ?? clearedAt
+             record.historyVisibility = .awaitingNewMessage
+-            self.records[key] = record
++            self.store(record, key: key)
+         }
+         if self.pendingHistories == nil { self.pendingHistories = [:] }
+         self.pendingHistories?[peerKey] = NagramiXArchiveHistoryBoundary(maxCloudId: maxId, clearedAt: clearedAt)
+@@ -278,6 +427,7 @@ private struct NagramiXMessageArchiveState: Codable, Equatable {
+         for key in keys {
+             if self.records[key]?.deletedAt == nil { self.records[key]?.deletedAt = boundary.clearedAt }
+             self.records[key]?.historyVisibility = .restored
++            self.dirty.insert(key)
+         }
+         return true
+     }
+@@ -316,6 +466,7 @@ public final class NagramiXMessageArchive {
+     private let revisionValue = ValuePromise<Int>(0, ignoreRepeated: false)
+     private var revision: Int = 0
+     private var settingsObserver: NSObjectProtocol?
++    private var lastArchiveSettings = NagramiXMessageArchiveSettings.current
+     private var lifecycleObservers: [NSObjectProtocol] = []
+     private var readyForMediaDownloads = false
+     private var inForeground = true
+@@ -352,13 +503,30 @@ public final class NagramiXMessageArchive {
+     }
+ 
+     private lazy var mediaStore = NagramiXArchivedMediaStore(mediaBox: self.postbox.mediaBox, queue: self.queue, basePath: self.basePath, changed: { [weak self] in
+-        self?.publishUpdate()
++        self?.publishGlobalUpdate()
+     })
+ 
+     public var updates: Signal<Int, NoError> {
+         return self.revisionValue.get()
+     }
+ 
++    // Visibility settings and local media availability affect every conversation.
++    // Individual record commits wake only the peer and topic they belong to.
++    public func historyUpdates(peerId: PeerId?, threadId: Int64?) -> Signal<UInt64, NoError> {
++        return self.revisionValue.get()
++        |> map { [weak self] value -> UInt64 in
++            guard let self, let peerId else { return UInt64(truncatingIfNeeded: value) }
++            let local = self.state.with { $0.revision(for: peerId.toInt64(), threadId: threadId) }
++            return UInt64(self.renderVersion.with { $0 }) << 32 | UInt64(local)
++        }
++        |> distinctUntilChanged
++    }
++
++    private func publishGlobalUpdate() {
++        _ = self.renderVersion.modify { $0 &+ 1 }
++        self.publishUpdate()
++    }
++
+     var capturesMessageEdits: Bool {
+         let settings = NagramiXMessageArchiveSettings.current
+         return settings.showDeletedMessages || settings.messageEditHistory || settings.saveTemporaryMessages
+@@ -391,8 +559,12 @@ public final class NagramiXMessageArchive {
+ 
+         self.settingsObserver = NotificationCenter.default.addObserver(forName: NagramiXMessageArchiveSettings.changedNotification, object: nil, queue: nil, using: { [weak self] _ in
+             self?.queue.async {
+-                self?.refreshMediaDownloads()
+-                self?.publishUpdate()
++                guard let self else { return }
++                let settings = NagramiXMessageArchiveSettings.current
++                guard settings != self.lastArchiveSettings else { return }
++                self.lastArchiveSettings = settings
++                self.refreshMediaDownloads()
++                self.publishGlobalUpdate()
+             }
+         })
+         for (name, foreground) in [("UIApplicationDidEnterBackgroundNotification", false), ("UIApplicationWillEnterForegroundNotification", true)] {
+@@ -445,7 +617,6 @@ public final class NagramiXMessageArchive {
+ 
+     private func publishUpdate() {
+         self.revision += 1
+-        _ = self.renderVersion.modify { $0 &+ 1 }
+         self.revisionValue.set(self.revision)
+     }
+ 
+@@ -491,6 +662,7 @@ public final class NagramiXMessageArchive {
+                 key == Self.key(record.messageId) && Self.isRegularArchiveIdentifier(record.messageId)
+                     && !(loaded.purgedMessageKeys ?? []).contains(key)
+             }
++            loaded.rebuildHistory(after: self.state.with { $0 })
+             _ = self.state.swap(loaded)
+             _ = self.purgedKeys.modify { $0.union(loaded.purgedMessageKeys ?? []) }
+             self.loadBlocked = false
+@@ -535,6 +707,8 @@ public final class NagramiXMessageArchive {
+     }
+ 
+     private func didPersist(_ updated: NagramiXMessageArchiveState) {
++        var updated = updated
++        updated.commitHistory(after: self.state.with { $0 })
+         _ = self.state.swap(updated)
+         if let ticket = self.clearTicket {
+             self.mediaStore.clear(before: ticket)
+@@ -995,9 +1169,9 @@ public final class NagramiXMessageArchive {
+                 record.historyVisibility = current.historyVisibility
+                 record.deletedAt = current.deletedAt
+                 record.mediaExpiredAt = current.mediaExpiredAt
+-                updated.records[key] = record
++                updated.store(record, key: key)
+             } else {
+-                updated.records[key] = record
++                updated.store(record, key: key)
+             }
+             self.persist(updated)
+             self.publishUpdate()
+@@ -1041,12 +1215,11 @@ public final class NagramiXMessageArchive {
+                 guard !self.rejectPurgedCapture(key: Self.key(record.messageId), ticket: ticket) else { return }
+             var updated = self.mutationState
+                 let key = Self.key(record.messageId)
+-                if updated.records[key] == nil { updated.records[key] = record }
+-                else {
+-                    if record.viewOnceReplay == true { updated.records[key]?.viewOnceReplay = true }
+-                    if updated.records[key]?.stableId == nil { updated.records[key]?.stableId = record.stableId }
+-                    if updated.records[key]?.originalViewOnce == nil { updated.records[key]?.originalViewOnce = record.originalViewOnce }
+-                }
++                var merged = updated.records[key] ?? record
++                if record.viewOnceReplay == true { merged.viewOnceReplay = true }
++                if merged.stableId == nil { merged.stableId = record.stableId }
++                if merged.originalViewOnce == nil { merged.originalViewOnce = record.originalViewOnce }
++                updated.store(merged, key: key)
+                 self.persist(updated)
+                 self.publishUpdate()
+                 self.mediaStore.retain(key: key, requests: requests, ticket: ticket)
+@@ -1068,7 +1241,7 @@ public final class NagramiXMessageArchive {
+             let key = Self.key(id)
+             guard var record = updated.records[key], record.wasTemporary, record.deletedAt == nil, record.mediaExpiredAt == nil else { return }
+             record.mediaExpiredAt = expiredAt
+-            updated.records[key] = record
++            updated.store(record, key: key)
+             self.persist(updated)
+             self.publishUpdate()
+         }
+@@ -1107,7 +1280,7 @@ public final class NagramiXMessageArchive {
+             current.contentAttributes = replacement.contentAttributes ?? current.contentAttributes
+             current.contentTimestamp = (replacementMessage.attributes.first(where: { $0 is EditedMessageAttribute }) as? EditedMessageAttribute).flatMap { $0.date > 0 ? $0.date : nil } ?? receivedAt
+             current.peerData = replacement.peerData
+-            updated.records[key] = current
++            updated.store(current, key: key)
+             self.persist(updated)
+             self.mediaStore.retain(key: key, requests: requests, ticket: ticket)
+             self.publishUpdate()
+@@ -1138,7 +1311,7 @@ public final class NagramiXMessageArchive {
+                     // tracked separately without discarding the retained bytes.
+                     if record.deletedAt != nil { continue }
+                     record.deletedAt = deletedAt
+-                    updated.records[key] = record
++                    updated.store(record, key: key)
+                     changed = true
+                 }
+             }
+@@ -1170,7 +1343,7 @@ public final class NagramiXMessageArchive {
+                 }
+                 if record.deletedAt != nil { continue }
+                 record.deletedAt = deletedAt
+-                updated.records[key] = record
++                updated.store(record, key: key)
+                 changed = true
+             }
+             if changed {
+@@ -1230,7 +1403,7 @@ public final class NagramiXMessageArchive {
+                     record.deletedAt = current.deletedAt
+                     record.mediaExpiredAt = current.mediaExpiredAt
+                 }
+-                updated.records[key] = record
++                updated.store(record, key: key)
+             }
+             for id in ids {
+                 let key = Self.key(id)
+@@ -1239,7 +1412,7 @@ public final class NagramiXMessageArchive {
+                 if requestedByUser && settings.showDeletedMessages && record.historyVisibility != .awaitingNewMessage {
+                     record.historyVisibility = .hiddenByUser
+                 }
+-                updated.records[key] = record
++                updated.store(record, key: key)
+             }
+             if updated != self.mutationState {
+                 self.persist(updated)
+@@ -1315,7 +1488,7 @@ public final class NagramiXMessageArchive {
+                 guard var record = updated.records[key] else { continue }
+                 record.deletedAt = record.deletedAt ?? deletedAt
+                 if hideFromChat && record.historyVisibility != .awaitingNewMessage { record.historyVisibility = .hiddenByUser }
+-                updated.records[key] = record
++                updated.store(record, key: key)
+             }
+             self.persist(updated)
+             self.publishUpdate()
+@@ -1451,7 +1624,7 @@ public final class NagramiXMessageArchive {
+                 var updated = self.mutationState
+                 updated.purgedMessageKeys = (updated.purgedMessageKeys ?? []).union(approved)
+                 for key in approved {
+-                    updated.records.removeValue(forKey: key)
++                    updated.store(nil, key: key)
+                     self.removalTickets[key] = max(self.removalTickets[key] ?? ticket, ticket)
+                 }
+                 self.persist(updated, retryNow: true)
+@@ -1473,7 +1646,7 @@ public final class NagramiXMessageArchive {
+                 guard var record = updated.records[key] else { continue }
+                 record.deletedAt = record.deletedAt ?? deletedAt
+                 if hide && record.historyVisibility != .awaitingNewMessage { record.historyVisibility = .hiddenByUser }
+-                updated.records[key] = record
++                updated.store(record, key: key)
+             }
+             guard updated != self.mutationState else { return }
+             self.persist(updated)
+@@ -1637,7 +1810,7 @@ public final class NagramiXMessageArchive {
+                     subscriber.putNext(false); subscriber.putCompletion(); return
+                 }
+                 record.explicitlyOpened = true
+-                updated.records[key] = record
++                updated.store(record, key: key)
+                 let saved = self.persist(updated, retryNow: true)
+                 if saved { self.publishUpdate() }
+                 subscriber.putNext(saved); subscriber.putCompletion()
+@@ -1716,7 +1889,7 @@ public final class NagramiXMessageArchive {
+                 record.transcriptionAttributes = attributes.filter {
+                     $0 is AudioTranscriptionMessageAttribute || $0 is DerivedDataMessageAttribute
+                 }.map(Self.encodedRootObject)
+-                updated.records[key] = record
++                updated.store(record, key: key)
+                 let saved = self.persist(updated)
+                 if saved { self.publishUpdate() }
+                 subscriber.putNext(saved); subscriber.putCompletion()
+@@ -1802,7 +1975,7 @@ public final class NagramiXMessageArchive {
+             // Plain-text local editing must not retain invalid entity offsets.
+             record.content = NagramiXArchivedContent(text: text, entities: [], media: record.content.media)
+             record.contentTimestamp = timestamp
+-            updated.records[key] = record
++            updated.store(record, key: key)
+             self.persist(updated, retryNow: true)
+             self.publishUpdate()
+         }
+@@ -1813,29 +1986,10 @@ public final class NagramiXMessageArchive {
+         guard settings.showDeletedMessages || settings.saveTemporaryMessages else {
+             return []
+         }
+-        let rawPeerId = peerId.toInt64()
+-        let records = self.state.with { state -> [NagramiXArchivedRecord] in
+-            guard state.pendingHistories?[String(rawPeerId)] == nil else { return [] }
+-            return state.records.values.filter { record in
+-                guard !record.hiddenFromChat, record.peerId == rawPeerId && (record.deletedAt != nil || (settings.saveTemporaryMessages && record.wasTemporary && record.mediaExpiredAt != nil)),
+-                      settings.showDeletedMessages || (settings.saveTemporaryMessages && record.wasTemporary),
+-                      threadId == nil || record.threadId == threadId else {
+-                    return false
+-                }
+-                let index = MessageIndex(id: record.messageId, timestamp: record.timestamp)
+-                if let minIndex, index < minIndex {
+-                    return false
+-                }
+-                if let maxIndex, index > maxIndex {
+-                    return false
+-                }
+-                return true
+-            }
+-            .sorted(by: { MessageIndex(id: $0.messageId, timestamp: $0.timestamp) < MessageIndex(id: $1.messageId, timestamp: $1.timestamp) })
+-            .suffix(max(1, limit))
+-            .map { $0 }
+-        }
+-        return records.compactMap { self.renderDeletedRecord($0, requireCompleteMedia: false) }.sorted(by: { $0.index < $1.index })
++        let state = self.state.with { $0 }
++        let records = state.history(peer: peerId.toInt64(), threadId: threadId, minIndex: minIndex,
++                                    maxIndex: maxIndex, limit: limit, settings: settings)
++        return records.compactMap { self.renderDeletedRecord($0, requireCompleteMedia: false) }
+     }
+ 
+     private func renderDeletedRecord(_ record: NagramiXArchivedRecord, requireCompleteMedia: Bool = true, forTranscription: Bool = false) -> Message? {
+@@ -1901,6 +2055,7 @@ public final class NagramiXMessageArchive {
+         guard let rendered = locallyRenderedMessage(message: storeMessage, peers: peers) else { return nil }
+         var retainedPeers = rendered.peers
+         for (peerId, peer) in peers { retainedPeers[peerId] = peer }
+-        return Message(stableId: record.stableId ?? rendered.stableId, stableVersion: UInt32(clamping: record.revisions.count) &+ self.renderVersion.with { $0 }, id: rendered.id, globallyUniqueId: record.globallyUniqueId, groupingKey: record.groupingKey, groupInfo: rendered.groupInfo, threadId: rendered.threadId, timestamp: rendered.timestamp, flags: rendered.flags, tags: rendered.tags, globalTags: rendered.globalTags, localTags: rendered.localTags, customTags: rendered.customTags, forwardInfo: rendered.forwardInfo, author: rendered.author, text: rendered.text, attributes: rendered.attributes, media: rendered.media, peers: retainedPeers, associatedMessages: rendered.associatedMessages, associatedMessageIds: rendered.associatedMessageIds, associatedMedia: rendered.associatedMedia, associatedThreadInfo: rendered.associatedThreadInfo, associatedStories: rendered.associatedStories)
++        let rowRevision = self.state.with { $0.revision(forKey: Self.key(record.messageId)) }
++        return Message(stableId: record.stableId ?? rendered.stableId, stableVersion: UInt32(clamping: record.revisions.count) &+ self.renderVersion.with { $0 } &+ rowRevision, id: rendered.id, globallyUniqueId: record.globallyUniqueId, groupingKey: record.groupingKey, groupInfo: rendered.groupInfo, threadId: rendered.threadId, timestamp: rendered.timestamp, flags: rendered.flags, tags: rendered.tags, globalTags: rendered.globalTags, localTags: rendered.localTags, customTags: rendered.customTags, forwardInfo: rendered.forwardInfo, author: rendered.author, text: rendered.text, attributes: rendered.attributes, media: rendered.media, peers: retainedPeers, associatedMessages: rendered.associatedMessages, associatedMessageIds: rendered.associatedMessageIds, associatedMedia: rendered.associatedMedia, associatedThreadInfo: rendered.associatedThreadInfo, associatedStories: rendered.associatedStories)
+     }
+ }
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift
+index 66c6babaaf55eab13817dee6e97706641e6fd492..0dbde80614a403f19694bfcf81609809e514fbb5 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift
+@@ -9114,6 +9114,16 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+         return false
+     }
+     
++    public func nagramiXPrepareScreenshot() {
++        self.backgroundWallpaperNode.nagramiXPrepareScreenshot(hasBubbleImage: self.backgroundNode.hasImage)
++    }
++
++    public func nagramiXRenderScreenshot(in context: CGContext) {
++        self.backgroundWallpaperNode.nagramiXRenderSnapshotLayer {
++            self.layer.render(in: context)
++        }
++    }
++
+     override public func contentFrame() -> CGRect {
+         return self.backgroundNode.frame
+     }
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift b/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift
+index 71773d749fc9d2171d81af8d9585759336410ade..7b399210936363bca22e0084600f0db8e5fe55ac 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift
+@@ -1753,7 +1753,6 @@ private final class NagramiXShotJob {
+                           apply: (ListViewItemApply) -> Void, cacheKey: String?, entries: [EngineRawMessageHistoryEntry]) {
+         node.transform = CATransform3DIdentity
+         let size = CGSize(width: self.width, height: ceil(node.contentSize.height + node.insets.top + node.insets.bottom))
+-        let theme = item.presentationData.theme.theme
+         guard size.height > 0, size.height <= 14400, size.width * size.height <= 12000000 else {
+             self.fail()
+             return
+@@ -1775,15 +1774,7 @@ private final class NagramiXShotJob {
+         let hasMedia = !previews.isEmpty || node is ChatMessageAnimatedStickerItemNode || node is ChatMessageStickerItemNode
+         let needsDisplay = hasMedia || item.message.media.contains(where: { ($0 as? TelegramMediaFile)?.isVoice == true })
+             || item.message.attributes.contains(where: { $0 is ReactionsMessageAttribute })
+-        if self.systemPDF == nil, let messageNode = node as? ChatMessageItemView, !hasMedia {
+-            let bubble = messageNode.contentFrame().offsetBy(dx: -node.bounds.minX, dy: -node.bounds.minY)
+-            if bubble.width > 0, bubble.height > 0, bubble != frame {
+-                let backing = UIView(frame: bubble)
+-                backing.backgroundColor = theme.list.itemBlocksBackgroundColor.withAlphaComponent(0.82)
+-                backing.layer.cornerRadius = 12
+-                surface.canvas.insertSubview(backing, belowSubview: node.view)
+-            }
+-        }
++        (node as? ChatMessageBubbleItemNode)?.nagramiXPrepareScreenshot()
+         // The editor can jump over hundreds of rows without ever mounting
+         // them in the viewport. Give each a real window behind its scroll view.
+         if let host = self.stagingHost, host.window != nil, scale == self.snapshotScale {
+@@ -1861,15 +1852,11 @@ private final class NagramiXShotJob {
+             format.opaque = false
+             let image = UIGraphicsImageRenderer(size: size, format: format).image { output in
+                 output.cgContext.clip(to: frame)
+-                if let messageNode = node as? ChatMessageBubbleItemNode,
+-                   !prepared.contains(where: { $0.kind == .round }) {
+-                    let bubble = messageNode.contentFrame().offsetBy(dx: -node.bounds.minX, dy: -node.bounds.minY)
+-                    if bubble.width > 0, bubble.height > 0, bubble != frame {
+-                        theme.list.itemBlocksBackgroundColor.withAlphaComponent(0.82).setFill()
+-                        UIBezierPath(roundedRect: bubble, cornerRadius: 12).fill()
+-                    }
++                if let messageNode = node as? ChatMessageBubbleItemNode {
++                    messageNode.nagramiXRenderScreenshot(in: output.cgContext)
++                } else {
++                    node.layer.render(in: output.cgContext)
+                 }
+-                node.layer.render(in: output.cgContext)
+             }
+             if let cacheKey { self.renderedRows?[cacheKey] = image }
+             self.writeRow(image, date: item.message.timestamp)
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingEditor.swift b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingEditor.swift
+index 7e497a0638d5a978b7a3f24738dd4a92c4a6018c..2fd7c272967563e213cd5417112cd18c389fb7e6 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingEditor.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingEditor.swift
+@@ -4,6 +4,41 @@ import Display
+ import TelegramPresentationData
+ import NagramiXCore
+ 
++// Merge continuous input using Telegram's display clock. The edit itself is
++// always current, so ending a gesture can commit even before the next tick.
++private final class NXRecordingUpdates {
++    private var link: SharedDisplayLinkDriver.Link?
++    private var needsSeek = false
++    private var needsComposition = false
++    private var update: ((Bool, Bool) -> Void)?
++
++    func request(seek: Bool, composition: Bool, immediate: Bool = false, update: @escaping (Bool, Bool) -> Void) {
++        needsSeek = needsSeek || seek
++        needsComposition = needsComposition || composition
++        self.update = update
++        if immediate { flush(); return }
++        if link == nil {
++            link = SharedDisplayLinkDriver.shared.add { [weak self] _ in self?.flush() }
++        }
++    }
++
++    func flush() {
++        let seek = needsSeek, composition = needsComposition, callback = update
++        cancel()
++        callback?(seek, composition)
++    }
++
++    func cancel() {
++        link?.invalidate()
++        link = nil
++        needsSeek = false
++        needsComposition = false
++        update = nil
++    }
++
++    deinit { link?.invalidate() }
++}
++
+ private final class NXFilmstrip: UIView {
+     var frames: [UIImage] = [] { didSet { setNeedsDisplay() } }
+     var duration = 1.0
+@@ -68,6 +103,8 @@ final class NXRecordingEditor: UIViewController {
+     private let asset: AVURLAsset
+     private let player: AVPlayer
+     private let video: AVPlayerLayer
++    private let updates = NXRecordingUpdates()
++    private var lastPreview: NXRecordingRender?
+     private let size: CGSize
+     private let full: ClosedRange<Double>
+     private var edit: NXRecordingEdit
+@@ -163,7 +200,7 @@ final class NXRecordingEditor: UIViewController {
+         header.addArrangedSubview(button(strings.Common_Cancel) { editor in
+             editor.player.pause()
+             if editor.reviewing { editor.reviewing = false; editor.refresh() }
+-            else { editor.dismiss(animated: true) }
++            else { editor.updates.cancel(); editor.dismiss(animated: true) }
+         })
+         header.addArrangedSubview(titleText)
+         header.addArrangedSubview(button(strings.Common_Done) { $0.done() })
+@@ -207,8 +244,11 @@ final class NXRecordingEditor: UIViewController {
+         reviewSlider.addAction(UIAction { [weak self] _ in
+             guard let self else { return }
+             self.player.pause()
+-            self.seek(Double(self.reviewSlider.value))
++            self.seek(Double(self.reviewSlider.value), interactive: true)
+         }, for: .valueChanged)
++        reviewSlider.addAction(UIAction { [weak self] _ in
++            self?.updates.flush()
++        }, for: [.touchUpInside, .touchUpOutside, .touchCancel])
+         strip.backgroundColor = .clear
+         strip.duration = full.upperBound
+         strip.change = { [weak self] t, handle, ended in self?.scrub(t, handle: handle, ended: ended) }
+@@ -273,13 +313,34 @@ final class NXRecordingEditor: UIViewController {
+         refresh()
+     }
+ 
+-    private func seek(_ t: Double) {
++    private func updateComposition() {
++        var preview = edit
++        if !reviewing { preview.crop = NXRecordingEdit.unit }
++        // Sound, transport and tool changes do not affect the rendered image.
++        if let lastPreview, lastPreview.edit.layers == preview.layers, lastPreview.edit.crop == preview.crop { return }
++        let plan = NXRecordingRender(preview, size: size, reusing: lastPreview)
++        player.currentItem?.videoComposition = plan.composition(for: asset)
++        lastPreview = plan
++    }
++
++    private func requestPreview(seek: Bool, composition: Bool, immediate: Bool = false) {
++        updates.request(seek: seek, composition: composition, immediate: immediate) { [weak self] seek, composition in
++            guard let self else { return }
++            if composition { self.updateComposition() }
++            if seek {
++                self.player.seek(to: CMTime(seconds: self.position, preferredTimescale: 60000), toleranceBefore: .zero, toleranceAfter: .zero)
++            }
++            self.display()
++        }
++    }
++
++    private func seek(_ t: Double, interactive: Bool = false) {
+         position = min(full.upperBound, max(0, t))
+-        player.seek(to: CMTime(seconds: position, preferredTimescale: 60000), toleranceBefore: .zero, toleranceAfter: .zero)
+-        display()
++        requestPreview(seek: true, composition: false, immediate: !interactive)
+     }
+ 
+     private func toggle() {
++        updates.flush()
+         if player.rate == 0 {
+             if !edit.trim.contains(position) || position >= edit.trim.upperBound - 0.05 { seek(edit.trim.lowerBound) }
+             player.play()
+@@ -297,10 +358,11 @@ final class NXRecordingEditor: UIViewController {
+                 edit.trim = NXRecordingEdit.drag(edit.trim, start: start, to: t, within: full)
+             }
+             let range = active.map { edit.layers[$0].range } ?? edit.trim
+-            seek(start ? range.lowerBound : range.upperBound)
++            position = start ? range.lowerBound : range.upperBound
+             if ended { commit() }
++            else { requestPreview(seek: true, composition: active != nil) }
+         } else {
+-            seek(reviewing ? max(edit.trim.lowerBound, min(edit.trim.upperBound, t)) : t)
++            seek(reviewing ? max(edit.trim.lowerBound, min(edit.trim.upperBound, t)) : t, interactive: !ended)
+         }
+     }
+ 
+@@ -386,13 +448,10 @@ final class NXRecordingEditor: UIViewController {
+         } else {
+             edit.crop = NXRecordingEdit.bounded(normalized, ratio: edit.aspect.map { $0 * size.height / size.width })
+         }
+-        display()
+         if gesture.state == .ended || gesture.state == .cancelled {
+             commit()
+-        } else if active != nil && gesture.state == .changed {
+-            var preview = edit
+-            preview.crop = NXRecordingEdit.unit
+-            player.currentItem?.videoComposition = NXRecordingRender(preview, size: size).composition(for: asset)
++        } else {
++            requestPreview(seek: false, composition: active != nil)
+         }
+     }
+ 
+@@ -417,10 +476,9 @@ final class NXRecordingEditor: UIViewController {
+     }
+ 
+     private func refresh() {
+-        var preview = edit
+-        if !reviewing { preview.crop = NXRecordingEdit.unit }
++        updates.cancel()
+         player.pause()
+-        player.currentItem?.videoComposition = NXRecordingRender(preview, size: size).composition(for: asset)
++        updateComposition()
+         player.currentItem?.forwardPlaybackEndTime = CMTime(seconds: edit.trim.upperBound, preferredTimescale: 60000)
+         player.volume = edit.volume
+         player.isMuted = edit.silent
+@@ -503,6 +561,7 @@ final class NXRecordingEditor: UIViewController {
+             let adjust = slider(Float(layer.mask ? layer.strength : layer.weight)) { e, v in
+                 if layer.mask { e.edit.layers[i].strength = CGFloat(v) }
+                 else { e.edit.layers[i].weight = CGFloat(v) }
++                e.requestPreview(seek: false, composition: true)
+             }
+             let cycle = button("\(i + 1)/\(edit.layers.count)", "square.stack") { e in
+                 let n = (i + 1) % e.edit.layers.count
+@@ -585,6 +644,7 @@ final class NXRecordingEditor: UIViewController {
+     }
+ 
+     private func done() {
++        updates.flush()
+         player.pause()
+         if !reviewing {
+             reviewing = true
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingLibrary.swift b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingLibrary.swift
+index 18d5a2e4e27abf9c5e501bc5badde5b984beb439..45ef401da7e492b44b7c739b91282525f0dd1bc2 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingLibrary.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingLibrary.swift
+@@ -37,16 +37,16 @@ enum NXRecordingLibrary {
+     }
+ 
+     fileprivate enum Row {
+-        case local(NXRecordingJournal)
++        case local(NXRecordingJournal, partial: Bool)
+         case sent(EngineMessage, TelegramMediaFile)
+         var key: String {
+             switch self {
+-            case let .local(take): return take.folder.path
++            case let .local(take, _): return take.folder.path
+             case let .sent(message, _): return "\(message.id.namespace)_\(message.id.id)"
+             }
+         }
+         var take: NXRecordingJournal? {
+-            if case let .local(value) = self { return value }
++            if case let .local(value, _) = self { return value }
+             return nil
+         }
+         var message: EngineMessage? {
+@@ -63,7 +63,8 @@ enum NXRecordingLibrary {
+                 libraryQueue.async {
+                     let takes = (try? NXRecordingJournal.list(in: directory)) ?? []
+                     let local = takes.filter { $0.wasShown && FileManager.default.fileExists(atPath: $0.movie.path) }
+-                    subscriber.putNext((local.map(Row.local), NXRecordingReceipt.list(in: directory)))
++                    let rows = local.map { Row.local($0, partial: $0.isPartial) }
++                    subscriber.putNext((rows, NXRecordingReceipt.list(in: directory)))
+                     subscriber.putCompletion()
+                 }
+                 return EmptyDisposable
+@@ -152,6 +153,105 @@ enum NXRecordingLibrary {
+     }
+ }
+ 
++// Owned by one pane. No unredacted thumbnails are written to disk.
++// Edits replace Recording.mp4 at the same path, so include the file generation.
++private final class NXRecordingPosters {
++    final class Poster {
++        let image: UIImage
++        let seconds: Int?
++        init(_ image: UIImage, seconds: Int?) {
++            self.image = image
++            self.seconds = seconds
++        }
++    }
++
++    let queue = OperationQueue()
++    private let cache = NSCache<NSString, Poster>()
++
++    init() {
++        queue.maxConcurrentOperationCount = 1
++        queue.qualityOfService = .utility
++        cache.countLimit = 64
++        cache.totalCostLimit = 8 * 1024 * 1024
++    }
++
++    private func revision(_ file: URL) -> NSString? {
++        guard let attributes = try? FileManager.default.attributesOfItem(atPath: file.path),
++              let inode = attributes[.systemFileNumber] as? NSNumber,
++              let modified = attributes[.modificationDate] as? Date,
++              let bytes = attributes[.size] as? NSNumber else { return nil }
++        return "\(file.path)|\(inode)|\(modified.timeIntervalSinceReferenceDate.bitPattern)|\(bytes)" as NSString
++    }
++
++    func poster(at file: URL, decode: () -> Poster?) -> Poster? {
++        guard let key = revision(file) else { return nil }
++        if let hit = cache.object(forKey: key) { return hit }
++        guard let poster = decode(), revision(file) == key else { return nil }
++        if let cg = poster.image.cgImage {
++            cache.setObject(poster, forKey: key, cost: cg.bytesPerRow * cg.height)
++        }
++        return poster
++    }
++}
++
++private final class NXRecordingCell: UITableViewCell {
++    let photo = UIImageView()
++    let duration = UILabel()
++    let name = UILabel()
++    let details = UILabel()
++    let actionButton = UIButton(type: .system)
++    var rowKey = ""
++    var request: BlockOperation?
++
++    func setChecked(_ value: Bool) {
++        actionButton.setImage(UIImage(systemName: value ? "checkmark.circle.fill" : "circle"), for: .normal)
++    }
++
++    override func prepareForReuse() {
++        super.prepareForReuse()
++        request?.cancel()
++        request = nil
++        photo.image = nil
++        duration.text = nil
++        details.text = nil
++        actionButton.menu = nil
++        actionButton.accessibilityLabel = nil
++    }
++
++    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
++        super.init(style: style, reuseIdentifier: reuseIdentifier)
++        photo.backgroundColor = .black
++        photo.layer.cornerRadius = 9
++        photo.clipsToBounds = true
++        photo.contentMode = .scaleAspectFill
++        duration.backgroundColor = UIColor.black.withAlphaComponent(0.65)
++        duration.font = UIFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
++        duration.textColor = .white
++        details.numberOfLines = 2
++        let labels = UIStackView(arrangedSubviews: [name, details])
++        labels.axis = .vertical
++        labels.spacing = 4
++        let stack = UIStackView(arrangedSubviews: [photo, labels, actionButton])
++        stack.spacing = 12
++        stack.alignment = .center
++        contentView.addSubview(stack)
++        photo.addSubview(duration)
++        duration.translatesAutoresizingMaskIntoConstraints = false
++        stack.translatesAutoresizingMaskIntoConstraints = false
++        NSLayoutConstraint.activate([
++            stack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 12),
++            stack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -6),
++            stack.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
++            actionButton.widthAnchor.constraint(equalToConstant: 44), actionButton.heightAnchor.constraint(equalToConstant: 44),
++            photo.widthAnchor.constraint(equalToConstant: 94), photo.heightAnchor.constraint(equalToConstant: 60),
++            duration.leadingAnchor.constraint(equalTo: photo.leadingAnchor, constant: 3),
++            duration.bottomAnchor.constraint(equalTo: photo.bottomAnchor, constant: -3)
++        ])
++    }
++
++    required init?(coder: NSCoder) { fatalError() }
++}
++
+ private final class NXRecordingPane: ASDisplayNode, PeerInfoPaneNode, UITableViewDelegate, UITableViewDataSource {
+     typealias Row = NXRecordingLibrary.Row
+     private let context: AccountContext
+@@ -167,6 +267,7 @@ private final class NXRecordingPane: ASDisplayNode, PeerInfoPaneNode, UITableVie
+     private var selected = Set<String>()
+     private var choosing = false
+     private let subscription = MetaDisposable()
++    private let posters = NXRecordingPosters()
+     private let ready = Promise<Bool>()
+     private let statusText = Promise<PeerInfoStatusData?>()
+     var isReady: Signal<Bool, NoError> { ready.get() }
+@@ -218,9 +319,12 @@ private final class NXRecordingPane: ASDisplayNode, PeerInfoPaneNode, UITableVie
+         }))
+     }
+ 
+-    deinit { subscription.dispose() }
++    deinit {
++        subscription.dispose()
++        posters.queue.cancelAllOperations()
++    }
+ 
+-    private func reload() {
++    private func reload(selectionOnly: Bool = false) {
+         let count = groups.reduce(0) { $0 + $1.count }
+         let title = strings.nagramiXLocalized("NagramiX.Recording.Tab")
+         statusText.set(.single(PeerInfoStatusData(text: title + " · \(count)", isActivity: false, key: .screenRecordings)))
+@@ -236,7 +340,13 @@ private final class NXRecordingPane: ASDisplayNode, PeerInfoPaneNode, UITableVie
+         trash.isEnabled = !selected.isEmpty
+         share.isHidden = !choosing
+         trash.isHidden = !choosing
+-        table.reloadData()
++        if selectionOnly {
++            for case let cell as NXRecordingCell in table.visibleCells {
++                cell.setChecked(selected.contains(cell.rowKey))
++            }
++        } else {
++            table.reloadData()
++        }
+     }
+ 
+     func update(size: CGSize, topInset: CGFloat, sideInset: CGFloat, bottomInset: CGFloat, deviceMetrics: DeviceMetrics, visibleHeight: CGFloat, isScrollingLockedAtTop: Bool, expandProgress: CGFloat, navigationHeight: CGFloat, presentationData: PresentationData, synchronous: Bool, transition: ContainedViewLayoutTransition) {
+@@ -283,65 +393,53 @@ private final class NXRecordingPane: ASDisplayNode, PeerInfoPaneNode, UITableVie
+ 
+     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+         let row = groups[indexPath.section][indexPath.row]
+-        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
++        let cell = tableView.dequeueReusableCell(withIdentifier: "NXRecordingCell") as? NXRecordingCell
++            ?? NXRecordingCell(style: .default, reuseIdentifier: "NXRecordingCell")
++        cell.rowKey = row.key
+         cell.backgroundColor = data.theme.list.itemBlocksBackgroundColor
+-        let photo = UIImageView()
+-        photo.backgroundColor = .black
+-        photo.layer.cornerRadius = 9
+-        photo.clipsToBounds = true
+-        photo.contentMode = .scaleAspectFill
+-        let duration = UILabel()
+-        duration.backgroundColor = UIColor.black.withAlphaComponent(0.65)
+-        duration.font = UIFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+-        duration.textColor = .white
+-        duration.text = " ▶ "
+-        let name = UILabel()
+-        name.text = strings.DialogList_You
+-        name.font = Font.semibold(17)
+-        name.textColor = data.theme.list.itemPrimaryTextColor
+-        let details = UILabel()
+-        details.font = Font.regular(13)
+-        details.textColor = data.theme.list.itemSecondaryTextColor
+-        details.numberOfLines = 2
+-        let labels = UIStackView(arrangedSubviews: [name, details])
+-        labels.axis = .vertical
+-        labels.spacing = 4
+-        let menu = UIButton(type: .system)
++        cell.duration.text = " ▶ "
++        cell.name.text = strings.DialogList_You
++        cell.name.font = Font.semibold(17)
++        cell.name.textColor = data.theme.list.itemPrimaryTextColor
++        cell.details.font = Font.regular(13)
++        cell.details.textColor = data.theme.list.itemSecondaryTextColor
++        let menu = cell.actionButton
+         menu.tintColor = data.theme.list.itemAccentColor
++        menu.isUserInteractionEnabled = !choosing
++        menu.showsMenuAsPrimaryAction = !choosing
+         if choosing {
+-            menu.setImage(UIImage(systemName: selected.contains(row.key) ? "checkmark.circle.fill" : "circle"), for: .normal)
+-            menu.isUserInteractionEnabled = false
++            cell.setChecked(selected.contains(row.key))
+         } else {
+             menu.setImage(UIImage(systemName: "ellipsis.circle"), for: .normal)
+             menu.accessibilityLabel = strings.Common_More
+             menu.menu = actions(row)
+-            menu.showsMenuAsPrimaryAction = true
+         }
+-        let stack = UIStackView(arrangedSubviews: [photo, labels, menu])
+-        stack.spacing = 12
+-        stack.alignment = .center
+-        cell.contentView.addSubview(stack)
+-        photo.addSubview(duration)
+-        duration.translatesAutoresizingMaskIntoConstraints = false
+-        stack.translatesAutoresizingMaskIntoConstraints = false
+-        NSLayoutConstraint.activate([
+-            stack.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor, constant: 12),
+-            stack.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor, constant: -6),
+-            stack.centerYAnchor.constraint(equalTo: cell.contentView.centerYAnchor),
+-            menu.widthAnchor.constraint(equalToConstant: 44), menu.heightAnchor.constraint(equalToConstant: 44),
+-            photo.widthAnchor.constraint(equalToConstant: 94), photo.heightAnchor.constraint(equalToConstant: 60),
+-            duration.leadingAnchor.constraint(equalTo: photo.leadingAnchor, constant: 3),
+-            duration.bottomAnchor.constraint(equalTo: photo.bottomAnchor, constant: -3)
+-        ])
++        return cell
++    }
++
++    func tableView(_ tableView: UITableView, didEndDisplaying cell: UITableViewCell, forRowAt indexPath: IndexPath) {
++        guard let cell = cell as? NXRecordingCell else { return }
++        cell.request?.cancel()
++        cell.request = nil
++    }
++
++    func tableView(_ tableView: UITableView, willDisplay cell: UITableViewCell, forRowAt indexPath: IndexPath) {
++        guard let cell = cell as? NXRecordingCell else { return }
++        let row = groups[indexPath.section][indexPath.row]
++        if choosing { cell.setChecked(selected.contains(row.key)) }
+         let resources = context.engine.resources
+-        DispatchQueue.global(qos: .utility).async { [weak photo, weak duration, weak details] in
++        let request = BlockOperation()
++        cell.request?.cancel()
++        cell.request = request
++        request.addExecutionBlock { [weak cell, weak request, weak posters = self.posters] in
++            guard let request, !request.isCancelled, let posters else { return }
+             let url: URL?
+             let date: Date
+             let bytes: Int64
+             var length = 0
+-            var thumb: UIImage?
++            var previewURL: URL?
+             switch row {
+-            case let .local(take):
++            case let .local(take, _):
+                 url = take.movie
+                 date = (try? take.folder.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
+                 bytes = Int64((try? take.movie.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+@@ -351,27 +449,40 @@ private final class NXRecordingPane: ASDisplayNode, PeerInfoPaneNode, UITableVie
+                 length = Int(file.duration ?? 0)
+                 url = resources.completedResourceStoragePath(id: EngineMediaResource.Id(file.resource.id)).map { URL(fileURLWithPath: $0) }
+                 if let preview = file.previewRepresentations.first, let path = resources.completedResourceStoragePath(id: EngineMediaResource.Id(preview.resource.id)) {
+-                    thumb = UIImage(contentsOfFile: path)
++                    previewURL = URL(fileURLWithPath: path)
+                 }
+             }
++            guard !request.isCancelled else { return }
++            var poster: NXRecordingPosters.Poster?
+             if let url {
+-                let asset = AVURLAsset(url: url)
+-                if asset.duration.seconds.isFinite { length = Int(asset.duration.seconds) }
+-                let generator = AVAssetImageGenerator(asset: asset)
+-                generator.maximumSize = CGSize(width: 240, height: 240)
+-                generator.appliesPreferredTrackTransform = true
+-                if let frame = try? generator.copyCGImage(at: .zero, actualTime: nil) { thumb = UIImage(cgImage: frame) }
++                poster = posters.poster(at: url) {
++                    let asset = AVURLAsset(url: url)
++                    let generator = AVAssetImageGenerator(asset: asset)
++                    generator.maximumSize = CGSize(width: 240, height: 240)
++                    generator.appliesPreferredTrackTransform = true
++                    guard !request.isCancelled, let frame = try? generator.copyCGImage(at: .zero, actualTime: nil) else { return nil }
++                    let seconds = asset.duration.seconds
++                    return NXRecordingPosters.Poster(UIImage(cgImage: frame), seconds: seconds.isFinite ? Int(seconds) : nil)
++                }
++            }
++            if poster == nil, !request.isCancelled, let previewURL {
++                poster = posters.poster(at: previewURL) {
++                    UIImage(contentsOfFile: previewURL.path).map { NXRecordingPosters.Poster($0, seconds: nil) }
++                }
+             }
++            guard !request.isCancelled else { return }
+             let info = DateFormatter.localizedString(from: date, dateStyle: .short, timeStyle: .short) + " · " + ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+-            let image = thumb
+-            let stamp = " ▶ " + nxTime(length) + " "
+-            DispatchQueue.main.async {
+-                photo?.image = image
+-                duration?.text = stamp
+-                details?.text = info
++            let image = poster?.image
++            let stamp = " ▶ " + nxTime(poster?.seconds ?? length) + " "
++            DispatchQueue.main.async { [weak cell] in
++                guard let cell, cell.request === request, !request.isCancelled else { return }
++                cell.photo.image = image
++                cell.duration.text = stamp
++                cell.details.text = info
++                cell.request = nil
+             }
+         }
+-        return cell
++        posters.queue.addOperation(request)
+     }
+ 
+     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+@@ -380,7 +491,7 @@ private final class NXRecordingPane: ASDisplayNode, PeerInfoPaneNode, UITableVie
+         if choosing {
+             if let first = selection.first, (first.take == nil) != (row.take == nil) { selected.removeAll() }
+             if !selected.insert(row.key).inserted { selected.remove(row.key) }
+-            reload()
++            reload(selectionOnly: true)
+         } else { open(row) }
+     }
+ 
+@@ -392,7 +503,7 @@ private final class NXRecordingPane: ASDisplayNode, PeerInfoPaneNode, UITableVie
+ 
+     private func open(_ row: Row) {
+         switch row {
+-        case let .local(take):
++        case let .local(take, _):
+             let controller = AVPlayerViewController()
+             controller.player = AVPlayer(url: take.movie)
+             root?.present(controller, animated: true) { controller.player?.play() }
+@@ -410,8 +521,8 @@ private final class NXRecordingPane: ASDisplayNode, PeerInfoPaneNode, UITableVie
+         }
+         add(strings.VoiceOver_Media_PlaybackPlay, "play") { $0.open(row) }
+         switch row {
+-        case let .local(take):
+-            if !take.isPartial {
++        case let .local(take, partial):
++            if !partial {
+                 add(strings.Common_Edit, "pencil") { pane in
+                     guard let editor = NXRecordingEditor(take: take, strings: pane.strings) else {
+                         pane.root?.nxRecordingFailure(pane.strings)
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingRender.swift b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingRender.swift
+index 52ffc266704a4d6aebcb3227b56af4fd4c523c87..ad5ddd8f475e6461182a6cdd19ebe697b1034eaf 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingRender.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingRender.swift
+@@ -10,11 +10,23 @@ struct NXRecordingRender {
+     let size: CGSize
+     let overlays: [CIImage?]
+ 
+-    init(_ edit: NXRecordingEdit, size: CGSize) {
++    // Only the artwork is reusable. Every composition still evaluates
++    // positions, keyframes, timing and privacy masks for each source frame.
++    static func sameArtwork(_ a: NXRecordingEdit.Layer, _ b: NXRecordingEdit.Layer) -> Bool {
++        return a.kind == b.kind && a.rect.size == b.rect.size && a.weight == b.weight &&
++            a.color == b.color && a.flipX == b.flipX && a.flipY == b.flipY &&
++            a.text == b.text && a.background == b.background
++    }
++
++    init(_ edit: NXRecordingEdit, size: CGSize, reusing previous: NXRecordingRender? = nil) {
+         self.edit = edit
+         self.size = size
+-        overlays = edit.layers.map { layer -> CIImage? in
++        overlays = edit.layers.enumerated().map { index, layer -> CIImage? in
+             if layer.mask && layer.kind != .avatar { return nil }
++            if let previous, previous.size == size, previous.edit.layers.indices.contains(index),
++               Self.sameArtwork(previous.edit.layers[index], layer), let image = previous.overlays[index] {
++                return image
++            }
+             let width = max(4, round(size.width * layer.rect.width))
+             let height = max(4, round(size.height * layer.rect.height))
+             let format = UIGraphicsImageRendererFormat()
+diff --git a/submodules/TelegramUI/Sources/ChatHistoryListNode.swift b/submodules/TelegramUI/Sources/ChatHistoryListNode.swift
+index 0cc2adbbd3caf58265621a9872bb687ac30aed0f..2b6d36c8f9fb160f8c09d02a4d8d7ed8b43a83a1 100644
+--- a/submodules/TelegramUI/Sources/ChatHistoryListNode.swift
++++ b/submodules/TelegramUI/Sources/ChatHistoryListNode.swift
+@@ -1969,7 +1969,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+             }
+         }
+         
+-        historyViewUpdate = combineLatest(historyViewUpdate, context.account.nagramiXMessageArchive.updates, context.account.nagramiXMessageArchive.deferredReactions.updates, context.account.nagramiXBlockedMessageFilter.updates)
++        historyViewUpdate = combineLatest(historyViewUpdate, context.account.nagramiXMessageArchive.historyUpdates(peerId: chatLocation.peerId, threadId: chatLocation.threadId), context.account.nagramiXMessageArchive.deferredReactions.updates, context.account.nagramiXBlockedMessageFilter.updates)
+         |> map { update, _, _, _ in
+             return update
+         }
+diff --git a/submodules/WallpaperBackgroundNode/Sources/NagramiXChatWallpaperView.swift b/submodules/WallpaperBackgroundNode/Sources/NagramiXChatWallpaperView.swift
+index eef49974b5ab5479af996fa34f1ad97f0f82405b..d925229543f5e16c5724a3cff6a9d4c47f5361c2 100644
+--- a/submodules/WallpaperBackgroundNode/Sources/NagramiXChatWallpaperView.swift
++++ b/submodules/WallpaperBackgroundNode/Sources/NagramiXChatWallpaperView.swift
+@@ -3,14 +3,40 @@ import UIKit
+ import AVFoundation
+ import NagramiXCore
+ 
+-/// Renders the same muted loop and effects in a chat and in the video wallpaper preview.
+-public final class NagramiXChatWallpaperView: UIView {
+-    private static let stillImages: NSCache<NSURL, UIImage> = {
++// Disk access and image decompression share one serial queue across chat
++// windows. Recheck the cache on that queue so concurrent views decode once.
++private enum NagramiXWallpaperPoster {
++    static let images: NSCache<NSURL, UIImage> = {
+         let cache = NSCache<NSURL, UIImage>()
+         cache.countLimit = 2
++        cache.totalCostLimit = 32 * 1024 * 1024
+         return cache
+     }()
++    private static let queue = DispatchQueue(label: "NagramiX.Wallpaper.Poster", qos: .userInitiated)
++
++    static func load(poster: URL, movie: URL, completion: @escaping (UIImage?, Bool) -> Void) -> DispatchWorkItem {
++        let work = DispatchWorkItem {
++            let image = autoreleasepool { () -> UIImage? in
++                if let ready = self.images.object(forKey: poster as NSURL) { return ready }
++                guard let raw = UIImage(contentsOfFile: poster.path) else { return nil }
++                let ready = raw.preparingForDisplay() ?? raw
++                let cost = ready.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
++                self.images.setObject(ready, forKey: poster as NSURL, cost: cost)
++                return ready
++            }
++            let available = FileManager.default.fileExists(atPath: movie.path)
++            DispatchQueue.main.async { completion(image, available) }
++        }
++        self.queue.async(execute: work)
++        return work
++    }
++}
+ 
++/// Renders the same muted loop and effects in a chat and in the video wallpaper preview.
++public final class NagramiXChatWallpaperView: UIView {
++    private var posterRequest: DispatchWorkItem?
++    private var posterRevision: UInt64 = 0
++    private var movieAvailable = false
+     private let posterView = UIImageView()
+     private let movieLayer = AVPlayerLayer()
+     private let blurView = UIVisualEffectView(effect: UIBlurEffect(style: .regular))
+@@ -59,6 +85,7 @@ public final class NagramiXChatWallpaperView: UIView {
+     }
+ 
+     deinit {
++        self.posterRequest?.cancel()
+         self.player?.pause()
+         for observer in self.observers {
+             NotificationCenter.default.removeObserver(observer)
+@@ -86,11 +113,28 @@ public final class NagramiXChatWallpaperView: UIView {
+     public func show(_ video: NagramiXChatVideoWallpaper?, staging: URL? = nil) {
+         let directory = video.map { staging ?? NagramiXChatWallpaperSettings.directory(for: $0) }
+         let file = directory.flatMap { video?.file(in: $0) }
+-        if self.file != file {
++        if self.file != file || (file != nil && self.posterRequest == nil && self.posterView.image == nil) {
++            self.posterRequest?.cancel()
++            self.posterRequest = nil
++            self.posterRevision &+= 1
+             self.stopVideo()
+             self.videoPosition = .zero
+             self.file = file
+-            self.posterView.image = directory.flatMap { video?.poster(in: $0) }.flatMap { Self.stillImage(at: $0) }
++            self.movieAvailable = false
++            self.posterView.image = nil
++            if let file, let video, let directory {
++                let poster = video.poster(in: directory)
++                self.posterView.image = NagramiXWallpaperPoster.images.object(forKey: poster as NSURL)
++                let revision = self.posterRevision
++                self.posterRequest = NagramiXWallpaperPoster.load(poster: poster, movie: file) { [weak self] image, available in
++                    guard let self, self.posterRevision == revision, self.file == file else { return }
++                    self.posterRequest = nil
++                    self.posterView.image = image
++                    self.movieAvailable = available
++                    self.isHidden = image == nil
++                    self.updateMotion()
++                }
++            }
+         }
+         self.blurView.isHidden = video?.blurred != true
+         self.shade.alpha = CGFloat(min(0.8, max(0.0, video?.dimming ?? 0.0)))
+@@ -114,16 +158,6 @@ public final class NagramiXChatWallpaperView: UIView {
+         CATransaction.commit()
+     }
+ 
+-    private static func stillImage(at url: URL) -> UIImage? {
+-        if let image = self.stillImages.object(forKey: url as NSURL) {
+-            return image
+-        }
+-        guard let image = UIImage(contentsOfFile: url.path) else { return nil }
+-        let prepared = image.preparingForDisplay() ?? image
+-        self.stillImages.setObject(prepared, forKey: url as NSURL)
+-        return prepared
+-    }
+-
+     private func updateMotion(resigning: Bool = false) {
+         let canMove = !resigning && self.window != nil && self.visible && !self.isHidden
+             && UIApplication.shared.applicationState == .active && !UIAccessibility.isReduceMotionEnabled
+@@ -136,7 +170,7 @@ public final class NagramiXChatWallpaperView: UIView {
+     }
+ 
+     private func startVideo() {
+-        guard let file = self.file, FileManager.default.fileExists(atPath: file.path) else { return }
++        guard self.movieAvailable, let file = self.file else { return }
+         let player = AVQueuePlayer()
+         player.isMuted = true
+         player.volume = 0.0

@@ -2546,6 +2546,15 @@ def apply(source):
             or performance['outputs'].keys() != performance['inputs'].keys()):
         raise ValueError('Invalid launch and chat performance checkpoint')
 
+    media_performance_patch = PORT / 'media-performance.patch'
+    media_performance = json.loads(media_performance_patch.with_suffix('.json').read_text())
+    if (hashlib.sha256(media_performance_patch.read_bytes()).hexdigest() != media_performance['patch_sha256']
+            or media_performance['upstream_pin'] != plan['target_pin']
+            or media_performance['base_tree'] != performance['native_tree']
+            or media_performance['inputs'][bubble_item_path] != performance['outputs'][bubble_item_path]
+            or media_performance['outputs'].keys() != media_performance['inputs'].keys()):
+        raise ValueError('Invalid media performance checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3900,6 +3909,14 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Launch and chat performance output changed: {path}')
         verify_source_tree(performance_patch, performance, env)
+        for path, digest in media_performance['inputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Media performance input changed: {path}')
+        git('apply', '--cached', '--whitespace=error', str(media_performance_patch), env=env)
+        for path, digest in media_performance['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Media performance output changed: {path}')
+        verify_source_tree(media_performance_patch, media_performance, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

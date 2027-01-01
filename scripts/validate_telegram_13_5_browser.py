@@ -349,6 +349,8 @@ def check_browser_tab(source, swiftc):
 
 
 def validate(source, swiftc):
+    from validate_browser_performance import validate as validate_browser_performance
+    validate_browser_performance(source, swiftc)
     check_browser_tab(source, swiftc)
     plan = verify_stage_outputs(source, 'browser')
     verify_stage_outputs(source, 'browser-recovery')

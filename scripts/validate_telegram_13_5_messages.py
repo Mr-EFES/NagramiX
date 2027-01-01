@@ -1002,6 +1002,8 @@ def validate_preview_actions(source, swiftc, folder):
 
 
 def validate(source, swiftc):
+    from validate_recording_performance import validate as validate_recording_performance
+    validate_recording_performance(source, swiftc)
     from validate_transcription_priority import validate as validate_transcription_priority
     validate_transcription_priority(source, swiftc)
     plan = source_contract(source)

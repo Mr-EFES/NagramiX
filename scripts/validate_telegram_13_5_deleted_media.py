@@ -136,7 +136,13 @@ extension AccountContext { var sharedContext: FixtureSharedContext { FixtureShar
     code+='\n'+block((source/'submodules/TelegramCore/Sources/TelegramEngine/Messages/NagramiXLocalMessageData.swift').read_text(),'public func nagramiXCanProcessOrdinaryMessage(').replace('public ','')+'\n'
     old='func retainTelegramTranscription(id:MessageId,attribute:AudioTranscriptionMessageAttribute){}'
     assert code.count(old)==1
-    code=code.replace(old,block((source/'submodules/TelegramCore/Sources/Utils/NagramiXMessageArchive.swift').read_text(),'    func retainTelegramTranscription('))
+    archive = (source / 'submodules/TelegramCore/Sources/Utils/NagramiXMessageArchive.swift').read_text()
+    code = code.replace(old, block(archive, '    func retainTelegramTranscription('))
+    # Save the real transcription through the same indexed write as the app.
+    state = 'struct ArchiveState {'
+    assert code.count(state) == 1
+    store = block(archive, '    mutating func store(_ record:').replace('NagramiXArchivedRecord', 'ArchiveRecord')
+    code = code.replace(state, state + '\n    private var dirty = Set<String>()\n' + store + '\n')
     anchor='                    keepDeleted(false)'
     assert code.count(anchor)==1
     code=code.replace(anchor,'                    if ttl == nil && menu { verifyArchiveRefresh(c,m,archive) }\n'+anchor)

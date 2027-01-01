@@ -1,0 +1,34 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "f18cafa85918ac4e21dd6352159d90d2823ebf8f",
+  "native_tree": "2bafde4d536232262d4774063fde676a1e1b14b1",
+  "patch_sha256": "555f05cc1ed461ab4591311eeb3ba4742c4615be3be28249407c83e96393ebad",
+  "inputs": {
+    "submodules/TelegramCore/Sources/Utils/NagramiXMessageArchive.swift": "5136a2a5c913e3c0d1d98481068fc3c47658a1e563f462abcedabf36649441df",
+    "submodules/TelegramUI/Sources/ChatHistoryListNode.swift": "57ee01aab6640aedbb7bf7a2fe6dc4e74d8c0f5e7f109f67fd8955f44ed9eaa1",
+    "submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift": "a503240260668e64b304e42ad8e586786b53a6cc1606e406d80fdff1dd8833ad",
+    "submodules/TelegramAudio/Sources/ManagedAudioSession.swift": "51d56c2262d76784c584cf5af889d9a817a67b38668bff00afcfead3f5c16ce2",
+    "submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift": "2ffe75c25015cff2a3cc7caeb3b467c1ae7543d1178150a610cd3920e30c00e1",
+    "submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift": "a0fc216b6927a2391f30e9878922d0cf5c9f8f842f6bad2116f142aaa0f694b5",
+    "submodules/WallpaperBackgroundNode/Sources/NagramiXChatWallpaperView.swift": "b08570a3c4b17778d49c1659aceb199ae2402e5dd3c0a5a887381cdc63755bcf",
+    "submodules/TelegramUI/Sources/Chat/NagramiXRecordingEditor.swift": "9fa6a873a8f091c775da4ff5b533285f6fc72d3e54ee1679a6ec709b44427fcb",
+    "submodules/TelegramUI/Sources/Chat/NagramiXRecordingLibrary.swift": "87f0ec809cb39111e37fe2246f9d2ecd94e54bdae9a1a8639825ccf705b35a07",
+    "submodules/TelegramUI/Sources/Chat/NagramiXRecordingRender.swift": "adb6591867b6d46625865d8762966ca11fef102ec24703e535a624c02321b898",
+    "submodules/BrowserUI/Sources/NagramiXBrowserHome.swift": "0a5e727c0c803a7309b2021705ce111de5ef37442bd0b8f4bcbe5de9148fc434",
+    "submodules/BrowserUI/Sources/NagramiXBrowserProtection.swift": "1246e2d81e856b55f16a201288ae4ac7dfcfd0a66ece4f55b0550eea90d4b439"
+  },
+  "outputs": {
+    "submodules/TelegramCore/Sources/Utils/NagramiXMessageArchive.swift": "dd9a03dc3ccd7e62ab2c697f5d08203757cd1375d54065479e2b23b49073d86b",
+    "submodules/TelegramUI/Sources/ChatHistoryListNode.swift": "b93a3a143533840d94f46f59a7a5db21c114a1d17c0470e7c4ed38caee2f5557",
+    "submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift": "0f859bd07687d07ef72dfca09bcfb837868f696365811d03692d2f39cca5b62c",
+    "submodules/TelegramAudio/Sources/ManagedAudioSession.swift": "9875fa532df0212a5f8125f8ae9e7e192e2e00e2070c11e55e7006bb29070068",
+    "submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift": "d43d0bad838216a82741874e87eadff11481214d2d2cbaf4bef778593bd1ab13",
+    "submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift": "e4d07c96504d878187f96f28a8219685e27b5e9f1ee2f7eeca1f9a0f5b618623",
+    "submodules/WallpaperBackgroundNode/Sources/NagramiXChatWallpaperView.swift": "3770c561e84d689da7ec1fe2c3e8a970a93ad99c1c1941d2d70666c8c7efd29a",
+    "submodules/TelegramUI/Sources/Chat/NagramiXRecordingEditor.swift": "5cb866b40983cd0d00566af9f5aa23335486d0a4976e0cc78184bb410988a744",
+    "submodules/TelegramUI/Sources/Chat/NagramiXRecordingLibrary.swift": "a0f8e8ee50e23748cdbf9db89450b039c5c0da3ef65d3b109be99727f7d1b4a1",
+    "submodules/TelegramUI/Sources/Chat/NagramiXRecordingRender.swift": "630901ce286efcd5a354472d8cfdf6b0e052451235721238b1dcb91c5959b2f0",
+    "submodules/BrowserUI/Sources/NagramiXBrowserHome.swift": "f9a172babfd1a42447fcb30f5b71bd8479b6694fa0bb7c2486a39eb775d28200",
+    "submodules/BrowserUI/Sources/NagramiXBrowserProtection.swift": "bebbdfd7c778fdc39876f6b27d16fa697f66e37691b86fc30beb6f9a75d05037"
+  }
+}
