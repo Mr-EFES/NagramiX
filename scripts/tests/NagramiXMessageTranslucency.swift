@@ -83,6 +83,17 @@ class UIView {
 final class UIWindow: UIView {}
 
 class CALayer {
+    var mask: CALayer?
+    weak var superlayer: CALayer?
+    private(set) var sublayers: [CALayer] = []
+    func addSublayer(_ layer: CALayer) {
+        layer.superlayer = self
+        self.sublayers.append(layer)
+    }
+    func removeFromSuperlayer() {
+        self.superlayer?.sublayers.removeAll { $0 === self }
+        self.superlayer = nil
+    }
     var opacity: Float = 1.0
     var transform = Transform()
     struct Transform { var m11: CGFloat = 1.0 }
@@ -233,48 +244,7 @@ struct ChatPresentationThemeData: Equatable {
 final class UIImage: NSObject {
     let name: String
     init(name: String) { self.name = name }
-    enum ResizingMode { case stretch }
-    var cgImage: UIImage? { self }
-    let size = CGSize(width: 43, height: 37)
-    let scale: CGFloat = 3
-    let capInsets = 1
-    func resizableImage(withCapInsets: Int, resizingMode: ResizingMode) -> UIImage { self }
 }
-
-private final class ImageContext {
-    var image: UIImage?
-    var clip: CGRect?
-    func clear(_ rect: CGRect) {}
-    func clip(to rect: CGRect) { self.clip = rect }
-    func draw(_ image: UIImage, in rect: CGRect) {
-        let clip = self.clip!
-        precondition(clip.height == rect.height && clip.width == bubbleTearTailInset + 2.0 + 1.0 / image.scale)
-        precondition(image.name.hasPrefix("true-") ? clip.minX == 0 : clip.maxX == rect.width)
-        self.image = image
-    }
-}
-
-private func generateImage(_ size: CGSize, contextGenerator: (CGSize, ImageContext) -> Void, scale: CGFloat) -> UIImage? {
-    let context = ImageContext()
-    contextGenerator(size, context)
-    return context.image
-}
-
-private enum TelegramWallpaper { case color(UInt32) }
-
-// Record the arguments at the boundary of the actual Telegram drawing function.
-// The UIKit target samples the resulting image, including the tail column.
-private func messageBubbleImage(maxCornerRadius: CGFloat, minCornerRadius: CGFloat, incoming: Bool,
-                                fillColor: UIColor, strokeColor: UIColor, neighbors: MessageBubbleImageNeighbors,
-                                shadow: Int?, wallpaper: TelegramWallpaper, knockout: Bool,
-                                extendedEdges: Bool, onlyOutline: Bool) -> UIImage {
-    precondition(!knockout && shadow == nil && onlyOutline && extendedEdges && fillColor == .clear)
-    let args = messageBubbleArguments(maxCornerRadius: maxCornerRadius, minCornerRadius: minCornerRadius,
-                                      incoming: incoming, neighbors: neighbors)
-    return UIImage(name: "\(incoming)-\(args.drawTail)-\(strokeColor.alpha)-\(minCornerRadius)")
-}
-
-// SHARED_SILHOUETTE
 
 final class UIImageView: UIView {
     enum Autoresizing { case flexibleWidth, flexibleHeight }
@@ -479,7 +449,8 @@ final class WallpaperBackgroundNodeImpl: WallpaperBackgroundNode {
 final class ChatMessageBubbleBackdrop: ASDisplayNode {
     let isNodeLoaded = true
     var maskView: BubbleBackdropMaskView?
-    var overrideMask = false
+    var overrideMask = false { didSet { self.maskView?.image = nil } }
+    var hasImage: Bool { self.backgroundContent != nil }
     var solidFill: UIColor?
     private var theme: ChatPresentationThemeData?
     private var currentType: ChatMessageBackgroundType?
@@ -529,7 +500,8 @@ final class ChatMessageBubbleBackdrop: ASDisplayNode {
             precondition(panel.superview === glass.view)
             if !self.bounds.isEmpty {
                 precondition(panel.dark == isDark)
-                precondition(self.bounds.contains(panel.frame))
+                precondition(panel.frame.contains(self.bounds.insetBy(dx: -1, dy: -1)))
+                precondition(panel.radii == .init(radius: 0))
                 precondition(mask.frame.offsetBy(dx: panel.frame.minX, dy: panel.frame.minY) ==
                              self.bounds.insetBy(dx: -1, dy: -1))
             }
@@ -544,14 +516,29 @@ final class ChatMessageBubbleBackdrop: ASDisplayNode {
 }
 
 final class ChatMessageBackground {
+    let layer = CALayer()
     var imageView: ASDisplayNode?
     // BACKGROUND_PROPERTIES
+
+    func animateForeground(sourceView: UIView, into host: UIView) {
+        // FOREGROUND_SEND
+        host.addSubview(sourceView)
+    }
 
     func loadFillImage() {
         let imageView = ASDisplayNode()
         self.imageView = imageView
         // INITIAL_IMAGE_OPACITY
     }
+}
+
+final class CircleMaskProbe {
+    let maskLayer = CALayer()
+    let backdropMaskForeground = CALayer()
+    private var ownsBackdropMask = false
+    var bubbleBackgroundNode: ChatMessageBackground?
+    var bubbleBackdropNode: ChatMessageBubbleBackdrop?
+    // CIRCLE_MASK_METHODS
 }
 
 typealias MessageId = Int
@@ -700,7 +687,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             }
             backdrop.frame.size.height = viewport
             precondition(panel.transitionView !== surface && panel.transitionView.frameWrites == 1)
-            precondition(panel.transitionView.bounds.height == viewport - 2 && panel.transitionView.layer.presentationStart == nil,
+            precondition(panel.transitionView.bounds.height == viewport + 16 && panel.transitionView.layer.presentationStart == nil,
                          "Immediate native resize must update the UIKit view without a layer animation")
             precondition(usesSendTransition(itemNode: row, source: .textInput, visibleHeight: viewport))
         }
@@ -769,7 +756,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             precondition(backdrop.backgroundContent === material && backdrop.currentPanel() === panel)
             backdrop.checkGlass(panel != nil, isDark: row.isDark)
             if let panel {
-                precondition(panel.frame.height == frame.height - 2)
+                precondition(panel.frame.height == frame.height + 16)
                 precondition(panel.transitionView.bounds.size == panel.frame.size)
                 if index > 0 && index < 3 {
                     precondition(animator.writes[ObjectIdentifier(panel.layer)] == 1)
@@ -820,7 +807,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             precondition(animator.writes[ObjectIdentifier(surface.layer)] == nil)
             precondition(!surface.hadMaskDuringResize && surface.sizeAtMaskInstall == surface.bounds.size,
                          "The old mask must be detached before resizing and replaced after layout")
-            precondition(surface.mask !== previous && surface.bounds.height == rect.height - 2)
+            precondition(surface.mask !== previous && surface.bounds.height == rect.height + 16)
             precondition(surface.bounds.size == panel.frame.size && backdrop.frame == rect)
             precondition(surface.mask?.frame.height == rect.height + 2 && surface.mask?.frame.width == rect.width + 2)
             backdrop.checkGlass(true, isDark: row.isDark)
@@ -842,7 +829,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
         let surface = panel.transitionView
         let before = panel.renewals
         func verify(_ visible: CGRect) {
-            precondition(glass.bounds == visible && panel.frame == glass.shape.frame(in: visible))
+            precondition(glass.bounds == visible && panel.frame == NagramiXGlassBubbleBackgroundNode.materialFrame(in: visible))
             precondition(panel.transitionView === surface && surface.bounds == panel.bounds)
             precondition(panel.renewals == before && backdrop.view.subviews.count == 1)
             precondition(surface.mask?.frame == visible.insetBy(dx: -1, dy: -1)
@@ -917,7 +904,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
         backdrop.frame = partial
         interrupted.pendingResize!(false)
         precondition(stale.update == nil && glass.resize == nil)
-        precondition(panel.frame == glass.shape.frame(in: partial))
+        precondition(panel.frame == NagramiXGlassBubbleBackgroundNode.materialFrame(in: partial))
     }
 
     static func checkLongGlassResize(_ row: ChatMessageItemView) {
@@ -936,7 +923,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
         let target = rect(1170)
         // Model a parent which has already resized the two layer bounds.
         // The last size actually committed to UIKit is still the smaller one.
-        let frame = glass.shape.frame(in: CGRect(origin: .zero, size: target.size))
+        let frame = NagramiXGlassBubbleBackgroundNode.materialFrame(in: CGRect(origin: .zero, size: target.size))
         panel.layer.frame = frame
         initial.layer.frame = CGRect(origin: .zero, size: frame.size)
         backdrop.frame = target
@@ -960,7 +947,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
                 animator.pendingResize!(true)
                 precondition(completions == 1 && backdrop.frame == target && glass.frame == backdrop.bounds)
                 precondition(panel.transitionView === surface && surface.mask !== firstMask)
-                precondition(surface.bounds.height == height - 2 && surface.mask?.bounds.height == height + 2)
+                precondition(surface.bounds.height == height + 16 && surface.mask?.bounds.height == height + 2)
                 backdrop.checkGlass(true, isDark: row.isDark)
             }
         }
@@ -1002,30 +989,44 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             precondition(backdrop.frame == target && backdrop.layer.fades == 0,
                          "Sending must not hide the glass or replace the final frame")
             precondition(backdrop.layer.presentationStart?.size == composer.bounds.size)
-            precondition(glass.layer.presentationStart == composer.bounds)
-            let from = glass.shape.frame(in: composer.bounds)
-            precondition(panel.layer.presentationStart == from && surface.layer.presentationStart == nil)
-            precondition(panel.updates == count && surface.mask === original && panel.frame.height == height - 2)
+            precondition(glass.bounds == composer.bounds && surface.layer.presentationStart == nil)
+            precondition(panel.updates == count + 1 && surface.mask === original)
+            let link = SharedDisplayLinkDriver.shared.link!
+            backdrop.layer.displayed = CALayer()
+            for step in 0 ... 32 {
+                let visible = composer.bounds.interpolate(with: backdrop.bounds, fraction: CGFloat(step) / 32)
+                backdrop.layer.displayed?.bounds = visible
+                link.update!(1 / 120)
+                precondition(glass.bounds == visible && panel.frame == NagramiXGlassBubbleBackgroundNode.materialFrame(in: visible))
+                precondition(surface.mask === original && panel.transitionView === surface)
+                precondition(surface.mask?.frame.offsetBy(dx: panel.frame.minX, dy: panel.frame.minY) == visible.insetBy(dx: -1, dy: -1))
+                precondition(backdrop.view.subviews.count == 1)
+            }
+            backdrop.layer.displayed = nil
             animator.pendingSend!(true)
-            precondition(surface.mask !== original && surface.bounds.size == panel.frame.size)
+            precondition(link.update == nil && glass.resize == nil && surface.mask !== original && surface.bounds.size == panel.frame.size)
             backdrop.checkGlass(true, isDark: row.isDark)
         }
         let cancelled = ControlledTransitionAnimator()
         let unchanged = surface.mask
         backdrop.animateFrom(sourceView: composer, transition: CombinedTransition(animator: cancelled))
         cancelled.pendingSend!(false)
-        precondition(surface.mask === unchanged)
+        precondition(surface.mask !== unchanged && glass.bounds == backdrop.bounds && glass.resize == nil)
 
-        // A send can finish after the next message has already changed the
-        // previous row's tail. Never restore the old shape or reset the new one.
+        // Re-group while the message moves, then interrupt it with a new send.
         let delayed = ControlledTransitionAnimator()
         backdrop.animateFrom(sourceView: composer, transition: CombinedTransition(animator: delayed))
+        let staleLink = SharedDisplayLinkDriver.shared.link!
         backdrop.render(type: row.outgoing ? .outgoing(.Both) : .incoming(.Both),
                         theme: ChatPresentationThemeData(isDark: row.isDark))
         let regrouped = surface.mask
         precondition(regrouped != nil && regrouped !== unchanged)
+        let next = ControlledTransitionAnimator()
+        backdrop.animateFrom(sourceView: composer, transition: CombinedTransition(animator: next))
         delayed.pendingSend!(true)
-        precondition(surface.mask === regrouped)
+        precondition(staleLink.update == nil && glass.resize != nil && surface.mask === regrouped)
+        next.pendingSend!(true)
+        precondition((surface.mask as? UIImageView)?.image === mask.image && glass.resize == nil)
         backdrop.checkGlass(true, isDark: row.isDark)
         row.render()
         // A cell can switch to glass while both live mask layers are still
@@ -1036,7 +1037,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             let old = surface.mask
             let target = CGRect(x: 13, y: 7, width: 220, height: height)
             backdrop.updateFrame(target, animator: ControlledTransitionAnimator())
-            precondition(surface.mask !== old && surface.bounds.height == height - 2,
+            precondition(surface.mask !== old && surface.bounds.height == height + 16,
                          "The old mask cannot be reused after resizing the reaction footer")
             let installed = surface.mask
             precondition(installed?.frame.height == height + 2)
@@ -1091,8 +1092,8 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
         }
         backdrop.render(type: other, theme: theme)
         if current !== panel {
-            precondition(panel.transitionView !== current && current.mask == nil,
-                         "A mirrored tail must renew its native clipping even at the same size")
+            precondition(panel.transitionView === current && (current.mask as? UIImageView)?.image !== original,
+                         "A mirrored tail must replace only the mask")
         }
         backdrop.checkGlass(true, isDark: row.isDark)
         backdrop.maskView = nil
@@ -1105,9 +1106,9 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             let rect = CGRect(x: 0, y: 0, width: cycle % 2 == 0 ? 180 : 240, height: cycle % 3 == 0 ? 156 : 56)
             backdrop.render(type: grouped, theme: theme)
             backdrop.updateFrame(rect, animator: ControlledTransitionAnimator())
-            precondition(panel.frame.width == rect.width - 2 - bubbleTearTailInset)
+            precondition(panel.frame.width == rect.width + 16)
             backdrop.render(type: type, theme: theme)
-            precondition(panel.frame.width == rect.width - 2 && backdrop.maskView?.image === original)
+            precondition(panel.frame.width == rect.width + 16 && backdrop.maskView?.image === original)
             backdrop.checkGlass(true, isDark: row.isDark)
         }
         row.render()
@@ -1137,43 +1138,111 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
         row.render()
     }
 
+    static func checkCircleReuse() {
+        let row = ChatMessageItemView(ids: [33], isDark: true, allowsGlass: false)
+        let backdrop = row.backdrop
+        let circle = CircleMaskProbe()
+        circle.bubbleBackgroundNode = row.background
+        circle.bubbleBackdropNode = backdrop
+        let first = backdrop.maskView!
+        for _ in 0 ..< 3 { circle.updateBubbleMasks() }
+        precondition(first.layer.sublayers.count == 1 && first.image == nil && backdrop.overrideMask)
+        precondition(row.background.layer.mask === circle.maskLayer)
+        let second = BubbleBackdropMaskView()
+        backdrop.maskView = second
+        circle.updateBubbleMasks()
+        precondition(first.layer.sublayers.isEmpty && second.layer.sublayers.count == 1)
+        backdrop.maskView = nil
+        circle.updateBubbleMasks()
+        precondition(second.layer.sublayers.isEmpty)
+        backdrop.maskView = second
+        circle.updateBubbleMasks()
+        circle.releaseBubbleMasks()
+        precondition(second.layer.sublayers.isEmpty && !backdrop.overrideMask && row.background.layer.mask == nil)
+        row.background.updateNagramiXAppearance(isDark: true, bubbleCorners: .init(bubbleMode: true))
+        backdrop.render(type: .incoming(.Both), theme: .init(isDark: true))
+        precondition(second.image?.name == "chatMessageBackgroundIncomingMergedBothMaskImage")
+        backdrop.checkGlass(true, isDark: true)
+        let foreign = CALayer()
+        row.background.layer.mask = foreign
+        backdrop.overrideMask = true
+        circle.updateBubbleMasks()
+        circle.releaseBubbleMasks()
+        precondition(row.background.layer.mask === foreign && backdrop.overrideMask && second.layer.sublayers.isEmpty)
+    }
+
+    static func checkMessageGroup(glass: Bool) {
+        let theme = ChatPresentationThemeData(isDark: true)
+        for outgoing in [false, true] {
+            let rows = (0 ..< 3).map { ChatMessageItemView(ids: [80 + $0], isDark: true, outgoing: outgoing) }
+            let direction = outgoing ? "Outgoing" : "Incoming"
+            for row in rows {
+                row.backdrop.frame = CGRect(x: 0, y: 0, width: 240, height: 214)
+                let host = UIView()
+                row.background.animateForeground(sourceView: UIView(), into: host)
+                precondition(host.subviews.count == (glass ? 0 : 1), "No input snapshot above a glass message")
+            }
+            // Send three consecutive messages, preview the last, then delete one at a time.
+            for count in [1, 2, 3, 2, 1] {
+                var tails = 0
+                for index in 0 ..< count {
+                    let backdrop = rows[index].backdrop
+                    let merge = ChatMessageBackgroundMergeType(top: index < count - 1, bottom: index > 0, side: false)
+                    let type: ChatMessageBackgroundType = outgoing ? .outgoing(merge) : .incoming(merge)
+                    backdrop.render(type: type, theme: theme)
+                    let stock = backdrop.maskView!.image!
+                    if index == count - 1 {
+                        backdrop.render(type: outgoing ? .outgoing(.Extracted) : .incoming(.Extracted), theme: theme)
+                        precondition(backdrop.maskView!.image!.name == "chatMessageBackground" + direction + "ExtractedMaskImage")
+                        backdrop.render(type: type, theme: theme)
+                        precondition(backdrop.maskView!.image === stock)
+                    }
+                    let neighbors: MessageBubbleImageNeighbors
+                    switch stock.name {
+                    case "chatMessageBackground" + direction + "MaskImage": neighbors = .none
+                    case "chatMessageBackground" + direction + "MergedBottomMaskImage": neighbors = .bottom
+                    case "chatMessageBackground" + direction + "MergedTopMaskImage": neighbors = .top(side: false)
+                    case "chatMessageBackground" + direction + "MergedBothMaskImage": neighbors = .both
+                    default: preconditionFailure("Unexpected group mask")
+                    }
+                    let args = messageBubbleArguments(maxCornerRadius: 14, minCornerRadius: 6, incoming: !outgoing, neighbors: neighbors)
+                    precondition(args.drawTail == (index == count - 1))
+                    if args.drawTail { tails += 1 }
+                    backdrop.checkGlass(glass, isDark: true)
+                    precondition(backdrop.view.subviews.count == 1)
+                }
+                precondition(tails == 1)
+            }
+        }
+    }
+
     static func checkContourVariants() {
+        let backdrop = ChatMessageBubbleBackdrop()
+        let theme = ChatPresentationThemeData(isDark: true)
+        let graphics = PrincipalThemeEssentialGraphics()
         let variants: [ChatMessageBackgroundMergeType] = [
-            .None, .Top(side: false), .Top(side: true), .Bottom, .Both, .Side, .Extracted
+            .None, .Top(side: false), .Top(side: true), .Bottom, .Both, .Side, .Extracted, .Bottom, .None
         ]
-        for radius: CGFloat in [0, 8, 10, 14, 17] {
-            for mergeCorners in [false, true] {
-                var corners = PresentationChatBubbleCorners(bubbleMode: true)
-                corners.mainRadius = radius
-                corners.mergeBubbleCorners = mergeCorners
-                precondition(NagramiXBubbleSilhouette(type: .none, corners: corners) == nil)
-                for incoming in [true, false] {
-                    for (index, merge) in variants.enumerated() {
-                        let type: ChatMessageBackgroundType = incoming ? .incoming(merge) : .outgoing(merge)
-                        let shape = NagramiXGlassShape(type: type, corners: corners)!
-                        let geometry = NagramiXBubbleSilhouette(type: type, corners: corners)!
-                        let tail = index == 0 || index == 3
-                        let side = BubbleTearTailInsets(type: type)
-                        precondition(shape.tail == (tail ? side : .none) && shape.insets == (tail ? .none : side))
-                        precondition(geometry.drawsTail == tail)
-                        let minimum: CGFloat = mergeCorners && radius >= 10 ? 6 : radius
-                        precondition(geometry.minimum == minimum && geometry.radius == radius)
-                        for dark in [false, true] {
-                            let ink = geometry.outline(isDark: dark)
-                            let alpha: CGFloat = dark ? 0.18 : 0.12
-                            precondition(ink.name == "\(incoming)-\(tail)-\(alpha)-\(minimum)")
-                            let next = geometry.outline(isDark: dark)
-                            // NSCache may evict a just-inserted image at its count limit.
-                            // Every regenerated contour must still have the same appearance.
-                            precondition(ink.name == next.name)
-                            if radius == 0 { precondition(ink === next) }
-                        }
+        for size in [CGSize(width: 106, height: 36), CGSize(width: 320, height: 245)] {
+            backdrop.frame = CGRect(origin: .zero, size: size)
+            for incoming in [true, false] {
+                for merge in variants {
+                    let type: ChatMessageBackgroundType = incoming ? .incoming(merge) : .outgoing(merge)
+                    let stock = bubbleMaskForType(type, graphics: graphics)!
+                    for style in [0, 1, 2, 1, 2, 0] {
+                        backdrop.usesGlass = style == 2
+                        backdrop.usesTranslucentFill = style == 1
+                        backdrop.setType(type: type, theme: theme, essentialGraphics: graphics, maskMode: true,
+                                         backgroundNode: backdrop.wallpaper)
+                        precondition(backdrop.maskView?.image === stock)
+                        backdrop.checkGlass(style == 2, isDark: true)
+                        precondition(backdrop.view.subviews.count == 1)
                     }
                 }
             }
         }
-        precondition(NagramiXBubbleSilhouette(type: .outgoing(.None),
-                    corners: PresentationChatBubbleCorners(bubbleMode: false)) == nil)
+        backdrop.render(type: .none, theme: theme)
+        precondition(backdrop.view.subviews.isEmpty)
     }
 
     static func checkMasks(_ row: ChatMessageItemView) {
@@ -1186,25 +1255,16 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
         let glass = backdrop.currentGlass()
         let panel = backdrop.currentPanel()
         let direction = row.outgoing ? "Outgoing" : "Incoming"
-        let incomingRadii: [[CGFloat]] = [
-            [17, 17, 0, 17], [17, 17, 6, 17], [17, 17, 6, 6],
-            [6, 17, 0, 17], [6, 17, 6, 17], [17, 17, 6, 6], [17, 17, 17, 17],
-        ]
-        for (index, variant) in variants.enumerated() {
-            let (merge, suffix) = variant
+        let surface = panel?.transitionView
+        for (merge, suffix) in variants {
             let type: ChatMessageBackgroundType = row.outgoing ? .outgoing(merge) : .incoming(merge)
             backdrop.render(type: type, theme: ChatPresentationThemeData(isDark: row.isDark))
             precondition(backdrop.maskView === mask && backdrop.currentGlass() === glass)
             precondition(mask?.image?.name == "chatMessageBackground" + direction + suffix + "MaskImage")
             backdrop.checkGlass(panel != nil, isDark: row.isDark)
             if let panel {
-                let r = panel.radii!
-                let expected = incomingRadii[index]
-                let mirrored = [expected[1], expected[0], expected[3], expected[2]]
-                precondition([r.topLeft, r.topRight, r.bottomLeft, r.bottomRight] == (row.outgoing ? mirrored : expected))
-                let reserve: CGFloat = index == 0 || index == 3 ? 0 : 6
-                precondition(panel.frame.minX == (row.outgoing ? 1 : 1 + reserve))
-                precondition(panel.frame.maxX == backdrop.bounds.width - 1 - (row.outgoing ? reserve : 0))
+                precondition(panel.transitionView === surface)
+                precondition(panel.frame == NagramiXGlassBubbleBackgroundNode.materialFrame(in: backdrop.bounds))
             }
         }
         row.render()
@@ -1251,10 +1311,15 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             corners.mainRadius = radius
             corners.mergeBubbleCorners = merge
             row.background.updateNagramiXAppearance(isDark: row.isDark, bubbleCorners: corners)
-            backdrop.render(type: type, theme: theme)
-            precondition(backdrop.currentPanel() === panel)
-            let r = panel.radii!
-            precondition([r.topLeft, r.topRight, r.bottomLeft, r.bottomRight].allSatisfy { $0 == radius })
+            // The theme supplies new stock masks after a corner preference change.
+            let previous = backdrop.maskView?.image
+            let graphics = PrincipalThemeEssentialGraphics()
+            backdrop.setType(type: type, theme: theme, essentialGraphics: graphics, maskMode: true,
+                             backgroundNode: backdrop.wallpaper)
+            let expected = bubbleMaskForType(type, graphics: graphics)!
+            precondition(previous !== expected && backdrop.maskView?.image === expected)
+            precondition(backdrop.currentPanel() === panel && panel.radii == .init(radius: 0))
+            backdrop.checkGlass(true, isDark: row.isDark)
         }
         backdrop.render(type: type, theme: theme, maskMode: false)
         precondition(backdrop.currentPanel() == nil && panel.transitionView.mask == nil)
@@ -1308,6 +1373,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             let rows = [chat, outgoing, narrowPost, widePost]
             checkTranscriptMotion(chat, opacity: 0.44, translucent: true)
             rows.forEach(checkMasks)
+            checkMessageGroup(glass: false)
             rows.forEach(checkReactionResize)
             rows.forEach { checkOversizedSend($0, nativeGlass: false) }
 
@@ -1321,7 +1387,9 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             bubbleless.checkOpacity(1.0)
             roundVideo.checkOpacity(1.0)
             rows.forEach(checkMasks)
+            checkMessageGroup(glass: true)
             checkContourVariants()
+            checkCircleReuse()
             rows.forEach(checkTailRecovery)
             rows.forEach(checkFirstVisibleTail)
             rows.forEach(checkLiveTranscription)
@@ -1366,6 +1434,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             ChatMessageItemView(ids: [8], isDark: true).checkOpacity(0.0, glass: true)
 
             GlassBackgroundView.useCustomGlassImpl = true
+            checkMessageGroup(glass: true)
             let fallback = ChatMessageItemView(ids: [9], isDark: false, outgoing: true)
             fallback.backdrop.frame = CGRect(x: 0, y: 0, width: 128, height: 33)
             checkMasks(fallback)
@@ -1382,6 +1451,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             chat.checkOpacity(1.0)
             widePost.checkOpacity(1.0)
             checkTranscriptMotion(chat, opacity: 1)
+            checkMessageGroup(glass: false)
             precondition(panel.transitionView.mask == nil)
             NagramiXTabSettings.update { $0.glassMessages = true }
 

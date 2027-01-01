@@ -37,6 +37,10 @@ def validate(source, swiftc):
     assert tails['inputs'] == final_layout['outputs']
     motion = verify_stage_outputs(source, 'message-glass-transcription')
     transcript = verify_stage_outputs(source, 'transcription-motion')
+    glass_mask = verify_stage_outputs(source, 'message-glass-mask')
+    assert glass_mask['base_tree'] == transcript['native_tree']
+    assert all(glass_mask['inputs'][path] == motion['outputs'][path] for path in tails['outputs'])
+    assert all(glass_mask['inputs'][path] == transcript['outputs'][path] for path in glass_mask['inputs'].keys() - tails['outputs'].keys())
     assert all(motion['inputs'][path] == digest for path, digest in tails['outputs'].items())
     assert plan['inputs'] == {path: prior['outputs'][path] for path in plan['outputs']}
     background_module = source / 'submodules/ChatMessageBackground'
@@ -63,7 +67,9 @@ def validate(source, swiftc):
     assert 'bubbleCorners: item.presentationData.chatBubbleCorners' in style_inputs
     assert 'allowsGlass: !usesCircularMask' in style_inputs
     assert 'strongSelf.backgroundWallpaperNode.setType(type: backgroundType' in bubble[update:]
-    assert 'let usesCircularMask = item.message.media.contains { ($0 as? TelegramMediaFile)?.isInstantVideo == true }' in bubble
+    assert 'let disablesComments = !hasInstantVideo' in bubble and 'let usesCircularMask = !disablesComments' in bubble
+    assert bubble.index('?.releaseBubbleMasks()') < update
+    assert bubble.count('video.updateBubbleMasks()') == 2
     assert '|| self.backgroundNode.nagramiXFillOpacity < 1.0' in bubble
     assert 'animation.animator.updateFrame(layer: strongSelf.backgroundWallpaperNode.layer' not in bubble
     assert bubble.count('strongSelf.backgroundWallpaperNode.updateFrame(backgroundFrame, animator: animation.animator)') == 1
@@ -104,6 +110,9 @@ def validate(source, swiftc):
     voice = (chat / 'ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift').read_text()
     video = (chat / 'ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift').read_text()
     circle = (chat / 'ChatMessageInstantVideoBubbleContentNode/Sources/ChatMessageInstantVideoBubbleContentNode.swift').read_text()
+    fixture = fixture.replace('// CIRCLE_MASK_METHODS', '\n'.join(
+        block(circle, 'public func ' + name + '()').replace('public ', '')
+        for name in ('updateBubbleMasks', 'releaseBubbleMasks')))
     assert 'let currentExpanded = strongSelf.isExpanded' in circle and 'if reused || currentExpanded != isExpanded' in circle
     assert 'strongSelf.updateTranscript(' in voice and 'strongSelf.resetTranscript()' in voice
     assert 'strongSelf.textNode.view.snapshotContentTree()' not in voice
@@ -129,13 +138,16 @@ def validate(source, swiftc):
     render_background = block(background, 'public func setType(type: ChatMessageBackgroundType, highlighted:')
     assert 'hasWallpaper && !self.nagramiXUsesTranslucentFill && !self.nagramiXUsesGlass' in render_background
     assert render_background.count('if maskMode && !highlighted && (self.nagramiXUsesTranslucentFill ||') == 2
-    assert 'silhouette.drawsTail {' in render_background
-    assert 'outlineImage = silhouette.outline(isDark: self.nagramiXGlassIsDark)' in render_background
     assert 'self.outlineImageNode.image = outlineImage' in render_background
-    assert 'if maskMode, !highlighted, let corners = self.nagramiXGlassCorners,' in render_background
+    assert 'NagramiXBubbleSilhouette' not in background and 'NagramiXGlassShape' not in background
+    assert 'outlineImage = nil' in render_background
+    send = block(background.split('public final class ChatMessageShadowNode:', 1)[0], 'public func animateFrom(sourceView:')
+    skip_snapshot = block(send, 'if self.backdropNode?.backgroundContent is NagramiXGlassBubbleBackgroundNode')
+    assert 'return' in skip_snapshot and send.index(skip_snapshot) < send.index('self.view.addSubview(sourceView)')
+    fixture = fixture.replace('// FOREGROUND_SEND', skip_snapshot)
     properties = (
         'public private(set) var nagramiXFillOpacity:', 'private var nagramiXUsesTranslucentFill',
-        'private var nagramiXGlassCorners:', 'private var nagramiXGlassIsDark', 'private var nagramiXUsesGlass:',
+        'private var nagramiXUsesGlass =',
     )
     background_properties = '\n'.join((
         block(background, 'public weak var backdropNode: ChatMessageBubbleBackdrop?'),
@@ -145,7 +157,7 @@ def validate(source, swiftc):
     backdrop_properties = '\n'.join((
         block(background, 'public private(set) var backgroundContent: WallpaperBubbleBackgroundNode?'),
         *(next(line.strip() for line in background.splitlines() if line.strip().startswith(marker)) for marker in (
-            'fileprivate var usesTranslucentFill', 'fileprivate var glassCorners:', 'private var usesGlass:',
+            'fileprivate var usesTranslucentFill', 'fileprivate var usesGlass =',
         )),
         block(background, 'fileprivate var fillOpacity: CGFloat'),
     ))
@@ -162,7 +174,7 @@ def validate(source, swiftc):
     assert 'self.updateContent(type: type, backgroundNode: backgroundNode, typeUpdated: typeUpdated)' in render_backdrop
     glass_node = '\n'.join(block(background, marker) for marker in (
         'public enum ChatMessageBackgroundMergeType:', 'public enum ChatMessageBackgroundType:',
-        'struct NagramiXGlassShape:', 'private final class NagramiXGlassBubbleView:',
+        'private final class NagramiXGlassBubbleView:',
         'final class NagramiXGlassBubbleBackgroundNode:',
     ))
     build = (background_module / 'BUILD').read_text().split('testonly', 1)[0]
@@ -197,11 +209,11 @@ def validate(source, swiftc):
     assert 'animator.setAnimationProgress(0.5)' in pixel_test
     assert 'XCTAssertLessThan(delta, 4.0' in pixel_test
     assert 'testInteractiveGlassUsesTheListBoundsOnEverySample()' in pixel_test
-    assert 'Glass already draws the top and bottom edges' in pixel_test
+    assert 'XCTAssertTrue(actual === stock)' in pixel_test
     assert 'testGlassFillsAWindowAfterScrollingALongMessage()' in pixel_test
-    assert 'testTelegramOutlineCoversOnlyTheNativeTailColumn()' in pixel_test
+    assert 'testOnlyTelegramMaskDefinesGlassCornersAndTail()' in pixel_test
     assert 'XCTAssertEqual(hasInk, tail,' in pixel_test
-    assert 'XCTAssertFalse(surface === previous)' in pixel_test
+    assert 'XCTAssertTrue(surface === previous)' in pixel_test and 'XCTAssertFalse(surface === previous,' in pixel_test
     assert 'oldHeight - scroll.bounds.height / 2' in pixel_test
     assert 'previous.layer.frame = CGRect(origin: .zero, size: frame.size)' in pixel_test
     assert 'Glass missing behind the voice transcript' in pixel_test
@@ -209,19 +221,17 @@ def validate(source, swiftc):
     assert 'let reference = GlassBackgroundView()' in resize_cases
     assert 'Missing glass on the right after a live resize' in resize_cases
     assert 'XCTAssertFalse(layer === surface.layer' in pixel_test
+    assert 'BubbleTearTailInsets' not in code_view(glass_node)
     glass_code = code_view(glass_node + '\n' + backdrop)
     assert all(symbol not in glass_code for symbol in (
         'UIViewPropertyAnimator', 'UIVisualEffectView', 'UIGlassEffect', 'messageBubbleImage',
-        'makeFreeBackground', 'CAGradientLayer', 'NagramiXGlassRim', 'UIGraphicsImageRenderer', 'stretchableImage',
+        'makeFreeBackground', 'CAGradientLayer', 'NagramiXGlassRim', 'messageBubbleArguments', 'UIGraphicsImageRenderer', 'stretchableImage',
     ))
     # Exercise the actual Telegram radius calculation, tab material and surface selection.
     images = (source / 'submodules/TelegramPresentationData/Sources/ChatMessageBubbleImages.swift').read_text()
-    tears = (background_module / 'Sources/ChatMessageBackgroundTear.swift').read_text()
     bubble_geometry = '\n'.join((
         block(images, 'public enum MessageBubbleImageNeighbors'),
         block(images, 'public func messageBubbleArguments('),
-        next(line for line in tears.splitlines() if line.startswith('public let bubbleTearTailInset:')),
-        block(tears, 'public struct BubbleTearTailInsets:'),
     )).replace('public ', '')
     tint = block(material, 'public struct TintColor:')
     panel_api = '\n'.join((
@@ -263,7 +273,6 @@ def validate(source, swiftc):
                .replace('// BACKDROP_PROPERTIES', backdrop_properties)
                .replace('// INITIAL_IMAGE_OPACITY', initial_opacity)
                .replace('// GLASS_NODE', glass_node)
-               .replace('// SHARED_SILHOUETTE', block(background, 'struct NagramiXBubbleSilhouette {'))
                .replace('// BUBBLE_GEOMETRY', bubble_geometry)
                .replace('// PANEL_API', panel_api)
                .replace('// LINE_MEASUREMENT', measurement)
@@ -285,7 +294,7 @@ def validate(source, swiftc):
 
     swift_paths = (plan['outputs'].keys() | geometry['outputs'].keys() | reaction_footer['outputs'].keys()
                    | long_send['outputs'].keys() | surface_resize['outputs'].keys() | final_layout['outputs'].keys()
-                   | tails['outputs'].keys() | motion['outputs'].keys() | transcript['outputs'].keys())
+                   | tails['outputs'].keys() | motion['outputs'].keys() | transcript['outputs'].keys() | glass_mask['outputs'].keys())
     run([swiftc, '-frontend', '-parse', *(source / path for path in sorted(swift_paths) if path.endswith('.swift'))])
     with tempfile.TemporaryDirectory(prefix='nagramix-message-translucency-') as name:
         work = Path(name)
@@ -299,7 +308,7 @@ def validate(source, swiftc):
             suite = 'NagramiXMessageTranslucency-' + uuid.uuid4().hex
             for scenario in ('fresh', 'read-glass', 'read-translucent', 'read-off'):
                 run([binary, scenario, suite], env=env, timeout=30)
-            print(f'{mode}: long edits, expanding quotes, resize completion, voice and round-video transcript reversal in all three styles, both list backends, native surface renewal, send completion, first-visible glass masks, equal-size tail changes, mask recovery, 280 outline combinations, chat and channel geometry, reaction resize, reuse, theme updates and cold settings passed', flush=True)
+            print(f'{mode}: long edits, expanding quotes, resize completion, voice and round-video transcript reversal in all three styles, both list backends, native surface renewal, send completion, first-visible glass masks, equal-size tail changes, mask recovery, send, preview and delete sequences with one tail per group, video mask handoff, chat and channel geometry, reaction resize, reuse, theme updates and cold settings passed', flush=True)
 
 
 if __name__ == '__main__':

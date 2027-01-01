@@ -2524,6 +2524,19 @@ def apply(source):
             or motion['outputs'].keys() != motion['inputs'].keys()):
         raise ValueError('Invalid transcription motion checkpoint')
 
+    glass_mask_patch = PORT / 'message-glass-mask.patch'
+    glass_mask = json.loads(glass_mask_patch.with_suffix('.json').read_text())
+    if (hashlib.sha256(glass_mask_patch.read_bytes()).hexdigest() != glass_mask['patch_sha256']
+            or glass_mask['upstream_pin'] != plan['target_pin']
+            or glass_mask['base_tree'] != motion['native_tree']
+            or glass_mask['inputs'] != {
+                **{path: transcription_glass['outputs'][path] for path in tails['outputs']},
+                video_bubble: motion['outputs'][video_bubble],
+                bubble_item_path: motion['outputs'][bubble_item_path],
+            }
+            or glass_mask['outputs'].keys() != glass_mask['inputs'].keys()):
+        raise ValueError('Invalid message glass mask checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3862,6 +3875,14 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Transcription motion output changed: {path}')
         verify_source_tree(motion_patch, motion, env)
+        for path, digest in glass_mask['inputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Message glass mask input changed: {path}')
+        git('apply', '--cached', '--whitespace=error', str(glass_mask_patch), env=env)
+        for path, digest in glass_mask['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Message glass mask output changed: {path}')
+        verify_source_tree(glass_mask_patch, glass_mask, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
