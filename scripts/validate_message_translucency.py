@@ -35,6 +35,8 @@ def validate(source, swiftc):
     assert final_layout['inputs'] == surface_resize['outputs']
     tails = verify_stage_outputs(source, 'message-glass-tails')
     assert tails['inputs'] == final_layout['outputs']
+    motion = verify_stage_outputs(source, 'message-glass-transcription')
+    assert all(motion['inputs'][path] == digest for path, digest in tails['outputs'].items())
     assert plan['inputs'] == {path: prior['outputs'][path] for path in plan['outputs']}
     background_module = source / 'submodules/ChatMessageBackground'
     background = (background_module / 'Sources/ChatMessageBackground.swift').read_text()
@@ -102,6 +104,7 @@ def validate(source, swiftc):
     render_background = block(background, 'public func setType(type: ChatMessageBackgroundType, highlighted:')
     assert 'hasWallpaper && !self.nagramiXUsesTranslucentFill && !self.nagramiXUsesGlass' in render_background
     assert render_background.count('if maskMode && !highlighted && (self.nagramiXUsesTranslucentFill ||') == 2
+    assert 'silhouette.drawsTail {' in render_background
     assert 'outlineImage = silhouette.outline(isDark: self.nagramiXGlassIsDark)' in render_background
     assert 'self.outlineImageNode.image = outlineImage' in render_background
     assert 'if maskMode, !highlighted, let corners = self.nagramiXGlassCorners,' in render_background
@@ -168,6 +171,8 @@ def validate(source, swiftc):
     assert 'if jump > 3.0 {' in pixel_test
     assert 'animator.setAnimationProgress(0.5)' in pixel_test
     assert 'XCTAssertLessThan(delta, 4.0' in pixel_test
+    assert 'testInteractiveGlassUsesTheListBoundsOnEverySample()' in pixel_test
+    assert 'Glass already draws the top and bottom edges' in pixel_test
     assert 'testGlassFillsAWindowAfterScrollingALongMessage()' in pixel_test
     assert 'testTelegramOutlineCoversOnlyTheNativeTailColumn()' in pixel_test
     assert 'XCTAssertEqual(hasInk, tail,' in pixel_test
@@ -205,7 +210,30 @@ def validate(source, swiftc):
         for name in sorted(set(re.findall(r'graphics\.(\w+MaskImage)', mask_selector)))
     )
     initial_opacity = next(line.strip() for line in background.splitlines() if 'imageView.alpha = self.nagramiXFillOpacity' in line)
+    display = (source / 'submodules/Display/Source/ContainedViewLayoutTransition.swift').read_text()
+    native = block(display, 'public final class NativeAnimator: ControlledTransitionAnimator')
+    # Drive Telegram's actual property sampling and replacement logic. Swift
+    # Foundation on Linux lacks UIKit's NSValue(cgRect:) boxing.
+    samples = '\n'.join((
+        block(display, 'protocol AnyValueProviding {'),
+        block(display, 'final class ControlledTransitionProperty {'),
+        block(display, 'extension CGFloat: AnyValueProviding {'),
+        block(display, 'extension CGPoint: AnyValueProviding {'),
+        block(display, 'extension CGSize: AnyValueProviding {'),
+        block(display, 'extension CGRect: AnyValueProviding {'),
+    ))
+    samples = re.sub(r'nsValue: NSValue\(cg(?:Rect|Point|Size): self\)', 'nsValue: self', samples)
+    samples = samples.replace('nsValue: self as NSNumber', 'nsValue: self')
+    methods = '\n'.join(block(native, name) for name in (
+        'func merge(with other: NativeAnimator', 'public func finishAnimation()',
+        'private func add(animation: ControlledTransitionProperty)',
+        'public func updateBounds(layer: CALayer, bounds: CGRect, onSample:',
+    )).replace('public ', '')
+    assert 'animation.update(at: mappedFraction)' in block(native, 'public func setAnimationProgress(')
+    assert 'public func add(framesPerSecond: FramesPerSecond' in (source / 'submodules/Display/Source/DisplayLinkAnimator.swift').read_text()
     fixture = (fixture.replace('// SETTINGS_MODEL', model)
+               .replace('// CONTROLLED_SAMPLES', samples)
+               .replace('// NATIVE_ANIMATOR', methods)
                .replace('// BACKGROUND_PROPERTIES', background_properties)
                .replace('// BACKDROP_PROPERTIES', backdrop_properties)
                .replace('// INITIAL_IMAGE_OPACITY', initial_opacity)
@@ -232,7 +260,7 @@ def validate(source, swiftc):
 
     swift_paths = (plan['outputs'].keys() | geometry['outputs'].keys() | reaction_footer['outputs'].keys()
                    | long_send['outputs'].keys() | surface_resize['outputs'].keys() | final_layout['outputs'].keys()
-                   | tails['outputs'].keys())
+                   | tails['outputs'].keys() | motion['outputs'].keys())
     run([swiftc, '-frontend', '-parse', *(source / path for path in sorted(swift_paths) if path.endswith('.swift'))])
     with tempfile.TemporaryDirectory(prefix='nagramix-message-translucency-') as name:
         work = Path(name)
@@ -246,7 +274,7 @@ def validate(source, swiftc):
             suite = 'NagramiXMessageTranslucency-' + uuid.uuid4().hex
             for scenario in ('fresh', 'read-glass', 'read-translucent', 'read-off'):
                 run([binary, scenario, suite], env=env, timeout=30)
-            print(f'{mode}: long edits, expanding quotes, resize completion, live transcription, native surface renewal, send completion, first-visible glass masks, equal-size tail changes, mask recovery, 280 outline combinations, chat and channel geometry, reaction resize, reuse, theme updates and cold settings passed', flush=True)
+            print(f'{mode}: long edits, expanding quotes, resize completion, per-frame transcript expansion/reversal on both list backends, native surface renewal, send completion, first-visible glass masks, equal-size tail changes, mask recovery, 280 outline combinations, chat and channel geometry, reaction resize, reuse, theme updates and cold settings passed', flush=True)
 
 
 if __name__ == '__main__':

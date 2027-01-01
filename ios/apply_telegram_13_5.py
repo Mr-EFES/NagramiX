@@ -2493,6 +2493,19 @@ def apply(source):
             or send_plan['outputs'].keys() != {shot_scroll_path}):
         raise ValueError('Invalid long screenshot send checkpoint')
 
+    transcription_glass_patch = PORT / 'message-glass-transcription.patch'
+    transcription_glass = json.loads(transcription_glass_patch.with_suffix('.json').read_text())
+    bounds_source = 'submodules/Display/Source/ContainedViewLayoutTransition.swift'
+    if (hashlib.sha256(transcription_glass_patch.read_bytes()).hexdigest() != transcription_glass['patch_sha256']
+            or transcription_glass['upstream_pin'] != plan['target_pin']
+            or transcription_glass['base_tree'] != send_plan['native_tree']
+            or transcription_glass['inputs'] != {
+                **tails['outputs'],
+                bounds_source: 'b8e26e807f79314823177f556ef268dc996dcb2c7a243d7175dcc8d9fd4630ae',
+            }
+            or transcription_glass['outputs'].keys() != transcription_glass['inputs'].keys()):
+        raise ValueError('Invalid message glass transcription checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3815,6 +3828,14 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + shot_scroll_path, env=env)).hexdigest() != send_plan['outputs'][shot_scroll_path]:
             raise ValueError('Long screenshot send output changed')
         verify_source_tree(send_patch, send_plan, env)
+        for path, digest in transcription_glass['inputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Message glass transcription input changed: {path}')
+        git('apply', '--cached', '--whitespace=error', str(transcription_glass_patch), env=env)
+        for path, digest in transcription_glass['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Message glass transcription output changed: {path}')
+        verify_source_tree(transcription_glass_patch, transcription_glass, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

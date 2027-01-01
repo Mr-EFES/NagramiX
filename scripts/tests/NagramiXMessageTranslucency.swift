@@ -85,6 +85,17 @@ final class UIWindow: UIView {}
 class CALayer {
     var frame = CGRect.zero
     var presentationStart: CGRect?
+    var bounds: CGRect {
+        get { CGRect(origin: .zero, size: self.frame.size) }
+        set { self.frame.size = newValue.size }
+    }
+    var displayed: CALayer?
+    private var animations: [String: CABasicAnimation] = [:]
+    func presentation() -> CALayer? { self.displayed }
+    func animationKeys() -> [String]? { Array(self.animations.keys) }
+    func animation(forKey key: String) -> Any? { self.animations[key] }
+    func add(_ animation: CABasicAnimation, forKey key: String) { self.animations[key] = animation }
+    func removeAnimation(forKey key: String) { self.animations[key] = nil }
     var fades = 0
     func animateAlpha(from: CGFloat, to: CGFloat, duration: Double) { self.fades += 1 }
     required init() {}
@@ -202,6 +213,31 @@ struct ChatPresentationThemeData: Equatable {
 final class UIImage: NSObject {
     let name: String
     init(name: String) { self.name = name }
+    enum ResizingMode { case stretch }
+    var cgImage: UIImage? { self }
+    let size = CGSize(width: 43, height: 37)
+    let scale: CGFloat = 3
+    let capInsets = 1
+    func resizableImage(withCapInsets: Int, resizingMode: ResizingMode) -> UIImage { self }
+}
+
+private final class ImageContext {
+    var image: UIImage?
+    var clip: CGRect?
+    func clear(_ rect: CGRect) {}
+    func clip(to rect: CGRect) { self.clip = rect }
+    func draw(_ image: UIImage, in rect: CGRect) {
+        let clip = self.clip!
+        precondition(clip.height == rect.height && clip.width == bubbleTearTailInset + 2.0 + 1.0 / image.scale)
+        precondition(image.name.hasPrefix("true-") ? clip.minX == 0 : clip.maxX == rect.width)
+        self.image = image
+    }
+}
+
+private func generateImage(_ size: CGSize, contextGenerator: (CGSize, ImageContext) -> Void, scale: CGFloat) -> UIImage? {
+    let context = ImageContext()
+    contextGenerator(size, context)
+    return context.image
 }
 
 private enum TelegramWallpaper { case color(UInt32) }
@@ -247,7 +283,61 @@ final class BubbleBackdropMaskView: UIView {
     }
 }
 
-final class ControlledTransitionAnimator {
+// Model the Core Animation boundary only. The interpolator, bounds
+// registration, merge and completion paths below are extracted from Display.
+func CACurrentMediaTime() -> Double { 0 }
+struct CAMediaTimingFunction {
+    enum Name { case linear }
+    init(name: Name) {}
+}
+class CAPropertyAnimation {
+    let keyPath: String
+    init(keyPath: String) { self.keyPath = keyPath }
+}
+final class CABasicAnimation: CAPropertyAnimation {
+    enum FillMode { case both }
+    var speed = 0.0, beginTime = 0.0, timeOffset = 0.0, duration = 0.0
+    var fillMode = FillMode.both
+    var fromValue: Any?, toValue: Any?
+    var timingFunction: CAMediaTimingFunction?
+    var isRemovedOnCompletion = true
+}
+
+// CONTROLLED_SAMPLES
+
+enum ControlledTransition {
+    final class NativeAnimator: ControlledTransitionAnimator {
+        private var animations: [ControlledTransitionProperty] = []
+        override var duration: Double { 0.3 }
+        func sample(_ fraction: CGFloat) {
+            for animation in self.animations { animation.update(at: fraction) }
+        }
+        // NATIVE_ANIMATOR
+    }
+}
+
+final class SharedDisplayLinkDriver {
+    enum FramesPerSecond { case max }
+    final class Link {
+        var update: ((CGFloat) -> Void)?
+        func invalidate() { self.update = nil }
+    }
+    static let shared = SharedDisplayLinkDriver()
+    private(set) var link: Link?
+    func add(framesPerSecond: FramesPerSecond, _ update: @escaping (CGFloat) -> Void) -> Link {
+        let link = Link()
+        link.update = update
+        self.link = link
+        return link
+    }
+}
+
+final class CoreListAnimator: ControlledTransitionAnimator {
+    override var duration: Double { 0.3 }
+}
+
+class ControlledTransitionAnimator {
+    var duration: Double { 0.0 }
     var pendingSend: ((Bool) -> Void)?
     var defersCompletion = false
     var pendingResize: ((Bool) -> Void)?
@@ -703,6 +793,95 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
         }
     }
 
+    static func checkTranscriptFrames(_ row: ChatMessageItemView) {
+        let backdrop = row.backdrop
+        let glass = backdrop.currentGlass() as! NagramiXGlassBubbleBackgroundNode
+        let panel = glass.panel
+        let small = CGRect(x: 0, y: 0, width: 220, height: 84)
+        let full = CGRect(x: 0, y: 0, width: 338, height: 338)
+        let partial = CGRect(x: 0, y: 0, width: 338, height: 145)
+        backdrop.frame = small
+        let surface = panel.transitionView
+        let before = panel.renewals
+        func verify(_ visible: CGRect) {
+            precondition(glass.bounds == visible && panel.frame == glass.shape.frame(in: visible))
+            precondition(panel.transitionView === surface && surface.bounds == panel.bounds)
+            precondition(panel.renewals == before && backdrop.view.subviews.count == 1)
+            precondition(surface.mask?.frame == visible.insetBy(dx: -1, dy: -1)
+                .offsetBy(dx: -panel.frame.minX, dy: -panel.frame.minY))
+        }
+        for native in [true, false] {
+            for target in [full, small, partial, full, partial, small] {
+                let from = backdrop.bounds
+                let mask = surface.mask
+                let animator: ControlledTransitionAnimator = native ? ControlledTransition.NativeAnimator() : CoreListAnimator()
+                animator.defersCompletion = true
+                var finished = 0
+                backdrop.updateFrame(target, animator: animator) { finished += 1 }
+                verify(from)
+                let link = SharedDisplayLinkDriver.shared.link
+                backdrop.layer.displayed = CALayer()
+                for step in 0 ... 33 {
+                    let fraction = CGFloat(step) / 32
+                    let visible = from.interpolate(with: target, fraction: fraction)
+                    if let animator = animator as? ControlledTransition.NativeAnimator {
+                        animator.sample(fraction)
+                    } else {
+                        backdrop.layer.displayed?.bounds = visible
+                        link!.update!(1 / 120)
+                    }
+                    verify(visible)
+                    let updates = panel.updates
+                    row.render()
+                    verify(visible)
+                    precondition(panel.updates == updates && surface.mask === mask && finished == 0)
+                }
+                if let animator = animator as? ControlledTransition.NativeAnimator {
+                    animator.finishAnimation()
+                } else {
+                    animator.pendingResize!(true)
+                    precondition(link!.update == nil)
+                }
+                backdrop.layer.displayed = nil
+                precondition(finished == 1 && glass.resize == nil)
+                verify(target)
+                backdrop.checkGlass(true, isDark: row.isDark)
+            }
+        }
+        // Collapse before expansion finishes, reopen to the first target,
+        // then deliver the first completion late.
+        let first = ControlledTransition.NativeAnimator()
+        backdrop.updateFrame(full, animator: first)
+        first.sample(0.5)
+        let mid = small.interpolate(with: full, fraction: 0.5)
+        backdrop.layer.displayed = CALayer()
+        backdrop.layer.displayed?.bounds = mid
+        let collapse = ControlledTransition.NativeAnimator()
+        backdrop.updateFrame(small, animator: collapse)
+        verify(mid)
+        collapse.sample(0.5)
+        let quarter = small.interpolate(with: full, fraction: 0.25)
+        backdrop.layer.displayed?.bounds = quarter
+        let reopen = ControlledTransition.NativeAnimator()
+        backdrop.updateFrame(full, animator: reopen)
+        reopen.merge(with: collapse, forceRestart: true)
+        first.finishAnimation()
+        verify(quarter)
+        reopen.sample(0.5)
+        verify(quarter.interpolate(with: full, fraction: 0.5))
+        reopen.finishAnimation()
+        verify(full)
+        backdrop.layer.displayed = nil
+        let interrupted = CoreListAnimator()
+        interrupted.defersCompletion = true
+        backdrop.updateFrame(small, animator: interrupted)
+        let stale = SharedDisplayLinkDriver.shared.link!
+        backdrop.frame = partial
+        interrupted.pendingResize!(false)
+        precondition(stale.update == nil && glass.resize == nil)
+        precondition(panel.frame == glass.shape.frame(in: partial))
+    }
+
     static func checkLongGlassResize(_ row: ChatMessageItemView) {
         let backdrop = row.backdrop
         let window = UIWindow()
@@ -938,6 +1117,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
                         let tail = index == 0 || index == 3
                         let side = BubbleTearTailInsets(type: type)
                         precondition(shape.tail == (tail ? side : .none) && shape.insets == (tail ? .none : side))
+                        precondition(geometry.drawsTail == tail)
                         let minimum: CGFloat = mergeCorners && radius >= 10 ? 6 : radius
                         precondition(geometry.minimum == minimum && geometry.radius == radius)
                         for dark in [false, true] {
@@ -1106,6 +1286,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             rows.forEach(checkTailRecovery)
             rows.forEach(checkFirstVisibleTail)
             rows.forEach(checkLiveTranscription)
+            rows.forEach(checkTranscriptFrames)
             rows.forEach(checkLongGlassResize)
             rows.forEach(checkReactionResize)
             rows.forEach(checkGlassSendAndReactions)
@@ -1150,6 +1331,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             checkMasks(fallback)
             checkTailRecovery(fallback)
             checkReactionResize(fallback)
+            checkTranscriptFrames(fallback)
             checkReusedRow(fallback)
             checkOversizedSend(fallback, nativeGlass: false)
             GlassBackgroundView.useCustomGlassImpl = false
