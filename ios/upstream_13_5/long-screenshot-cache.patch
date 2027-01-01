@@ -1,0 +1,71 @@
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift b/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift
+index 108fbefc5e9c9a270ec151323e6c0d3250d65669..dbcbc7a32d0b610a7a61daea02e4fb45389d3336 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift
+@@ -1443,41 +1443,41 @@ private final class NagramiXShotJob {
+         let tile = ShotTile(url: self.files.folder.appendingPathComponent(String(self.tiles.count) + ".png"),
+                             frame: CGRect(origin: CGPoint(x: 0, y: y), size: CGSize(width: self.width, height: totalHeight)),
+                             date: Date(timeIntervalSince1970: TimeInterval(date)))
+-        self.io.async { [weak self, files = self.files, background = self.background, height = self.height, stopped = self.stopped, thumbnails = self.thumbnails] in
++        self.io.async { [weak self, files = self.files, background = self.background, height = self.height, stopped = self.stopped] in
+             defer { withExtendedLifetime(files) {} }
+             guard !stopped.with({ $0 }) else { return }
+-            let written = autoreleasepool { () -> Bool in
+-                func publish(_ row: UIImage) -> Bool {
+-                    guard let data = row.pngData() else { return false }
+-                    guard (try? data.write(to: tile.url, options: [.atomic, .completeFileProtection])) != nil else { return false }
+-                    // A preview requested in the next frame can use this exact
+-                    // bitmap. A long selection still evicts older rows normally.
+-                    if let cg = row.cgImage, cg.bytesPerRow * cg.height <= thumbnails.totalCostLimit {
+-                        thumbnails.setObject(row, forKey: tile.url.lastPathComponent as NSString, cost: cg.bytesPerRow * cg.height)
+-                    }
+-                    return true
+-                }
+-                if includesWallpaper && overlay == nil { return publish(image) }
+-                let format = UIGraphicsImageRendererFormat()
+-                format.scale = image.scale
+-                format.opaque = true
+-                let row = UIGraphicsImageRenderer(size: tile.frame.size, format: format).image { _ in
+-                    var offset = -y.truncatingRemainder(dividingBy: height)
+-                    while offset < totalHeight {
+-                        background.draw(at: CGPoint(x: 0, y: offset))
+-                        offset += height
++            let written = autoreleasepool { () -> UIImage? in
++                let row: UIImage
++                if includesWallpaper && overlay == nil {
++                    row = image
++                } else {
++                    let format = UIGraphicsImageRendererFormat()
++                    format.scale = image.scale
++                    format.opaque = true
++                    row = UIGraphicsImageRenderer(size: tile.frame.size, format: format).image { _ in
++                        var offset = -y.truncatingRemainder(dividingBy: height)
++                        while offset < totalHeight {
++                            background.draw(at: CGPoint(x: 0, y: offset))
++                            offset += height
++                        }
++                        image.draw(at: CGPoint(x: 0, y: bodyOrigin))
++                        overlay?.draw(at: .zero)
+                     }
+-                    image.draw(at: CGPoint(x: 0, y: bodyOrigin))
+-                    overlay?.draw(at: .zero)
+                 }
+-                return publish(row)
++                guard let data = row.pngData(),
++                      (try? data.write(to: tile.url, options: [.atomic, .completeFileProtection])) != nil else { return nil }
++                return row
+             }
+-            guard written else {
++            guard let row = written else {
+                 DispatchQueue.main.async { [weak self] in self?.fail() }
+                 return
+             }
+             DispatchQueue.main.async { [weak self] in
+                 guard let self, !self.cancelled else { return }
++                // Keep cache access on main and publish the bitmap before the editor requests it.
++                if let cg = row.cgImage, cg.bytesPerRow * cg.height <= self.thumbnails.totalCostLimit {
++                    self.thumbnails.setObject(row, forKey: tile.url.lastPathComponent as NSString, cost: cg.bytesPerRow * cg.height)
++                }
+                 self.tiles.append(tile)
+                 self.edges.append(tile.frame.maxY)
+                 self.onChange?()

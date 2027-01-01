@@ -1,0 +1,12 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "e8e8736fe87da3728e7c49ecd05c5e99f10efcf8",
+  "native_tree": "970d9d6566732ed47494c8ad692eaa90dbc2c996",
+  "patch_sha256": "dc0adbc0ab215bc556090b0b21d1d742a4a1867dc92de0881b6f7a74c54c8312",
+  "inputs": {
+    "submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift": "86ebe6feb22c498b6e465eefe07cf510f918c689cf0f0d32c1f36de0481d0835"
+  },
+  "outputs": {
+    "submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift": "fb5c3e34746a2ecccd87e3d75a3320458d0787fb8744e0a7c58a7dde2af4ae09"
+  }
+}

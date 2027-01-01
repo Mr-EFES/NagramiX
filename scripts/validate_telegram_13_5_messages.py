@@ -740,7 +740,11 @@ def validate_long_screenshot(source, swiftc, folder):
         for language, value in labels[key].items():
             data = (source / f'submodules/NagramiXCore/Resources/{language}.lproj/Localizable.strings').read_text()
             assert data.count(f'"{key}" = {json.dumps(value, ensure_ascii=False)};') == 1
-    prior = peel_stages(source, env, {relative}, [(tabs, PORT / 'long-screenshot-tabs.patch')])[relative].decode()
+    cache = verify_stage_outputs(source, 'long-screenshot-cache')
+    prior = peel_stages(source, env, {relative}, [
+        (cache, PORT / 'long-screenshot-cache.patch'),
+        (tabs, PORT / 'long-screenshot-tabs.patch'),
+    ])[relative].decode()
     legacy = peel_stages(source, env, {relative}, [(unified, patch)])[relative].decode()
     validate_screenshot_timer(source, legacy, swiftc, folder)
     for name in unified['outputs']:
@@ -864,6 +868,12 @@ def validate_long_screenshot(source, swiftc, folder):
     writer = block(code, 'private func writeRow(')
     assert 'self.io.async' in writer and 'row.pngData()' in writer and '.completeFileProtection' in writer
     assert 'self.tiles.append(tile)' in writer and 'self.edges.append(tile.frame.maxY)' in writer
+    background, publish = writer.rsplit('DispatchQueue.main.async', 1)
+    assert 'thumbnails' not in background
+    assert background.index('self.io.async') < background.index('row.pngData()') < background.index('data.write(')
+    assert (publish.index('guard let self, !self.cancelled') < publish.index('self.thumbnails.totalCostLimit')
+            < publish.index('self.thumbnails.setObject(') < publish.index('self.tiles.append(tile)')
+            < publish.index('self.onChange?()'))
     assert 'loaded.holeLater' in code and 'loaded.laterId == nil' in code
     captured = block(code, 'fileprivate static func captureVisibleRows(')
     assert 'ShotHierarchy.image(view, scale: scale, afterLayout: true)' in captured
@@ -888,6 +898,15 @@ def validate_long_screenshot(source, swiftc, folder):
     advance = block(code, '@objc private func advance()')
     assert 'self.job.request(0)' in advance and 'self.reviewing = true' in advance
     assert 'self.job.load(range, for: imageView)' in block(code, 'private func install(_ range:')
+    # Compile writeRow intact, including its queue captures and real NSCache (build 358).
+    row_probe = folder / 'LongScreenshotWriteRow.swift'
+    row_fixture = (ROOT / 'scripts/tests/NagramiXLongScreenshotWriteRow.swift').read_text()
+    row_probe.write_text('\n'.join([
+        'import UIKit', (source / 'submodules/SSignalKit/SwiftSignalKit/Source/Atomic.swift').read_text(),
+        block(code, 'private struct ShotContinuation:'), block(code, 'private struct ShotTile {'),
+        block(code, 'private final class ShotFiles {'), row_fixture.replace('// INSERT_WRITE_ROW', writer)
+    ]))
+    run([swiftc, '-frontend', '-parse', row_probe])
     if sys.platform == 'darwin':
         # Compile the actual AVFoundation, PDFKit and UIKit calls with the selected iOS SDK.
         sdk = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip()
@@ -898,7 +917,8 @@ def validate_long_screenshot(source, swiftc, folder):
                          + block(legacy, 'private static func replacingPrefix(') + '\n}\n')
         subprocess.run([swiftc, '-swift-version', '5', '-parse-as-library', '-warnings-as-errors', '-typecheck',
                         '-sdk', sdk, '-target', 'arm64-apple-ios15.0', '-module-cache-path', folder / 'ios-cache',
-                        probe], check=True)
+                        probe, row_probe], check=True)
+        print('Long screenshot PNG row writer and preview cache type-checked with iPhoneOS SDK', flush=True)
     draw = block(code, 'private func draw(_ entries: [EngineRawMessageHistoryEntry])')
     assert 'live.matches(indices: entries.map' in draw and 'versions: entries.map' in draw
     assert 'self.screenSelection = self.tiles.count' in draw and 'self.liveRows.removeAll()' in draw
