@@ -414,6 +414,36 @@ def validate_screenshot_timer(source, code, swiftc, folder):
     print('Long screenshot timer type-checked with Foundation and the actual SwiftSignalKit Timer', flush=True)
 
 
+def validate_panorama(path):
+    width, height = 1170, 2532 * 101
+    decoder = zlib.decompressobj()
+    row = 0
+    stride = 1 + width * 4
+    remainder = b''
+    with path.open('rb') as stream:
+        assert stream.read(8) == bytes.fromhex('89504e470d0a1a0a')
+        while True:
+            length, kind = struct.unpack('>I4s', stream.read(8))
+            payload = stream.read(length)
+            assert stream.read(4) == struct.pack('>I', zlib.crc32(kind + payload))
+            if kind == b'IHDR':
+                assert struct.unpack('>II', payload[:8]) == (width, height)
+            elif kind == b'IDAT':
+                for offset in range(0, length, 4096):
+                    data = remainder + decoder.decompress(payload[offset:offset + 4096])
+                    end = len(data) - len(data) % stride
+                    for start in range(0, end, stride):
+                        expected = struct.pack('<I', 0xff000000 | row)
+                        assert data[start] == 0 and data[start + 1:start + stride] == expected * width, row
+                        row += 1
+                    remainder = data[end:]
+            elif kind == b'IEND':
+                assert not stream.read(1)
+                break
+    assert row == height and not remainder and decoder.eof and not decoder.unused_data
+    print(f'PASS: 101 synthetic screens streamed to a single {width} x {height} PNG, all rows verified', flush=True)
+
+
 def validate_screenshot_png(code, swiftc, folder):
     fixture = (ROOT / 'scripts/tests/NagramiXLongScreenshotPNG.swift').read_text()
     path = folder / 'ScreenshotPNG.swift'
@@ -437,7 +467,12 @@ def validate_screenshot_png(code, swiftc, folder):
         output = folder / (mode + '.png')
         run([swiftc, '-swift-version', '5', '-parse-as-library', '-warnings-as-errors', *flags, *module,
              '-module-cache-path', folder / 'png-cache', path, '-lz', '-o', executable])
-        run([executable, output])
+        if mode == 'optimized':
+            long_png = folder / 'panorama.png'
+            run([executable, output, long_png])
+            validate_panorama(long_png)
+        else:
+            run([executable, output])
         png = output.read_bytes()
         assert png[:8] == b'\x89PNG\r\n\x1a\n'
         chunks = []
@@ -666,13 +701,58 @@ def validate_long_screenshot(source, swiftc, folder):
     assert all(len(values) == 71 for values in json.loads(labels.read_text()).values())
     path = source / UI / 'Chat/NagramiXLongScreenshot.swift'
     code = path.read_text()
-    validate_screenshot_timer(source, code, swiftc, folder)
+    # Retain regression fixtures for the retired system-PDF, timer and row-freeze
+    # stages against their pinned input. All current paths run on the final source.
+    from album_editor import PORT
+    from retained_audio_on_device import peel_stages
+    unified = verify_stage_outputs(source, 'long-screenshot-unified')
+    patch = PORT / 'long-screenshot-unified.patch'
+    relative = path.relative_to(source).as_posix()
+    env = dict(os.environ, GIT_INDEX_FILE=str(folder / 'legacy-shot-index'))
+    run(['git', '-C', source, 'read-tree', '--empty'], env=env)
+    blob = run(['git', '-C', source, 'hash-object', '-w', relative]).stdout.strip()
+    run(['git', '-C', source, 'update-index', '--add', '--cacheinfo', '100644', blob, relative], env=env)
+    legacy = peel_stages(source, env, {relative}, [(unified, patch)])[relative].decode()
+    validate_screenshot_timer(source, legacy, swiftc, folder)
+    for name in unified['outputs']:
+        run([swiftc, '-frontend', '-parse', source / name])
+    bridge = block(code, 'final class NagramiXLongShotBridge:')
+    assert 'UIApplication.userDidTakeScreenshotNotification' in bridge
+    assert 'UIApplication.didEnterBackgroundNotification' in bridge and 'UIScene.didActivateNotification' in bridge
+    assert code.count('NagramiXShotJob(') == 1 and code.count('NagramiXShotEditor(') == 1
+    assert 'message.index < start.index' in block(code, 'private func firstVisible(')
+    assert 'unsafe ? nil : first' in bridge and 'chat.traceVisibility()' in bridge
+    for retired in ('ShotResume', 'ShotSystemPDF', 'UIScreenshotService', 'ResumePNG', 'systemPDF',
+                    'self.handle', 'self.grip', 'request(.greatestFiniteMagnitude)', 'freezePassingRows'):
+        assert retired not in code, retired
+    assert 'minimumNumberOfTouches = 1' in code and 'showsVerticalScrollIndicator = false' in code
+    assert 'self.stopAppending()' in block(code, 'func scrollViewWillBeginDragging(')
+    assert 'self.stopAppending()' in block(code, '@objc private func toEnd(')
+    assert 'self.job.request(0)' in block(code, 'private func stopAppending()')
+    assert 'self.job.request(' not in bridge and 'Timer' not in bridge
+    emoji = (source / 'submodules/TelegramUI/Components/EmojiTextAttachmentView/Sources/EmojiTextAttachmentView.swift').read_text()
+    avatar = (source / 'submodules/AnimatedAvatarSetNode/Sources/AnimatedAvatarSetNode.swift').read_text()
+    assert '!self.isDisplayingPlaceholder' in block(emoji, 'public var nagramiXReadyForScreenshot:')
+    assert 'waitingForImage' in block(avatar, 'public var nagramiXReadyForScreenshot:')
+    assert 'self.waitingForImage = true' in avatar and 'strongSelf.waitingForImage = false' in avatar
+    trigger = (ROOT / 'scripts/tests/NagramiXLongScreenshotTrigger.swift').read_text()
+    chat_methods = '\n'.join(block(code, name) for name in (
+        'func nagramiXStartLongShot(', 'fileprivate func nagramiXMakeLongShot(', 'fileprivate func nagramiXPresentLongShot('))
+    actions = '\n'.join(block(code, name).replace('@objc ', '') for name in (
+        '@objc private func captured()', '@objc private func refresh()', '@objc private func clear()', 'func invalidate()'))
+    trigger = trigger.replace('// INSERT_CHAT_METHODS', chat_methods).replace('// INSERT_TRIGGER_METHODS', actions)
+    for result in execute(swiftc, folder, 'LongScreenshotTrigger', 'import Foundation\n' + trigger):
+        print(result['mode'], result['output'], flush=True)
+    ready = (ROOT / 'scripts/tests/NagramiXLongScreenshotReady.swift').read_text()
+    ready = ready.replace('// INSERT_READY', '\n'.join(block(code, marker) for marker in (
+        'private enum ShotContentReadiness', 'private struct ShotContinuation:', 'private struct ShotLiveRow {')))
+    for result in execute(swiftc, folder, 'LongScreenshotReady', LONG_SCREENSHOT_IMPORTS + ready):
+        print(result['mode'], result['output'], flush=True)
     validate_screenshot_controls(code, swiftc, folder)
     assert 'import Postbox' not in code
     aliases = (source / 'submodules/TelegramCore/Sources/TelegramEngine/Utils/EnginePostboxCoding.swift').read_text()
     for alias in ('EngineRawMessage', 'EngineMessageHistoryAnchorIndex', 'EngineRawMessageHistoryView', 'EngineRawMessageHistoryEntry'):
         assert alias in code and 'public typealias ' + alias + ' = ' in aliases
-    subprocess.run([swiftc, '-frontend', '-parse', str(path)], check=True)
     screen = (source / 'submodules/SettingsUI/Sources/NagramiXSettingsController.swift').read_text()
     assert screen.count('.longScreenshot(settings.longScreenshot)') == 1
     assert 'case .longScreenshot: return 177' in screen and 'case .longScreenshot: return 371' in screen
@@ -683,23 +763,24 @@ def validate_long_screenshot(source, swiftc, folder):
     assert 'guard NagramiXTabSettings.contextMenuScreenshotEnabled else { return }\n                        chat?.nagramiXStartLongShot(from: start)' in menu
     assert 'contextMenuScreenshotEnabled' not in code
     assert 'NagramiXTabSettings.longScreenshotEnabled' in block(code, 'var nagramiXAllowsLongShot:')
-    disconnect = block(code, 'private func disconnect()')
+    # Historical scene-delegate and notification lifecycle checks.
+    disconnect = block(legacy, 'private func disconnect()')
     assert 'service.delegate === self' in disconnect and 'service.delegate = nil' in disconnect
-    assert 'self.disconnect()' in block(code, 'private func refresh()')
-    assert 'self.completions.removeAll()' in block(code, 'private func finish(')
-    bridge_code = block(code, 'final class NagramiXLongShotBridge:')
-    delegate = block(code, 'extension NagramiXLongShotBridge: UIScreenshotServiceDelegate')
+    assert 'self.disconnect()' in block(legacy, 'private func refresh()')
+    assert 'self.completions.removeAll()' in block(legacy, 'private func finish(')
+    bridge_code = block(legacy, 'final class NagramiXLongShotBridge:')
+    delegate = block(legacy, 'extension NagramiXLongShotBridge: UIScreenshotServiceDelegate')
     assert 'nagramiXStartLongShot' not in bridge_code + delegate
-    refresh = block(code, 'private func refresh()')
+    refresh = block(legacy, 'private func refresh()')
     assert 'self.bindService()' in refresh and 'Timer' not in bridge_code
-    binding = block(code, 'private func bindService()')
+    binding = block(legacy, 'private func bindService()')
     assert 'service.delegate = self' in binding and 'UIWindow.didBecomeKeyNotification' in bridge_code
     assert 'UIApplication.didEnterBackgroundNotification' in bridge_code
     for action in ('currentRange(', 'self.prepare(', 'NagramiXShotJob(', 'job.request(', 'sampleShutter('):
         assert action not in refresh + binding, action
     assert 'self.prepare(' not in bridge_code and delegate.count('self.prepare(') == 1
-    assert 'self.currentRange(in: chat)' in delegate and 'self?.discard()' in block(code, 'private func armDeadline(')
-    resume = block(code, 'private final class ShotResume:')
+    assert 'self.currentRange(in: chat)' in delegate and 'self?.discard()' in block(legacy, 'private func armDeadline(')
+    resume = block(legacy, 'private final class ShotResume:')
     assert 'UIApplication.userDidTakeScreenshotNotification' in resume and 'self.resume.observe(chat: chat)' in bridge_code
     assert 'self.resume.anchor(chat, start: start, frame: self.renderedRows.editorFrame)' in delegate and 'self.resume.clear()' in disconnect
     assert 'window === chat.viewIfLoaded?.window' in resume and 'isTopmostChatController(chat)' in resume
@@ -725,12 +806,15 @@ def validate_long_screenshot(source, swiftc, folder):
     assert 'video.videoFrame' in still and 'video.dateAndStatusNode.layer' in still
     assert 'parent.insertSublayer(still, below: control)' in still and '!inner.captureProtected' in still
     assert capture_row.index('host.addSubview(surface.canvas)') < capture_row.index('ShotHierarchy.image(surface.canvas')
-    assert capture_row.index('host.addSubview(surface.canvas)') < capture_row.index('self.requested != .greatestFiniteMagnitude')
+    assert capture_row.index('host.addSubview(surface.canvas)') < capture_row.index('self.awaitContent(')
     assert 'self.stagingHost, belowSubview: self.scroller' in code and 'defer { surface.detach() }' in capture_row
     polling = block(code, 'private func awaitMedia(')
     assert 'self.mediaPreviews(entries)' in polling and 'attempt < delays.count' in polling
     assert 'self.awaitMedia(entries' in capture_row and 'self.preparing?.detach()' in code
-    assert 'self.systemPDF == nil && previews.contains' in capture_row
+    assert 'if previews.contains(where: { !$0.ready })' in capture_row and '|| !contentReady' in capture_row
+    readiness = block(code, 'private func awaitContent(')
+    assert 'ShotContentReadiness.ready(' in readiness and 'attempt < delays.count' in readiness
+    assert 'DispatchQueue.main.asyncAfter' in readiness and 'self.preparing === surface' in readiness
     assert 'self.prepareMedia(previews)' in capture_row and 'self.fetches.dispose()' in code
     assert 'self.unresolved[index] = (entries, self.currentNeighbors)' in capture_row and 'self.askAboutMissing(missing)' in code
     assert 'let scale = self.snapshotScale' in capture_row and 'sqrt(12000000' not in capture_row
@@ -741,15 +825,21 @@ def validate_long_screenshot(source, swiftc, folder):
         assert member in preview
     assert 'decodeTinyThumbnail' not in code and 'fetchedResource(' not in preview
     assert 'messageIsEligibleForLargeCustomEmoji(message) ? .animatedEmoji : .largeEmoji' in code
-    system = block(code, 'private final class ShotSystemPDF {')
-    assert 'stream.finish(' in block(code, 'func exportSystemDocument(')
-    assert 'self.exportPDF(' not in block(code, 'func exportSystemDocument(')
-    write = block(code, 'private func writeRow(')
+    system = block(legacy, 'private final class ShotSystemPDF {')
+    assert 'stream.finish(' in block(legacy, 'func exportSystemDocument(')
+    assert 'self.exportPDF(' not in block(legacy, 'func exportSystemDocument(')
+    write = block(legacy, 'private func writeRow(')
     assert write.index('stream.append(row, frame: tile.frame)') < write.index('row.pngData()')
-    assert 'self.complete' in block(code, 'func exportSystemDocument(')
+    assert 'self.complete' in block(legacy, 'func exportSystemDocument(')
+    writer = block(code, 'private func writeRow(')
+    assert 'self.io.async' in writer and 'row.pngData()' in writer and '.completeFileProtection' in writer
+    assert 'self.tiles.append(tile)' in writer and 'self.edges.append(tile.frame.maxY)' in writer
     assert 'loaded.holeLater' in code and 'loaded.laterId == nil' in code
     captured = block(code, 'fileprivate static func captureVisibleRows(')
-    assert 'ShotHierarchy.image(view, scale: scale)' in captured
+    assert 'ShotHierarchy.image(view, scale: scale, afterLayout: true)' in captured
+    assert captured.index('buttons.isHidden = true') < captured.index('ShotHierarchy.image(')
+    assert 'defer { buttons.isHidden = hidden }' in captured and 'ShotContentReadiness.ready(' in captured
+    assert 'Self.canCaptureMedia(' in captured and 'guard first < stop' in captured
     assert captured.index('guard safe') < captured.index('ShotHierarchy.image(')
     hierarchy = block(code, 'private enum ShotHierarchy')
     assert 'drawHierarchy(in: view.bounds, afterScreenUpdates: false)' in hierarchy
@@ -757,7 +847,7 @@ def validate_long_screenshot(source, swiftc, folder):
     assert hierarchy.index('!video.preventsCapture') < hierarchy.index('video.sampleBufferRenderer.displayedPixelBuffer()')
     assert 'frame.removeFromSuperlayer()' in hierarchy and 'defer {' in hierarchy
     assert 'self.renderedRows.sampleShutter(chat, start: start)' in delegate
-    freeze = block(code, 'func freeze(_ index:')
+    freeze = block(legacy, 'func freeze(_ index:')
     assert 'surface.canvas.superview === view' in freeze and 'ShotHierarchy.image(surface.canvas' in freeze
     assert 'self.io.async' in freeze and 'image.pngData()' in freeze and '.completeFileProtection' in freeze
     assert 'self.io.async' in block(code, 'func load(_ range:')
@@ -765,25 +855,35 @@ def validate_long_screenshot(source, swiftc, folder):
     assert 'activityItems: [url]' in block(code, 'private func shareFile(')
     assert 'jpegData(' not in code
     advance = block(code, '@objc private func advance()')
-    assert advance.index('self.job.freeze(') < advance.index('self.reviewing = true')
+    assert 'self.job.request(0)' in advance and 'self.reviewing = true' in advance
+    assert 'self.job.load(range, for: imageView)' in block(code, 'private func install(_ range:')
     if sys.platform == 'darwin':
         # Compile the actual AVFoundation, PDFKit and UIKit calls with the selected iOS SDK.
         sdk = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip()
         probe = folder / 'LongScreenshotLiveSDK.swift'
         probe.write_text('import AVFoundation\nimport CoreImage\nimport UIKit\nimport PDFKit\n'
-                         + block(code, 'struct NagramiXShotRange<') + '\nprivate typealias ShotRange = NagramiXShotRange<Int>\n'
+                         + block(legacy, 'struct NagramiXShotRange<') + '\nprivate typealias ShotRange = NagramiXShotRange<Int>\n'
                          + system + '\n' + hierarchy + '\nprivate enum ShotPDF {\n'
-                         + block(code, 'private static func replacingPrefix(') + '\n}\n')
+                         + block(legacy, 'private static func replacingPrefix(') + '\n}\n')
         subprocess.run([swiftc, '-swift-version', '5', '-parse-as-library', '-warnings-as-errors', '-typecheck',
                         '-sdk', sdk, '-target', 'arm64-apple-ios15.0', '-module-cache-path', folder / 'ios-cache',
                         probe], check=True)
-    assert 'live.versions == entries.map' in block(code, 'private func draw(_ entries: [EngineRawMessageHistoryEntry])')
+    draw = block(code, 'private func draw(_ entries: [EngineRawMessageHistoryEntry])')
+    assert 'live.matches(indices: entries.map' in draw and 'versions: entries.map' in draw
+    assert 'self.screenSelection = self.tiles.count' in draw and 'self.liveRows.removeAll()' in draw
     assert 'messageIsEligibleForLargeCustomEmoji' in block(code, 'private func item(')
     png = block(code, 'func exportPNG(count:')
     assert 'completion: @escaping (URL?) -> Void' in png and 'try writer.finish()' in png
     assert 'try Self.writePNGStripes' in png and 'try? FileManager.default.removeItem(at: url)' in png
     stripes = block(code, 'private static func writePNGStripes(')
     assert 'bitmap.scaleBy(x: scale, y: -scale)' in stripes and 'try writer.appendRGBA' in stripes
+    # Keep the actual stripe loop and substitute a numbered scanline surface for UIKit.
+    geometry = stripes[:stripes.index('        let color =')] + '        let color = 0, bitmapInfo = 0\n' + stripes[stripes.index('        var rowIndex ='):]
+    geometry = geometry.replace('CGContext(', 'StripeBitmap(').replace('UIImage?', 'Image?').replace('autoreleasepool {', 'shotPool {')
+    harness = (ROOT / 'scripts/tests/NagramiXLongScreenshotStripes.swift').read_text()
+    harness = LONG_SCREENSHOT_IMPORTS + block(code, 'struct NagramiXShotRange<') + '\n' + harness.replace('// INSERT_STRIPES', geometry)
+    for result in execute(swiftc, folder, 'LongScreenshotStripes', harness):
+        print(result['mode'], result['output'], flush=True)
     assert 'self.savePhotos([url]' in block(code, 'private func exportPNG(to destination:')
     assert 'options.uniformTypeIdentifier = UTType.png.identifier' in block(code, 'private func savePhotos(')
     menu = block(code, 'private func showExport()')
@@ -800,10 +900,10 @@ def validate_long_screenshot(source, swiftc, folder):
     send_fixture = send_fixture.replace('// INSERT_SEND_DOCUMENT', send)
     for result in execute(swiftc, folder, 'LongScreenshotSend', send_fixture):
         print(result['mode'], result['output'], flush=True)
-    assert 'ShotResume.hide(in: view)' in captured and 'self.upper.addGestureRecognizer' in code
+    assert 'self.upper.addGestureRecognizer' in code and 'self.scroller.panGestureRecognizer' in code
     assert 'self.fine = translation.x < -54' in code and 'self.pendingStep = true' in code
     validate_screenshot_png(code, swiftc, folder)
-    assert 'self.io.async' in block(code, 'func exportSystemDocument(')
+    assert 'self.io.async' in block(legacy, 'func exportSystemDocument(')
     assert 'self.prefetch()' in block(code, 'private func updateDragSelection()')
     assert 'self.scroller.setContentOffset' in block(code, 'private func dragTick()')
     privacy = block(code, 'static func allowed(')
@@ -813,7 +913,7 @@ def validate_long_screenshot(source, swiftc, folder):
     assert 'group.allSatisfy' in block(code, 'private func pump()')
     assert 'scrollToEndOfHistory' not in code and 'markAsRead' not in code
     fixture = (ROOT / 'scripts/tests/NagramiXLongScreenshot.swift').read_text()
-    methods = '\n'.join(block(code, marker) for marker in (
+    methods = '\n'.join(block(legacy, marker) for marker in (
         'private func disconnect()', 'func invalidate()', 'private func discard()',
         'private func bindService()', 'private func prepare(_ chat:', 'private func armDeadline(',
         'private func finish(', 'func screenshotService('))
@@ -821,6 +921,12 @@ def validate_long_screenshot(source, swiftc, folder):
     methods = methods.replace('ChatControllerImpl', 'Scene').replace('EngineRawMessage', 'Int').replace('revision: Revision', 'revision: Int')
     fixture = fixture.replace('// INSERT_BRIDGE_METHODS', methods)
     # Apple Foundation alone does not provide CGRect.zero, initializers or equality.
+    # Legacy PDF fixtures also need three coordinate helpers removed from the editor.
+    old_range = block(legacy, 'struct NagramiXShotRange<')
+    start = old_range.index('    static func needsPageBreak')
+    end = old_range.index('    // Slow at first', start)
+    assert old_range[:start] + old_range[end:] == block(code, 'struct NagramiXShotRange<')
+    pdf_source = LONG_SCREENSHOT_IMPORTS + old_range + '\n'
     shared_source = LONG_SCREENSHOT_IMPORTS + block(code, 'struct NagramiXShotRange<') + '\n'
     resume_fixture = (ROOT / 'scripts/tests/NagramiXLongScreenshotResume.swift').read_text()
     actual = '\n'.join(block(resume, name).replace('@objc ', '') for name in (
@@ -832,21 +938,21 @@ def validate_long_screenshot(source, swiftc, folder):
     sink = system.replace('CGImage', 'ImageProbe').replace('CGContext', 'ContextProbe')
     sink = sink.replace('CGDataConsumer', 'ConsumerProbe').replace(' as CFMutableData', '')
     sink = sink.replace('kCGPDFContextMediaBox as String', '"bounds"').replace(' as CFDictionary', '')
-    pdf = pdf.replace('// INSERT_SYSTEM_STREAM', sink).replace('// INSERT_DELIVERY', block(code, 'private final class Delivery {'))
-    for result in execute(swiftc, folder, 'LongScreenshotPDF', shared_source + pdf):
+    pdf = pdf.replace('// INSERT_SYSTEM_STREAM', sink).replace('// INSERT_DELIVERY', block(legacy, 'private final class Delivery {'))
+    for result in execute(swiftc, folder, 'LongScreenshotPDF', pdf_source + pdf):
         print(result['mode'], result['output'], flush=True)
     media = (ROOT / 'scripts/tests/NagramiXLongScreenshotMedia.swift').read_text()
     resolver = block(code, 'private struct MediaPreview {') + '\n' + preview + '\n' + block(code, 'private func prepareMedia(')
     media = media.replace('// INSERT_MEDIA_RESOLVER', resolver)
     for result in execute(swiftc, folder, 'LongScreenshotMedia', LONG_SCREENSHOT_IMPORTS + media):
         print(result['mode'], result['output'], flush=True)
-    source_code = shared_source + fixture
+    source_code = pdf_source + fixture
     for result in execute(swiftc, folder, 'LongScreenshot', source_code):
         print(result['mode'], result['output'], flush=True)
     live = (ROOT / 'scripts/tests/NagramiXLongScreenshotLive.swift').read_text()
-    live = live.replace('// INSERT_LIVE_TYPES', block(code, 'private struct ShotContinuation:') + '\n'
-                        + block(code, 'private struct ShotLiveRow {'))
-    live = live.replace('// INSERT_OBSERVED_KEY', block(code, 'static func observedKey('))
+    live = live.replace('// INSERT_LIVE_TYPES', block(legacy, 'private struct ShotContinuation:') + '\n'
+                        + block(legacy, 'private struct ShotLiveRow {'))
+    live = live.replace('// INSERT_OBSERVED_KEY', block(legacy, 'static func observedKey('))
     for result in execute(swiftc, folder, 'LongScreenshotLive', LONG_SCREENSHOT_IMPORTS + live):
         print(result['mode'], result['output'], flush=True)
     tiles = (ROOT / 'scripts/tests/NagramiXLongScreenshotFreeze.swift').read_text()
@@ -854,12 +960,11 @@ def validate_long_screenshot(source, swiftc, folder):
     for result in execute(swiftc, folder, 'LongScreenshotFreeze', LONG_SCREENSHOT_IMPORTS + tiles):
         print(result['mode'], result['output'], flush=True)
     scroll = (ROOT / 'scripts/tests/NagramiXLongScreenshotScroll.swift').read_text()
-    scroll = scroll.replace('// INSERT_FREEZE_METHOD', block(code, 'func freezePassingRows('))
     methods = '\n'.join(block(code, marker) for marker in (
         'private var reviewTop:', 'private func resizeDocument()', 'private var margin:', 'private func renderVisible()',
         'private func install(_ range:', 'private func prefetch()', 'private func follow()',
-        'func scrollViewDidScroll(', 'func scrollViewDidEndDragging(',
-        'private func updateDragSelection()', 'private func dragTick()'))
+        'func scrollViewWillBeginDragging(', 'func scrollViewDidScroll(', 'func scrollViewDidEndDragging(',
+        'private func updateDragSelection()', 'private func dragTick()', 'private func stopAppending()'))
     scroll_code = shared_source + scroll.replace('// INSERT_SCROLL_METHODS', methods)
     for result in execute(swiftc, folder, 'LongScreenshotScroll', scroll_code):
         print(result['mode'], result['output'], flush=True)

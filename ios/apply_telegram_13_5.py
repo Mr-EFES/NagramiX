@@ -2577,6 +2577,20 @@ def apply(source):
             or folder_bar['outputs'].keys() != folder_bar_paths):
         raise ValueError('Invalid chat folder bar checkpoint')
 
+    unified_shot_patch = PORT / 'long-screenshot-unified.patch'
+    unified_shot = json.loads(unified_shot_patch.with_suffix('.json').read_text())
+    unified_shot_paths = {
+        'submodules/AnimatedAvatarSetNode/Sources/AnimatedAvatarSetNode.swift',
+        'submodules/TelegramUI/Components/EmojiTextAttachmentView/Sources/EmojiTextAttachmentView.swift',
+        'submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift',
+    }
+    if (hashlib.sha256(unified_shot_patch.read_bytes()).hexdigest() != unified_shot['patch_sha256']
+            or unified_shot['upstream_pin'] != plan['target_pin']
+            or unified_shot['base_tree'] != folder_bar['native_tree']
+            or unified_shot['inputs'].keys() != unified_shot_paths
+            or unified_shot['outputs'].keys() != unified_shot_paths):
+        raise ValueError('Invalid unified long screenshot checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3951,6 +3965,14 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Chat folder bar output changed: {path}')
         verify_source_tree(folder_bar_patch, folder_bar, env)
+        for path, digest in unified_shot['inputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Unified long screenshot input changed: {path}')
+        git('apply', '--cached', '--whitespace=error', str(unified_shot_patch), env=env)
+        for path, digest in unified_shot['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Unified long screenshot output changed: {path}')
+        verify_source_tree(unified_shot_patch, unified_shot, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

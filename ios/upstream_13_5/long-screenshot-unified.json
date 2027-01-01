@@ -1,0 +1,16 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "42a6cd18dc9b13cbc305847295bee28bc46cd32f",
+  "native_tree": "d3a7c45b692431fd3ce0ec4c562b52ca079c9987",
+  "patch_sha256": "f142eaec28335c983273c5821104e4d99da698ea24e1cb41b013a6435f1e29da",
+  "inputs": {
+    "submodules/AnimatedAvatarSetNode/Sources/AnimatedAvatarSetNode.swift": "c0e2729dc9617df165229a7c5dd0aeddeb47a8b79eab51aab2c3ec03b716e185",
+    "submodules/TelegramUI/Components/EmojiTextAttachmentView/Sources/EmojiTextAttachmentView.swift": "0af51f464248cc07f811063cf3ac58f74972db380fd2a0a1d00d8bd9510a266c",
+    "submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift": "e4d07c96504d878187f96f28a8219685e27b5e9f1ee2f7eeca1f9a0f5b618623"
+  },
+  "outputs": {
+    "submodules/AnimatedAvatarSetNode/Sources/AnimatedAvatarSetNode.swift": "a6d9fd11d3c4a34c17255fab165a09f31b5d320a3955edd22e35ef9b7dbe5764",
+    "submodules/TelegramUI/Components/EmojiTextAttachmentView/Sources/EmojiTextAttachmentView.swift": "41a857848617cfd451acb64678e67c8960219e3c2d4ebb8a349e86d70bd586c1",
+    "submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift": "673039ded7ce2cd1894d0367c28343639829ef91c8411a325ca8d42cacb510c8"
+  }
+}

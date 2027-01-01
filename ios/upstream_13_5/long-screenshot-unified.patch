@@ -1,0 +1,1852 @@
+diff --git a/submodules/AnimatedAvatarSetNode/Sources/AnimatedAvatarSetNode.swift b/submodules/AnimatedAvatarSetNode/Sources/AnimatedAvatarSetNode.swift
+index e24740657e96e1ccd96e56a683bd44a0ce960d89..0144f5770f775b347ce8e76f0bd10a918d04d181 100644
+--- a/submodules/AnimatedAvatarSetNode/Sources/AnimatedAvatarSetNode.swift
++++ b/submodules/AnimatedAvatarSetNode/Sources/AnimatedAvatarSetNode.swift
+@@ -316,6 +316,7 @@ public final class AnimatedAvatarSetView: UIView {
+         private var size: CGSize
+         private var spacing: CGFloat
+         
++        private(set) var waitingForImage = false
+         private var disposable: Disposable?
+         
+         init(context: AccountContext, peer: EnginePeer?, placeholderColor: UIColor, font: UIFont, synchronousLoad: Bool, size: CGSize, spacing: CGFloat) {
+@@ -342,6 +343,7 @@ public final class AnimatedAvatarSetView: UIView {
+                     })!
+                     self.updateImage(image: image, size: size, spacing: spacing)
+ 
++                    self.waitingForImage = true
+                     let disposable = (signal
+                     |> deliverOnMainQueue).startStrict(next: { [weak self] imageVersions in
+                         guard let strongSelf = self else {
+@@ -349,6 +351,7 @@ public final class AnimatedAvatarSetView: UIView {
+                         }
+                         let image = imageVersions?.0
+                         if let image = image {
++                            strongSelf.waitingForImage = false
+                             strongSelf.updateImage(image: image, size: size, spacing: spacing)
+                         }
+                     })
+@@ -411,6 +414,10 @@ public final class AnimatedAvatarSetView: UIView {
+         }
+     }
+     
++    public var nagramiXReadyForScreenshot: Bool {
++        return self.contentViews.values.allSatisfy { !$0.waitingForImage }
++    }
++
+     private var contentViews: [AnimatedAvatarSetContext.Content.Item.Key: ContentView] = [:]
+     
+     public func update(context: AccountContext, content: AnimatedAvatarSetContext.Content, itemSize: CGSize = CGSize(width: 30.0, height: 30.0), customSpacing: CGFloat? = nil, font: UIFont? = nil, animation: ListViewItemUpdateAnimation, synchronousLoad: Bool) -> CGSize {
+diff --git a/submodules/TelegramUI/Components/EmojiTextAttachmentView/Sources/EmojiTextAttachmentView.swift b/submodules/TelegramUI/Components/EmojiTextAttachmentView/Sources/EmojiTextAttachmentView.swift
+index f9e7e9baf306fe10f8036c17d7933a6757dd6f44..f1074af3eb3b7733b4418084bbd5248f653ab561 100644
+--- a/submodules/TelegramUI/Components/EmojiTextAttachmentView/Sources/EmojiTextAttachmentView.swift
++++ b/submodules/TelegramUI/Components/EmojiTextAttachmentView/Sources/EmojiTextAttachmentView.swift
+@@ -338,6 +338,10 @@ public final class InlineStickerItemLayer: MultiAnimationRenderTarget {
+     private let arguments: Arguments?
+     
+     private var isDisplayingPlaceholder: Bool = false
++    public var nagramiXReadyForScreenshot: Bool {
++        return self.contents != nil && !self.isDisplayingPlaceholder && self.animation(forKey: "opacity") == nil
++    }
++
+     private var didProcessTintColor: Bool = false
+     
+     public private(set) var file: TelegramMediaFile?
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift b/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift
+index 7b399210936363bca22e0084600f0db8e5fe55ac..6f3859129549f27184e76676b6c4f16692d34597 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift
+@@ -23,7 +23,9 @@ import WallpaperBackgroundNode
+ import ImageIO
+ import AVFoundation
+ import CoreImage
+-import PDFKit
++import AnimatedAvatarSetNode
++import EmojiTextAttachmentView
++import ReactionButtonListComponent
+ import Photos
+ import UniformTypeIdentifiers
+ import Emoji
+@@ -107,20 +109,6 @@ struct NagramiXShotRange<Key: Comparable> {
+         return (still ?? 0) < native
+     }
+ 
+-    static func needsPageBreak(height: CGFloat, pixels: Int) -> Bool {
+-        return height > 6144 || pixels > 8_000_000
+-    }
+-
+-    static func pdfFrame(_ frame: CGRect, bottom: CGFloat) -> CGRect {
+-        return CGRect(x: frame.minX, y: bottom - frame.maxY, width: frame.width, height: frame.height)
+-    }
+-
+-    static func visiblePDFRect(width: CGFloat, pageHeight: CGFloat, viewportHeight: CGFloat, topOffset: CGFloat) -> CGRect {
+-        let top = min(max(0, topOffset), max(0, pageHeight - 1))
+-        let visible = min(max(0, viewportHeight), pageHeight - top)
+-        return CGRect(x: 0, y: pageHeight - top - visible, width: width, height: visible)
+-    }
+-
+     // Slow at first contact. The clock (not the number of refreshes) controls acceleration.
+     static func dragVelocity(at position: CGFloat, height: CGFloat, held: CGFloat = 0, fine: Bool = false) -> CGFloat {
+         guard height > 0 else { return 0 }
+@@ -174,10 +162,23 @@ extension ChatControllerImpl {
+     }
+ 
+     func nagramiXStartLongShot(from message: EngineRawMessage) {
++        guard let job = self.nagramiXMakeLongShot(from: message, fromScreen: false) else { return }
++        self.nagramiXPresentLongShot(job)
++    }
++
++    fileprivate func nagramiXMakeLongShot(from message: EngineRawMessage, fromScreen: Bool) -> NagramiXShotJob? {
+         guard self.nagramiXAllowsLongShot, NagramiXLongShotBridge.allowed(message),
+               self.chatLocation.peerId == message.id.peerId, isTopmostChatController(self),
+-              let root = self.view.window?.rootViewController, root.presentedViewController == nil,
+-              let job = NagramiXShotJob(self, start: message) else { return }
++              let root = self.viewIfLoaded?.window?.rootViewController, root.presentedViewController == nil else { return nil }
++        return NagramiXShotJob(self, start: message, fromScreen: fromScreen)
++    }
++
++    fileprivate func nagramiXPresentLongShot(_ job: NagramiXShotJob) {
++        guard job.valid, isTopmostChatController(self),
++              let root = self.viewIfLoaded?.window?.rootViewController, root.presentedViewController == nil else {
++            job.cancel()
++            return
++        }
+         self.view.endEditing(true)
+         let editor = NagramiXShotEditor(job)
+         editor.modalPresentationStyle = .overFullScreen
+@@ -185,39 +186,24 @@ extension ChatControllerImpl {
+     }
+ }
+ 
+-// Own only the screenshot service of the visible chat's scene.
++// iOS owns the ordinary screenshot. Its notification is a trigger only, with
++// neither image data nor a way to replace or observe the system preview.
+ final class NagramiXLongShotBridge: NSObject {
+-    private struct Revision: Equatable {
+-        let start: EngineMessage.Index
+-        let width: CGFloat
+-        let theme: ObjectIdentifier
+-        let scale: CGFloat
+-        let viewportTop: CGFloat
+-        let viewportHeight: CGFloat
+-        let history: [UInt32]
+-    }
+-
+     private weak var chat: ChatControllerImpl?
+-    private weak var service: UIScreenshotService?
+-    private var cacheExpiry: DispatchWorkItem?
+-    private var revision: Revision?
+-    private var job: NagramiXShotJob?
+-    private var document: (Data, CGRect)?
+-    private var completions: [(Data?, Int, CGRect) -> Void] = []
+-    private var deadline: DispatchWorkItem?
+-    private var deliveries = 0
+-    private let renderedRows = ShotRenderedRows()
+-    private let resume = ShotResume()
++    private weak var window: UIWindow?
++    private var pending: NagramiXShotJob?
++    private var expiry: DispatchWorkItem?
+ 
+     init(chat: ChatControllerImpl) {
+         self.chat = chat
+         super.init()
+-        NotificationCenter.default.addObserver(self, selector: #selector(self.refresh), name: NagramiXTabSettings.changedNotification, object: nil)
+-        NotificationCenter.default.addObserver(self, selector: #selector(self.refresh), name: UIApplication.didBecomeActiveNotification, object: nil)
+-        NotificationCenter.default.addObserver(self, selector: #selector(self.refresh), name: UIWindow.didBecomeKeyNotification, object: nil)
+-        NotificationCenter.default.addObserver(self, selector: #selector(self.disconnect), name: UIApplication.didEnterBackgroundNotification, object: nil)
+-        self.resume.observe(chat: chat) { [weak self] chat in self?.currentRange(in: chat)?.0 }
+-        self.refresh()
++        let center = NotificationCenter.default
++        center.addObserver(self, selector: #selector(self.captured), name: UIApplication.userDidTakeScreenshotNotification, object: nil)
++        center.addObserver(self, selector: #selector(self.refresh), name: UIApplication.didBecomeActiveNotification, object: nil)
++        center.addObserver(self, selector: #selector(self.refresh), name: UIScene.didActivateNotification, object: nil)
++        center.addObserver(self, selector: #selector(self.refresh), name: UIWindow.didBecomeKeyNotification, object: nil)
++        center.addObserver(self, selector: #selector(self.refresh), name: NagramiXTabSettings.changedNotification, object: nil)
++        center.addObserver(self, selector: #selector(self.clear), name: UIApplication.didEnterBackgroundNotification, object: nil)
+     }
+ 
+     static func allowed(_ message: EngineRawMessage) -> Bool {
+@@ -231,349 +217,90 @@ final class NagramiXLongShotBridge: NSObject {
+             && !message.media.contains { $0 is TelegramMediaPaidContent || $0 is TelegramMediaExpiredContent }
+     }
+ 
+-    @objc private func refresh() {
+-        guard Thread.isMainThread else {
+-            DispatchQueue.main.async { [weak self] in self?.refresh() }
+-            return
+-        }
+-        guard self.chat != nil, NagramiXTabSettings.longScreenshotEnabled else {
+-            self.disconnect()
+-            return
+-        }
+-        self.resume.update()
+-        self.bindService()
+-    }
+-
+-    @objc private func disconnect() {
+-        self.resume.clear()
+-        if let service = self.service, service.delegate === self { service.delegate = nil }
+-        self.service = nil
+-        self.discard()
+-        self.renderedRows.removeAllObjects()
+-    }
+-
+-    func invalidate() {
+-        NotificationCenter.default.removeObserver(self)
+-        self.disconnect()
+-        self.chat = nil
+-    }
+-
+-    deinit {
+-        self.cacheExpiry?.cancel()
+-        self.deadline?.cancel()
+-        self.job?.cancel()
+-        for callback in self.completions { callback(nil, 0, .zero) }
+-    }
+-
+-    private func discard() {
+-        self.cacheExpiry?.cancel()
+-        self.cacheExpiry = nil
+-        self.revision = nil
+-        self.document = nil
+-        self.renderedRows.resetPrefix()
+-        self.job?.cancel()
+-        self.job = nil
+-        self.finish(nil)
+-    }
+-
+-    private func currentRange(in chat: ChatControllerImpl) -> (EngineRawMessage, Revision)? {
+-        guard chat.nagramiXAllowsLongShot, chat.viewIfLoaded?.window != nil,
+-              chat.effectiveNavigationController?.topViewController === chat else { return nil }
++    private func firstVisible(in chat: ChatControllerImpl) -> EngineRawMessage? {
++        let viewport = nagramiXShotViewport(in: chat)
++        guard !viewport.isEmpty else { return nil }
+         var first: EngineRawMessage?
+         var top = CGFloat.greatestFiniteMagnitude
+         var unsafe = false
+-        let history = chat.chatDisplayNode.historyNode
+-        let viewport = nagramiXShotViewport(in: chat)
+-        guard viewport.height > 0 else { return nil }
+-        history.forEachVisibleMessageItemNode { row in
+-            guard let item = row.item else { return }
++        chat.chatDisplayNode.historyNode.forEachVisibleMessageItemNode { row in
+             let frame = row.view.convert(row.view.bounds, to: chat.view)
+-            guard frame.intersects(viewport) else { return }
++            guard frame.intersects(chat.view.bounds) else { return }
++            // Content behind translucent chrome is captured too.
++            guard let item = row.item, Self.allowed(item.message) else { unsafe = true; return }
+             var start = item.message
+             for (message, _) in item.content {
+                 if !Self.allowed(message) { unsafe = true }
+                 if message.index < start.index { start = message }
+             }
+-            if frame.minY < top {
++            if frame.intersects(viewport), frame.minY < top {
+                 first = start
+                 top = frame.minY
+             }
+         }
+-        guard !unsafe, let first, Self.allowed(first) else { return nil }
+-        let versions: [UInt32] = history.originalHistoryView?.entries.flatMap { entry -> [UInt32] in
+-            // Loading older messages above the screenshot cannot change it.
+-            guard entry.index >= first.index else { return [] }
+-            return [entry.message.stableId, entry.message.stableVersion, entry.isRead ? 1 : 0]
+-        } ?? []
+-        let revision = Revision(start: first.index, width: floor(chat.view.bounds.width),
+-                                theme: ObjectIdentifier(chat.presentationData.theme), scale: chat.view.traitCollection.displayScale,
+-                                viewportTop: top, viewportHeight: viewport.height, history: versions)
+-        return (first, revision)
+-    }
+-
+-    // viewDidAppear, scene activation and preference changes only bind UIKit.
+-    // Do not scan visible messages, fetch history or render a PDF until requested.
+-    private func bindService() {
+-        guard self.deliveries == 0, self.completions.isEmpty, let chat = self.chat,
+-              let window = chat.viewIfLoaded?.window, window.isKeyWindow,
+-              let service = window.windowScene?.screenshotService else { return }
+-        if self.service !== service {
+-            if let previous = self.service, previous.delegate === self { previous.delegate = nil }
+-            self.service = nil
+-            self.discard()
+-        }
+-        guard service.delegate == nil || service.delegate === self else { return }
+-        self.service = service
+-        if service.delegate !== self { service.delegate = self }
+-    }
+-
+-    private func prepare(_ chat: ChatControllerImpl, start: EngineRawMessage, revision: Revision) {
+-        guard self.revision != revision else { return }
+-        self.discard()
+-        self.revision = revision
+-        guard let job = NagramiXShotJob(chat, start: start, isSystemCapture: true, renderedRows: self.renderedRows) else { return }
+-        self.job = job
+-        job.onChange = { [weak self, weak job] in
+-            guard let self, let job, self.job === job else { return }
+-            if job.failed {
+-                self.job = nil
+-                self.finish(nil)
+-            } else if job.complete {
+-                self.armDeadline(interval: 20)
+-                job.onChange = nil
+-                job.exportSystemDocument { [weak self, weak job] document in
+-                    guard let self, let job, self.job === job else { return }
+-                    self.job = nil
+-                    guard job.valid, let document else {
+-                        self.finish(nil)
+-                        return
+-                    }
+-                    self.document = document
+-                    self.finish(document)
+-                }
+-            } else {
+-                self.armDeadline()
+-            }
+-        }
+-        job.request(.greatestFiniteMagnitude)
+-    }
+-
+-    // Give up on a stalled request, rather than imposing a total time limit on
+-    // an advancing history. UIKit can still impose its own presentation deadline.
+-    private func armDeadline(interval: TimeInterval = 10) {
+-        guard !self.completions.isEmpty else { return }
+-        self.deadline?.cancel()
+-        let deadline = DispatchWorkItem { [weak self] in self?.discard() }
+-        self.deadline = deadline
+-        DispatchQueue.main.asyncAfter(deadline: .now() + interval, execute: deadline)
+-    }
+-
+-    private func finish(_ document: (Data, CGRect)?) {
+-        self.deadline?.cancel()
+-        self.deadline = nil
+-        let callbacks = self.completions
+-        self.completions.removeAll()
+-        if let document, !callbacks.isEmpty {
+-            // UIKit can request the same shot twice. Reuse its pages briefly
+-            // without keeping the whole document alive until the chat closes.
+-            self.cacheExpiry?.cancel()
+-            let expiry = DispatchWorkItem { [weak self] in self?.discard() }
+-            self.cacheExpiry = expiry
+-            DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: expiry)
+-            let revision = self.revision
+-            self.deliveries += 1
+-            self.renderedRows.deliver(document.0) { [weak self] data in
+-                self?.deliveries -= 1
+-                let current = self?.chat?.nagramiXAllowsLongShot == true && self?.revision == revision && self?.service?.delegate === self
+-                for callback in callbacks {
+-                    callback(current ? data : nil, 0, current ? document.1 : .zero)
+-                }
+-            }
+-        } else {
+-            for callback in callbacks { callback(nil, 0, .zero) }
+-        }
++        return unsafe ? nil : first
+     }
+-}
+ 
+-extension NagramiXLongShotBridge: UIScreenshotServiceDelegate {
+-    func screenshotService(_ screenshotService: UIScreenshotService, generatePDFRepresentationWithCompletion completionHandler: @escaping (Data?, Int, CGRect) -> Void) {
++    @objc private func captured() {
+         guard Thread.isMainThread else {
+-            DispatchQueue.main.async { [weak self] in
+-                guard let self else { completionHandler(nil, 0, .zero); return }
+-                self.screenshotService(screenshotService, generatePDFRepresentationWithCompletion: completionHandler)
+-            }
+-            return
+-        }
+-        guard let chat = self.chat, screenshotService === self.service, screenshotService.delegate === self,
+-              screenshotService === chat.viewIfLoaded?.window?.windowScene?.screenshotService,
+-              chat.traceVisibility(), chat.viewIfLoaded?.window?.rootViewController?.presentedViewController == nil,
+-              let (start, revision) = self.currentRange(in: chat) else {
+-            completionHandler(nil, 0, .zero)
++            DispatchQueue.main.async { [weak self] in self?.captured() }
+             return
+         }
+-        // An explicit retry is useful after a transient history or file error.
+-        if self.job == nil, self.document == nil { self.revision = nil }
+-        let warm = self.revision == revision
+-        self.prepare(chat, start: start, revision: revision)
+-        if warm, self.completions.isEmpty {
+-            self.renderedRows.sampleShutter(chat, start: start)
+-        }
+-        self.resume.anchor(chat, start: start, frame: self.renderedRows.editorFrame)
+-        self.completions.append(completionHandler)
+-        if let document = self.document {
+-            self.finish(document)
+-        } else if self.job != nil {
+-            if self.deadline == nil { self.armDeadline() }
+-        } else {
+-            self.finish(nil)
++        guard self.pending == nil, let chat = self.chat, chat.nagramiXAllowsLongShot,
++              let window = chat.viewIfLoaded?.window, let scene = window.windowScene,
++              scene.activationState == .foregroundActive || scene.activationState == .foregroundInactive,
++              window.isKeyWindow || (scene.activationState == .foregroundInactive && !scene.windows.contains(where: { $0.isKeyWindow })),
++              chat.effectiveNavigationController?.topViewController === chat, chat.traceVisibility(),
++              let first = self.firstVisible(in: chat),
++              let job = chat.nagramiXMakeLongShot(from: first, fromScreen: true) else { return }
++        // Freeze the visible rows now. History starts loading only in the editor.
++        self.pending = job
++        self.window = window
++        let expiry = DispatchWorkItem { [weak self, weak job] in
++            guard let self, let job, self.pending === job else { return }
++            self.clear()
+         }
++        self.expiry = expiry
++        DispatchQueue.main.asyncAfter(deadline: .now() + 90, execute: expiry)
++        DispatchQueue.main.async { [weak self] in self?.refresh() }
+     }
+-}
+ 
+-// A screenshot notification contains no pixels. Keep a short-lived, per-chat
+-// editor job at the shutter, independent of the system PDF response or timeout.
+-private final class ShotResume: NSObject {
+-    private weak var chat: ChatControllerImpl?
+-    private weak var window: UIWindow?
+-    private var start: ((ChatControllerImpl) -> EngineRawMessage?)?
+-    private var pending: NagramiXShotJob?
+-    private var shown = false
+-    private var expiry: DispatchWorkItem?
+-    private var notified = false
+-    private var timer: Foundation.Timer?
+-    private let banner = ShotResumeBanner()
+-    private let open = UIButton(type: .system)
+-    private let close = UIButton(type: .system)
+-
+-    func observe(chat: ChatControllerImpl, first: @escaping (ChatControllerImpl) -> EngineRawMessage?) {
+-        self.chat = chat
+-        self.start = first
+-        self.banner.layer.cornerRadius = 24
+-        self.open.titleLabel?.font = Font.semibold(17)
+-        self.open.titleLabel?.adjustsFontSizeToFitWidth = true
+-        self.open.titleLabel?.minimumScaleFactor = 0.65
+-        self.open.tintColor = .white
+-        self.open.setTitleColor(.white, for: .normal)
+-        self.open.setImage(UIImage(systemName: "arrow.up.and.down.square"), for: .normal)
+-        self.open.addTarget(self, action: #selector(self.resume), for: .touchUpInside)
+-        self.close.setImage(UIImage(systemName: "xmark"), for: .normal)
+-        self.close.tintColor = .white
+-        self.close.addTarget(self, action: #selector(self.clear), for: .touchUpInside)
+-        self.banner.addSubview(self.open)
+-        self.banner.addSubview(self.close)
+-        let center = NotificationCenter.default
+-        center.addObserver(self, selector: #selector(self.captured), name: UIApplication.userDidTakeScreenshotNotification, object: nil)
+-        center.addObserver(self, selector: #selector(self.clear), name: UIApplication.didEnterBackgroundNotification, object: nil)
+-    }
+-
+-    deinit {
+-        NotificationCenter.default.removeObserver(self)
+-        self.timer?.invalidate()
+-        self.expiry?.cancel()
+-        self.banner.removeFromSuperview()
++    @objc private func refresh() {
++        guard Thread.isMainThread else {
++            DispatchQueue.main.async { [weak self] in self?.refresh() }
++            return
++        }
++        guard let job = self.pending else { return }
++        guard let chat = self.chat, job.valid, let window = self.window, window === chat.viewIfLoaded?.window,
++              chat.effectiveNavigationController?.topViewController === chat, let root = window.rootViewController,
++              root.presentedViewController == nil else { self.clear(); return }
++        guard UIApplication.shared.applicationState == .active, window.isKeyWindow,
++              window.windowScene?.activationState == .foregroundActive else { return }
++        guard chat.traceVisibility(), self.firstVisible(in: chat) != nil else { self.clear(); return }
++        self.pending = nil
++        self.clear()
++        chat.nagramiXPresentLongShot(job)
+     }
+ 
+-    @objc func clear() {
+-        self.timer?.invalidate()
+-        self.timer = nil
++    @objc private func clear() {
+         self.expiry?.cancel()
+         self.expiry = nil
+         self.pending?.cancel()
+         self.pending = nil
+-        self.notified = false
+-        self.shown = false
+-        self.banner.removeFromSuperview()
++        self.window = nil
+     }
+ 
+-    // UIKit can ask for its PDF on either side of the screenshot notification.
+-    func anchor(_ chat: ChatControllerImpl, start: EngineRawMessage, frame: [EngineMessage.Index: ShotLiveRow]? = nil) {
+-        // The system can request its PDF well after posting the notification.
+-        // Keep the shutter frame until expiry. A new notification explicitly
+-        // retires the previous capture, even when two shots are very close.
+-        if self.pending?.valid == true, let window = self.window, chat.viewIfLoaded?.window === window { return }
++    func invalidate() {
++        NotificationCenter.default.removeObserver(self)
+         self.clear()
+-        guard let window = chat.viewIfLoaded?.window, window.rootViewController?.presentedViewController == nil,
+-              chat.nagramiXAllowsLongShot, NagramiXLongShotBridge.allowed(start),
+-              let job = NagramiXShotJob(chat, start: start, fromScreen: true, frame: frame) else { return }
+-        self.pending = job
+-        self.window = window
+-        self.expires(after: 3)
++        self.chat = nil
+     }
+ 
+-    private func expires(after seconds: Double) {
++    deinit {
+         self.expiry?.cancel()
+-        let next = DispatchWorkItem { [weak self] in self?.clear() }
+-        self.expiry = next
+-        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: next)
+-    }
+-
+-    @objc private func captured() {
+-        guard let chat = self.chat, let window = chat.viewIfLoaded?.window,
+-              window.isKeyWindow || (self.pending != nil && window === self.window),
+-              chat.traceVisibility(), let start = self.start?(chat) else { self.clear(); return }
+-        if self.notified { self.clear() }
+-        self.anchor(chat, start: start)
+-        guard self.pending != nil else { return }
+-        self.notified = true
+-        // Track the short-lived PNG banner only after a real screenshot.
+-        if self.timer == nil {
+-            self.timer = Foundation.Timer.scheduledTimer(withTimeInterval: 0.9, repeats: true) { [weak self] _ in
+-                DispatchQueue.main.async { [weak self] in self?.update() }
+-            }
+-        }
+-        self.expires(after: 90)
+-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in self?.update() }
+-    }
+-
+-    func update() {
+-        guard self.notified else { return }
+-        guard let chat = self.chat, let window = self.window, chat.viewIfLoaded?.window === window,
+-              self.pending?.valid == true, chat.effectiveNavigationController?.topViewController === chat,
+-              window.rootViewController?.presentedViewController == nil else { self.clear(); return }
+-        guard window.isKeyWindow, UIApplication.shared.applicationState == .active, chat.traceVisibility() else {
+-            self.banner.removeFromSuperview()
+-            return
+-        }
+-        let viewport = nagramiXShotViewport(in: chat)
+-        guard viewport.height >= 60 else { self.banner.removeFromSuperview(); return }
+-        let strings = chat.presentationData.strings
+-        self.banner.backgroundColor = chat.presentationData.theme.list.itemAccentColor
+-        self.open.setTitle("  " + strings.nagramiXLocalized("NagramiX.LongScreenshot.ResumePNG"), for: .normal)
+-        self.close.accessibilityLabel = strings.Common_Close
+-        self.banner.frame = CGRect(x: viewport.minX + 16, y: viewport.maxY - 56, width: max(0, viewport.width - 32), height: 48)
+-        self.open.frame = self.banner.bounds.inset(by: UIEdgeInsets(top: 0, left: 10, bottom: 0, right: 46))
+-        self.close.frame = CGRect(x: self.banner.bounds.maxX - 46, y: 0, width: 46, height: 48)
+-        if self.banner.superview == nil { chat.view.addSubview(self.banner) }
+-        if !self.shown {
+-            self.shown = true
+-            self.expires(after: 18)
+-        }
+-    }
+-
+-    @objc private func resume() {
+-        guard let chat = self.chat, let job = self.pending, job.valid, let window = self.window,
+-              window === chat.viewIfLoaded?.window, window.isKeyWindow, isTopmostChatController(chat),
+-              let root = window.rootViewController, root.presentedViewController == nil,
+-              self.start?(chat) != nil else { self.clear(); return }
+-        self.pending = nil
+-        self.clear()
+-        chat.view.endEditing(true)
+-        let editor = NagramiXShotEditor(job)
+-        editor.modalPresentationStyle = .overFullScreen
+-        root.present(editor, animated: true)
+-    }
+-
+-    static func hide(in view: UIView) -> UIView? {
+-        for case let banner as ShotResumeBanner in view.subviews where !banner.isHidden {
+-            banner.isHidden = true
+-            return banner
+-        }
+-        return nil
+     }
+ }
+ 
+-private final class ShotResumeBanner: UIView {}
+-
+ private func nagramiXShotViewport(in chat: ChatControllerImpl) -> CGRect {
+     let history = chat.chatDisplayNode.historyNode
+     let insets = history.insets
+@@ -583,125 +310,6 @@ private func nagramiXShotViewport(in chat: ChatControllerImpl) -> CGRect {
+     ))
+ }
+ 
+-private final class ShotRenderedRows {
+-    private let images = NSCache<NSString, UIImage>()
+-    var prefix: [ShotLiveRow] = []
+-    var editorFrame: [EngineMessage.Index: ShotLiveRow]?
+-    private var shutter: [EngineMessage.Index: ShotLiveRow] = [:]
+-    private static let shutterQueueName = "NagramiX.LongScreenshot.Shutter"
+-    private let queue = DispatchQueue(label: ShotRenderedRows.shutterQueueName, qos: .userInitiated)
+-
+-    func resetPrefix() {
+-        self.editorFrame = nil
+-        self.prefix.removeAll()
+-        self.shutter.removeAll()
+-    }
+-
+-    func sampleShutter(_ chat: ChatControllerImpl, start: EngineRawMessage) {
+-        self.shutter = NagramiXShotJob.captureVisibleRows(in: chat, start: start.index,
+-            viewport: nagramiXShotViewport(in: chat), scale: max(1, chat.view.traitCollection.displayScale), includeTop: true)
+-        self.editorFrame = self.shutter
+-    }
+-
+-    // A changed visible player must not hold an already complete PDF hostage
+-    // while PDFKit rewrites a large document. Both paths finish on main.
+-    private final class Delivery {
+-        private var reply: ((Data) -> Void)?
+-
+-        init(_ reply: @escaping (Data) -> Void) { self.reply = reply }
+-
+-        func resolve(_ data: Data) {
+-            let callback = self.reply
+-            self.reply = nil
+-            callback?(data)
+-        }
+-    }
+-
+-    // UIScreenshotService asks for a complete PDF once. Re-sample at request
+-    // time even on a warm hit. Do not mix different albums or row geometries.
+-    func deliver(_ data: Data, completion: @escaping (Data) -> Void) {
+-        let prefix = self.prefix
+-        let shutter = self.shutter
+-        self.shutter.removeAll()
+-        guard !prefix.isEmpty, !shutter.isEmpty else { completion(data); return }
+-        let delivery = Delivery(completion)
+-        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(300)) { delivery.resolve(data) }
+-        self.queue.async {
+-            let result = autoreleasepool { () -> Data? in
+-                var images: [UIImage] = []
+-                var changed = false
+-                for old in prefix {
+-                    guard let key = old.indices.first, let new = shutter[key], old.matches(new),
+-                          let lhs = old.image.cgImage?.dataProvider?.data,
+-                          let rhs = new.image.cgImage?.dataProvider?.data else { return nil }
+-                    if !CFEqual(lhs, rhs) { changed = true }
+-                    images.append(new.image)
+-                }
+-                guard changed else { return nil }
+-                return Self.replacingPrefix(of: data, with: images)
+-            }
+-            DispatchQueue.main.async { delivery.resolve(result ?? data) }
+-        }
+-    }
+-
+-    // Only the first page changes. Keep the remaining pages in their original
+-    // PDF representation, without rasterizing a long document a second time.
+-    private static func replacingPrefix(of data: Data, with images: [UIImage]) -> Data? {
+-        guard let source = PDFDocument(data: data), let first = source.page(at: 0) else { return nil }
+-        let bounds = first.bounds(for: .mediaBox)
+-        let bottom = images.reduce(CGFloat.zero) { $0 + $1.size.height }
+-        guard bottom <= bounds.height, images.allSatisfy({ $0.size.width == bounds.width }) else { return nil }
+-        let page = UIGraphicsPDFRenderer(bounds: bounds).pdfData { renderer in
+-            renderer.beginPage()
+-            let cg = renderer.cgContext
+-            cg.saveGState()
+-            cg.clip(to: CGRect(x: 0, y: bottom, width: bounds.width, height: bounds.height - bottom))
+-            cg.translateBy(x: 0, y: bounds.height)
+-            cg.scaleBy(x: 1, y: -1)
+-            first.draw(with: .mediaBox, to: cg)
+-            cg.restoreGState()
+-            var y: CGFloat = 0
+-            for image in images {
+-                image.draw(at: CGPoint(x: 0, y: y))
+-                y += image.size.height
+-            }
+-        }
+-        if source.pageCount == 1 { return page }
+-        guard let replacement = PDFDocument(data: page), let updated = replacement.page(at: 0) else { return nil }
+-        replacement.removePage(at: 0)
+-        source.removePage(at: 0)
+-        source.insert(updated, at: 0)
+-        return source.dataRepresentation()
+-    }
+-
+-    // Only whole interior rows have both neighbours, no navigation bar and no
+-    // partial viewport edge. The key is local to this chat and presentation.
+-    static func observedKey(_ before: EngineRawMessage, _ message: EngineRawMessage, _ after: EngineRawMessage,
+-                            read: Bool, presentation: ObjectIdentifier, width: CGFloat, scale: CGFloat) -> String {
+-        let layout = [before, message, after].map { "\($0.stableId):\($0.stableVersion)" }.joined(separator: "/")
+-        return "screen-\(presentation)-\(width)-\(scale)-\(read)-\(layout)"
+-    }
+-
+-    init() {
+-        self.images.countLimit = 160
+-        self.images.totalCostLimit = 24 * 1024 * 1024
+-    }
+-
+-    subscript(key: String) -> UIImage? {
+-        get { self.images.object(forKey: key as NSString) }
+-        set {
+-            if let image = newValue, let cg = image.cgImage {
+-                self.images.setObject(image, forKey: key as NSString, cost: cg.bytesPerRow * cg.height)
+-            }
+-        }
+-    }
+-
+-    func removeAllObjects() {
+-        self.resetPrefix()
+-        self.images.removeAllObjects()
+-    }
+-}
+-
+ // A native player may be composited outside of UIKit. Insert its *displayed*
+ // frame at the player layer, below timestamps, reactions and clipping masks.
+ // Never start/seek a player or capture content which disallows screenshots.
+@@ -756,6 +364,22 @@ private enum ShotHierarchy {
+     }
+ }
+ 
++// A first frame, a placeholder and an empty icon all have different lifetimes.
++// Inspect the actual Telegram layers, including descendants outside UIView.
++private enum ShotContentReadiness {
++    static func ready(_ layer: CALayer) -> Bool {
++        guard !layer.isHidden, layer.opacity > 0 else { return true }
++        if let sticker = layer as? InlineStickerItemLayer, !sticker.nagramiXReadyForScreenshot { return false }
++        if let icon = layer.delegate as? ReactionIconView, !icon.bounds.isEmpty, icon.iconFrame == nil { return false }
++        if let button = layer.delegate as? ReactionButtonAsyncNode,
++           let container = button.iconView?.superview, !container.bounds.isEmpty,
++           container.layer.contents == nil { return false }
++        if let avatars = layer.delegate as? AnimatedAvatarSetView, !avatars.nagramiXReadyForScreenshot { return false }
++        for child in layer.sublayers ?? [] where !self.ready(child) { return false }
++        return true
++    }
++}
++
+ // A message crossing the bottom edge contributes pixels up to that edge.
+ // Continue at the same pixel in its full native layout. Never splice across
+ // reflow, album regrouping, or a gap at the bottom of the message.
+@@ -764,9 +388,12 @@ private struct ShotContinuation: Equatable {
+     let origin: CGFloat
+ 
+     func joinedHeight(body: CGFloat, captured: CGFloat, scale: CGFloat) -> CGFloat? {
+-        guard scale > 0, body.isFinite, captured > 0, abs(height - body) <= 1,
+-              captured > origin, origin + body > captured else { return nil }
+-        return ((origin + body) * scale).rounded() / scale
++        guard scale.isFinite, scale > 0, body.isFinite, body > 0, captured > 0 else { return nil }
++        let start = (origin * scale).rounded()
++        let cut = (captured * scale).rounded()
++        let length = (body * scale).rounded()
++        guard (height * scale).rounded() == length, start < cut, cut < start + length else { return nil }
++        return (start + length) / scale
+     }
+ }
+ 
+@@ -776,10 +403,9 @@ private struct ShotLiveRow {
+     let continuation: ShotContinuation?
+     let image: UIImage
+ 
+-    func matches(_ other: ShotLiveRow) -> Bool {
+-        return self.indices == other.indices && self.versions == other.versions
+-            && self.continuation == other.continuation
+-            && self.image.size == other.image.size && self.image.scale == other.image.scale
++    func matches(indices: [EngineMessage.Index], versions: [UInt32], width: CGFloat, scale: CGFloat) -> Bool {
++        return self.indices == indices && self.versions == versions
++            && self.image.size.width == width && self.image.scale == scale
+     }
+ }
+ 
+@@ -958,75 +584,15 @@ private final class ShotPNGWriter {
+     }
+ }
+ 
+-// Only used on the job's serial queue. Write the system PDF as rows arrive.
+-// Buffer at most one page of decoded pixels. The editor keeps lossless PNG
+-// tiles because it can change selection and zoom after rendering.
+-private final class ShotSystemPDF {
+-    private let data = NSMutableData()
+-    private var context: CGContext?
+-    private var rows: [(CGImage, CGRect)] = []
+-    private var pixels = 0
+-    private var firstPageHeight: CGFloat?
+-    private let width: CGFloat
+-
+-    init?(width: CGFloat) {
+-        self.width = width
+-        var box = CGRect(x: 0, y: 0, width: width, height: 6144)
+-        guard let consumer = CGDataConsumer(data: self.data as CFMutableData),
+-              let context = CGContext(consumer: consumer, mediaBox: &box, nil) else { return nil }
+-        self.context = context
+-    }
+-
+-    func append(_ image: UIImage, frame: CGRect) -> Bool {
+-        guard self.context != nil, let cg = image.cgImage, !frame.isEmpty else { return false }
+-        let count = cg.width * cg.height
+-        if let top = self.rows.first?.1.minY, ShotRange.needsPageBreak(
+-            height: frame.maxY - top, pixels: self.pixels + count
+-        ) {
+-            self.flush()
+-        }
+-        self.rows.append((cg, frame))
+-        self.pixels += count
+-        return true
+-    }
+-
+-    private func flush() {
+-        guard let context = self.context, let top = self.rows.first?.1.minY, let bottom = self.rows.last?.1.maxY else { return }
+-        var box = CGRect(x: 0, y: 0, width: self.width, height: bottom - top)
+-        if self.firstPageHeight == nil { self.firstPageHeight = box.height }
+-        let bounds = Data(bytes: &box, count: MemoryLayout<CGRect>.size)
+-        context.beginPDFPage([kCGPDFContextMediaBox as String: bounds] as CFDictionary)
+-        for (image, rect) in self.rows {
+-            context.draw(image, in: ShotRange.pdfFrame(rect, bottom: bottom))
+-        }
+-        context.endPDFPage()
+-        self.rows.removeAll()
+-        self.pixels = 0
+-    }
+-
+-    func finish(viewportHeight: CGFloat, topOffset: CGFloat) -> (Data, CGRect)? {
+-        self.flush()
+-        guard let context = self.context, let firstPageHeight = self.firstPageHeight else { return nil }
+-        context.closePDF()
+-        self.context = nil
+-        let rect = ShotRange.visiblePDFRect(width: self.width, pageHeight: firstPageHeight,
+-                                            viewportHeight: viewportHeight, topOffset: topOffset)
+-        guard !rect.isEmpty, self.data.length > 0 else { return nil }
+-        return (self.data as Data, rect)
+-    }
+-}
+-
+ private final class NagramiXShotJob {
+     weak var chat: ChatControllerImpl?
+     private let template: ChatMessageItem
+     let strings: PresentationStrings
+     private let start: EngineMessage.Index
+     private let location: ChatLocation
+-    private let renderedRows: ShotRenderedRows?
+     private var liveRows: [EngineMessage.Index: ShotLiveRow]
+     weak var stagingHost: UIView?
+     private var preparing: ShotSurface?
+-    private var staged: [Int: ShotSurface] = [:]
+     private var partial: ShotLiveRow?
+     private var previewGeneration = 0
+     private var previousGroup: [EngineRawMessageHistoryEntry]?
+@@ -1068,7 +634,7 @@ private final class NagramiXShotJob {
+             guard let self, !self.cancelled else { return }
+             let previews = self.mediaPreviews(row.entries)
+             DispatchQueue.main.async {
+-                self.draw(row.entries, previews: previews, neighbors: row.neighbors, cacheKey: nil)
++                self.draw(row.entries, previews: previews, neighbors: row.neighbors)
+             }
+         }
+     }
+@@ -1084,8 +650,7 @@ private final class NagramiXShotJob {
+         next?()
+     }
+ 
+-    // Fetch only representative stills in the user-initiated editor. Do not
+-    // start a movie or download video originals during background preparation.
++    // Fetch representative stills only. Do not play or download original videos.
+     private func prepareMedia(_ previews: [MediaPreview]) {
+         let requests = DisposableSet()
+         self.fetches.set(requests)
+@@ -1131,12 +696,9 @@ private final class NagramiXShotJob {
+         }
+     }
+     private let snapshotScale: CGFloat
+-    let screenEnd: EngineMessage.Index?
++    private let screenEnd: EngineMessage.Index?
+     private(set) var screenSelection: Int?
+-    private let visibleHeight: CGFloat
+-    private let initialTopOffset: CGFloat
+     private let files: ShotFiles
+-    private let systemPDF: ShotSystemPDF?
+     private let history = MetaDisposable()
+     private static let ioQueueName = "NagramiX.LongScreenshot"
+     private static let previewQueueName = "NagramiX.LongScreenshot.Preview"
+@@ -1167,16 +729,20 @@ private final class NagramiXShotJob {
+         return chat.chatLocation == self.location && chat.nagramiXAllowsLongShot
+     }
+ 
+-    init?(_ chat: ChatControllerImpl, start: EngineRawMessage, isSystemCapture: Bool = false, renderedRows: ShotRenderedRows? = nil, fromScreen: Bool = false, frame: [EngineMessage.Index: ShotLiveRow]? = nil) {
++    init?(_ chat: ChatControllerImpl, start: EngineRawMessage, fromScreen: Bool = false) {
+         let viewport = nagramiXShotViewport(in: chat)
+         var visible: ChatMessageItem?
+-        var firstTop: CGFloat?
++        var screenEnd: EngineMessage.Index?
+         chat.chatDisplayNode.historyNode.forEachVisibleMessageItemNode { row in
+             guard let item = row.item else { return }
++            if fromScreen, row.view.convert(row.view.bounds, to: chat.view).intersects(viewport) {
++                for (message, _) in item.content where message.index >= start.index {
++                    screenEnd = max(screenEnd ?? message.index, message.index)
++                }
++            }
+             if visible == nil { visible = item }
+             if item.content.contains(where: { $0.0.id == start.id }) {
+                 visible = item
+-                firstTop = row.view.convert(row.view.bounds, to: chat.view).minY
+             }
+         }
+         let size = chat.view.bounds.size
+@@ -1186,34 +752,21 @@ private final class NagramiXShotJob {
+         self.strings = chat.presentationData.strings
+         self.start = start.index
+         self.location = chat.chatLocation
+-        self.renderedRows = renderedRows
+         self.files = files
+-        if isSystemCapture {
+-            guard let stream = ShotSystemPDF(width: size.width) else { return nil }
+-            self.systemPDF = stream
+-        } else {
+-            self.systemPDF = nil
+-        }
+         self.thumbnails.totalCostLimit = 12 * 1024 * 1024
+         self.thumbnails.countLimit = 96
+         self.width = size.width
+         self.height = size.height
+         let scale = max(1, chat.view.traitCollection.displayScale)
+         self.snapshotScale = scale
+-        renderedRows?.resetPrefix()
+-        let liveRows = frame ?? Self.captureVisibleRows(in: chat, start: start.index, viewport: viewport, scale: scale,
+-                                               includeTop: isSystemCapture || fromScreen, remember: renderedRows)
+-        renderedRows?.editorFrame = liveRows
+-        self.liveRows = liveRows
+-        self.screenEnd = fromScreen ? liveRows.keys.max() : nil
+-        self.visibleHeight = liveRows.isEmpty ? viewport.height : viewport.maxY - chat.view.bounds.minY
++        self.liveRows = Self.captureVisibleRows(in: chat, start: start.index, viewport: viewport, scale: scale, includeTop: fromScreen)
++        self.screenEnd = screenEnd
+         if fromScreen, let history = chat.chatDisplayNode.historyNode.originalHistoryView,
+            !history.isLoading, !history.holeLater, history.laterId == nil,
+            let last = history.entries.last(where: { $0.message.id.namespace == Namespaces.Message.Cloud }),
+            last.index >= start.index {
+             self.range = ShotRange(first: start.index, last: last.index)
+         }
+-        self.initialTopOffset = isSystemCapture && liveRows.isEmpty ? max(0, viewport.minY - (firstTop ?? viewport.minY)) : 0
+         let format = UIGraphicsImageRendererFormat()
+         format.scale = scale
+         format.opaque = true
+@@ -1225,11 +778,42 @@ private final class NagramiXShotJob {
+         }
+     }
+ 
++    // If a visible player was suspended by the system screenshot UI, the
++    // display layer may still occupy the entire video while showing black.
++    // Use a prepared still when the video layer has no displayed frame.
++    private static func canCaptureMedia(_ row: ChatMessageItemView, messages: [EngineRawMessage],
++                                        in view: UIView, viewport: CGRect) -> Bool {
++        var hasVideo = false
++        for message in messages {
++            if message.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute }) { continue }
++            for media in message.media {
++                if let file = media as? TelegramMediaFile, file.isVideo { hasVideo = true }
++                guard media is TelegramMediaImage,
++                      let image = row.transitionNode(id: message.id, media: media, adjustRect: true)?.0 as? TransformImageNode,
++                      !image.captureProtected, !image.isHidden, image.alpha > 0 else { continue }
++                if image.image == nil, image.layer.convert(image.bounds, to: view.layer).intersects(viewport) {
++                    return false
++                }
++            }
++        }
++        guard hasVideo else { return true }
++        func available(_ layer: CALayer) -> Bool {
++            guard !layer.isHidden, layer.opacity > 0 else { return true }
++            if #available(iOS 17.4, *), let video = layer as? AVSampleBufferDisplayLayer,
++               !video.preventsCapture, !video.bounds.isEmpty, video.convert(video.bounds, to: view.layer).intersects(viewport) {
++                return video.sampleBufferRenderer.displayedPixelBuffer() != nil
++            }
++            for child in layer.sublayers ?? [] where !available(child) { return false }
++            return true
++        }
++        return available(row.view.layer)
++    }
++
+     fileprivate static func captureVisibleRows(in chat: ChatControllerImpl, start: EngineMessage.Index, viewport: CGRect,
+-                                               scale: CGFloat, includeTop: Bool, remember: ShotRenderedRows? = nil) -> [EngineMessage.Index: ShotLiveRow] {
++                                               scale: CGFloat, includeTop: Bool) -> [EngineMessage.Index: ShotLiveRow] {
+         guard chat.nagramiXAllowsLongShot, let view = chat.viewIfLoaded, view.window != nil,
+               viewport.width > 0, viewport.height > 0 else { return [:] }
+-        var rows: [(frame: CGRect, messages: [EngineRawMessage], item: ChatMessageItem)] = []
++        var rows: [(frame: CGRect, messages: [EngineRawMessage], node: ChatMessageItemView)] = []
+         var safe = true
+         chat.chatDisplayNode.historyNode.forEachVisibleMessageItemNode { row in
+             let frame = row.view.convert(row.view.bounds, to: view)
+@@ -1237,7 +821,9 @@ private final class NagramiXShotJob {
+             guard let item = row.item else { safe = false; return }
+             let messages = item.content.map { $0.0 }.sorted { $0.index < $1.index }
+             if !messages.allSatisfy(NagramiXLongShotBridge.allowed) { safe = false }
+-            if !messages.isEmpty, frame.intersects(viewport) { rows.append((frame, messages, item)) }
++            if !messages.isEmpty, frame.intersects(viewport) {
++                rows.append((frame, messages, row))
++            }
+         }
+         rows.sort { $0.frame.minY < $1.frame.minY }
+         // Check the entire composited view, including rows behind translucent bars.
+@@ -1245,19 +831,30 @@ private final class NagramiXShotJob {
+         // Starting from a message in the menu means the entire message.
+         guard includeTop || rows[first].frame.minY >= viewport.minY else { return [:] }
+ 
+-        let banner = ShotResume.hide(in: view)
+-        defer { banner?.isHidden = false }
++        // Stop the live prefix before an unfinished reaction or emoji and
++        // let the mounted row renderer wait for it instead.
++        var stop = first
++        while stop < rows.endIndex {
++            let row = rows[stop]
++            guard ShotContentReadiness.ready(row.node.view.layer),
++                  Self.canCaptureMedia(row.node, messages: row.messages, in: view, viewport: viewport) else { break }
++            stop += 1
++        }
++        guard first < stop else { return [:] }
++
++        // Both entry points must commit the hidden control before taking the
++        // snapshot. An old composited frame can still contain the down arrow.
+         let buttons = chat.chatDisplayNode.navigateButtons
+         let hidden = buttons.isHidden
+-        if !includeTop { buttons.isHidden = true }
+-        defer { if !includeTop { buttons.isHidden = hidden } }
+-        let capture = includeTop ? ShotHierarchy.image(view, scale: scale) : ShotHierarchy.image(view, scale: scale, afterLayout: true)
++        buttons.isHidden = true
++        defer { buttons.isHidden = hidden }
++        let capture = ShotHierarchy.image(view, scale: scale, afterLayout: true)
+         guard let pixels = capture?.cgImage else { return [:] }
+ 
+         let firstTop = includeTop && first == 0 ? view.bounds.minY : max(viewport.minY, rows[first].frame.minY)
+         var top = firstTop
+         var result: [EngineMessage.Index: ShotLiveRow] = [:]
+-        for index in first ..< rows.endIndex {
++        for index in first ..< stop {
+             let row = rows[index]
+             guard let message = row.messages.first else { break }
+             let bottom = index + 1 < rows.endIndex ? min(viewport.maxY, max(row.frame.minY, rows[index + 1].frame.minY)) : min(viewport.maxY, row.frame.maxY)
+@@ -1266,7 +863,10 @@ private final class NagramiXShotJob {
+             guard end > y, let crop = pixels.cropping(to: CGRect(x: 0, y: y, width: CGFloat(pixels.width), height: end - y)) else { break }
+             let image = UIImage(cgImage: crop, scale: scale, orientation: .up)
+             let continuation: ShotContinuation?
+-            if row.frame.maxY > viewport.maxY + 1 / scale {
++            if ((row.frame.maxY - view.bounds.minY) * scale).rounded() > end {
++                // A video or an album cannot be spliced across two instants.
++                // Rebuild it as one complete row in the common renderer.
++                guard row.messages.allSatisfy({ $0.media.isEmpty }) else { break }
+                 let origin = (((row.frame.minY - view.bounds.minY) * scale).rounded() - y) / scale
+                 continuation = ShotContinuation(height: row.frame.height, origin: origin)
+             } else {
+@@ -1275,17 +875,6 @@ private final class NagramiXShotJob {
+             result[message.index] = ShotLiveRow(indices: row.messages.map { $0.index }, versions: row.messages.map { $0.stableVersion },
+                                                continuation: continuation, image: image)
+             if continuation != nil { break }
+-            if let remember, index > first, index + 1 < rows.endIndex, row.messages.count == 1,
+-               viewport.contains(row.frame), let before = rows[index - 1].messages.first, let after = rows[index + 1].messages.first {
+-                let key = ShotRenderedRows.observedKey(before, message, after, read: row.item.read,
+-                    presentation: ObjectIdentifier(row.item.presentationData), width: viewport.width, scale: scale)
+-                // A cropped CGImage retains the entire viewport. Copy just the
+-                // strip before charging its actual byte count to the cache.
+-                let format = UIGraphicsImageRendererFormat()
+-                format.opaque = true
+-                format.scale = scale
+-                remember[key] = UIGraphicsImageRenderer(size: image.size, format: format).image { _ in image.draw(at: .zero) }
+-            }
+             top = bottom
+         }
+         return result
+@@ -1307,13 +896,13 @@ private final class NagramiXShotJob {
+         self.canDeferSnapshot = nil
+         self.preparing?.detach()
+         self.preparing = nil
+-        for surface in self.staged.values { surface.detach() }
+-        self.staged.removeAll()
+     }
+ 
+     private func fail() {
+         guard !self.cancelled, !self.failed else { return }
+         self.failed = true
++        self.preparing?.detach()
++        self.preparing = nil
+         self.fetches.dispose()
+         if self.repairIndex != nil { self.finishRepair() }
+         self.history.dispose()
+@@ -1438,7 +1027,9 @@ private final class NagramiXShotJob {
+             self.canvas = canvas
+             canvas.isUserInteractionEnabled = false
+             canvas.clipsToBounds = true
+-            var offset = -y.truncatingRemainder(dividingBy: wallpaper.size.height)
++            var phase = y.truncatingRemainder(dividingBy: wallpaper.size.height)
++            if phase < 0 { phase += wallpaper.size.height }
++            var offset = -phase
+             while offset < size.height {
+                 let background = UIImageView(image: wallpaper)
+                 background.frame.origin = CGPoint(x: 0, y: offset)
+@@ -1446,71 +1037,16 @@ private final class NagramiXShotJob {
+                 offset += wallpaper.size.height
+             }
+             canvas.addSubview(node.view)
+-            node.updateAbsoluteRect(CGRect(x: 0, y: y.truncatingRemainder(dividingBy: wallpaper.size.height),
++            node.updateAbsoluteRect(CGRect(x: 0, y: phase,
+                                            width: size.width, height: size.height), within: wallpaper.size)
+         }
+ 
+-        func mount(on view: UIImageView) {
+-            self.canvas.center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
+-            let scale = view.bounds.width / self.canvas.bounds.width
+-            self.canvas.transform = CGAffineTransform(scaleX: scale, y: scale)
+-            view.addSubview(self.canvas)
+-            self.node.visibility = .visible(1.0, self.node.bounds)
+-            self.canvas.layoutIfNeeded()
+-        }
+-
+         func detach() {
+             self.node.visibility = .none
+             self.canvas.removeFromSuperview()
+         }
+     }
+ 
+-    // The fallback PNG already exists. Replace it atomically on the same
+-    // serial queue as both exports. A preview must never outrun that write.
+-    func mount(_ index: Int, on view: UIImageView) -> Bool {
+-        guard self.valid, let surface = self.staged[index] else { return false }
+-        surface.mount(on: view)
+-        return true
+-    }
+-
+-    // Freeze as a message leaves the viewport, while its views are still
+-    // attached and on screen. Keep the final visible rows live until Apply.
+-    func freezePassingRows(in bounds: CGRect, views: [Int: UIImageView]) {
+-        guard !self.staged.isEmpty else { return }
+-        for (index, view) in views where view.frame.minY <= bounds.minY && view.frame.maxY > bounds.minY {
+-            self.freeze(index, from: view)
+-        }
+-    }
+-
+-    func freeze(_ index: Int, from view: UIImageView) {
+-        guard let surface = self.staged[index], surface.canvas.superview === view else { return }
+-        self.staged.removeValue(forKey: index)
+-        defer { surface.detach() }
+-        guard self.valid, self.tiles.indices.contains(index),
+-              let image = ShotHierarchy.image(surface.canvas, scale: self.snapshotScale, afterLayout: true) else {
+-            self.load(index ..< (index + 1), for: view)
+-            return
+-        }
+-        view.image = image
+-        self.previewGeneration &+= 1
+-        // Publish a distinct path before enqueuing the encoder. On failure
+-        // readers cannot accidentally export the older placeholder instead.
+-        let original = self.tiles[index]
+-        let tile = ShotTile(url: self.files.folder.appendingPathComponent("live-\(index).png"),
+-                            frame: original.frame, date: original.date)
+-        self.tiles[index] = tile
+-        self.io.async { [weak self, files = self.files, stopped = self.stopped] in
+-            defer { withExtendedLifetime(files) {} }
+-            guard !stopped.with({ $0 }) else { return }
+-            guard let bytes = autoreleasepool(invoking: { image.pngData() }),
+-                  (try? bytes.write(to: tile.url, options: [.atomic, .completeFileProtection])) != nil else {
+-                DispatchQueue.main.async { [weak self] in self?.fail() }
+-                return
+-            }
+-            try? FileManager.default.removeItem(at: original.url)
+-        }
+-    }
+-
+     private struct MediaPreview {
+         enum Kind { case photo, video, round, sticker }
+         let id: EngineMessage.Id
+@@ -1675,11 +1211,14 @@ private final class NagramiXShotJob {
+         let previousGroup = self.previousGroup
+         let nextGroup = self.rows.first
+         self.previousGroup = entries
++        // Select the full viewport even if we have to rebuild its last rows.
++        if let screenEnd = self.screenEnd, entries.contains(where: { $0.index == screenEnd }) {
++            self.screenSelection = self.tiles.count
++        }
+         if let live = self.liveRows.removeValue(forKey: first.index),
+-           live.indices == entries.map({ $0.index }), live.versions == entries.map({ $0.message.stableVersion }) {
+-            if first.index == self.screenEnd { self.screenSelection = self.tiles.count }
++           live.matches(indices: entries.map { $0.index }, versions: entries.map { $0.message.stableVersion },
++                        width: self.width, scale: self.snapshotScale) {
+             if live.continuation == nil {
+-                self.renderedRows?.prefix.append(live)
+                 self.writeRow(live.image, date: first.message.timestamp, includesWallpaper: true)
+                 return
+             }
+@@ -1688,71 +1227,49 @@ private final class NagramiXShotJob {
+         // A live viewport is a contiguous prefix. A changed album or geometry
+         // ends it, so later bitmap strips can never leap over a detached row.
+         self.liveRows.removeAll()
+-        if self.partial == nil, let renderedRows = self.renderedRows, entries.count == 1, first.message.media.isEmpty,
+-           let before = previousGroup?.first?.message, let after = nextGroup?.first?.message {
+-            let key = ShotRenderedRows.observedKey(before, first.message, after, read: first.isRead,
+-                presentation: ObjectIdentifier(self.template.presentationData), width: self.width, scale: self.snapshotScale)
+-            if let observed = renderedRows[key] {
+-                self.writeRow(observed, date: first.message.timestamp, includesWallpaper: true)
+-                return
+-            }
+-        }
+         let neighbors = ListViewItemNeighbors(
+             previous: nextGroup.map { self.item($0).neighborDescriptor },
+             next: previousGroup.map { self.item($0).neighborDescriptor }
+         )
+-        let cacheKey: String?
+-        if self.partial == nil, self.renderedRows != nil, entries.count == 1, first.message.media.isEmpty, !first.message.text.isEmpty,
+-           first.message.textEntitiesAttribute?.entities.isEmpty ?? true,
+-           !messageIsEligibleForLargeEmoji(EngineMessage(first.message)) {
+-            let layout = [previousGroup?.first, first, nextGroup?.first].map { entry in
+-                entry.map { "\($0.message.stableId):\($0.message.stableVersion):\($0.isRead)" } ?? "-"
+-            }.joined(separator: "/")
+-            cacheKey = "\(ObjectIdentifier(self.template.presentationData))-\(self.width)-\(self.snapshotScale)-\(layout)"
+-        } else {
+-            cacheKey = nil
+-        }
+-        if let cacheKey, let image = self.renderedRows?[cacheKey] {
+-            self.writeRow(image, date: first.message.timestamp)
+-            return
+-        }
+         self.io.async { [weak self] in
+             guard let self, !self.cancelled else { return }
+             let previews = self.mediaPreviews(entries)
+             DispatchQueue.main.async { [weak self] in
+-                self?.draw(entries, previews: previews, neighbors: neighbors, cacheKey: cacheKey)
++                self?.draw(entries, previews: previews, neighbors: neighbors)
+             }
+         }
+     }
+ 
+     private func draw(_ entries: [EngineRawMessageHistoryEntry], previews: [MediaPreview],
+-                      neighbors: ListViewItemNeighbors, cacheKey: String?) {
++                      neighbors: ListViewItemNeighbors) {
+         guard self.valid else { self.fail(); return }
+         self.currentNeighbors = neighbors
+         let item = self.item(entries)
+         let params = ListViewItemLayoutParams(width: self.width, leftInset: 0, rightInset: 0, availableHeight: self.height)
+         item.nodeConfiguredForParams(async: { [io = self.io] task in io.async { task() } }, params: params, synchronousLoads: true, neighbors: neighbors) { [weak self] node, apply in
+-            self?.scheduleSnapshot(node, item: item, previews: previews, apply: apply, cacheKey: cacheKey, entries: entries)
++            self?.scheduleSnapshot(node, item: item, previews: previews, apply: apply, entries: entries)
+         }
+     }
+ 
+     private func scheduleSnapshot(_ node: ListViewItemNode, item: ChatMessageItemImpl, previews: [MediaPreview],
+-                                  apply: @escaping () -> (Signal<Void, NoError>?, (ListViewItemApply) -> Void), cacheKey: String?,
++                                  apply: @escaping () -> (Signal<Void, NoError>?, (ListViewItemApply) -> Void),
+                                   entries: [EngineRawMessageHistoryEntry]) {
+         guard self.valid else { self.fail(); return }
+         if self.canDeferSnapshot?() == true {
+             DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(32)) { [weak self] in
+-                self?.scheduleSnapshot(node, item: item, previews: previews, apply: apply, cacheKey: cacheKey, entries: entries)
++                self?.scheduleSnapshot(node, item: item, previews: previews, apply: apply, entries: entries)
+             }
+             return
+         }
+-        self.snapshot(node, item: item, previews: previews, apply: apply().1, cacheKey: cacheKey, entries: entries)
++        self.snapshot(node, item: item, previews: previews, apply: apply().1, entries: entries)
+     }
+ 
+     private func snapshot(_ node: ListViewItemNode, item: ChatMessageItemImpl, previews: [MediaPreview],
+-                          apply: (ListViewItemApply) -> Void, cacheKey: String?, entries: [EngineRawMessageHistoryEntry]) {
++                          apply: (ListViewItemApply) -> Void, entries: [EngineRawMessageHistoryEntry]) {
+         node.transform = CATransform3DIdentity
+-        let size = CGSize(width: self.width, height: ceil(node.contentSize.height + node.insets.top + node.insets.bottom))
++        let scale = self.snapshotScale
++        let naturalHeight = node.contentSize.height + node.insets.top + node.insets.bottom
++        let size = CGSize(width: self.width, height: (naturalHeight * scale).rounded() / scale)
+         guard size.height > 0, size.height <= 14400, size.width * size.height <= 12000000 else {
+             self.fail()
+             return
+@@ -1765,11 +1282,17 @@ private final class NagramiXShotJob {
+         node.updateFrame(frame, within: size, updateFrame: false)
+         node.view.layoutIfNeeded()
+         node.recursivelyEnsureDisplaySynchronously(true)
+-        let scale = self.snapshotScale
+         // Preserve the pixel grid. Fail an oversized single node explicitly
+         // instead of stretching a low-resolution fallback across a Retina PNG.
+         guard size.width * size.height * scale * scale <= 24000000 else { self.fail(); return }
+-        let origin = self.repairIndex.map { self.tiles[$0].frame.minY } ?? (self.edges.last ?? 0)
++        var origin = self.repairIndex.map { self.tiles[$0].frame.minY } ?? (self.edges.last ?? 0)
++        if let partial = self.partial, let seam = partial.continuation {
++            if seam.joinedHeight(body: size.height, captured: partial.image.size.height, scale: scale) != nil {
++                origin += seam.origin
++            } else {
++                self.partial = nil
++            }
++        }
+         let surface = ShotSurface(node: node, size: size, y: origin, wallpaper: self.background)
+         let hasMedia = !previews.isEmpty || node is ChatMessageAnimatedStickerItemNode || node is ChatMessageStickerItemNode
+         let needsDisplay = hasMedia || item.message.media.contains(where: { ($0 as? TelegramMediaFile)?.isVoice == true })
+@@ -1777,21 +1300,17 @@ private final class NagramiXShotJob {
+         (node as? ChatMessageBubbleItemNode)?.nagramiXPrepareScreenshot()
+         // The editor can jump over hundreds of rows without ever mounting
+         // them in the viewport. Give each a real window behind its scroll view.
+-        if let host = self.stagingHost, host.window != nil, scale == self.snapshotScale {
+-            host.addSubview(surface.canvas)
+-            surface.canvas.accessibilityElementsHidden = true
+-            surface.canvas.layoutIfNeeded()
+-            if !item.message.media.contains(where: { $0 is TelegramMediaWebpage || ($0 as? TelegramMediaFile)?.isVideo == true }) {
+-                node.visibility = .visible(1.0, node.bounds)
+-            }
+-            self.preparing = surface
+-        } else if self.systemPDF != nil, let chatView = self.chat?.viewIfLoaded, let parent = chatView.superview,
+-                  chatView.window != nil, chatView.alpha == 1, chatView.frame.contains(surface.canvas.frame) {
+-            surface.canvas.accessibilityElementsHidden = true
+-            parent.insertSubview(surface.canvas, belowSubview: chatView)
+-            self.preparing = surface
+-        }
+-        let finish: ([MediaPreview]) -> Void = { [weak self] prepared in
++        guard let host = self.stagingHost, host.window != nil else { self.fail(); return }
++        host.addSubview(surface.canvas)
++        surface.canvas.accessibilityElementsHidden = true
++        surface.canvas.layoutIfNeeded()
++        if !entries.contains(where: { entry in
++            entry.message.media.contains { $0 is TelegramMediaWebpage || ($0 as? TelegramMediaFile)?.isVideo == true }
++        }) {
++            node.visibility = .visible(1.0, node.bounds)
++        }
++        self.preparing = surface
++        let capture: ([MediaPreview], Bool) -> Void = { [weak self] prepared, contentReady in
+             defer { surface.detach() }
+             guard let self, self.valid else { self?.fail(); return }
+             self.preparing = nil
+@@ -1806,26 +1325,24 @@ private final class NagramiXShotJob {
+                 }
+                 CATransaction.commit()
+             }
+-            if self.systemPDF == nil && !prepared.isEmpty {
+-                let index = self.repairIndex ?? self.tiles.count
+-                if self.repairIndex == nil {
+-                    self.attachments += prepared.count
+-                    self.loadedAttachments += attached
+-                }
+-                if attached < prepared.count {
+-                    self.unresolved[index] = (entries, self.currentNeighbors)
+-                    self.consecutiveMisses += 1
+-                } else {
+-                    self.consecutiveMisses = 0
+-                }
++            if self.repairIndex == nil {
++                self.attachments += prepared.count
++                self.loadedAttachments += attached
+             }
+-            if self.systemPDF == nil, !needsDisplay, self.partial == nil, scale == self.snapshotScale,
+-               self.requested != .greatestFiniteMagnitude, self.staged.count < 64 {
+-                self.staged[self.tiles.count] = surface
++            if attached < prepared.count || !contentReady {
++                let index = self.repairIndex ?? self.tiles.count
++                self.unresolved[index] = (entries, self.currentNeighbors)
++                self.consecutiveMisses += 1
++                // A retry must be able to replace a full row, including when
++                // the initial viewport begins half way through this message.
++                self.partial = nil
++            } else if needsDisplay {
++                self.consecutiveMisses = 0
+             }
+             if let index = self.repairIndex {
+                 let original = self.tiles[index]
+-                guard attached == prepared.count, abs(size.height - original.frame.height) < 1 / scale,
++                guard contentReady, attached == prepared.count,
++                      (size.height * scale).rounded() == (original.frame.height * scale).rounded(),
+                       let image = ShotHierarchy.image(surface.canvas, scale: scale, afterLayout: true) else {
+                     self.finishRepair()
+                     return
+@@ -1842,8 +1359,7 @@ private final class NagramiXShotJob {
+                 }
+                 return
+             }
+-            if self.partial == nil, surface.canvas.window != nil,
+-               let image = ShotHierarchy.image(surface.canvas, scale: scale, afterLayout: true) {
++            if let image = ShotHierarchy.image(surface.canvas, scale: scale, afterLayout: true) {
+                 self.writeRow(image, date: item.message.timestamp, includesWallpaper: true)
+                 return
+             }
+@@ -1858,19 +1374,39 @@ private final class NagramiXShotJob {
+                     node.layer.render(in: output.cgContext)
+                 }
+             }
+-            if let cacheKey { self.renderedRows?[cacheKey] = image }
+             self.writeRow(image, date: item.message.timestamp)
+         }
+-        if self.systemPDF == nil && previews.contains(where: { !$0.ready }) {
++        let finish: ([MediaPreview]) -> Void = { [weak self] prepared in
++            guard let self, self.valid else { self?.fail(); return }
++            self.awaitContent(surface, attempt: 0, allowLayout: needsDisplay) { ready in
++                capture(prepared, ready)
++            }
++        }
++        if previews.contains(where: { !$0.ready }) {
+             self.prepareMedia(previews)
+             self.awaitMedia(entries, current: previews, attempt: 0, finish: finish)
+-        } else if self.preparing != nil && needsDisplay && self.systemPDF == nil {
+-            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(50)) { finish(previews) }
+         } else {
+             finish(previews)
+         }
+     }
+ 
++    // Poll only the current, mounted copy. A non-nil layer can still be the
++    // initial gray silhouette. Slow or offline media enter the same retry flow
++    // as missing photos, instead of delaying every row indefinitely.
++    private func awaitContent(_ surface: ShotSurface, attempt: Int, allowLayout: Bool,
++                              finish: @escaping (Bool) -> Void) {
++        guard self.valid, self.preparing === surface else { self.fail(); return }
++        let ready = ShotContentReadiness.ready(surface.canvas.layer)
++        let delays = self.consecutiveMisses >= 2 ? [16, 48, 96, 144] : [16, 32, 64, 128, 256, 512, 800]
++        guard attempt < delays.count, !ready || (attempt == 0 && allowLayout) else {
++            finish(ready)
++            return
++        }
++        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delays[attempt])) { [weak self] in
++            self?.awaitContent(surface, attempt: attempt + 1, allowLayout: allowLayout, finish: finish)
++        }
++    }
++
+     private func writeRow(_ image: UIImage, date: Int32, includesWallpaper: Bool = false) {
+         let y = self.edges.last ?? 0
+         let overlay: UIImage?
+@@ -1879,13 +1415,9 @@ private final class NagramiXShotJob {
+         if let partial = self.partial, let continuation = partial.continuation,
+            image.scale == self.snapshotScale, let joined = continuation.joinedHeight(body: image.size.height,
+                captured: partial.image.size.height, scale: image.scale) {
+-            self.renderedRows?.prefix.append(partial)
+             overlay = partial.image
+             bodyOrigin = continuation.origin
+             totalHeight = joined
+-            if let surface = self.staged[self.tiles.count] {
+-                surface.canvas.addSubview(UIImageView(image: partial.image))
+-            }
+         } else {
+             overlay = nil
+             bodyOrigin = 0
+@@ -1895,16 +1427,21 @@ private final class NagramiXShotJob {
+         let tile = ShotTile(url: self.files.folder.appendingPathComponent(String(self.tiles.count) + ".png"),
+                             frame: CGRect(origin: CGPoint(x: 0, y: y), size: CGSize(width: self.width, height: totalHeight)),
+                             date: Date(timeIntervalSince1970: TimeInterval(date)))
+-        self.io.async { [weak self, files = self.files, background = self.background, height = self.height, stopped = self.stopped, stream = self.systemPDF] in
++        self.io.async { [weak self, files = self.files, background = self.background, height = self.height, stopped = self.stopped, thumbnails = self.thumbnails] in
+             defer { withExtendedLifetime(files) {} }
+             guard !stopped.with({ $0 }) else { return }
+             let written = autoreleasepool { () -> Bool in
+                 func publish(_ row: UIImage) -> Bool {
+-                    if let stream { return stream.append(row, frame: tile.frame) }
+                     guard let data = row.pngData() else { return false }
+-                    return (try? data.write(to: tile.url, options: [.atomic, .completeFileProtection])) != nil
++                    guard (try? data.write(to: tile.url, options: [.atomic, .completeFileProtection])) != nil else { return false }
++                    // A preview requested in the next frame can use this exact
++                    // bitmap. A long selection still evicts older rows normally.
++                    if let cg = row.cgImage, cg.bytesPerRow * cg.height <= thumbnails.totalCostLimit {
++                        thumbnails.setObject(row, forKey: tile.url.lastPathComponent as NSString, cost: cg.bytesPerRow * cg.height)
++                    }
++                    return true
+                 }
+-                if includesWallpaper { return publish(image) }
++                if includesWallpaper && overlay == nil { return publish(image) }
+                 let format = UIGraphicsImageRendererFormat()
+                 format.scale = image.scale
+                 format.opaque = true
+@@ -1934,14 +1471,6 @@ private final class NagramiXShotJob {
+         }
+     }
+ 
+-    func exportSystemDocument(completion: @escaping ((Data, CGRect)?) -> Void) {
+-        guard self.valid, self.complete, let stream = self.systemPDF else { completion(nil); return }
+-        self.io.async { [stopped = self.stopped, height = self.visibleHeight, top = self.initialTopOffset] in
+-            let result = stopped.with({ $0 }) ? nil : stream.finish(viewportHeight: height, topOffset: top)
+-            DispatchQueue.main.async { completion(result) }
+-        }
+-    }
+-
+     private func selection(_ first: Int, _ count: Int) -> [ShotTile] {
+         let edges = ShotRange.selectedEdges(self.edges, from: first, through: first + count - 1)
+         return edges.enumerated().map { index, end in
+@@ -2029,8 +1558,7 @@ private final class NagramiXShotJob {
+         while topPixel < size.height {
+             if stopped.with({ $0 }) { throw ShotPNGWriter.Failure.cancelled }
+             let height = min(stripeHeight, size.height - topPixel)
+-            let top = CGFloat(topPixel) / scale
+-            let bottom = CGFloat(topPixel + height) / scale
++            let bottomPixel = topPixel + height
+             try autoreleasepool {
+                 guard let bitmap = CGContext(data: nil, width: size.width, height: height, bitsPerComponent: 8,
+                                              bytesPerRow: 0, space: color, bitmapInfo: bitmapInfo),
+@@ -2039,12 +1567,20 @@ private final class NagramiXShotJob {
+                 bitmap.scaleBy(x: scale, y: -scale)
+                 UIGraphicsPushContext(bitmap)
+                 defer { UIGraphicsPopContext() }
+-                while rowIndex < rows.endIndex, rows[rowIndex].frame.minY < bottom {
++                // Use the same integer edge on both sides of every tile and
++                // stripe. A 1/3 pt crop must not introduce a fractional gap.
++                while rowIndex < rows.endIndex {
+                     if stopped.with({ $0 }) { throw ShotPNGWriter.Failure.cancelled }
+                     let row = rows[rowIndex]
+-                    guard let image = currentImage ?? row.image() else { throw ShotPNGWriter.Failure.invalidImage }
+-                    image.draw(in: row.frame.offsetBy(dx: 0, dy: -top))
+-                    if row.frame.maxY > bottom {
++                    let firstPixel = Int((row.frame.minY * scale).rounded())
++                    let endPixel = Int((row.frame.maxY * scale).rounded())
++                    if firstPixel >= bottomPixel { break }
++                    guard endPixel > firstPixel, let image = currentImage ?? row.image() else {
++                        throw ShotPNGWriter.Failure.invalidImage
++                    }
++                    image.draw(in: CGRect(x: 0, y: CGFloat(firstPixel - topPixel) / scale,
++                                          width: CGFloat(size.width) / scale, height: CGFloat(endPixel - firstPixel) / scale))
++                    if endPixel > bottomPixel {
+                         currentImage = image
+                         break
+                     }
+@@ -2054,8 +1590,9 @@ private final class NagramiXShotJob {
+                 let pixels = UnsafeRawBufferPointer(start: data, count: bitmap.bytesPerRow * height)
+                 try writer.appendRGBA(pixels, rows: height, bytesPerRow: bitmap.bytesPerRow)
+             }
+-            topPixel += height
++            topPixel = bottomPixel
+         }
++        guard rowIndex == rows.endIndex else { throw ShotPNGWriter.Failure.invalidImage }
+     }
+ 
+     var exportFiles: ShotFiles { self.files }
+@@ -2154,8 +1691,6 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+     private let stagingHost = UIView()
+     private let maskView = UIView()
+     private let line = UIView()
+-    private let handle = UIView()
+-    private let grip = UIImageView(image: UIImage(systemName: "chevron.up.chevron.down"))
+     private let upper = UIView()
+     private let upperGrip = UIView()
+     private let upperLine = UIView()
+@@ -2174,7 +1709,6 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+     private var lastTimeLabelIndex: Int?
+     private var selected = 0
+     private var firstSelected = 0
+-    private var editingTop = false
+     private var fine = false
+     private var dragDistance: CGFloat = 0
+     private var edgeTime: CGFloat = 0
+@@ -2232,17 +1766,14 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+         self.scroller.delegate = self
+         self.scroller.backgroundColor = theme.list.plainBackgroundColor
+         self.scroller.contentInsetAdjustmentBehavior = .never
+-        self.scroller.alwaysBounceVertical = true
++        self.scroller.panGestureRecognizer.minimumNumberOfTouches = 1
++        self.scroller.showsVerticalScrollIndicator = false
++        self.scroller.showsHorizontalScrollIndicator = false
++        self.scroller.bounces = false
+         self.scroller.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.tapped(_:))))
+         self.maskView.isUserInteractionEnabled = false
+         self.maskView.backgroundColor = UIColor.black.withAlphaComponent(0.62)
+         self.line.backgroundColor = theme.list.itemAccentColor
+-        self.grip.backgroundColor = theme.list.itemAccentColor
+-        self.grip.tintColor = .white
+-        self.grip.contentMode = .center
+-        self.grip.layer.cornerRadius = 18
+-        self.grip.layer.borderWidth = 1
+-        self.grip.layer.borderColor = UIColor.white.cgColor
+         self.upperShade.backgroundColor = self.maskView.backgroundColor
+         self.upperShade.isUserInteractionEnabled = false
+         self.upperLine.backgroundColor = theme.list.itemAccentColor
+@@ -2264,6 +1795,7 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+         self.progress.textAlignment = .center
+         self.progress.textColor = theme.list.itemSecondaryTextColor
+         self.progress.font = Font.regular(14)
++        self.progress.adjustsFontSizeToFitWidth = true
+         self.setButton(self.minus, title: "", icon: "minus")
+         self.setButton(self.plus, title: "", icon: "plus")
+         self.minus.accessibilityLabel = "−1"
+@@ -2271,9 +1803,6 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+         self.minus.addTarget(self, action: #selector(self.step(_:)), for: .touchUpInside)
+         self.plus.addTarget(self, action: #selector(self.step(_:)), for: .touchUpInside)
+         self.line.isUserInteractionEnabled = false
+-        self.handle.addSubview(self.grip)
+-        self.handle.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(self.drag(_:))))
+-        self.setButton(self.end, title: self.text("End"), icon: "arrow.down")
+         self.back.addTarget(self, action: #selector(self.goBack), for: .touchUpInside)
+         self.done.addTarget(self, action: #selector(self.advance), for: .touchUpInside)
+         self.end.addTarget(self, action: #selector(self.toEnd), for: .touchUpInside)
+@@ -2282,7 +1811,7 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+         self.zoom.selectedSegmentIndex = 0
+         self.zoom.addTarget(self, action: #selector(self.zoomChanged), for: .valueChanged)
+         self.spinner.color = theme.list.itemAccentColor
+-        for child in [self.scroller, self.maskView, self.upperShade, self.line, self.upperLine, self.handle,
++        for child in [self.scroller, self.maskView, self.upperShade, self.line, self.upperLine,
+                       self.upper, self.precision, self.plus, self.minus, self.progress, self.back, self.done, self.end, self.titleLabel, self.subtitle, self.zoom, self.spinner] as [UIView] {
+             self.view.addSubview(child)
+         }
+@@ -2325,10 +1854,11 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+         self.zoom.frame = CGRect(x: safe.midX - safe.width * 0.38, y: safe.minY + 57, width: safe.width * 0.76, height: 33)
+         self.minus.frame = CGRect(x: safe.minX + 12, y: safe.maxY - 52, width: 44, height: 44)
+         self.plus.frame = CGRect(x: safe.maxX - 56, y: safe.maxY - 52, width: 44, height: 44)
+-        self.progress.frame = CGRect(x: safe.minX, y: safe.maxY - 23, width: safe.width, height: 20)
+         let w = min(safe.width - 128, max(154, self.end.intrinsicContentSize.width + 44))
+         self.end.frame = CGRect(x: safe.midX - w / 2, y: safe.maxY - 52, width: w, height: 44)
+-        self.spinner.center = CGPoint(x: safe.midX, y: safe.maxY - 30)
++        let sideWidth = (safe.width - w) / 2
++        self.progress.frame = CGRect(x: self.end.frame.maxX + 4, y: safe.maxY - 52, width: sideWidth - 8, height: 44)
++        self.spinner.center = CGPoint(x: self.loadingEnd ? safe.minX + sideWidth / 2 : safe.midX, y: safe.maxY - 30)
+         self.restoring = true
+         self.scroller.frame = CGRect(x: safe.minX, y: top, width: safe.width, height: max(1, safe.maxY - top - (self.reviewing && !self.exporting ? 8 : 62)))
+         self.stagingHost.frame = self.scroller.frame
+@@ -2370,15 +1900,16 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+         self.done.isEnabled = !self.job.tiles.isEmpty && !self.exporting && !self.loadingEnd
+         self.back.isEnabled = !self.exporting
+         self.zoom.isHidden = !self.reviewing
+-        self.end.isHidden = self.reviewing || self.loadingEnd || self.job.failed || self.job.tiles.isEmpty
+-        self.plus.isHidden = self.end.isHidden
+-        self.minus.isHidden = self.end.isHidden
++        self.setButton(self.end, title: self.loadingEnd ? strings.nagramiXLocalized("NagramiX.ScreenRecording.Stop") : self.text("End"),
++                       icon: self.loadingEnd ? "stop.fill" : "arrow.down")
++        self.end.isHidden = self.reviewing || self.job.failed || self.job.tiles.isEmpty
++        self.plus.isHidden = self.loadingEnd || self.end.isHidden
++        self.minus.isHidden = self.loadingEnd || self.end.isHidden
+         self.progress.isHidden = !self.loadingEnd
+         self.maskView.isHidden = self.reviewing || self.job.tiles.isEmpty || self.loadingEnd
+         self.upper.isHidden = self.maskView.isHidden
+         self.upperLine.isHidden = self.maskView.isHidden
+         self.upperShade.isHidden = self.maskView.isHidden
+-        self.handle.isHidden = self.maskView.isHidden
+         self.line.isHidden = self.maskView.isHidden
+         if self.loadingEnd || self.exporting || self.job.tiles.isEmpty {
+             self.spinner.startAnimating()
+@@ -2406,30 +1937,30 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+             return
+         }
+         if self.reviewing { return }
+-        if self.loadingEnd && !self.job.complete {
+-            self.progress.text = self.job.progressText
+-            return
++        if !self.loadingEnd && !self.job.tiles.isEmpty && self.spinner.isAnimating {
++            self.controls()
+         }
+-        let finished = self.loadingEnd
+-        self.loadingEnd = false
+-        self.controls()
+         self.restoring = true
+         self.resizeDocument()
+         self.restoring = false
+-        if finished {
++        if self.loadingEnd {
+             self.selected = max(0, self.job.edges.count - 1)
+-            let target = max(0, self.scroller.contentSize.height - self.scroller.bounds.height)
+-            let nearby = abs(self.scroller.contentOffset.y - target) < self.scroller.bounds.height * 2
+-            self.scroller.setContentOffset(CGPoint(x: 0, y: target), animated: nearby && !UIAccessibility.isReduceMotionEnabled)
++            self.progress.text = String(self.job.tiles.count)
++            self.progress.accessibilityValue = self.job.progressText
++            // Keep the viewport still as tiles arrive. A drag takes over immediately.
++            if self.job.complete {
++                self.stopAppending()
++                self.revealEnd()
++            }
+         } else if self.pendingStep && self.job.edges.count > self.selected + 1 {
+             self.pendingStep = false
+             self.selected += 1
+             self.revealEnd()
+         } else if !self.adjusting {
+             if let last = self.job.screenSelection, last < self.job.tiles.count {
++                // Keep the shutter position even when a post spans several screens.
+                 self.selected = last
+                 self.adjusting = true
+-                self.revealEnd()
+             } else {
+                 self.follow()
+             }
+@@ -2457,9 +1988,6 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+         let count = self.reviewing ? self.selected + 1 : self.job.tiles.count
+         let fit = self.reviewing && self.zoom.selectedSegmentIndex == 1
+         let bounds = self.scroller.bounds
+-        if !self.reviewing && !self.loadingEnd && bounds.minY > 0 {
+-            self.job.freezePassingRows(in: bounds, views: self.images)
+-        }
+         let lower = self.reviewing ? self.firstSelected : 0
+         let start = max(lower, ShotRange.boundary(self.job.edges, at: self.reviewTop + max(0, bounds.minY - 120) / self.ratio))
+         let stop = min(count, ShotRange.boundary(self.job.edges, at: self.reviewTop + (bounds.maxY + 120) / self.ratio) + 2)
+@@ -2474,7 +2002,6 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+         self.overview = fit
+         for i in Array(self.images.keys) where rebuild || !visible.contains(i) {
+             if let view = self.images.removeValue(forKey: i) {
+-                self.job.freeze(i, from: view)
+                 view.removeFromSuperview()
+             }
+         }
+@@ -2497,13 +2024,18 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+         let imageView = UIImageView(frame: target)
+         self.scroller.addSubview(imageView)
+         self.images[start] = imageView
+-        if !self.reviewing && self.job.mount(start, on: imageView) { return }
+         self.job.load(range, for: imageView)
+     }
+ 
+     private func prefetch() {
+-        guard !self.loadingEnd, !self.reviewing, !self.job.failed, self.ratio > 0 else { return }
++        guard !self.reviewing, !self.job.failed, !self.job.complete, self.ratio > 0,
++              self.stagingHost.window != nil else { return }
+         let viewport = self.scroller.bounds
++        if self.loadingEnd {
++            // Advance in bounded batches. Cancelling leaves the prepared prefix usable.
++            self.job.request((self.job.edges.last ?? 0) + max(1, viewport.height * 2 / self.ratio))
++            return
++        }
+         let moving = self.scroller.isTracking || self.scroller.isDecelerating || self.dragTouchY != nil
+         let ahead = moving ? viewport.height * 2 : viewport.height * 1.5
+         self.job.request((viewport.maxY + ahead) / self.ratio)
+@@ -2511,8 +2043,12 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+ 
+     private func follow() {
+         guard !self.job.edges.isEmpty, self.ratio > 0 else { return }
+-        let y = (self.scroller.bounds.maxY - self.margin + 0.5) / self.ratio
+-        self.selected = max(self.firstSelected, ShotRange.boundary(self.job.edges, at: y))
++        // Include the row crossing the lower edge so a tall post never sits
++        // entirely under the dimming layer while the user scrolls through it.
++        let y = (self.scroller.bounds.maxY - self.margin) / self.ratio
++        let i = ShotRange.boundary(self.job.edges, at: y)
++        let last = min(self.job.edges.count - 1, i + (y > self.job.edges[i] ? 1 : 0))
++        self.selected = max(self.firstSelected, last)
+     }
+ 
+     private func boundary(animated: Bool) {
+@@ -2521,27 +2057,25 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+         self.minus.isEnabled = self.selected > self.firstSelected
+         self.plus.isEnabled = !self.pendingStep && (!self.job.complete || self.selected < self.job.tiles.count - 1)
+         let last = self.job.tiles[self.selected]
+-        if self.lastTimeLabelIndex != self.selected || self.editingTop {
++        if self.lastTimeLabelIndex != self.selected || self.dragTouchY != nil {
+             self.lastTimeLabelIndex = self.selected
+             self.subtitle.text = self.time.string(from: first.date) + " – " + self.time.string(from: last.date)
+         }
+-        self.end.isEnabled = !self.job.complete || self.selected < self.job.tiles.count - 1
++        self.end.isEnabled = self.loadingEnd || !self.job.complete || self.selected < self.job.tiles.count - 1
+         if self.reviewing { return }
+         let frame = self.scroller.frame
+         let topEdge = frame.minY + first.frame.minY * self.ratio - self.scroller.contentOffset.y
+-        let head = min(frame.maxY, max(frame.minY, (self.editingTop ? self.dragTouchY : nil) ?? topEdge))
+-        let target = (self.editingTop ? nil : self.dragTouchY) ?? frame.minY + last.frame.maxY * self.ratio - self.scroller.contentOffset.y
++        let head = min(frame.maxY, max(frame.minY, self.dragTouchY ?? topEdge))
++        let target = frame.minY + last.frame.maxY * self.ratio - self.scroller.contentOffset.y
+         let y = min(frame.maxY, max(frame.minY, target))
+         let changes = {
+             self.upper.frame = CGRect(x: frame.midX - 32, y: max(frame.minY, head - 22), width: 64, height: 44)
+             self.upperGrip.frame = CGRect(x: 12, y: max(0, head - self.upper.frame.minY - 4), width: 40, height: 8)
+             self.upperLine.frame = CGRect(x: frame.minX, y: head, width: frame.width, height: 1.5)
+             self.upperShade.frame = CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: head - frame.minY)
+-            self.handle.frame = CGRect(x: frame.maxX - 50, y: min(frame.maxY - 44, max(frame.minY, y - 22)), width: 44, height: 44)
+             let width = min(frame.width - 72, self.precision.intrinsicContentSize.width + 28)
+-            self.precision.frame = CGRect(x: frame.midX - width / 2, y: max(frame.minY + 4, (self.editingTop ? head : y) - 46), width: width, height: 32)
++            self.precision.frame = CGRect(x: frame.midX - width / 2, y: max(frame.minY + 4, head - 46), width: width, height: 32)
+             self.line.frame = CGRect(x: frame.minX, y: y - 0.75, width: frame.width, height: 1.5)
+-            self.grip.frame = CGRect(x: 4, y: 4, width: 36, height: 36)
+             self.maskView.frame = CGRect(x: frame.minX, y: y, width: frame.width, height: frame.maxY - y)
+         }
+         if animated && !UIAccessibility.isReduceMotionEnabled {
+@@ -2549,13 +2083,22 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+         } else { changes() }
+     }
+ 
++    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
++        guard !self.reviewing else { return }
++        self.stopAppending()
++        self.pendingStep = false
++        self.adjusting = true
++        self.follow()
++        self.boundary(animated: false)
++    }
++
+     func scrollViewDidScroll(_ scrollView: UIScrollView) {
+-        guard !self.restoring, !self.loadingEnd else { return }
++        guard !self.restoring else { return }
+         self.renderVisible()
+-        guard !self.reviewing else { return }
++        guard !self.reviewing, !self.loadingEnd else { return }
+         if self.dragTouchY == nil && (scrollView.isDragging || scrollView.isDecelerating) {
+             self.pendingStep = false
+-            self.adjusting = false
++            self.adjusting = true
+             self.follow()
+         }
+         // Track the scroll position directly without restarting a snap animation on each row.
+@@ -2592,7 +2135,8 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+         let bounds = self.scroller.bounds
+         if y < bounds.minY + 44 || y > bounds.maxY - 44 {
+             let target = max(0, min(self.scroller.contentSize.height - bounds.height, y - bounds.height + self.margin))
+-            self.scroller.setContentOffset(CGPoint(x: 0, y: target), animated: !UIAccessibility.isReduceMotionEnabled)
++            let nearby = abs(bounds.minY - target) < bounds.height * 2
++            self.scroller.setContentOffset(CGPoint(x: 0, y: target), animated: nearby && !UIAccessibility.isReduceMotionEnabled)
+         }
+     }
+ 
+@@ -2604,9 +2148,8 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+             if gesture.state == .began {
+                 self.pendingStep = false
+                 self.scroller.setContentOffset(self.scroller.contentOffset, animated: false)
+-                self.editingTop = gesture.view === self.upper
+                 self.dragDistance = 0
+-                self.dragTouchY = self.editingTop ? self.upperLine.frame.minY : self.line.frame.midY
++                self.dragTouchY = self.upperLine.frame.minY
+                 self.adjusting = true
+                 self.dragAnimator.isPaused = false
+             }
+@@ -2615,9 +2158,8 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+             self.precision.isHidden = !self.fine
+             let y = ShotRange.dragPosition(self.dragTouchY ?? frame.minY, delta: translation.y - self.dragDistance,
+                 fine: self.fine, bounds: frame.minY ... frame.maxY)
+-            let first = frame.minY + self.job.tiles[self.firstSelected].frame.minY * self.ratio - self.scroller.contentOffset.y
+             let last = frame.minY + self.job.edges[self.selected] * self.ratio - self.scroller.contentOffset.y
+-            self.dragTouchY = self.editingTop ? min(y, last - 1) : max(y, first + 1)
++            self.dragTouchY = min(y, last - 1)
+             self.dragDistance = translation.y
+             self.updateDragSelection()
+         case .ended, .cancelled, .failed:
+@@ -2631,7 +2173,6 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+     private func stopDrag() {
+         guard self.dragTouchY != nil else { return }
+         self.dragTouchY = nil
+-        self.editingTop = false
+         self.fine = false
+         self.precision.isHidden = true
+         self.edgeTime = 0
+@@ -2645,11 +2186,7 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+         let local = min(self.scroller.bounds.height, max(0, touch - self.scroller.frame.minY))
+         let y = (self.scroller.contentOffset.y + local) / self.ratio
+         let nearest = ShotRange.boundary(self.job.edges, at: y, nearest: true)
+-        if self.editingTop {
+-            self.firstSelected = y <= self.job.edges[0] / 2 ? 0 : min(self.selected, nearest + 1)
+-        } else {
+-            self.selected = max(self.firstSelected, nearest)
+-        }
++        self.firstSelected = y <= self.job.edges[0] / 2 ? 0 : min(self.selected, nearest + 1)
+         self.boundary(animated: false)
+         self.prefetch()
+     }
+@@ -2685,14 +2222,30 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+         self.boundary(animated: true)
+     }
+ 
++    private func stopAppending() {
++        guard self.loadingEnd else { return }
++        self.loadingEnd = false
++        self.job.request(0)
++        self.controls()
++        self.view.setNeedsLayout()
++    }
++
+     @objc private func toEnd() {
++        guard !self.reviewing, !self.exporting, !self.job.failed, !self.job.tiles.isEmpty else { return }
++        if self.loadingEnd {
++            self.stopAppending()
++            self.revealEnd()
++            self.boundary(animated: false)
++            return
++        }
+         self.stopDrag()
+         self.pendingStep = false
+-        self.progress.text = self.job.progressText
+-        self.loadingEnd = true
++        self.adjusting = true
+         self.scroller.setContentOffset(self.scroller.contentOffset, animated: false)
++        self.loadingEnd = true
+         self.controls()
+-        if self.job.complete { self.changed() } else { self.job.request(.greatestFiniteMagnitude) }
++        self.view.setNeedsLayout()
++        self.changed()
+     }
+ 
+     @objc private func zoomChanged() {
+@@ -2727,9 +2280,6 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+         if !self.reviewing {
+             self.stopDrag()
+             self.scroller.setContentOffset(self.scroller.contentOffset, animated: false)
+-            for (index, view) in self.images {
+-                self.job.freeze(index, from: view)
+-            }
+             self.pendingStep = false
+             self.visibleRange = nil
+             self.renderedRatio = 0
+@@ -3000,6 +2550,11 @@ private extension NagramiXShotJob {
+     func load(_ range: Range<Int>, for view: UIImageView) {
+         let size = view.bounds.size
+         let scale = self.snapshotScale
++        if range.count == 1, size.width == self.width,
++           let rendered = self.thumbnails.object(forKey: self.tiles[range.lowerBound].url.lastPathComponent as NSString) {
++            view.image = rendered
++            return
++        }
+         let key = "\(self.previewGeneration)-\(range.lowerBound)-\(range.upperBound)-\(size.width)-\(size.height)"
+         if let cached = self.thumbnails.object(forKey: key as NSString) {
+             view.image = cached

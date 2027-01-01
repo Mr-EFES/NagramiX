@@ -10,6 +10,8 @@ private final class View {
     var isDragging = true
     var isDecelerating = false
     var selectedSegmentIndex = 0
+    var window: Bool? = true
+    func setNeedsLayout() {}
 
     init(frame: CGRect = .zero) { self.frame = frame }
     func addSubview(_ child: View) {}
@@ -22,26 +24,12 @@ private typealias UIScrollView = View
 private final class Job {
     let width: CGFloat = 390
     var failed = false
+    var complete = false
     struct Tile { let frame: CGRect }
     var tiles: [Tile] = []
     var edges: [CGFloat] = []
     var loaded = [Range<Int>]()
     var requested: CGFloat = 0
-
-    var staged: [Int: View] = [:]
-    var recorded: Set<Int> = []
-    func mount(_ index: Int, on view: UIImageView) -> Bool {
-        guard index % 3 == 1, !self.recorded.contains(index) else { return false }
-        self.staged[index] = view
-        return true
-    }
-    func freeze(_ index: Int, from view: UIImageView) {
-        guard self.staged[index] === view else { return }
-        self.staged.removeValue(forKey: index)
-        precondition(self.recorded.insert(index).inserted)
-    }
-
-    // INSERT_FREEZE_METHOD
 
     func load(_ range: Range<Int>, for view: View) {
         precondition(view.frame.width >= 1 && view.frame.height > 0)
@@ -54,6 +42,9 @@ private final class Job {
 private final class Editor {
     private let scroller = View(frame: CGRect(x: 0, y: 52, width: 390, height: 700))
     private let zoom = View()
+    private let view = View()
+    private let stagingHost = View()
+    private func controls() {}
     private let job = Job()
     private var images: [Int: UIImageView] = [:]
     private var visibleRange: Range<Int>?
@@ -70,7 +61,6 @@ private final class Editor {
     private var now: Double = 0
     private var selected = 0
     private var firstSelected = 0
-    private var editingTop = false
     private var pendingStep = false
     private var fine = false
     private var edgeTime: CGFloat = 0
@@ -96,11 +86,9 @@ private final class Editor {
             precondition(!images.isEmpty && images.count <= 20)
             for (index, image) in images { precondition(image.frame == job.tiles[index].frame) }
         }
-        precondition(!job.recorded.isEmpty && job.staged.count <= images.count)
-        let frozen = job.recorded
         let requests = job.loaded.count
         for _ in 0 ..< 100 { scrollViewDidScroll(scroller) }
-        precondition(job.loaded.count == requests && frozen == job.recorded)
+        precondition(job.loaded.count == requests)
         let duringScroll = job.requested
         scroller.isTracking = false
         scroller.isDragging = false
@@ -144,25 +132,52 @@ private final class Editor {
         precondition(images[7]!.frame.minY == 0 && images[6] == nil && images[14] == nil)
     }
 
-    private func exerciseCrossing() {
-        for i in 0 ..< 20 {
-            let frame = CGRect(x: 0, y: CGFloat(i * 100), width: 390, height: 100)
+    private func exerciseInterruptedAppend() {
+        let heights: [CGFloat] = [100, 1600, 100, 80, 120, 400, 300, 240, 560]
+        for height in heights {
+            let frame = CGRect(x: 0, y: job.edges.last ?? 0, width: 390, height: height)
             job.tiles.append(.init(frame: frame))
             job.edges.append(frame.maxY)
         }
         resizeDocument()
-        renderVisible()
-        precondition(job.staged[1] === images[1] && !job.recorded.contains(1))
-        scroller.contentOffset.y = 99
+        stagingHost.window = nil
+        prefetch()
+        precondition(job.requested == 0)
+        stagingHost.window = true
+        loadingEnd = true
+        selected = job.tiles.count - 1
+        prefetch()
+        precondition(job.requested == job.edges.last! + 1400)
         scrollViewDidScroll(scroller)
-        precondition(!job.recorded.contains(1))
-        scroller.contentOffset.y = 100
+        precondition(!images.isEmpty && selected == job.tiles.count - 1)
+        scrollViewWillBeginDragging(scroller)
+        precondition(!loadingEnd && job.requested == 0 && adjusting)
+        // The tall second post stays visible while crossing its middle.
+        precondition(selected == 1)
+        scroller.contentOffset.y = 970
         scrollViewDidScroll(scroller)
-        precondition(job.recorded.contains(1) && images[1] != nil)
-        precondition(!job.recorded.contains(4))
+        precondition(selected == 1 && images[1] != nil)
+        scroller.contentOffset.y = 1084
+        scrollViewDidScroll(scroller)
+        precondition(selected == 1)
+        scroller.contentOffset.y += 1
+        scrollViewDidScroll(scroller)
+        precondition(selected == 2)
+        scroller.contentOffset.y -= 2
+        scrollViewDidScroll(scroller)
+        precondition(selected == 1)
+        firstSelected = 3
         scroller.contentOffset.y = 0
         scrollViewDidScroll(scroller)
-        precondition(job.staged[1] == nil)
+        precondition(selected == 3)
+        loadingEnd = true
+        selected = job.tiles.count - 1
+        prefetch()
+        stopAppending()
+        precondition(!loadingEnd && job.requested == 0 && selected == job.tiles.count - 1)
+        job.complete = true
+        prefetch()
+        precondition(job.requested == 0)
     }
 
     private func exerciseEdgeDrag() {
@@ -174,11 +189,12 @@ private final class Editor {
                 job.edges.append(frame.maxY)
             }
             resizeDocument()
+            selected = job.tiles.count - 1
         }
         appendRows(10)
         dragTouchY = scroller.frame.maxY - 5
         var previousOffset = scroller.contentOffset.y
-        var previousRow = selected
+        var previousRow = firstSelected
         for frame in 0..<480 {
             if frame > 0, frame % 40 == 0 {
                 let anchor = scroller.contentOffset
@@ -191,11 +207,11 @@ private final class Editor {
             let step = scroller.contentOffset.y - previousOffset
             precondition(step <= 14.001)
             if frame < 20 { precondition(step < 2) }
-            precondition(selected >= previousRow)
+            precondition(firstSelected >= previousRow && firstSelected <= selected)
             previousOffset = scroller.contentOffset.y
-            previousRow = selected
+            previousRow = firstSelected
         }
-        precondition(selected > 40)
+        precondition(firstSelected > 40)
         dragTouchY = scroller.frame.minY + 5
         dragTick()
         now += 1.0 / 60.0
@@ -205,7 +221,7 @@ private final class Editor {
 
     static func main() {
         for count in [100, 1000, 10000] { Editor().exercise(count: count) }
-        Editor().exerciseCrossing()
+        Editor().exerciseInterruptedAppend()
         Editor().exerciseEdgeDrag()
         precondition(ShotRange.dragVelocity(at: 350, height: 700) == 0)
         precondition(ShotRange.dragVelocity(at: 680, height: 700) > 0)
@@ -219,6 +235,6 @@ private final class Editor {
         precondition(ShotRange.selectedEdges([25, 50, 90], from: 1, through: 1) == [25])
         precondition(ShotRange.selectedEdges([25, 50, 90], from: 2, through: 1).isEmpty)
         precondition(ShotRange.dragVelocity(at: 0, height: 0) == 0)
-        print("PASS: scroll both ways, stable offset while appending during edge drag, bounded previews, prefetch, zoom and rotation")
+        print("PASS: one-finger range, tall posts, interrupted append, upper trim, bounded previews, prefetch, zoom and rotation")
     }
 }
