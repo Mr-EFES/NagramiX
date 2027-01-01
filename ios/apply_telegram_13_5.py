@@ -2564,6 +2564,19 @@ def apply(source):
             or home_buttons['outputs'].keys() != {browser_home}):
         raise ValueError('Invalid browser home buttons checkpoint')
 
+    folder_bar_patch = PORT / 'chat-folder-bar.patch'
+    folder_bar = json.loads(folder_bar_patch.with_suffix('.json').read_text())
+    folder_bar_paths = {
+        'submodules/TelegramUI/Components/ChatList/ChatListV2ListHost/Sources/ChatListV2ListView.swift',
+        'submodules/TelegramUI/Components/ChatListHeaderComponent/Sources/ChatListNavigationBar.swift',
+    }
+    if (hashlib.sha256(folder_bar_patch.read_bytes()).hexdigest() != folder_bar['patch_sha256']
+            or folder_bar['upstream_pin'] != plan['target_pin']
+            or folder_bar['base_tree'] != home_buttons['native_tree']
+            or folder_bar['inputs'].keys() != folder_bar_paths
+            or folder_bar['outputs'].keys() != folder_bar_paths):
+        raise ValueError('Invalid chat folder bar checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3930,6 +3943,14 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + browser_home, env=env)).hexdigest() != home_buttons['outputs'][browser_home]:
             raise ValueError('Browser home buttons output changed')
         verify_source_tree(home_buttons_patch, home_buttons, env)
+        for path, digest in folder_bar['inputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Chat folder bar input changed: {path}')
+        git('apply', '--cached', '--whitespace=error', str(folder_bar_patch), env=env)
+        for path, digest in folder_bar['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Chat folder bar output changed: {path}')
+        verify_source_tree(folder_bar_patch, folder_bar, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

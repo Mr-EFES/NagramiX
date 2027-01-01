@@ -1,0 +1,14 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "1935bb055807e2f86836f61f345fd4cf080297b0",
+  "native_tree": "42a6cd18dc9b13cbc305847295bee28bc46cd32f",
+  "patch_sha256": "6b79a269894361adab88fc90d20a60061fd1499dfcae10532010ad2d68a7db1d",
+  "inputs": {
+    "submodules/TelegramUI/Components/ChatList/ChatListV2ListHost/Sources/ChatListV2ListView.swift": "e204fa1e493a12a08165d6bd8f5550c67a0c9424a045b9302e4c83e839d3963e",
+    "submodules/TelegramUI/Components/ChatListHeaderComponent/Sources/ChatListNavigationBar.swift": "8a1d0cefd23d9959cb5fb3e4d55058cf52d63b207679d3b4cffc8c3ead39391e"
+  },
+  "outputs": {
+    "submodules/TelegramUI/Components/ChatList/ChatListV2ListHost/Sources/ChatListV2ListView.swift": "c4ee8fc54b7e57d4f71a1ad2d0164eacb0bbbc4ab0c92cc7dc4b0a0394780ec2",
+    "submodules/TelegramUI/Components/ChatListHeaderComponent/Sources/ChatListNavigationBar.swift": "437052aef57e1a74aadffe97da4e7e80b4b8a22d5b706a0b719e2a744a02405e"
+  }
+}

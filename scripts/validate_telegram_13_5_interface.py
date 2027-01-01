@@ -25,6 +25,38 @@ def motion_bake_clock_test(source):
             .replace('// MOTION_BAKE_RECORD', block(motion_bake, 'private func record(_ timeline:')) + '\n' + kinks)
 
 
+def chat_folder_bar_test(source):
+    components = source / 'submodules/TelegramUI/Components'
+    chat_list = components / 'ChatList'
+    model = chat_list / 'ChatListV2Model/Sources'
+    rules = (model / 'ChatListV2ScrollRules.swift').read_text()
+    folders = (model / 'ChatListV2Folders.swift').read_text()
+    host = (chat_list / 'ChatListV2ListHost/Sources/ChatListV2ListView.swift').read_text()
+    header = (components / 'ChatListHeaderComponent/Sources/ChatListNavigationBar.swift').read_text()
+    scroll = block(header, 'public func applyScroll(offset:')
+    assert 'CurrentLayout(size: size, panelsHeight: headersContentHeight)' in header
+    assert 'self.bottomContentsContainer.bounds.height' not in scroll
+    assert 'bottomContentsContainerPosition = CGPoint(x: 0.0, y: panelsY)' in scroll
+    assert 'y: panelsY - searchSize.height - 2.0' in scroll
+    assert 'channels[0] += restingTopInset' in block(host, 'public func referenceTimeline(')
+    engine = components / 'CoreList/CoreListDemo'
+    assert 'if topLoaded { return 0 }' in block((engine / 'PhysicsScrollCore.swift').read_text(), 'func containerOrigin(')
+    core = (engine / 'CoreVirtualListView.swift').read_text()
+    for member in ('currentScrollOffset', 'viewportAnimationOffset', 'scrollGestureHostView'):
+        assert 'public var ' + member + ':' in core
+    fixture = (Path(__file__).with_name('tests') / 'NagramiXChatFolderBar.swift').read_text()
+    return (fixture.replace('// RULES', '\n'.join(block(rules, marker) for marker in (
+                'public enum ChatListV2ScrollOffset:', 'public enum ChatListV2HeaderMetrics',
+                'public func chatListV2HeaderInput(', 'public func chatListV2SnapTarget(')))
+            .replace('// MATCH', block(folders, 'public func chatListV2MatchedOffset('))
+            .replace('// LAYOUT', block(header, 'private struct CurrentLayout {'))
+            .replace('// POSITION', scroll[scroll.index('let visibleSize ='):scroll.index('let previousHeight =')])
+            .replace('// LIST', '\n'.join(block(host, marker) for marker in (
+                'public var offset:', 'public var settledOffset:', 'private func scrollOffset(settled:',
+                'private func reportPass(', 'private func reportOnceSettled(')))
+            .replace('// FLIGHT', block(host, 'self.coreList.onScrollFlightChanged =')))
+
+
 def compact_chat_list_test(source):
     chat_list = source / 'submodules/TelegramUI/Components/ChatList'
     screen = chat_list / 'ChatListV2Screen'
@@ -325,6 +357,8 @@ def validate(source, swiftc):
     from validate_hidden_chats import validate as validate_hidden
     validate_hidden(source, swiftc)
     with tempfile.TemporaryDirectory(prefix='nagramix-motion-bake-') as name:
+        for result in execute(swiftc, Path(name), 'ChatFolderBar', chat_folder_bar_test(source)):
+            print(result['mode'], result['output'], flush=True)
         for result in execute(swiftc, Path(name), 'MotionBakeClock', motion_bake_clock_test(source)):
             print(result['mode'], result['output'], flush=True)
     from validate_album_editor import validate as validate_album
