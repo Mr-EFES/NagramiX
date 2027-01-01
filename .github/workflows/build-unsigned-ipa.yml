@@ -1,9 +1,14 @@
 name: Сборка неподписанного IPA NagramiX
-run-name: ${{ inputs.sdk_checks_only && 'Проверка итоговых исходников на Apple Swift' || 'Сборка неподписанного IPA NagramiX' }}
+run-name: ${{ inputs.all_checks_only && 'Шесть проверок с Apple SDK без IPA' || inputs.sdk_checks_only && 'Проверка итоговых исходников на Apple Swift' || 'Сборка неподписанного IPA NagramiX' }}
 
 on:
   workflow_dispatch:
     inputs:
+      all_checks_only:
+        description: Все шесть проверок параллельно, без сборки и публикации IPA
+        type: boolean
+        required: false
+        default: false
       sdk_checks_only:
         description: Только итоговые проверки 13.5 на Apple Swift, без сборки IPA
         type: boolean
@@ -48,7 +53,7 @@ permissions:
 
 jobs:
   preflight:
-    if: ${{ !inputs.sdk_checks_only && inputs.artifact_run_id == '' }}
+    if: ${{ inputs.all_checks_only || (!inputs.sdk_checks_only && inputs.artifact_run_id == '') }}
     runs-on: xcode-27
     timeout-minutes: 180
     env: &apple_env
@@ -262,7 +267,7 @@ jobs:
           retention-days: 7
 
   source_checks:
-    if: ${{ !inputs.sdk_checks_only && inputs.artifact_run_id == '' }}
+    if: ${{ inputs.all_checks_only || (!inputs.sdk_checks_only && inputs.artifact_run_id == '') }}
     runs-on: xcode-27
     timeout-minutes: 360
     strategy:
@@ -869,7 +874,7 @@ jobs:
           python3 Telegram-iOS/build-system/Make/PostboxImportCheck.py Telegram-iOS
 
   apple_sdk_checks:
-    if: ${{ inputs.sdk_checks_only || inputs.artifact_run_id == '' }}
+    if: ${{ inputs.all_checks_only || inputs.sdk_checks_only || inputs.artifact_run_id == '' }}
     outputs:
       native_tree: ${{ steps.verified_sources.outputs.native_tree }}
     runs-on: xcode-27
@@ -951,7 +956,7 @@ jobs:
 
   build:
     needs: [preflight, source_checks, apple_sdk_checks]
-    if: ${{ !inputs.sdk_checks_only && inputs.artifact_run_id == '' }}
+    if: ${{ !inputs.sdk_checks_only && !inputs.all_checks_only && inputs.artifact_run_id == '' }}
     outputs:
       version: ${{ steps.provenance.outputs.version }}
     runs-on: xcode-27
@@ -1120,7 +1125,7 @@ jobs:
   release:
     name: Проверить IPA для публикации Mr_EFES
     needs: build
-    if: ${{ always() && !cancelled() && !inputs.sdk_checks_only && inputs.publish_release && github.ref == 'refs/heads/main' && (needs.build.result == 'success' || inputs.artifact_run_id != '') }}
+    if: ${{ always() && !cancelled() && !inputs.sdk_checks_only && !inputs.all_checks_only && inputs.publish_release && github.ref == 'refs/heads/main' && (needs.build.result == 'success' || inputs.artifact_run_id != '') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

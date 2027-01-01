@@ -18,14 +18,20 @@ class BuildInputsTests(unittest.TestCase):
     def test_changed_signing_mode_refused(self):
         with self.assertRaises(SystemExit):checks.workflow_contract(self.workflow.replace('--team NAGRAMIX0','--team OTHERTEAM'))
     def test_sdk_checks_cannot_enter_package_jobs(self):
-        for gate in ('!inputs.sdk_checks_only && inputs.artifact_run_id',
-                     '!inputs.sdk_checks_only && inputs.publish_release'):
-            with self.subTest(gate=gate), self.assertRaises(SystemExit):
-                checks.workflow_contract(self.workflow.replace(gate, gate.removeprefix('!inputs.sdk_checks_only && '), 1))
+        for job in ('build', 'release'):
+            head, tail = self.workflow.split(f'\n  {job}:\n', 1)
+            for mode in ('sdk_checks_only', 'all_checks_only'):
+                modified = tail.replace(f'!inputs.{mode} && ', '', 1)
+                self.assertNotEqual(tail, modified)
+                with self.subTest(job=job, mode=mode), self.assertRaises(SystemExit):
+                    checks.workflow_contract(head + f'\n  {job}:\n' + modified)
 
     def test_six_checks_must_be_independent(self):
         for job in ('preflight', 'source_checks', 'apple_sdk_checks'):
             prefix = f'  {job}:\n'
+            head, tail = self.workflow.split(prefix, 1)
+            with self.subTest(job=job, missing='all_checks_only'), self.assertRaises(SystemExit):
+                checks.workflow_contract(head + prefix + tail.replace('inputs.all_checks_only || ', '', 1))
             for dependency in ('apple_sdk_checks', 'preflight', 'source_checks'):
                 if dependency == job:
                     continue
