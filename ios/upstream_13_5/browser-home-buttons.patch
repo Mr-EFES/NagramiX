@@ -1,0 +1,26 @@
+diff --git a/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift b/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift
+index a67a932a3fbd066e4f72999796c5c70c2007ee60..5f5694186829d499f354b94bd2602f12c1b20bd4 100644
+--- a/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift
++++ b/submodules/BrowserUI/Sources/NagramiXBrowserHome.swift
+@@ -513,16 +513,15 @@ public final class NagramiXBrowserHome: ViewController, UITextFieldDelegate, UID
+     private func home(_ tab: Bool) {
+         title = strings.WebBrowser_Title
+         let shield = nxBrowserProtectionIcon?.withTintColor(data.theme.list.itemAccentColor, renderingMode: .alwaysOriginal)
+-        navigationItem.rightBarButtonItem = UIBarButtonItem(image: shield, style: .plain, target: self, action: #selector(showProtection))
+-        navigationItem.rightBarButtonItem?.accessibilityLabel = strings.nagramiXLocalized("NagramiX.Browser.Blocking")
+-        navigationItem.leftBarButtonItem = nil
++        navigationItem.leftBarButtonItem = UIBarButtonItem(image: shield, style: .plain, target: self, action: #selector(showProtection))
++        navigationItem.leftBarButtonItem?.accessibilityLabel = strings.nagramiXLocalized("NagramiX.Browser.Blocking")
+         siteMode.reconcile(NXBrowserLibrary.shared.sites)
+         if siteMode != .browsing {
+             let title = siteMode.selection == nil ? strings.Common_Done : strings.Common_Cancel
+-            navigationItem.leftBarButtonItem = UIBarButtonItem(title: title, style: .plain, target: self, action: #selector(finishSites))
++            navigationItem.rightBarButtonItem = UIBarButtonItem(title: title, style: .plain, target: self, action: #selector(finishSites))
+         } else if !tab {
+-            navigationItem.leftBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "xmark"), style: .plain, target: self, action: #selector(closeHome))
+-            navigationItem.leftBarButtonItem?.accessibilityLabel = strings.Common_Close
++            navigationItem.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "xmark"), style: .plain, target: self, action: #selector(closeHome))
++            navigationItem.rightBarButtonItem?.accessibilityLabel = strings.Common_Close
+         }
+         if !tab { homeToolbar() }
+         let globe = UIImageView(image: UIImage(systemName: "globe", withConfiguration: UIImage.SymbolConfiguration(pointSize: 90, weight: .thin)))

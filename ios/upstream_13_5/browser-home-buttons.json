@@ -1,0 +1,12 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "2bafde4d536232262d4774063fde676a1e1b14b1",
+  "native_tree": "1935bb055807e2f86836f61f345fd4cf080297b0",
+  "patch_sha256": "819d2c6f16cadb19fac4244145ad34105794988b75ab9f3d9adab3ecdb3ebeea",
+  "inputs": {
+    "submodules/BrowserUI/Sources/NagramiXBrowserHome.swift": "f9a172babfd1a42447fcb30f5b71bd8479b6694fa0bb7c2486a39eb775d28200"
+  },
+  "outputs": {
+    "submodules/BrowserUI/Sources/NagramiXBrowserHome.swift": "9f096339bd5168c1c2d506eea6e7450b48384bedba73e34d07ccbdd2b4a287f5"
+  }
+}

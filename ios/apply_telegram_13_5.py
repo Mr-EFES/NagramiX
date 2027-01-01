@@ -2555,6 +2555,15 @@ def apply(source):
             or media_performance['outputs'].keys() != media_performance['inputs'].keys()):
         raise ValueError('Invalid media performance checkpoint')
 
+    home_buttons_patch = PORT / 'browser-home-buttons.patch'
+    home_buttons = json.loads(home_buttons_patch.with_suffix('.json').read_text())
+    if (hashlib.sha256(home_buttons_patch.read_bytes()).hexdigest() != home_buttons['patch_sha256']
+            or home_buttons['upstream_pin'] != plan['target_pin']
+            or home_buttons['base_tree'] != media_performance['native_tree']
+            or home_buttons['inputs'] != {browser_home: media_performance['outputs'][browser_home]}
+            or home_buttons['outputs'].keys() != {browser_home}):
+        raise ValueError('Invalid browser home buttons checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3917,6 +3926,10 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Media performance output changed: {path}')
         verify_source_tree(media_performance_patch, media_performance, env)
+        git('apply', '--cached', '--whitespace=error', str(home_buttons_patch), env=env)
+        if hashlib.sha256(git('show', ':' + browser_home, env=env)).hexdigest() != home_buttons['outputs'][browser_home]:
+            raise ValueError('Browser home buttons output changed')
+        verify_source_tree(home_buttons_patch, home_buttons, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

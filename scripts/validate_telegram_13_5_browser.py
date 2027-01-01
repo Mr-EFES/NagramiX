@@ -234,10 +234,22 @@ def check_home_toolbar(home):
     standalone = block(home, 'if case .home(false) = screen')
     assert 'homeBar.distribution = .fillEqually' in standalone
     assert 'displayNode.view.addSubview(homeBar)' in standalone
+    refresh = block(home, 'private func changed()')
+    assert refresh.index('navigationItem.rightBarButtonItem = nil') < refresh.index('home(tab)')
     start = block(home, 'private func home(_ tab: Bool)')
+    assert 'title = strings.WebBrowser_Title' in start
     assert 'if !tab { homeToolbar() }' in start
     assert 'let shield = nxBrowserProtectionIcon?.withTintColor(data.theme.list.itemAccentColor, renderingMode: .alwaysOriginal)' in start
-    assert 'UIBarButtonItem(image: shield,' in start and '#selector(showProtection)' in start
+    assert start.count('navigationItem.leftBarButtonItem =') == 1
+    assert 'navigationItem.leftBarButtonItem = UIBarButtonItem(image: shield,' in start and '#selector(showProtection)' in start
+    assert 'navigationItem.leftBarButtonItem?.accessibilityLabel = strings.nagramiXLocalized("NagramiX.Browser.Blocking")' in start
+    assert start.count('navigationItem.rightBarButtonItem =') == 2
+    editing = block(start, 'if siteMode != .browsing')
+    assert 'siteMode.selection == nil ? strings.Common_Done : strings.Common_Cancel' in editing
+    assert 'navigationItem.rightBarButtonItem = UIBarButtonItem(title: title,' in editing and '#selector(finishSites)' in editing
+    close = block(start, 'else if !tab')
+    assert 'navigationItem.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "xmark")' in close
+    assert '#selector(closeHome)' in close and 'navigationItem.rightBarButtonItem?.accessibilityLabel = strings.Common_Close' in close
     assert 'open(.protection)' in block(home, 'private func showProtection()')
     toolbar = block(home, 'private func homeToolbar()')
     assert re.findall(r'button\("([^"]+)"', toolbar) == [
@@ -364,6 +376,7 @@ def validate(source, swiftc):
     verify_stage_outputs(source, 'browser-bookmarks')
     verify_stage_outputs(source, 'browser-protection-icon')
     verify_stage_outputs(source, 'browser-search-field')
+    verify_stage_outputs(source, 'browser-home-buttons')
     swift = [str(source / path) for path in sorted(plan['outputs'].keys() | start['outputs'].keys()) if path.endswith('.swift')]
     subprocess.run([str(swiftc), '-frontend', '-parse', *swift], check=True)
     modules = source / 'submodules'
