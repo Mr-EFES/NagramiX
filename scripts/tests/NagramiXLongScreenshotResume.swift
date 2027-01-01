@@ -53,6 +53,7 @@ private final class Banner {
     private weak var window: ChatControllerImpl?
     private var start: ((ChatControllerImpl) -> Int?)? = { $0.first }
     private var pending: NagramiXShotJob?
+    private var timer: Foundation.Timer?
     private var expiry: DispatchWorkItem?
     private var notified = false
     private var shown = false
@@ -70,14 +71,17 @@ private final class Banner {
         prompt.chat = scene
         prompt.anchor(scene, start: 5, frame: [5: 55])
         let first = prompt.pending!
-        precondition(!prompt.notified && prompt.seconds == 3)
+        precondition(!prompt.notified && prompt.seconds == 3 && prompt.timer == nil)
         scene.isKeyWindow = false
         prompt.captured()
         precondition(prompt.pending === first && prompt.notified && prompt.seconds == 90)
+        let timer = prompt.timer!
+        precondition(timer.isValid)
         scene.isKeyWindow = true
         scene.first = 7
         prompt.resume()
         precondition(scene.presentedViewController?.job === first && first.valid)
+        precondition(!timer.isValid && prompt.timer == nil)
         precondition(first.first == 5 && first.sample == 55 && prompt.pending == nil)
         prompt.captured()
         precondition(prompt.pending == nil)

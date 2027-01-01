@@ -9,6 +9,7 @@ import tempfile
 
 from avatar_preview_v2 import ROOT, NODE, ITEM, HOST, ROW, source_contract, previous_sources
 from message_drafts import previous_bytes as before_message_drafts
+from validate_chat_hot_settings import validate as validate_hot_settings
 from validate_quick_format import block
 from validate_local_copy_delivery import execute
 from validate_temporary_interaction_send import function_block
@@ -42,9 +43,18 @@ def bodies(source):
     historical_host = before_message_drafts(source, HOST, host.encode()).decode()
     host_previous = historical_host.replace('    var nagramiXOpenChatWithoutReadReceipts: ((ChatListItem) -> Void)?\n', '', 1).replace(bridge + '\n', '', 1)
     assert host_previous.encode() == before[HOST]
-    for marker in ('self.contextContainer.activated =', 'func avatarStoryTapGesture('):
-        assert block(item, marker) == block(before[ITEM].decode(), marker), marker
-    assert 'guard NagramiXTabSettings.current.previewMessages, let item' in item
+    previous_item = before[ITEM].decode()
+    assert block(item, 'func avatarStoryTapGesture(') == block(previous_item, 'func avatarStoryTapGesture(')
+    # The eligibility guard already reads the preference. Check that removing
+    # the duplicate lookup and short-circuiting the hold flag are the only edits.
+    activation = 'self.contextContainer.activated ='
+    expected = block(previous_item, activation).replace(
+        'NagramiXTabSettings.current.previewMessages && strongSelf.nagramiXHoldBeganOnAvatar',
+        'strongSelf.nagramiXHoldBeganOnAvatar'
+    ).replace('NagramiXTabSettings.current.chatActionsOnHold && !strongSelf.nagramiXHoldBeganOnAvatar',
+              '!strongSelf.nagramiXHoldBeganOnAvatar && NagramiXTabSettings.chatActionsOnHoldEnabled')
+    assert block(item, activation) == expected
+    assert 'guard NagramiXTabSettings.previewMessagesEnabled, let item' in item
     assert 'self.nagramiXNativeAvatarInteractionEnabled = item.peerSelection == nil && (!item.useCommunityViewLayout && ((storyState != nil && !peerIsCommunity) || peerLinkedCommunityId != nil))' in item
     observer = block(item, 'self.nagramiXRevealSettingsObserver =').split('using: ', 1)[1]
     assert 'nagramiXUpdateAvatarInteraction()' in observer
@@ -55,7 +65,8 @@ def bodies(source):
     assert '"//submodules/NagramiXCore:NagramiXCore"' in (source / Path(ROW).parent.parent / 'BUILD').read_text()
     assert 'func clearRowHighlight()' in (source / Path(ROW).parent / 'ChatListV2Screen.swift').read_text()
     settings = (source / 'submodules/NagramiXCore/Sources/NagramiXTabSettings.swift').read_text()
-    assert 'previewMessages: Bool = true' in settings and 'previewMessages: defaults.object(forKey: Key.previewMessages) as? Bool ?? true' in settings
+    assert 'previewMessages: Bool = true' in settings and 'previewMessages: self.previewMessagesEnabled' in settings
+    assert 'UserDefaults.standard.object(forKey: Key.previewMessages) as? Bool ?? true' in block(settings, 'static var previewMessagesEnabled:')
     assert 'defaults.set(value.previewMessages, forKey: Key.previewMessages)' in settings
     assert 'case .previewMessages: return 167' in (source / 'submodules/SettingsUI/Sources/NagramiXSettingsController.swift').read_text()
     controller = (source / UI / 'ChatController.swift').read_text()
@@ -118,11 +129,12 @@ def validate(source, swiftc):
     with tempfile.TemporaryDirectory(prefix='avatar-preview-v2-') as name:
         work = Path(name)
         runs = execute(swiftc, work, 'AvatarPreviewV2', template)
+        runs.extend(validate_hot_settings(source, swiftc, work))
         public_boundary(declarations, swiftc, work)
         mutations = {
             'MissingBridge': template.replace(parts['BRIDGE'], 'nodeInteraction.nagramiXOpenChatWithoutReadReceipts = nil'),
             'SnapshotBeforeBinding': template.replace(parts['BRIDGE'], 'nodeInteraction.nagramiXOpenChatWithoutReadReceipts = self.nagramiXOpenChatWithoutReadReceipts'),
-            'IgnorePreference': template.replace('NagramiXTabSettings.current.previewMessages, ', ''),
+            'IgnorePreference': template.replace('NagramiXTabSettings.previewMessagesEnabled, ', ''),
             'ReadReceiptsEnabled': template.replace('ChatControllerParams(nagramiXReadHistoryDisabled: true)', 'ChatControllerParams(nagramiXReadHistoryDisabled: false)'),
             'ReplyStacks': template.replace('navigationController.viewControllers.filter { $0 !== self }', 'navigationController.viewControllers'),
         }

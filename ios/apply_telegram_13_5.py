@@ -2537,6 +2537,15 @@ def apply(source):
             or glass_mask['outputs'].keys() != glass_mask['inputs'].keys()):
         raise ValueError('Invalid message glass mask checkpoint')
 
+    performance_patch = PORT / 'launch-chat-performance.patch'
+    performance = json.loads(performance_patch.with_suffix('.json').read_text())
+    if (hashlib.sha256(performance_patch.read_bytes()).hexdigest() != performance['patch_sha256']
+            or performance['upstream_pin'] != plan['target_pin']
+            or performance['base_tree'] != glass_mask['native_tree']
+            or performance['inputs'][bubble_item_path] != glass_mask['outputs'][bubble_item_path]
+            or performance['outputs'].keys() != performance['inputs'].keys()):
+        raise ValueError('Invalid launch and chat performance checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3883,6 +3892,14 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Message glass mask output changed: {path}')
         verify_source_tree(glass_mask_patch, glass_mask, env)
+        for path, digest in performance['inputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Launch and chat performance input changed: {path}')
+        git('apply', '--cached', '--whitespace=error', str(performance_patch), env=env)
+        for path, digest in performance['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Launch and chat performance output changed: {path}')
+        verify_source_tree(performance_patch, performance, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

@@ -78,7 +78,7 @@ private final class ChatListRowProbe {
     var avatarTapRecognizer: Gesture?
     final class Gesture { var isEnabled = true }
     func nagramiXUpdateAvatarInteraction() {}
-    func nagramiXApplyRevealSettings() {}
+    func nagramiXApplyRevealSettings(actionsOnHold: Bool) {}
 
     init() {
         // SETTINGS_OBSERVER

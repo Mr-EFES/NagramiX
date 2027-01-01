@@ -1,0 +1,977 @@
+diff --git a/submodules/ChatListUI/Sources/Node/ChatListItem.swift b/submodules/ChatListUI/Sources/Node/ChatListItem.swift
+index 036a48620cb72e83193d2f89b4e1fe30f7bb847b..7e9c7f4871321a638472fdc132b5218d6c506ac7 100644
+--- a/submodules/ChatListUI/Sources/Node/ChatListItem.swift
++++ b/submodules/ChatListUI/Sources/Node/ChatListItem.swift
+@@ -1627,19 +1627,18 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+ 
+     override public func didLoad() {
+         super.didLoad()
+-        self.nagramiXLastPreviewMessages = NagramiXTabSettings.current.previewMessages
+-        self.nagramiXLastActionsOnHold = NagramiXTabSettings.current.chatActionsOnHold
+-        self.nagramiXApplyRevealSettings()
++        self.nagramiXLastPreviewMessages = NagramiXTabSettings.previewMessagesEnabled
++        self.nagramiXLastActionsOnHold = NagramiXTabSettings.chatActionsOnHoldEnabled
++        self.nagramiXApplyRevealSettings(actionsOnHold: self.nagramiXLastActionsOnHold)
+         self.nagramiXRevealSettingsObserver = NotificationCenter.default.addObserver(forName: NagramiXTabSettings.changedNotification, object: nil, queue: .main, using: { [weak self] _ in
+             guard let self else { return }
+-            let settings = NagramiXTabSettings.current
+             if self.nagramiXUsesAvatarMask, let item = self.item {
+                 let transition: ComponentTransition = UIAccessibility.isReduceMotionEnabled
+                     ? .immediate : .easeInOut(duration: 0.22)
+-                self.nagramiXUpdateAvatarMask(square: settings.squareAvatars, transition: transition)
++                self.nagramiXUpdateAvatarMask(square: NagramiXTabSettings.squareAvatarsEnabled, transition: transition)
+                 self.nagramiXUpdateAvatarStories(self.avatarNode.storyStats, item: item, transition: transition)
+             }
+-            let previewMessages = settings.previewMessages
++            let previewMessages = NagramiXTabSettings.previewMessagesEnabled
+             if previewMessages != self.nagramiXLastPreviewMessages {
+                 self.nagramiXLastPreviewMessages = previewMessages
+                 self.contextContainer.cancelGesture()
+@@ -1647,22 +1646,22 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+                 self.avatarTapRecognizer?.isEnabled = true
+                 self.nagramiXUpdateAvatarInteraction()
+             }
+-            let actionsOnHold = settings.chatActionsOnHold
++            let actionsOnHold = NagramiXTabSettings.chatActionsOnHoldEnabled
+             guard actionsOnHold != self.nagramiXLastActionsOnHold else { return }
+             self.nagramiXLastActionsOnHold = actionsOnHold
+             self.contextContainer.cancelGesture()
+-            self.nagramiXApplyRevealSettings()
++            self.nagramiXApplyRevealSettings(actionsOnHold: actionsOnHold)
+         })
+     }
+ 
+     override public func setRevealOptions(_ options: (left: [ItemListRevealOption], right: [ItemListRevealOption]), enableAnimations: Bool = true) {
+         self.nagramiXStockRevealOptions = options
+         self.nagramiXRevealAnimationsEnabled = enableAnimations
+-        self.nagramiXApplyRevealSettings()
++        self.nagramiXApplyRevealSettings(actionsOnHold: NagramiXTabSettings.chatActionsOnHoldEnabled)
+     }
+ 
+-    private func nagramiXApplyRevealSettings() {
+-        if NagramiXTabSettings.current.chatActionsOnHold {
++    private func nagramiXApplyRevealSettings(actionsOnHold: Bool) {
++        if actionsOnHold {
+             let wasRevealed = !self.revealOffset.isZero
+             // Clear native options before cancelling an active full swipe so
+             // cancellation cannot select its old extended action.
+@@ -1677,8 +1676,8 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+     }
+ 
+     override public func setRevealOptionsOpened(_ value: Bool, animated: Bool) {
+-        if NagramiXTabSettings.current.chatActionsOnHold {
+-            self.nagramiXApplyRevealSettings()
++        if NagramiXTabSettings.chatActionsOnHoldEnabled {
++            self.nagramiXApplyRevealSettings(actionsOnHold: true)
+             if value {
+                 self.revealOptionsInteractivelyClosed()
+             }
+@@ -1688,7 +1687,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+     }
+ 
+     override public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+-        if gestureRecognizer is ItemListRevealOptionsGestureRecognizer && NagramiXTabSettings.current.chatActionsOnHold {
++        if gestureRecognizer is ItemListRevealOptionsGestureRecognizer && NagramiXTabSettings.chatActionsOnHoldEnabled {
+             return false
+         }
+         return super.gestureRecognizerShouldBegin(gestureRecognizer)
+@@ -2194,7 +2193,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+                     threadId = topicItem.id
+                 }
+             }
+-            if NagramiXTabSettings.current.previewMessages && strongSelf.nagramiXHoldBeganOnAvatar && strongSelf.nagramiXCanOpenAvatarWithoutReadReceipts {
++            if strongSelf.nagramiXHoldBeganOnAvatar && strongSelf.nagramiXCanOpenAvatarWithoutReadReceipts {
+                 // Cancel native extraction and the pending short tap before navigation.
+                 strongSelf.contextContainer.cancelGesture()
+                 strongSelf.avatarTapRecognizer?.isEnabled = false
+@@ -2202,7 +2201,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+                 item.interaction.nagramiXOpenChatWithoutReadReceipts?(item)
+                 return
+             }
+-            if NagramiXTabSettings.current.chatActionsOnHold && !strongSelf.nagramiXHoldBeganOnAvatar {
++            if !strongSelf.nagramiXHoldBeganOnAvatar && NagramiXTabSettings.chatActionsOnHoldEnabled {
+                 let menuLocation = strongSelf.contextContainer.view.convert(location, to: nil)
+                 item.interaction.activateChatPreview?(item, threadId, strongSelf.contextContainer, gesture, menuLocation)
+                 return
+@@ -2239,7 +2238,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+     }
+ 
+     private var nagramiXCanOpenAvatarWithoutReadReceipts: Bool {
+-        guard NagramiXTabSettings.current.previewMessages, let item = self.item, !item.editing, !item.hasActiveRevealControls,
++        guard NagramiXTabSettings.previewMessagesEnabled, let item = self.item, !item.editing, !item.hasActiveRevealControls,
+               !item.useCommunityViewLayout, item.interaction.inlineNavigationLocation == nil,
+               !item.interaction.isInlineMode, item.interaction.nagramiXOpenChatWithoutReadReceipts != nil,
+               case let .peer(peerData) = item.content, !peerData.displayAsMessage,
+diff --git a/submodules/NagramiXCore/Sources/NagramiXTabSettings.swift b/submodules/NagramiXCore/Sources/NagramiXTabSettings.swift
+index be3a425eb6254843c61ee7cd086a8dcba667b42f..f2d2a47acc8d53d9f5886c22a79aed9e652709e7 100644
+--- a/submodules/NagramiXCore/Sources/NagramiXTabSettings.swift
++++ b/submodules/NagramiXCore/Sources/NagramiXTabSettings.swift
+@@ -395,6 +395,18 @@ public struct NagramiXTabSettings: Equatable {
+         return UserDefaults.standard.object(forKey: Key.unreadChatsFirst) as? Bool ?? true
+     }
+ 
++    public static var wideChannelPostsEnabled: Bool {
++        return UserDefaults.standard.object(forKey: Key.wideChannelPosts) as? Bool ?? true
++    }
++
++    public static var previewMessagesEnabled: Bool {
++        return UserDefaults.standard.object(forKey: Key.previewMessages) as? Bool ?? true
++    }
++
++    public static var chatActionsOnHoldEnabled: Bool {
++        return UserDefaults.standard.object(forKey: Key.chatActionsOnHold) as? Bool ?? true
++    }
++
+     public static var squareAvatarsEnabled: Bool {
+         return UserDefaults.standard.object(forKey: Key.squareAvatars) as? Bool ?? false
+     }
+@@ -467,7 +479,7 @@ public struct NagramiXTabSettings: Equatable {
+             hideCalls: self.storedHideCalls ?? true,
+             hideNews: defaults.object(forKey: Key.hideNews) as? Bool ?? true,
+             browser: defaults.bool(forKey: Key.browser),
+-            wideChannelPosts: defaults.object(forKey: Key.wideChannelPosts) as? Bool ?? true,
++            wideChannelPosts: self.wideChannelPostsEnabled,
+             useRearCameraForVideoMessages: defaults.object(forKey: Key.useRearCameraForVideoMessages) as? Bool ?? true,
+             hideStories: defaults.object(forKey: Key.hideStories) as? Bool ?? true,
+             disableStoryCameraSwipe: defaults.object(forKey: Key.disableStoryCameraSwipe) as? Bool ?? true,
+@@ -492,7 +504,7 @@ public struct NagramiXTabSettings: Equatable {
+             showForwardWithoutAuthor: defaults.object(forKey: Key.showForwardWithoutAuthor) as? Bool ?? true,
+             showSelectByAuthor: defaults.object(forKey: Key.showSelectByAuthor) as? Bool ?? true,
+             showScreenshot: self.screenshotMenuPreference,
+-            chatActionsOnHold: defaults.object(forKey: Key.chatActionsOnHold) as? Bool ?? true,
++            chatActionsOnHold: self.chatActionsOnHoldEnabled,
+             media: .current,
+             compactChatList: self.compactChatListEnabled,
+             squareAvatars: self.squareAvatarsEnabled,
+@@ -519,7 +531,7 @@ public struct NagramiXTabSettings: Equatable {
+             messageDrafts: self.messageDraftsEnabled,
+             unreadChatsFirst: self.unreadChatsFirstEnabled,
+             wideTabBar: self.wideTabBarEnabled,
+-            previewMessages: defaults.object(forKey: Key.previewMessages) as? Bool ?? true,
++            previewMessages: self.previewMessagesEnabled,
+             longScreenshot: self.longScreenshotEnabled,
+             screenRecording: self.screenRecordingEnabled,
+             saveTemporaryMessages: defaults.bool(forKey: Key.saveTemporaryMessages) || defaults.bool(forKey: Key.replayViewOnce),
+diff --git a/submodules/NagramiXTranscription/Sources/Coordinator.swift b/submodules/NagramiXTranscription/Sources/Coordinator.swift
+index 359eff11e21dd3849d69b2b2572fe1b936363954..e3201c2d102c2f01f7afd6d023afec25186d22ab 100644
+--- a/submodules/NagramiXTranscription/Sources/Coordinator.swift
++++ b/submodules/NagramiXTranscription/Sources/Coordinator.swift
+@@ -4,15 +4,30 @@ import Foundation
+ // C++ inference and AVAssetWriter. Scrolling cannot start overlapping decoders.
+ final class NagramiXTranscriptionCoordinator {
+     static let shared = NagramiXTranscriptionCoordinator()
++    static let capacityAvailable = Notification.Name("NagramiXTranscriptionCapacityAvailable")
+     typealias Outcome = Result<String, NagramiXTranscriptionFailure>
+     typealias Work = (NagramiXTranscriptionCancellation, @escaping (Outcome) -> Void) -> Void
++    private struct Listener {
++        let consumer: NagramiXTranscriptionCancellation
++        let automatic: Bool
++        let work: Work
++        let completion: (Outcome) -> Void
++    }
+     private final class Job {
+-        let key: String; let revision: String; let configuration: NagramiXTranscriptionConfiguration; let automatic: Bool; let work: Work
++        let key: String
++        let configuration: NagramiXTranscriptionConfiguration
++        var revision: String { self.configuration.revision }
+         let cancellation = NagramiXTranscriptionCancellation()
+-        var listeners: [UUID: (Outcome) -> Void] = [:]
+-        init(key: String, configuration: NagramiXTranscriptionConfiguration, automatic: Bool, work: @escaping Work) { self.key = key; self.revision = configuration.revision; self.configuration = configuration; self.automatic = automatic; self.work = work }
++        var listeners: [UUID: Listener] = [:]
++        var manual: Listener? { self.listeners.values.first { !$0.automatic && !$0.consumer.cancelled } }
++        init(key: String, configuration: NagramiXTranscriptionConfiguration) {
++            self.key = key
++            self.configuration = configuration
++        }
+     }
+     private let queue = DispatchQueue(label: "NagramiXTranscription.Coordinator")
++    private let pendingLimit = 8
++    private var waitingForCapacity = false
+     private var pending: [Job] = []
+     private var active: Job?
+     private var failures: [String: Date] = [:]
+@@ -31,11 +46,27 @@ final class NagramiXTranscriptionCoordinator {
+             if let existing { job = existing }
+             else {
+                 if automatic, let until = self.failures[key], until > Date() { completion(.failure(.busy)); return }
+-                guard self.pending.count < 8 else { completion(.failure(.busy)); return }
+-                job = Job(key: key, configuration: configuration, automatic: automatic, work: work)
+-                if automatic { self.pending.append(job) } else { self.pending.insert(job, at: 0) }
++                // Leave room for a tap. Further taps can defer background work,
++                // but never interrupt a decoder or displace another user request.
++                if automatic && self.pending.count >= self.pendingLimit - 1 {
++                    self.waitingForCapacity = true
++                    completion(.failure(.busy))
++                    return
++                }
++                if self.pending.count >= self.pendingLimit {
++                    guard let index = self.pending.lastIndex(where: { $0.manual == nil }) else {
++                        completion(.failure(.busy))
++                        return
++                    }
++                    let deferred = self.pending.remove(at: index)
++                    self.waitingForCapacity = true
++                    self.completeListeners(deferred, .failure(.busy))
++                    deferred.cancellation.cancel()
++                }
++                job = Job(key: key, configuration: configuration)
++                self.pending.append(job)
+             }
+-            job.listeners[id] = { result in if !consumer.cancelled { completion(result) } }
++            job.listeners[id] = Listener(consumer: consumer, automatic: automatic, work: work, completion: completion)
+             consumer.add { [weak self, weak job] in
+                 guard let self, let job else { return }
+                 self.queue.async {
+@@ -53,6 +84,7 @@ final class NagramiXTranscriptionCoordinator {
+     }
+     func cancelAll() {
+         self.queue.async {
++            self.waitingForCapacity = false
+             let jobs = self.pending; self.pending.removeAll()
+             for job in jobs { self.completeListeners(job, .failure(.cancelled)); job.cancellation.cancel() }
+             if let active = self.active { self.completeListeners(active, .failure(.cancelled)); active.cancellation.cancel() }
+@@ -73,17 +105,45 @@ final class NagramiXTranscriptionCoordinator {
+     }
+     private func completeListeners(_ job: Job, _ result: Outcome) {
+         let listeners = job.listeners.values; job.listeners.removeAll()
+-        for callback in listeners { callback(result) }
++        for listener in listeners where !listener.consumer.cancelled { listener.completion(result) }
+     }
+     private func pump() {
++        defer {
++            if self.waitingForCapacity && self.pending.count < self.pendingLimit - 1 {
++                self.waitingForCapacity = false
++                DispatchQueue.main.async {
++                    NotificationCenter.default.post(name: Self.capacityAvailable, object: nil)
++                }
++            }
++        }
+         guard self.active == nil, !self.pending.isEmpty else { return }
+-        let job = self.pending.removeFirst(); self.active = job
+-        guard !job.cancellation.cancelled else { self.active = nil; self.pump(); return }
+-        job.work(job.cancellation) { result in
++        // Select a live listener at dispatch time. A tap on an already queued
++        // message promotes it, and withdrawing the tap restores automatic policy.
++        let index = self.pending.firstIndex { $0.manual != nil } ?? 0
++        let job = self.pending.remove(at: index)
++        guard !job.cancellation.cancelled,
++              let listener = job.manual ?? job.listeners.values.first(where: { !$0.consumer.cancelled }) else {
++            self.pump()
++            return
++        }
++        self.active = job
++        listener.work(job.cancellation) { result in
+             self.queue.async {
+                 guard self.active === job else { return }
+                 let outcome: Outcome = job.cancellation.cancelled ? .failure(.cancelled) : result
+-                if case let .failure(error) = outcome, error != .cancelled {
++                // An automatic local read cannot fetch media or request permission.
++                // If a tap joined that read in flight, let the manual listener
++                // perform its permitted work once, after the first task stopped.
++                if listener.automatic, job.manual != nil, case let .failure(error) = outcome,
++                   error == .unavailableMedia || error == .permission {
++                    self.active = nil
++                    self.pending.insert(job, at: 0)
++                    self.pump()
++                    return
++                }
++                // A download can finish immediately after an automatic local miss.
++                // The visible list retries that case on its next update.
++                if case let .failure(error) = outcome, error != .cancelled, error != .unavailableMedia {
+                     self.failures = self.failures.filter { $0.value > Date() }
+                     if self.failures.count > 128 { self.failures.removeAll() }
+                     self.failures[job.key] = Date().addingTimeInterval(60)
+diff --git a/submodules/NagramiXTranscription/Sources/Runtime.swift b/submodules/NagramiXTranscription/Sources/Runtime.swift
+index 194c77e75e2977e7a969bc05e6f90ff7c085135c..f7d403a0381428da5fe93c27b0b06a9f71458f76 100644
+--- a/submodules/NagramiXTranscription/Sources/Runtime.swift
++++ b/submodules/NagramiXTranscription/Sources/Runtime.swift
+@@ -541,38 +541,115 @@ public enum NagramiXTranscriptionRuntime {
+ // Owned by one visible chat. Downloads are never started automatically.
+ public final class NagramiXTranscriptionAutomatic {
+     private let context: AccountContext
++    private let visibleIds: () -> [EngineMessage.Id]
+     private var ids: [EngineMessage.Id] = []
+     private var jobs: [EngineMessage.Id: MetaDisposable] = [:]
+     private var attempted: Set<EngineMessage.Id> = []
+-    private var revision = ""
+-    private var observer: NSObjectProtocol?
+-    private var backgroundObserver: NSObjectProtocol?
+-    public init(context: AccountContext) {
++    private var unavailable: Set<EngineMessage.Id> = []
++    private var deferred: Set<EngineMessage.Id> = []
++    private var revision: String?
++    private var enabled = false
++    private var suspended = false
++    private var observers: [NSObjectProtocol] = []
++
++    public init(context: AccountContext, visibleIds: @escaping () -> [EngineMessage.Id]) {
+         self.context = context
+-        self.observer = NotificationCenter.default.addObserver(forName: NagramiXTranscriptionSettings.changed, object: nil, queue: .main) { [weak self] _ in guard let self else { return }; self.update(self.ids) }
+-        self.backgroundObserver = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in self?.update([]) }
++        self.visibleIds = visibleIds
++        let center = NotificationCenter.default
++        self.observers.append(center.addObserver(forName: NagramiXTranscriptionSettings.changed, object: nil, queue: .main) { [weak self] _ in
++            guard let self, self.refreshConfiguration() else { return }
++            self.update()
++        })
++        self.observers.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
++            self?.suspended = true
++            self?.reset()
++        })
++        self.observers.append(center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
++            guard let self, self.suspended else { return }
++            self.suspended = false
++            self.update()
++        })
++        self.observers.append(center.addObserver(forName: NagramiXTranscriptionCoordinator.capacityAvailable, object: nil, queue: .main) { [weak self] _ in
++            guard let self, !self.deferred.isEmpty else { return }
++            self.deferred.removeAll()
++            self.schedule()
++        })
++        _ = self.refreshConfiguration()
+     }
+-    public func update(_ ids: [EngineMessage.Id]) {
+-        assert(Thread.isMainThread)
+-        self.ids = Array(ids.prefix(24))
++
++    private func refreshConfiguration() -> Bool {
+         let config = NagramiXTranscriptionSettings.configuration(accountId: self.context.account.id.int64)
+-        if self.revision != config.revision { self.jobs.values.forEach { $0.dispose() }; self.jobs.removeAll(); self.attempted.removeAll(); self.revision = config.revision }
+-        let visible = config.enabled && config.automatic && config.provider != .telegram ? Set(self.ids) : []
++        let enabled = config.enabled && config.automatic && config.provider != .telegram
++        guard self.revision != config.revision || self.enabled != enabled else { return false }
++        self.reset()
++        self.revision = config.revision
++        self.enabled = enabled
++        return true
++    }
++
++    private func reset() {
++        self.ids.removeAll()
++        self.attempted.removeAll()
++        self.deferred.removeAll()
++        self.unavailable.removeAll()
++        let jobs = self.jobs.values
++        self.jobs.removeAll()
++        jobs.forEach { $0.dispose() }
++    }
++
++    public func update() {
++        assert(Thread.isMainThread)
++        guard self.enabled, !self.suspended else { return }
++        let ids = self.visibleIds()
++        // After a memory warning both in-flight jobs can have been cancelled.
++        // Wait for a real list update before scheduling the remaining visible IDs.
++        if self.ids == ids && self.unavailable.isEmpty {
++            if self.jobs.isEmpty && self.attempted.count + self.deferred.count < ids.count {
++                self.schedule()
++            }
++            return
++        }
++        self.ids = ids
++        let visible = Set(ids)
+         for id in Array(self.jobs.keys) where !visible.contains(id) { self.jobs.removeValue(forKey: id)?.dispose() }
+         self.attempted.formIntersection(visible)
+-        for id in self.ids where visible.contains(id) && !self.attempted.contains(id) {
++        self.deferred.formIntersection(visible)
++        self.unavailable.removeAll()
++        self.schedule()
++    }
++
++    private func schedule() {
++        // Keep only one read ahead of the serial decoder. Do not fetch all
++        // visible messages again or spin on an unavailable local recording.
++        guard self.enabled, !self.suspended else { return }
++        for id in self.ids {
++            guard self.jobs.count < 2 else { break }
++            guard !self.attempted.contains(id), !self.unavailable.contains(id), !self.deferred.contains(id) else { continue }
+             self.attempted.insert(id)
+-            let job = MetaDisposable(); self.jobs[id] = job
++            let job = MetaDisposable()
++            self.jobs[id] = job
+             job.set((NagramiXTranscriptionRuntime.transcribe(context: self.context, messageId: id, automatic: true) |> deliverOnMainQueue).start(next: { [weak self] result in
+                 guard let self, self.jobs[id] === job else { return }
+                 self.jobs.removeValue(forKey: id)?.dispose()
+-                if case .failure(.unavailableMedia) = result { self.attempted.remove(id) }
++                switch result {
++                case .failure(.unavailableMedia):
++                    self.attempted.remove(id)
++                    self.unavailable.insert(id)
++                case .failure(.busy):
++                    self.attempted.remove(id)
++                    self.deferred.insert(id)
++                case .failure(.cancelled):
++                    return
++                default:
++                    break
++                }
++                self.schedule()
+             }))
+         }
+     }
++
+     deinit {
+-        if let observer { NotificationCenter.default.removeObserver(observer) }
+-        if let backgroundObserver { NotificationCenter.default.removeObserver(backgroundObserver) }
++        for observer in self.observers { NotificationCenter.default.removeObserver(observer) }
+         self.jobs.values.forEach { $0.dispose() }
+     }
+ }
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageAnimatedStickerItemNode/Sources/ChatMessageAnimatedStickerItemNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageAnimatedStickerItemNode/Sources/ChatMessageAnimatedStickerItemNode.swift
+index fc0876d667ee48582a70d08793d5774d667bc1f2..427fa9e87eec7841852ecfc1bfba5b0780f32e86 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageAnimatedStickerItemNode/Sources/ChatMessageAnimatedStickerItemNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageAnimatedStickerItemNode/Sources/ChatMessageAnimatedStickerItemNode.swift
+@@ -999,7 +999,7 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
+             }
+             
+             // Without bubbles an incoming sticker lines up with the text column (less the image's transparent inset).
+-            let nagramiXWidePost = nagramiXIsWideChannelPost(item: item, enabled: NagramiXTabSettings.current.wideChannelPosts)
++            let nagramiXWidePost = nagramiXIsWideChannelPost(item: item, enabled: true) && NagramiXTabSettings.wideChannelPostsEnabled
+             let isBubbleless = item.bubbleStyle.isBubbleless
+             if isBubbleless {
+                 avatarInset = chatMessageBubblelessStickerInset(hasAvatarColumn: hasAvatar, edgeInset: layoutConstants.bubble.edgeInset, contentInsetLeft: layoutConstants.bubble.contentInsets.left, transparentInset: 0.0)
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift
+index d24c5272ace532cb3ee9c00f3982644d7208132e..66c6babaaf55eab13817dee6e97706641e6fd492 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift
+@@ -2001,13 +2001,12 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+         let chatLocationPeerId: PeerId = item.chatLocation.peerId ?? item.content.firstMessage.id.peerId
+         let nagramiXArchivedMessage = firstMessage.nagramiXShowsArchiveNotice
+         let nagramiXWideChannelPost: Bool
+-        if NagramiXTabSettings.current.wideChannelPosts,
+-           case .peer = item.chatLocation,
++        if case .peer = item.chatLocation,
+            let channel = firstMessage.peers[firstMessage.id.peerId] as? TelegramChannel,
+            case .broadcast = channel.info,
+            firstMessage.adAttribute == nil,
+            !isPreview {
+-            nagramiXWideChannelPost = true
++            nagramiXWideChannelPost = NagramiXTabSettings.wideChannelPostsEnabled
+         } else {
+             nagramiXWideChannelPost = false
+         }
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageStickerItemNode/Sources/ChatMessageStickerItemNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageStickerItemNode/Sources/ChatMessageStickerItemNode.swift
+index a6a687625f430aa38706fcb61693d3fb66977662..125f401aa1cb6d8d06e28629643e6b395308c65c 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageStickerItemNode/Sources/ChatMessageStickerItemNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageStickerItemNode/Sources/ChatMessageStickerItemNode.swift
+@@ -539,7 +539,7 @@ public class ChatMessageStickerItemNode: ChatMessageItemView {
+             }
+             
+             // Without bubbles an incoming sticker lines up with the text column (less the image's transparent inset).
+-            let nagramiXWidePost = nagramiXIsWideChannelPost(item: item, enabled: NagramiXTabSettings.current.wideChannelPosts)
++            let nagramiXWidePost = nagramiXIsWideChannelPost(item: item, enabled: true) && NagramiXTabSettings.wideChannelPostsEnabled
+             let isBubbleless = item.bubbleStyle.isBubbleless
+             if isBubbleless {
+                 avatarInset = chatMessageBubblelessStickerInset(hasAvatarColumn: hasAvatar, edgeInset: layoutConstants.bubble.edgeInset, contentInsetLeft: layoutConstants.bubble.contentInsets.left, transparentInset: 10.0)
+diff --git a/submodules/TelegramUI/Sources/AppDelegate.swift b/submodules/TelegramUI/Sources/AppDelegate.swift
+index b906670f1a94070dc342b9e3fd1e57941bb8ad07..25a145acf9487813462e6db47592cd182372f5bf 100644
+--- a/submodules/TelegramUI/Sources/AppDelegate.swift
++++ b/submodules/TelegramUI/Sources/AppDelegate.swift
+@@ -366,6 +366,8 @@ private struct NagramiXLaunchStorage {
+     private var statusBarHost: ApplicationStatusBarHost?
+     private var launchStorage: NagramiXLaunchStorage?
+     private var launchStorageError: Error?
++    private var pendingLaunch: (() -> Void)?
++    private var launchWriteError: CocoaError?
+     private var dataImportSplash: LegacyDataImportSplash?
+     private var memoryUsageOverlayView: UILabel?
+     
+@@ -902,45 +904,122 @@ private struct NagramiXLaunchStorage {
+             performAppGroupUpgrades(appGroupPath: appGroupUrl.path, rootPath: rootPath)
+         }
+         
+-        let deviceSpecificEncryptionParameters = BuildConfig.deviceSpecificEncryptionParameters(rootPath, baseAppBundleId: baseAppBundleId)
+-        let encryptionParameters = ValueBoxEncryptionParameters(forceEncryptionIfNoSet: false, key: ValueBoxEncryptionParameters.Key(data: deviceSpecificEncryptionParameters.key)!, salt: ValueBoxEncryptionParameters.Salt(data: deviceSpecificEncryptionParameters.salt)!)
+-        
+         TempBox.initializeShared(basePath: rootPath, processType: "app", launchSpecificId: Int64.random(in: Int64.min ... Int64.max))
+-        
+-        let writeAbilityTestFile = TempBox.shared.tempFile(fileName: "test.bin")
+-        var writeAbilityTestSuccess = true
+-        if let testFile = ManagedFile(queue: nil, path: writeAbilityTestFile.path, mode: .readwrite) {
+-            let bufferSize = 128 * 1024
+-            let randomBuffer = malloc(bufferSize)!
+-            defer {
+-                free(randomBuffer)
+-            }
+-            arc4random_buf(randomBuffer, bufferSize)
+-            var writtenBytes = 0
+-            while writtenBytes < 1024 * 1024 {
+-                let actualBytes = testFile.write(randomBuffer, count: bufferSize)
+-                writtenBytes += actualBytes
+-                if actualBytes != bufferSize {
+-                    writeAbilityTestSuccess = false
+-                    break
++        let logsPath = rootPath + "/logs/app-logs"
++        let _ = try? FileManager.default.createDirectory(atPath: logsPath, withIntermediateDirectories: true, attributes: nil)
++        Logger.setSharedLogger(Logger(rootPath: rootPath, basePath: logsPath))
++
++        if #available(iOS 10.0, *) {
++            UNUserNotificationCenter.current().delegate = self
++        }
++        // The system requires registration before didFinishLaunching returns,
++        // even when starting the account has to wait for free space.
++        if #available(iOS 13.0, *) {
++            let cleanupTaskId = "\(baseAppBundleId).cleanup"
++            BGTaskScheduler.shared.register(forTaskWithIdentifier: cleanupTaskId, using: DispatchQueue.main) { task in
++                guard self.pendingLaunch == nil else {
++                    task.setTaskCompleted(success: false)
++                    return
++                }
++                Logger.shared.log("App \(self.episodeId)", "Executing cleanup task")
++
++                let disposable = self.runCacheReindexTasks(lowImpact: true, completion: {
++                    Logger.shared.log("App \(self.episodeId)", "Completed cleanup task")
++
++                    task.setTaskCompleted(success: true)
++                })
++
++                task.expirationHandler = {
++                    disposable.dispose()
++                    task.setTaskCompleted(success: false)
+                 }
+             }
+-            testFile._unsafeClose()
+-            TempBox.shared.dispose(writeAbilityTestFile)
+-        } else {
+-            writeAbilityTestSuccess = false
+         }
+-        
+-        if !writeAbilityTestSuccess {
+-            let alertController = UIAlertController(title: nil, message: "The device does not have sufficient free space.", preferredStyle: .alert)
+-            alertController.addAction(UIAlertAction(title: "OK", style: .default, handler: { _ in
+-                preconditionFailure()
+-            }))
+-            self.mainWindow?.presentNative(alertController)
+-            
+-            return true
++
++        self.pendingLaunch = { [weak self] in
++            self?.finishLaunch(application: application, launchOptions: launchOptions, launchStartTime: launchStartTime,
++                window: window, statusBarHost: statusBarHost, clearNotificationsManager: clearNotificationsManager,
++                baseAppBundleId: baseAppBundleId, shareGroup: shareGroup, shareEnabled: shareEnabled,
++                appGroupUrl: appGroupUrl, buildConfig: buildConfig, networkArguments: networkArguments,
++                isUITest: isUITest, rootPath: rootPath)
+         }
+-        
++        self.resumeLaunchIfWritable()
++        return true
++    }
++
++    private static func launchWriteFailure() -> CocoaError? {
++        let probe = TempBox.shared.tempFile(fileName: "test.bin")
++        defer { TempBox.shared.dispose(probe) }
++        guard let file = ManagedFile(queue: nil, path: probe.path, mode: .readwrite) else {
++            return CocoaError(errno == ENOSPC ? .fileWriteOutOfSpace : .fileWriteUnknown)
++        }
++        defer { file._unsafeClose() }
++        let size = 128 * 1024
++        guard let buffer = malloc(size) else { return CocoaError(.fileWriteUnknown) }
++        defer { free(buffer) }
++        arc4random_buf(buffer, size)
++        for _ in 0 ..< 8 {
++            let count = file.write(buffer, count: size)
++            if count != size {
++                return CocoaError(count < 0 && errno == ENOSPC ? .fileWriteOutOfSpace : .fileWriteUnknown)
++            }
++        }
++        return nil
++    }
++
++    private func resumeLaunchIfWritable() {
++        guard let resume = self.pendingLaunch else { return }
++        self.launchWriteError = Self.launchWriteFailure()
++        if self.launchWriteError != nil {
++            self.presentLaunchWriteFailure()
++            return
++        }
++        // Consume before running account setup, including any synchronous callbacks.
++        self.pendingLaunch = nil
++        resume()
++    }
++
++    private func presentLaunchWriteFailure(remainingAttempts: Int = 6) {
++        // The window has no scene yet at didFinishLaunching. Activation also
++        // covers a background launch and a return from Settings.
++        guard self.isActiveValue, let error = self.launchWriteError,
++              let root = self.window?.rootViewController else { return }
++        // Some system alerts dismiss without a transition coordinator. A failed
++        // retry must not leave the launch screen blank while UIKit is dismissing.
++        if root.presentedViewController != nil {
++            if remainingAttempts > 0 {
++                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
++                    self?.presentLaunchWriteFailure(remainingAttempts: remainingAttempts - 1)
++                }
++            }
++            return
++        }
++        let text = error.code == .fileWriteOutOfSpace
++            ? defaultPresentationStrings.nagramiXArchiveStorageNoSpace
++            : defaultPresentationStrings.nagramiXLocalized("NagramiX.UI.2a4514c9017197d0")
++        let alert = UIAlertController(title: nil, message: text, preferredStyle: .alert)
++        alert.addAction(UIAlertAction(title: defaultPresentationStrings.nagramiXArchiveStorageRetry, style: .default) { [weak self, weak alert] _ in
++            guard let self, self.launchWriteError != nil else { return }
++            self.launchWriteError = nil
++            // Retry after dismissal so another failure can present a fresh alert.
++            if let transition = alert?.transitionCoordinator,
++               transition.animate(alongsideTransition: nil, completion: { [weak self] _ in self?.resumeLaunchIfWritable() }) {
++                return
++            }
++            DispatchQueue.main.async { [weak self] in self?.resumeLaunchIfWritable() }
++        })
++        root.present(alert, animated: false)
++    }
++
++    private func finishLaunch(application: UIApplication, launchOptions: [UIApplication.LaunchOptionsKey: Any]?,
++                              launchStartTime: CFAbsoluteTime, window: UIWindow, statusBarHost: ApplicationStatusBarHost,
++                              clearNotificationsManager: ClearNotificationsManager, baseAppBundleId: String,
++                              shareGroup: NagramiXSystemShareGroup?, shareEnabled: Bool, appGroupUrl: URL,
++                              buildConfig: BuildConfig, networkArguments: NetworkInitializationArguments,
++                              isUITest: Bool, rootPath: String) {
++        let deviceSpecificEncryptionParameters = BuildConfig.deviceSpecificEncryptionParameters(rootPath, baseAppBundleId: baseAppBundleId)
++        let encryptionParameters = ValueBoxEncryptionParameters(forceEncryptionIfNoSet: false, key: ValueBoxEncryptionParameters.Key(data: deviceSpecificEncryptionParameters.key)!, salt: ValueBoxEncryptionParameters.Salt(data: deviceSpecificEncryptionParameters.salt)!)
++
+         let legacyLogs: [String] = [
+             "broadcast-logs",
+             "siri-logs",
+@@ -952,10 +1031,6 @@ private struct NagramiXLaunchStorage {
+             let _ = try? FileManager.default.removeItem(atPath: "\(rootPath)/\(item)")
+         }
+         
+-        let logsPath = rootPath + "/logs/app-logs"
+-        let _ = try? FileManager.default.createDirectory(atPath: logsPath, withIntermediateDirectories: true, attributes: nil)
+-        Logger.setSharedLogger(Logger(rootPath: rootPath, basePath: logsPath))
+-
+         setManagedAudioSessionLogger({ s in
+             Logger.shared.log("ManagedAudioSession", s)
+             Logger.shared.shortLog("ManagedAudioSession", s)
+@@ -1000,10 +1075,6 @@ private struct NagramiXLaunchStorage {
+             return ContextMenuControllerImpl(arguments)
+         }
+         
+-        if #available(iOS 10.0, *) {
+-            UNUserNotificationCenter.current().delegate = self
+-        }
+-        
+         GlobalExperimentalSettings.isAppStoreBuild = buildConfig.isAppStoreBuild
+         GlobalExperimentalSettings.enableFeed = false
+         
+@@ -1271,7 +1342,7 @@ private struct NagramiXLaunchStorage {
+                 }
+             })
+ 
+-            return true
++            return
+         }
+ 
+         let pushRegistry = PKPushRegistry(queue: .main)
+@@ -1916,7 +1987,7 @@ private struct NagramiXLaunchStorage {
+             }
+         }
+         
+-        if application.applicationState == .active {
++        if application.applicationState == .active && !self.isActiveValue {
+             self.isInForegroundValue = true
+             self.isInForegroundPromise.set(true)
+             self.isActiveValue = true
+@@ -1939,21 +2010,6 @@ private struct NagramiXLaunchStorage {
+         if #available(iOS 13.0, *) {
+             let cleanupTaskId = "\(baseAppBundleId).cleanup"
+             
+-            BGTaskScheduler.shared.register(forTaskWithIdentifier: cleanupTaskId, using: DispatchQueue.main) { task in
+-                Logger.shared.log("App \(self.episodeId)", "Executing cleanup task")
+-                
+-                let disposable = self.runCacheReindexTasks(lowImpact: true, completion: {
+-                    Logger.shared.log("App \(self.episodeId)", "Completed cleanup task")
+-                    
+-                    task.setTaskCompleted(success: true)
+-                })
+-                
+-                task.expirationHandler = {
+-                    disposable.dispose()
+-                    task.setTaskCompleted(success: false)
+-                }
+-            }
+-            
+             BGTaskScheduler.shared.getPendingTaskRequests(completionHandler: { tasks in
+                 if tasks.contains(where: { $0.identifier == cleanupTaskId }) {
+                     Logger.shared.log("App \(self.episodeId)", "Already have a cleanup task pending")
+@@ -2076,8 +2132,6 @@ private struct NagramiXLaunchStorage {
+                 }))
+             }
+         })
+-                
+-        return true
+     }
+     
+     func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+@@ -2466,6 +2520,7 @@ private struct NagramiXLaunchStorage {
+         self.isActiveValue = true
+         self.isActivePromise.set(true)
+         self.chatReadHold.didBecomeActive()
++        self.presentLaunchWriteFailure()
+ 
+         self.resetBadge()
+         
+@@ -2504,6 +2559,11 @@ private struct NagramiXLaunchStorage {
+     }
+     
+     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable : Any], fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
++        // iOS still expects its callback while the account is waiting for storage.
++        guard self.pendingLaunch == nil, self.launchStorageError == nil else {
++            completionHandler(.failed)
++            return
++        }
+         let _ = (self.sharedContextPromise.get()
+         |> take(1)
+         |> deliverOnMainQueue).start(next: { sharedApplicationContext in
+@@ -3687,6 +3747,11 @@ private struct NagramiXLaunchStorage {
+     
+     @available(iOS 10.0, *)
+     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
++        // iOS still expects its callback while the account is waiting for storage.
++        guard self.pendingLaunch == nil, self.launchStorageError == nil else {
++            completionHandler([])
++            return
++        }
+         if notification.request.content.userInfo[CallUnlockVideoNotificationState.userInfoKey] != nil {
+             completionHandler([])
+             return
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift b/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift
+index a5ed8505fc7a6b4123bb89bd9eb9b20520f21326..71773d749fc9d2171d81af8d9585759336410ade 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift
+@@ -199,7 +199,7 @@ final class NagramiXLongShotBridge: NSObject {
+ 
+     private weak var chat: ChatControllerImpl?
+     private weak var service: UIScreenshotService?
+-    private var timer: Foundation.Timer?
++    private var cacheExpiry: DispatchWorkItem?
+     private var revision: Revision?
+     private var job: NagramiXShotJob?
+     private var document: (Data, CGRect)?
+@@ -214,6 +214,8 @@ final class NagramiXLongShotBridge: NSObject {
+         super.init()
+         NotificationCenter.default.addObserver(self, selector: #selector(self.refresh), name: NagramiXTabSettings.changedNotification, object: nil)
+         NotificationCenter.default.addObserver(self, selector: #selector(self.refresh), name: UIApplication.didBecomeActiveNotification, object: nil)
++        NotificationCenter.default.addObserver(self, selector: #selector(self.refresh), name: UIWindow.didBecomeKeyNotification, object: nil)
++        NotificationCenter.default.addObserver(self, selector: #selector(self.disconnect), name: UIApplication.didEnterBackgroundNotification, object: nil)
+         self.resume.observe(chat: chat) { [weak self] chat in self?.currentRange(in: chat)?.0 }
+         self.refresh()
+     }
+@@ -238,19 +240,12 @@ final class NagramiXLongShotBridge: NSObject {
+             self.disconnect()
+             return
+         }
+-        if self.timer == nil {
+-            // The default run-loop mode pauses this work during active scrolling.
+-            self.timer = Foundation.Timer.scheduledTimer(withTimeInterval: 0.9, repeats: true) { [weak self] _ in
+-                DispatchQueue.main.async { [weak self] in self?.prepareWhenVisible() }
+-            }
+-        }
+-        self.prepareWhenVisible()
++        self.resume.update()
++        self.bindService()
+     }
+ 
+-    private func disconnect() {
++    @objc private func disconnect() {
+         self.resume.clear()
+-        self.timer?.invalidate()
+-        self.timer = nil
+         if let service = self.service, service.delegate === self { service.delegate = nil }
+         self.service = nil
+         self.discard()
+@@ -264,12 +259,15 @@ final class NagramiXLongShotBridge: NSObject {
+     }
+ 
+     deinit {
+-        self.timer?.invalidate()
++        self.cacheExpiry?.cancel()
++        self.deadline?.cancel()
+         self.job?.cancel()
+         for callback in self.completions { callback(nil, 0, .zero) }
+     }
+ 
+     private func discard() {
++        self.cacheExpiry?.cancel()
++        self.cacheExpiry = nil
+         self.revision = nil
+         self.document = nil
+         self.renderedRows.resetPrefix()
+@@ -313,44 +311,20 @@ final class NagramiXLongShotBridge: NSObject {
+         return (first, revision)
+     }
+ 
+-    private func prepareWhenVisible() {
+-        // The system editor can temporarily take the key window while the
+-        // shutter replacement is running. Keep that request's ownership until
+-        // delivery. Explicit chat dismissal and settings changes still cancel.
+-        self.resume.update()
+-        guard self.deliveries == 0, self.completions.isEmpty,
+-              UIApplication.shared.applicationState == .active, let chat = self.chat else { return }
+-        guard let service = chat.viewIfLoaded?.window?.windowScene?.screenshotService,
+-              chat.view.window?.isKeyWindow == true, chat.traceVisibility(),
+-              chat.view.window?.rootViewController?.presentedViewController == nil,
+-              chat.nagramiXAllowsLongShot else {
++    // viewDidAppear, scene activation and preference changes only bind UIKit.
++    // Do not scan visible messages, fetch history or render a PDF until requested.
++    private func bindService() {
++        guard self.deliveries == 0, self.completions.isEmpty, let chat = self.chat,
++              let window = chat.viewIfLoaded?.window, window.isKeyWindow,
++              let service = window.windowScene?.screenshotService else { return }
++        if self.service !== service {
+             if let previous = self.service, previous.delegate === self { previous.delegate = nil }
+             self.service = nil
+             self.discard()
+-            return
+         }
+-        if self.service !== service, let previous = self.service, previous.delegate === self { previous.delegate = nil }
+-        guard service.delegate == nil || service.delegate === self else { self.discard(); return }
++        guard service.delegate == nil || service.delegate === self else { return }
+         self.service = service
+         if service.delegate !== self { service.delegate = self }
+-        guard !self.chatIsScrolling else { return }
+-        guard let (start, revision) = self.currentRange(in: chat) else { self.discard(); return }
+-        self.prepare(chat, start: start, revision: revision)
+-    }
+-
+-    private var chatIsScrolling: Bool {
+-        guard let history = self.chat?.chatDisplayNode.historyNode else { return false }
+-        if history.scrollEngine?.isDecelerating == true { return true }
+-        let host = history.scrollGestureHostView
+-        if host.gestureRecognizers?.contains(where: { $0.state == .began || $0.state == .changed }) == true {
+-            return true
+-        }
+-        // ListViewImpl installs its pan on the host and keeps the UIKit
+-        // scroller underneath it, where it owns the inertial scrolling.
+-        return ([host] + host.subviews).contains { view in
+-            guard let scroll = view as? UIScrollView else { return false }
+-            return scroll.isTracking || scroll.isDragging || scroll.isDecelerating
+-        }
+     }
+ 
+     private func prepare(_ chat: ChatControllerImpl, start: EngineRawMessage, revision: Revision) {
+@@ -359,10 +333,6 @@ final class NagramiXLongShotBridge: NSObject {
+         self.revision = revision
+         guard let job = NagramiXShotJob(chat, start: start, isSystemCapture: true, renderedRows: self.renderedRows) else { return }
+         self.job = job
+-        job.canDeferSnapshot = { [weak self] in
+-            guard let self else { return false }
+-            return self.completions.isEmpty && self.chatIsScrolling
+-        }
+         job.onChange = { [weak self, weak job] in
+             guard let self, let job, self.job === job else { return }
+             if job.failed {
+@@ -393,7 +363,7 @@ final class NagramiXLongShotBridge: NSObject {
+     private func armDeadline(interval: TimeInterval = 10) {
+         guard !self.completions.isEmpty else { return }
+         self.deadline?.cancel()
+-        let deadline = DispatchWorkItem { [weak self] in self?.finish(nil) }
++        let deadline = DispatchWorkItem { [weak self] in self?.discard() }
+         self.deadline = deadline
+         DispatchQueue.main.asyncAfter(deadline: .now() + interval, execute: deadline)
+     }
+@@ -404,6 +374,12 @@ final class NagramiXLongShotBridge: NSObject {
+         let callbacks = self.completions
+         self.completions.removeAll()
+         if let document, !callbacks.isEmpty {
++            // UIKit can request the same shot twice. Reuse its pages briefly
++            // without keeping the whole document alive until the chat closes.
++            self.cacheExpiry?.cancel()
++            let expiry = DispatchWorkItem { [weak self] in self?.discard() }
++            self.cacheExpiry = expiry
++            DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: expiry)
+             let revision = self.revision
+             self.deliveries += 1
+             self.renderedRows.deliver(document.0) { [weak self] data in
+@@ -430,6 +406,7 @@ extension NagramiXLongShotBridge: UIScreenshotServiceDelegate {
+         }
+         guard let chat = self.chat, screenshotService === self.service, screenshotService.delegate === self,
+               screenshotService === chat.viewIfLoaded?.window?.windowScene?.screenshotService,
++              chat.traceVisibility(), chat.viewIfLoaded?.window?.rootViewController?.presentedViewController == nil,
+               let (start, revision) = self.currentRange(in: chat) else {
+             completionHandler(nil, 0, .zero)
+             return
+@@ -463,6 +440,7 @@ private final class ShotResume: NSObject {
+     private var shown = false
+     private var expiry: DispatchWorkItem?
+     private var notified = false
++    private var timer: Foundation.Timer?
+     private let banner = ShotResumeBanner()
+     private let open = UIButton(type: .system)
+     private let close = UIButton(type: .system)
+@@ -490,11 +468,14 @@ private final class ShotResume: NSObject {
+ 
+     deinit {
+         NotificationCenter.default.removeObserver(self)
++        self.timer?.invalidate()
+         self.expiry?.cancel()
+         self.banner.removeFromSuperview()
+     }
+ 
+     @objc func clear() {
++        self.timer?.invalidate()
++        self.timer = nil
+         self.expiry?.cancel()
+         self.expiry = nil
+         self.pending?.cancel()
+@@ -534,6 +515,12 @@ private final class ShotResume: NSObject {
+         self.anchor(chat, start: start)
+         guard self.pending != nil else { return }
+         self.notified = true
++        // Track the short-lived PNG banner only after a real screenshot.
++        if self.timer == nil {
++            self.timer = Foundation.Timer.scheduledTimer(withTimeInterval: 0.9, repeats: true) { [weak self] _ in
++                DispatchQueue.main.async { [weak self] in self?.update() }
++            }
++        }
+         self.expires(after: 90)
+         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in self?.update() }
+     }
+diff --git a/submodules/TelegramUI/Sources/ChatHistoryListNode.swift b/submodules/TelegramUI/Sources/ChatHistoryListNode.swift
+index f57f3346a5a34f0befc7bb8c21112ef3fba30066..0cc2adbbd3caf58265621a9872bb687ac30aed0f 100644
+--- a/submodules/TelegramUI/Sources/ChatHistoryListNode.swift
++++ b/submodules/TelegramUI/Sources/ChatHistoryListNode.swift
+@@ -1030,7 +1030,22 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+     
+     private let clientId: Atomic<Int32>
+     
+-    private lazy var nagramiXAutomaticTranscription = NagramiXTranscriptionAutomatic(context: self.context)
++    private lazy var nagramiXAutomaticTranscription = NagramiXTranscriptionAutomatic(context: self.context, visibleIds: { [weak self] in
++        guard let self, self.subject != .scheduledMessages, let visible = self.listView.displayedItemRange.visibleRange,
++              let historyView = self.listedHistoryView else { return [] }
++        let lower = max(0, historyView.filteredEntries.count - 1 - visible.lastIndex)
++        let upper = min(historyView.filteredEntries.count - 1, historyView.filteredEntries.count - 1 - visible.firstIndex)
++        guard lower <= upper else { return [] }
++        var ids: [MessageId] = []
++        for index in lower ... upper {
++            if case let .MessageEntry(message, presentation, _, _, _, _) = historyView.filteredEntries[index],
++               !presentation.isPreview, NagramiXTranscriptionRuntime.file(message) != nil {
++                ids.append(message.id)
++                if ids.count == 24 { break }
++            }
++        }
++        return ids
++    })
+     private var nagramiXTranslationRefreshKey: String?
+     private var translationLang: (fromLang: String?, toLang: String)?
+     
+@@ -3458,17 +3473,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+     
+     private func processDisplayedItemRangeChanged(displayedRange: ListViewDisplayedItemRange, transactionState: ChatHistoryTransactionOpaqueState) {
+         let historyView = transactionState.historyView
+-        var transcriptionIds: [MessageId] = []
+-        if self.subject != .scheduledMessages, let visible = displayedRange.visibleRange {
+-            let lower = max(0, historyView.filteredEntries.count - 1 - visible.lastIndex)
+-            let upper = min(historyView.filteredEntries.count - 1, historyView.filteredEntries.count - 1 - visible.firstIndex)
+-            if lower <= upper {
+-                for index in lower ... upper {
+-                    if case let .MessageEntry(message, presentation, _, _, _, _) = historyView.filteredEntries[index], !presentation.isPreview, NagramiXTranscriptionRuntime.file(message) != nil { transcriptionIds.append(message.id) }
+-                }
+-            }
+-        }
+-        self.nagramiXAutomaticTranscription.update(transcriptionIds)
++        self.nagramiXAutomaticTranscription.update()
+         var isTopReplyThreadMessageShownValue = false
+         var topVisibleMessageRange: ChatTopVisibleMessageRange?
+         let isLoading = historyView.originalView.isLoading

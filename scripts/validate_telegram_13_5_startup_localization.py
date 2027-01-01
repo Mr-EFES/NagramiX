@@ -103,6 +103,8 @@ def fixture(source):
 
 
 def validate(source, swiftc):
+    from validate_startup_write_retry import validate as validate_startup_write_retry
+    validate_startup_write_retry(source, swiftc)
     before = previous_sources(source)
     check_onboarding(source, before[OBJC].decode())
     current = (source / SPLASH).read_text()

@@ -48,7 +48,8 @@ def stages():
                  'browser-compact', 'recording-engine-resources', 'recording-share-capture', 'browser-bookmarks',
                  'browser-protection-icon', 'browser-search-field', 'appearance-offline', 'native-alert-layout',
                  'alert-text-coverage', 'long-screenshot-precision', 'message-glass-tails', 'long-screenshot-send',
-                 'message-glass-transcription', 'transcription-motion', 'message-glass-mask'):
+                 'message-glass-transcription', 'transcription-motion', 'message-glass-mask',
+                 'launch-chat-performance'):
         patch = PORT / (name + '.patch')
         plan = json.loads(patch.with_suffix('.json').read_text())
         assert plan['upstream_pin'] == previous['upstream_pin']

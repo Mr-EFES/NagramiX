@@ -87,26 +87,6 @@ struct LongScreenshotTests {
 }
 
 // Exercise the production delegate's ownership, cached reply and cancellation.
-private struct Gesture {
-    enum State { case began, changed, ended }
-    var state: State
-}
-
-private class HostView {
-    var gestureRecognizers: [Gesture]?
-    var subviews: [HostView] = []
-}
-
-private final class UIScrollView: HostView {
-    var isTracking = false
-    var isDragging = false
-    var isDecelerating = false
-}
-
-private final class ScrollEngine {
-    var isDecelerating = false
-}
-
 private final class Scene {
     weak var delegate: AnyObject?
     var viewIfLoaded: Scene? { self }
@@ -115,10 +95,13 @@ private final class Scene {
     var screenshotService: Scene? { self }
     var range = 1
     var nagramiXAllowsLongShot = true
-    var chatDisplayNode: Scene { self }
-    var historyNode: Scene { self }
-    let scrollEngine: ScrollEngine? = ScrollEngine()
-    let scrollGestureHostView = HostView()
+    var isKeyWindow = true
+    var rootViewController: Scene? { self }
+    var presentedViewController: Scene?
+    var rangeReads = 0
+    var requests = 0
+    var visible = true
+    func traceVisibility() -> Bool { self.visible }
 }
 
 private typealias UIScreenshotService = Scene
@@ -135,12 +118,11 @@ private final class PendingPDF {
     var cancelled = false
     var valid: Bool { !self.cancelled }
     var onChange: (() -> Void)?
-    var canDeferSnapshot: (() -> Bool)?
     var complete = false
     var failed = false
     var tiles = [1]
     var exported: ((URL?) -> Void)?
-    init?(_ chat: Scene, start: Int, isSystemCapture: Bool, renderedRows: ShotRenderedRows) { precondition(isSystemCapture) }
+    init?(_ chat: Scene, start: Int, isSystemCapture: Bool, renderedRows: ShotRenderedRows) { precondition(isSystemCapture); chat.requests += 1 }
     func request(_ distance: CGFloat) { precondition(distance == .greatestFiniteMagnitude) }
     func exportSystemDocument(completion: @escaping ((Data, CGRect)?) -> Void) {
         let rect = self.visibleRect
@@ -186,10 +168,13 @@ private final class BridgeFixture {
     private var completions: [(Data?, Int, CGRect) -> Void] = []
     private var deadline: DispatchWorkItem?
     private var deliveries = 0
-    private var timer: Timer?
+    private var cacheExpiry: DispatchWorkItem?
     private let renderedRows = ShotRenderedRows()
 
-    private func currentRange(in chat: Scene) -> (Int, Int)? { (chat.range, chat.range) }
+    private func currentRange(in chat: Scene) -> (Int, Int)? {
+        chat.rangeReads += 1
+        return chat.nagramiXAllowsLongShot ? (chat.range, chat.range) : nil
+    }
 
     // INSERT_BRIDGE_METHODS
 
@@ -197,32 +182,44 @@ private final class BridgeFixture {
         let scene = Scene()
         let bridge = BridgeFixture()
         bridge.chat = scene
-        bridge.service = scene
-        scene.delegate = bridge
-        let legacyScroll = UIScrollView()
-        scene.scrollGestureHostView.subviews = [legacyScroll]
-        precondition(!bridge.chatIsScrolling)
-        legacyScroll.isDecelerating = true
-        precondition(bridge.chatIsScrolling)
-        legacyScroll.isDecelerating = false
-        scene.scrollEngine?.isDecelerating = true
-        precondition(bridge.chatIsScrolling)
-        scene.scrollEngine?.isDecelerating = false
-        scene.scrollGestureHostView.gestureRecognizers = [Gesture(state: .changed)]
-        precondition(bridge.chatIsScrolling)
-        scene.scrollGestureHostView.gestureRecognizers = [Gesture(state: .ended)]
-        precondition(!bridge.chatIsScrolling)
+        let other = NSObject()
+        scene.delegate = other
+        bridge.bindService()
+        precondition(scene.delegate === other)
+        scene.delegate = nil
+        scene.isKeyWindow = false
+        bridge.bindService()
+        precondition(scene.delegate == nil)
+        scene.isKeyWindow = true
+        for revision in 1...1000 {
+            scene.range = revision
+            bridge.bindService()
+        }
+        precondition(scene.delegate === bridge && bridge.service === scene)
+        precondition(scene.rangeReads == 0 && scene.requests == 0 && bridge.job == nil && bridge.document == nil)
+        scene.range = 1
+        scene.visible = false
+        var denied = 0
+        bridge.screenshotService(scene) { data, _, _ in precondition(data == nil); denied += 1 }
+        scene.visible = true
+        scene.presentedViewController = Scene()
+        bridge.screenshotService(scene) { data, _, _ in precondition(data == nil); denied += 1 }
+        scene.presentedViewController = nil
+        precondition(denied == 2 && scene.rangeReads == 0 && scene.requests == 0)
         let photo = Data([37, 19, 20])
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try! photo.write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }
 
-        bridge.prepare(scene, start: 1, revision: 1)
+        var firstReplies = 0
+        bridge.screenshotService(scene) { data, _, _ in precondition(data == photo); firstReplies += 1 }
+        precondition(scene.rangeReads == 1 && scene.requests == 1 && firstReplies == 0)
         let warmJob = bridge.job!
         warmJob.complete = true
         warmJob.onChange?()
         warmJob.exported?(url)
-        precondition(bridge.job == nil && bridge.document?.0 == photo)
+        precondition(bridge.job == nil && bridge.document?.0 == photo && firstReplies == 1)
+        let firstExpiry = bridge.cacheExpiry!
         var replies = 0
         bridge.screenshotService(scene, generatePDFRepresentationWithCompletion: { data, page, rect in
             precondition(data == photo && page == 0 && rect == warmJob.visibleRect)
@@ -230,7 +227,10 @@ private final class BridgeFixture {
         })
         precondition(replies == 1 && bridge.deadline == nil)
         precondition(bridge.renderedRows.shutterSamples == 1)
-        precondition(bridge.resume.anchors == [1] && bridge.resume.lastFrame == 1)
+        precondition(bridge.resume.anchors == [1, 1] && bridge.resume.lastFrame == 1)
+        precondition(firstExpiry.isCancelled && scene.requests == 1)
+        bridge.cacheExpiry!.perform()
+        precondition(bridge.document == nil && bridge.cacheExpiry == nil && bridge.job == nil)
 
         scene.range = 2
         bridge.screenshotService(scene, generatePDFRepresentationWithCompletion: { data, _, rect in
@@ -262,7 +262,16 @@ private final class BridgeFixture {
         slow.onChange?()
         bridge.deadline!.perform()
         slow.exported?(url)
-        precondition(replies == 4 && bridge.document?.0 == photo)
+        precondition(replies == 4 && slow.cancelled && bridge.job == nil && bridge.document == nil)
+        // The next actual shutter retries. A stale completion cannot restore the timed-out document.
+        var retries = 0
+        bridge.screenshotService(scene) { data, _, _ in precondition(data == photo); retries += 1 }
+        let retry = bridge.job!
+        precondition(retry !== slow)
+        retry.complete = true
+        retry.onChange?()
+        retry.exported?(url)
+        precondition(retries == 1 && bridge.document?.0 == photo)
 
         bridge.renderedRows.deferred = true
         var lateReplies = 0
@@ -302,6 +311,6 @@ private final class BridgeFixture {
         scene.delegate = bridge
         bridge.disconnect()
         precondition(scene.delegate == nil)
-        print("Long screenshot bridge: shared concurrent reply, progress watchdog, late reply, range changes and scene ownership passed")
+        print("Long screenshot bridge: idle binding, explicit shutter, expiry, retry, shared concurrent reply, progress watchdog, late reply, range changes and scene ownership passed")
     }
 }

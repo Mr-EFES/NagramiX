@@ -16,7 +16,11 @@ func check(_ value: Bool, _ label: String) {
     checks += 1
 }
 struct Settings { var previewMessages = true; var chatActionsOnHold = true }
-enum NagramiXTabSettings { static var current = Settings() }
+enum NagramiXTabSettings {
+    static var current = Settings()
+    static var previewMessagesEnabled: Bool { current.previewMessages }
+    static var chatActionsOnHoldEnabled: Bool { current.chatActionsOnHold }
+}
 class View { func convert(_ point: CGPoint, to view: View?) -> CGPoint { point } }
 class Node { let view = View(); var isUserInteractionEnabled = false }
 class ContextContainer: Node { var cancellations = 0; func cancelGesture() { cancellations += 1 } }
@@ -57,7 +61,8 @@ final class Row {
     var nagramiXNativeAvatarInteractionEnabled = false, nagramiXLastPreviewMessages = true
     var nagramiXLastActionsOnHold = true
     func hitTest(_ point: CGPoint, with event: Int?) -> View? { nil }
-    func nagramiXApplyRevealSettings() {}
+    var appliedActionsOnHold: Bool?
+    func nagramiXApplyRevealSettings(actionsOnHold: Bool) { appliedActionsOnHold = actionsOnHold }
     // ELIGIBILITY
     // AVATAR_INTERACTION
     func activate(_ gesture: ContextGesture, _ location: CGPoint) {
@@ -220,6 +225,10 @@ final class WeakHost { weak var value: ChatListV2PageInteractionHost? }
         row.nagramiXNativeAvatarInteractionEnabled=false
         NagramiXTabSettings.current.previewMessages=true;row.observeSettings()
         check(row.avatarNode.isUserInteractionEnabled,"ON takes effect without restarting row host")
+        NagramiXTabSettings.current.chatActionsOnHold=false;row.observeSettings()
+        check(row.appliedActionsOnHold == false,"turning off hold restores swipe actions")
+        NagramiXTabSettings.current.chatActionsOnHold=true;row.observeSettings()
+        check(row.appliedActionsOnHold == true,"turning hold back on disables swipe actions")
         row.nagramiXHoldBeganOnAvatar=false;row.activate(ContextGesture(),.zero);check(native==2,"outside avatar stays native")
         row.nagramiXHoldBeganOnAvatar=true;item.editing=true;row.activate(ContextGesture(),.zero);check(native==3,"editing never opens custom preview")
         item.editing=false;item.hasActiveRevealControls=true;check(!row.nagramiXCanOpenAvatarWithoutReadReceipts,"revealed row excluded")

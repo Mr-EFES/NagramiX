@@ -1,0 +1,30 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "98b1cfe3f26a1fdc202aad1f8daaa123b6c7d40b",
+  "native_tree": "f18cafa85918ac4e21dd6352159d90d2823ebf8f",
+  "patch_sha256": "4e02ae73c0590426dd37df782f42801f97af7e0077f1914d50a4f0cef464a24d",
+  "inputs": {
+    "submodules/ChatListUI/Sources/Node/ChatListItem.swift": "ff5e8f1375e62d00ec7def1c3134d7f7a9609214773a1ab79abf59ff522380d5",
+    "submodules/NagramiXCore/Sources/NagramiXTabSettings.swift": "5d91802d3eb18530619852e30f7af50a769c4eac44b92e565b2f2444b48139de",
+    "submodules/NagramiXTranscription/Sources/Coordinator.swift": "59aff70220e74ee32e49ea37ce71f53d239a176e41a53795b98e260a2cceef03",
+    "submodules/NagramiXTranscription/Sources/Runtime.swift": "b0ef9763f1956cc432f35c053483b068daa0bb2238f7da2bb9fdb5fe486ae35c",
+    "submodules/TelegramUI/Components/Chat/ChatMessageAnimatedStickerItemNode/Sources/ChatMessageAnimatedStickerItemNode.swift": "12f50e70d1b0c731da01e3311edac772b7e7e6898f333c90095f9a07925cd9f5",
+    "submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift": "549a537e82f7bc3ffccf19d31d515c8d002b139fa1665434cb18782e617de082",
+    "submodules/TelegramUI/Components/Chat/ChatMessageStickerItemNode/Sources/ChatMessageStickerItemNode.swift": "4c3d2186f05542043b5241ea4d69324391f72cc766c78ec8e2d16ecc7be8a269",
+    "submodules/TelegramUI/Sources/AppDelegate.swift": "805aa7dd866e085ce3101ed8e06ebdfb5edae9a1ec3b8ac084e251ff4508b7a3",
+    "submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift": "6152c632a34a454b051d6f55bfe4210c5277327153711f921e2879fd7376a679",
+    "submodules/TelegramUI/Sources/ChatHistoryListNode.swift": "6b1b79aa0a5995c805beeb85db928f89df247c39390d87425bc9ecec97d62178"
+  },
+  "outputs": {
+    "submodules/ChatListUI/Sources/Node/ChatListItem.swift": "f4b4c062ffab2406d568c29a382213999062aa5092f6a5edf46ee12224dc1bf1",
+    "submodules/NagramiXCore/Sources/NagramiXTabSettings.swift": "152d03152aae47a6c994a703fc29ddc639da51ea313db0cc7a3dd223ad504215",
+    "submodules/NagramiXTranscription/Sources/Coordinator.swift": "02b690a062eaa4f5e2dcc8649e4ec7c61d29e5696bd9b0a75b097bd896923f7c",
+    "submodules/NagramiXTranscription/Sources/Runtime.swift": "ac2fe5f32a008346c0b08f1bc54726f292c23d228f91d91aaf5db4639de6f4a6",
+    "submodules/TelegramUI/Components/Chat/ChatMessageAnimatedStickerItemNode/Sources/ChatMessageAnimatedStickerItemNode.swift": "f10e92379a6eb9dfb060bcf4a2296d754b2be2692440c590a4190ea0c89e7793",
+    "submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift": "2ffe75c25015cff2a3cc7caeb3b467c1ae7543d1178150a610cd3920e30c00e1",
+    "submodules/TelegramUI/Components/Chat/ChatMessageStickerItemNode/Sources/ChatMessageStickerItemNode.swift": "94daef6aa3e085305a74513afd07df3dc2aebdbb017814468e2e94ac9135deed",
+    "submodules/TelegramUI/Sources/AppDelegate.swift": "dbd869467b778435fd91a5570902587a6e8d86dbf84cb1668b66c77bca1a8470",
+    "submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift": "a0fc216b6927a2391f30e9878922d0cf5c9f8f842f6bad2116f142aaa0f694b5",
+    "submodules/TelegramUI/Sources/ChatHistoryListNode.swift": "57ee01aab6640aedbb7bf7a2fe6dc4e74d8c0f5e7f109f67fd8955f44ed9eaa1"
+  }
+}

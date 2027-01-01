@@ -310,7 +310,8 @@ def source_contract(source):
         data = before_avatar[path] if path in before_avatar else before_speech(source, path)
         assert hashlib.sha256(data).hexdigest() == expected, path
     settings = (source / 'submodules/NagramiXCore/Sources/NagramiXTabSettings.swift').read_text()
-    assert 'previewMessages: defaults.object(forKey: Key.previewMessages) as? Bool ?? true' in settings
+    assert 'previewMessages: self.previewMessagesEnabled' in settings
+    assert 'object(forKey: Key.previewMessages) as? Bool ?? true' in block(settings, 'static var previewMessagesEnabled:')
     assert settings.count('defaults.bool(forKey: Key.saveTemporaryMessages) || defaults.bool(forKey: Key.replayViewOnce)') == 2
     screen = (source / 'submodules/SettingsUI/Sources/NagramiXSettingsController.swift').read_text()
     assert 'case .previewMessages: return 167' in screen and 'case .saveTemporaryMessages: return 168' in screen
@@ -392,13 +393,13 @@ def validate_screenshot_timer(source, code, swiftc, folder):
          '-module-name', 'SwiftSignalKit', '-module-cache-path', cache,
          *(signals / name for name in ('Atomic.swift', 'Queue.swift', 'Timer.swift')),
          '-emit-module-path', folder / 'SwiftSignalKit.swiftmodule'])
-    bridge = block(code, 'final class NagramiXLongShotBridge:')
+    bridge = block(code, 'private final class ShotResume:')
     timer = next(line for line in bridge.splitlines() if line.strip().startswith('private var timer:'))
     schedule = block(bridge, 'if self.timer == nil {')
     probe = folder / 'LongScreenshotTimer.swift'
     fixture = (
         'import Foundation\nimport SwiftSignalKit\nprivate final class ScreenshotTimerProbe {\n'
-        + timer + '\n    private func prepareWhenVisible() {}\n    func start() {\n'
+        + timer + '\n    private func update() {}\n    func start() {\n'
         + schedule + '\n    }\n}\n'
     )
     command = [swiftc, '-swift-version', '5', '-parse-as-library', '-warnings-as-errors', '-typecheck',
@@ -690,14 +691,21 @@ def validate_long_screenshot(source, swiftc, folder):
     delegate = block(code, 'extension NagramiXLongShotBridge: UIScreenshotServiceDelegate')
     assert 'nagramiXStartLongShot' not in bridge_code + delegate
     refresh = block(code, 'private func refresh()')
-    assert 'DispatchQueue.main.async { [weak self] in self?.prepareWhenVisible() }' in refresh
-    preparation = block(code, 'private func prepareWhenVisible()')
-    assert preparation.index('service.delegate = self') < preparation.index('self.currentRange(in: chat)')
+    assert 'self.bindService()' in refresh and 'Timer' not in bridge_code
+    binding = block(code, 'private func bindService()')
+    assert 'service.delegate = self' in binding and 'UIWindow.didBecomeKeyNotification' in bridge_code
+    assert 'UIApplication.didEnterBackgroundNotification' in bridge_code
+    for action in ('currentRange(', 'self.prepare(', 'NagramiXShotJob(', 'job.request(', 'sampleShutter('):
+        assert action not in refresh + binding, action
+    assert 'self.prepare(' not in bridge_code and delegate.count('self.prepare(') == 1
+    assert 'self.currentRange(in: chat)' in delegate and 'self?.discard()' in block(code, 'private func armDeadline(')
     resume = block(code, 'private final class ShotResume:')
     assert 'UIApplication.userDidTakeScreenshotNotification' in resume and 'self.resume.observe(chat: chat)' in bridge_code
     assert 'self.resume.anchor(chat, start: start, frame: self.renderedRows.editorFrame)' in delegate and 'self.resume.clear()' in disconnect
     assert 'window === chat.viewIfLoaded?.window' in resume and 'isTopmostChatController(chat)' in resume
     assert 'fromScreen: true' in resume and 'UIApplication.didEnterBackgroundNotification' in resume
+    assert 'self.timer?.invalidate()' in block(resume, '@objc func clear()')
+    assert 'Foundation.Timer.scheduledTimer' in block(resume, '@objc private func captured()')
     assert 'NagramiX.LongScreenshot.ResumePNG' in resume and 'self.pending = nil' in resume
     assert 'self.start?(chat)' in resume and 'NagramiXLongShotBridge.allowed(start)' in resume
     assert 'NagramiX.LongScreenshot.Menu' in menu
@@ -807,7 +815,7 @@ def validate_long_screenshot(source, swiftc, folder):
     fixture = (ROOT / 'scripts/tests/NagramiXLongScreenshot.swift').read_text()
     methods = '\n'.join(block(code, marker) for marker in (
         'private func disconnect()', 'func invalidate()', 'private func discard()',
-        'private var chatIsScrolling:', 'private func prepare(_ chat:', 'private func armDeadline(',
+        'private func bindService()', 'private func prepare(_ chat:', 'private func armDeadline(',
         'private func finish(', 'func screenshotService('))
     methods = methods.replace('NotificationCenter.default', 'ShotNotifications.default')
     methods = methods.replace('ChatControllerImpl', 'Scene').replace('EngineRawMessage', 'Int').replace('revision: Revision', 'revision: Int')
@@ -994,6 +1002,8 @@ def validate_preview_actions(source, swiftc, folder):
 
 
 def validate(source, swiftc):
+    from validate_transcription_priority import validate as validate_transcription_priority
+    validate_transcription_priority(source, swiftc)
     plan = source_contract(source)
     validate_voice_transcription(source, swiftc)
     validate_avatar_preview(source, swiftc)
