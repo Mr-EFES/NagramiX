@@ -1,0 +1,682 @@
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift
+index 4127136e6d841068a298b7afaa7277cdb203587e..1aeac817814bad3070efd7a538f3283d25566bb3 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift
+@@ -879,6 +879,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+     private var backgroundHighlightNode: ChatMessageBackground?
+     private let shadowNode: ChatMessageShadowNode
+     private var clippingNode: ChatMessageBubbleClippingNode
++    private var clippingRevision: UInt64 = 0
+     /// Without bubbles, a card's outline (polls, checklists, giveaways, calls); nil for every other message.
+     private var bubblelessCardOutlineNode: ASImageNode?
+     /// Without bubbles, the torn edges of the strip the chat tears around content this build cannot show (see
+@@ -6559,10 +6560,17 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+                     backgroundHighlightNode.updateLayout(size: backgroundFrame.size, transition: animation)
+                 }
+                 animation.animator.updatePosition(layer: strongSelf.clippingNode.layer, position: backgroundFrame.center, completion: nil)
+-                strongSelf.clippingNode.clipsToBounds = shouldClipOnTransitions
+-                animation.animator.updateBounds(layer: strongSelf.clippingNode.layer, bounds: CGRect(origin: CGPoint(x: backgroundFrame.minX, y: backgroundFrame.minY), size: backgroundFrame.size), completion: { [weak strongSelf] _ in
+-                    strongSelf?.clippingNode.clipsToBounds = false
+-                })
++                // Merging a second transition cancels the previous bounds
++                // callback. It must not unclip the newly expanding transcript.
++                if strongSelf.clippingNode.layer.bounds != backgroundFrame {
++                    strongSelf.clippingRevision &+= 1
++                    let revision = strongSelf.clippingRevision
++                    strongSelf.clippingNode.clipsToBounds = shouldClipOnTransitions
++                    animation.animator.updateBounds(layer: strongSelf.clippingNode.layer, bounds: backgroundFrame, completion: { [weak strongSelf] _ in
++                        guard let strongSelf, strongSelf.clippingRevision == revision else { return }
++                        strongSelf.clippingNode.clipsToBounds = false
++                    })
++                }
+ 
+                 strongSelf.backgroundNode.updateLayout(size: backgroundFrame.size, transition: animation)
+                 strongSelf.shadowNode.updateLayout(backgroundFrame: backgroundFrame, animator: animation.animator)
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageInstantVideoBubbleContentNode/Sources/ChatMessageInstantVideoBubbleContentNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageInstantVideoBubbleContentNode/Sources/ChatMessageInstantVideoBubbleContentNode.swift
+index 59d0a6ddb39c3ea7b61d143b28dfab771f9bef53..13f0f1f76fca0dd432eb8b035c58dea904761d9e 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageInstantVideoBubbleContentNode/Sources/ChatMessageInstantVideoBubbleContentNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageInstantVideoBubbleContentNode/Sources/ChatMessageInstantVideoBubbleContentNode.swift
+@@ -187,7 +187,6 @@ public class ChatMessageInstantVideoBubbleContentNode: ChatMessageBubbleContentN
+         let interactiveVideoLayout = self.interactiveVideoNode.asyncLayout()
+         let interactiveFileLayout = self.interactiveFileNode.asyncLayout()
+         
+-        let currentExpanded = self.isExpanded
+         let audioTranscriptionState = self.audioTranscriptionState
+         let didSetupFileNode = self.item != nil
+         
+@@ -327,6 +326,10 @@ public class ChatMessageInstantVideoBubbleContentNode: ChatMessageBubbleContentN
+                     
+                     return (finalSize, { [weak self] animation, synchronousLoads, applyInfo in
+                         if let strongSelf = self {
++                            // Two pending layouts can have the same captured state.
++                            // Compare with the last applied layout before starting a morph.
++                            let currentExpanded = strongSelf.isExpanded
++                            let reused = strongSelf.item != nil && strongSelf.item?.message.id != item.message.id
+                             strongSelf.item = item
+                             strongSelf.isExpanded = isExpanded
+                             
+@@ -393,11 +396,13 @@ public class ChatMessageInstantVideoBubbleContentNode: ChatMessageBubbleContentN
+                                 finalFileApply?(synchronousLoads, fileAnimation, applyInfo)
+                             }
+                             
+-                            if currentExpanded != isExpanded {
++                            if reused || currentExpanded != isExpanded {
++                                let player = ChatMessageInteractiveInstantVideoNode.AnimateFileNodeDescription(strongSelf.interactiveFileNode)
++                                let animator = reused ? ListViewItemUpdateAnimation.None.animator : animation.animator
+                                 if isExpanded {
+-                                    strongSelf.interactiveVideoNode.animateTo(ChatMessageInteractiveInstantVideoNode.AnimateFileNodeDescription(strongSelf.interactiveFileNode), animator: animation.animator)
++                                    strongSelf.interactiveVideoNode.animateTo(player, animator: animator)
+                                 } else {
+-                                    strongSelf.interactiveVideoNode.animateFrom(ChatMessageInteractiveInstantVideoNode.AnimateFileNodeDescription(strongSelf.interactiveFileNode), animator: animation.animator)
++                                    strongSelf.interactiveVideoNode.animateFrom(player, animator: animator)
+                                 }
+                             }
+                         }
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift
+index 62940b71b54904261b4f9dcf3bc160808c802b6b..97881ad8043d813570468873ee1a4a8bd7ad9bc6 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift
+@@ -279,6 +279,81 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode, ASGestureRecog
+             return false
+         }
+     }
++    // The clipping node is the only owner of the transcript during a resize.
++    // Keep the live glyphs until the bubble has closed, including on reversal.
++    private var transcriptTarget: CGRect?
++    private var transcriptRevision: UInt64 = 0
++
++    private func resetTranscript() {
++        self.transcriptRevision &+= 1
++        self.transcriptTarget = nil
++        let clip = self.textClippingNode
++        if clip.supernode != nil {
++            clip.removeFromSupernode()
++            for key in ["bounds", "position", "opacity"] {
++                clip.layer.removeAnimation(forKey: key)
++            }
++        }
++        self.isWaitingForCollapse = false
++    }
++
++    private func updateTranscript(frame: CGRect?, animator: ControlledTransitionAnimator, applyText: @escaping () -> Void) {
++        let clip = self.textClippingNode
++        if let frame {
++            // Partial and final results can have identical measured bounds.
++            applyText()
++            self.textNode.frame = CGRect(origin: .zero, size: frame.size)
++        }
++        guard self.transcriptTarget != frame else { return }
++        self.transcriptTarget = frame
++        self.transcriptRevision &+= 1
++        let revision = self.transcriptRevision
++        let target: CGRect
++        if let frame {
++            target = CGRect(origin: frame.origin, size: CGSize(width: frame.width, height: frame.height + 8.0))
++            if clip.supernode == nil {
++                clip.frame = CGRect(origin: frame.origin, size: CGSize(width: frame.width, height: 0.0))
++                clip.layer.opacity = 0.0
++                self.addSubnode(clip)
++            }
++        } else {
++            target = CGRect(origin: clip.frame.origin, size: CGSize(width: clip.bounds.width, height: 0.0))
++        }
++
++        let finish: (Bool) -> Void = { [weak self] _ in
++            guard let self, self.transcriptRevision == revision, self.transcriptTarget == nil else { return }
++            self.textClippingNode.removeFromSupernode()
++            applyText()
++        }
++        let opacity: CGFloat = frame == nil ? 0.0 : 1.0
++        if animator.duration <= 0.0 {
++            for key in ["bounds", "position", "opacity"] {
++                clip.layer.removeAnimation(forKey: key)
++            }
++            clip.frame = target
++            clip.layer.opacity = Float(opacity)
++            finish(true)
++            return
++        }
++
++        // Use the same animator as the bubble, waveform, status and reactions.
++        // CoreList needs the presentation value when a tap reverses the fade.
++        if let legacy = animator as? ControlledTransition.LegacyAnimator {
++            legacy.transition.updateAlpha(layer: clip.layer, alpha: opacity, beginWithCurrentState: true)
++        } else {
++            animator.updateAlpha(layer: clip.layer, alpha: opacity, completion: nil)
++        }
++        animator.updatePosition(layer: clip.layer, position: CGPoint(x: target.midX, y: target.midY), completion: nil)
++        let bounds = CGRect(origin: .zero, size: target.size)
++        if clip.layer.bounds == bounds {
++            finish(true)
++        } else {
++            // A centered resize can have no position callback. Only bounds
++            // completion may retire the current transcript.
++            animator.updateBounds(layer: clip.layer, bounds: bounds, completion: frame == nil ? finish : nil)
++        }
++    }
++
+     private var isWaitingForCollapse: Bool = false
+     
+     private var hapticFeedback: HapticFeedback?
+@@ -1388,6 +1463,11 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode, ASGestureRecog
+                         if let strongSelf = self {
+                             strongSelf.context = arguments.context
+                             strongSelf.presentationData = arguments.presentationData
++                            let reusingMessage = strongSelf.message != nil && strongSelf.message?.id != arguments.message.id
++                            if reusingMessage {
++                                strongSelf.resetTranscript()
++                                if textString == nil { let _ = textApply() }
++                            }
+                             if strongSelf.message?.id != arguments.message.id {
+                                 strongSelf.nagramiXTranscriptionDisposable.set(nil); strongSelf.nagramiXTranscribingId = nil
+                                 strongSelf.transcribeDisposable?.dispose()
+@@ -1410,16 +1490,18 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode, ASGestureRecog
+                                 strongSelf.audioTranscriptionState = updatedAudioTranscriptionState
+                             }
+                                 
+-                            switch updatedAudioTranscriptionState {
+-                                case .expanded:
+-                                    info?.setInvertOffsetDirection()
+-                                default:
+-                                    if strongSelf.isWaitingForCollapse {
+-                                        strongSelf.isWaitingForCollapse = false
+-                                        info?.setInvertOffsetDirection()
+-                                    }
++                            // Cached and local results can go directly to expanded. Anchor
++                            // the row on the actual visibility change in either direction.
++                            let toggledTranscript = (strongSelf.transcriptTarget != nil) != (textString != nil)
++                            if !isInstantVideo, !reusingMessage, toggledTranscript, animation.isAnimated {
++                                info?.setInvertOffsetDirection()
++                            } else if case .expanded = updatedAudioTranscriptionState {
++                                info?.setInvertOffsetDirection()
++                            } else if strongSelf.isWaitingForCollapse {
++                                info?.setInvertOffsetDirection()
+                             }
+-                            
++                            strongSelf.isWaitingForCollapse = false
++
+                             if let consumableContentIcon = consumableContentIcon {
+                                 if strongSelf.consumableContentNode.supernode == nil {
+                                     strongSelf.addSubnode(strongSelf.consumableContentNode)
+@@ -1439,104 +1521,13 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode, ASGestureRecog
+                                 statusReferenceFrame = progressFrame.offsetBy(dx: 0.0, dy: 8.0)
+                             }
+                             
+-                            if textString == nil, strongSelf.textNode.supernode != nil, animation.isAnimated {
+-                                if let snapshotView = strongSelf.textNode.view.snapshotContentTree() {
+-                                    snapshotView.frame = strongSelf.textNode.frame
+-                                    strongSelf.textClippingNode.view.insertSubview(snapshotView, aboveSubview: strongSelf.textNode.view)
+-                                    
+-                                    snapshotView.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.2, removeOnCompletion: false, completion: { [weak snapshotView] _ in
+-                                        snapshotView?.removeFromSuperview()
+-                                    })
+-                                }
+-                            }
+-                            
+-                            let _ = textApply()
+                             let textFrame = CGRect(origin: CGPoint(x: arguments.layoutConstants.text.bubbleInsets.left - arguments.layoutConstants.file.bubbleInsets.left, y: statusReferenceFrame.maxY + 1.0), size: textLayout.size)
+-                            let textClippingFrame = CGRect(origin: textFrame.origin, size: CGSize(width: textFrame.width, height: textFrame.height + 8.0))
+-                            if textString != nil {
+-                                if strongSelf.textClippingNode.supernode == nil {
+-                                    strongSelf.textClippingNode.frame = textClippingFrame
+-                                    strongSelf.textNode.frame = CGRect(origin: CGPoint(), size: textFrame.size)
+-                                    
+-                                    strongSelf.addSubnode(strongSelf.textClippingNode)
+-                                    if animation.isAnimated {
+-                                        strongSelf.textNode.layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.2)
+-                                        
+-                                        strongSelf.textClippingNode.frame = CGRect(origin: textClippingFrame.origin, size: CGSize(width: textClippingFrame.width, height: 0.0))
+-                                        animation.animator.updateFrame(layer: strongSelf.textClippingNode.layer, frame: textClippingFrame, completion: nil)
+-                                        
+-                                        if let maskImage = generateGradientImage(size: CGSize(width: 8.0, height: 10.0), colors: [UIColor.black, UIColor.black, UIColor.clear], locations: [0.0, 0.1, 1.0], direction: .vertical) {
+-                                            let maskView = UIImageView(image: maskImage.stretchableImage(withLeftCapWidth: 0, topCapHeight: 1))
+-                                            strongSelf.textClippingNode.view.mask = maskView
+-                                            
+-                                            maskView.frame = CGRect(origin: CGPoint(), size: CGSize(width: textClippingFrame.width, height: maskImage.size.height))
+-                                            animation.animator.updateFrame(layer: maskView.layer, frame: CGRect(origin: CGPoint(), size: textClippingFrame.size), completion: { [weak maskView] _ in
+-                                                maskView?.removeFromSuperview()
+-                                                guard let strongSelf = self else {
+-                                                    return
+-                                                }
+-                                                strongSelf.textClippingNode.view.mask = nil
+-                                            })
+-                                        }
+-                                    }
+-                                } else if animation.isAnimated && strongSelf.textClippingNode.bounds.size.height != textClippingFrame.size.height {
+-                                    if let maskImage = generateGradientImage(size: CGSize(width: 8.0, height: 10.0), colors: [UIColor.black, UIColor.black, UIColor.clear], locations: [0.0, 0.1, 1.0], direction: .vertical) {
+-                                        let maskView = UIImageView(image: maskImage.stretchableImage(withLeftCapWidth: 0, topCapHeight: 1))
+-                                        strongSelf.textClippingNode.view.mask = maskView
+-                                        
+-                                        maskView.frame = CGRect(origin: CGPoint(), size: CGSize(width: strongSelf.textClippingNode.bounds.width, height: strongSelf.textClippingNode.bounds.height))
+-                                        animation.animator.updateFrame(layer: maskView.layer, frame: CGRect(origin: CGPoint(), size: textClippingFrame.size), completion: { [weak maskView] _ in
+-                                            maskView?.removeFromSuperview()
+-                                            guard let strongSelf = self else {
+-                                                return
+-                                            }
+-                                            strongSelf.textClippingNode.view.mask = nil
+-                                        })
+-                                        
+-                                        animation.animator.updateFrame(layer: strongSelf.textClippingNode.layer, frame: textClippingFrame, completion: nil)
+-                                        strongSelf.textNode.frame = CGRect(origin: CGPoint(), size: textFrame.size)
+-                                    } else {
+-                                        strongSelf.textClippingNode.frame = textClippingFrame
+-                                        strongSelf.textNode.frame = CGRect(origin: CGPoint(), size: textFrame.size)
+-                                    }
+-                                } else {
+-                                    strongSelf.textClippingNode.frame = textClippingFrame
+-                                    strongSelf.textNode.frame = CGRect(origin: CGPoint(), size: textFrame.size)
+-                                }
+-                            } else {
+-                                if strongSelf.textClippingNode.supernode != nil {
+-                                    if animation.isAnimated {
+-                                        if let maskImage = generateGradientImage(size: CGSize(width: 8.0, height: 10.0), colors: [UIColor.black, UIColor.black, UIColor.clear], locations: [0.0, 0.1, 1.0], direction: .vertical) {
+-                                            let maskView = UIImageView(image: maskImage.stretchableImage(withLeftCapWidth: 0, topCapHeight: 1))
+-                                            maskView.frame = CGRect(origin: CGPoint(), size: strongSelf.textClippingNode.bounds.size)
+-                                            
+-                                            strongSelf.textClippingNode.view.mask = maskView
+-                                            
+-                                            animation.animator.updateFrame(layer: maskView.layer, frame: CGRect(origin: CGPoint(), size: CGSize(width: strongSelf.textClippingNode.bounds.width, height: maskImage.size.height)), completion: { [weak maskView] _ in
+-                                                maskView?.removeFromSuperview()
+-                                                guard let strongSelf = self else {
+-                                                    return
+-                                                }
+-                                                strongSelf.textClippingNode.view.mask = nil
+-                                            })
+-                                        }
+-                                        
+-                                        animation.animator.updateFrame(layer: strongSelf.textClippingNode.layer, frame: CGRect(origin: strongSelf.textClippingNode.frame.origin, size: CGSize(width: strongSelf.textClippingNode.bounds.width, height: 0.0)), completion: nil)
+-                                        
+-                                        strongSelf.textNode.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.2, removeOnCompletion: false, completion: { completed in
+-                                            guard let strongSelf = self, completed else {
+-                                                return
+-                                            }
+-                                            
+-                                            strongSelf.textClippingNode.removeFromSupernode()
+-                                            strongSelf.textNode.layer.removeAllAnimations()
+-                                        })
+-                                    } else {
+-                                        strongSelf.textClippingNode.removeFromSupernode()
+-                                    }
+-                                }
+-                            }
+-                            
++                            strongSelf.updateTranscript(
++                                frame: textString == nil ? nil : textFrame,
++                                animator: reusingMessage ? ListViewItemUpdateAnimation.None.animator : animation.animator,
++                                applyText: { _ = textApply() }
++                            )
++
+                             if displayTrailingAnimatedDots {
+                                 let transcriptionPendingIndicator: ComponentHostView<Empty>
+                                 if let current = strongSelf.transcriptionPendingIndicator {
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift
+index 87cc82f2b7ac6e051ad32be3c76b074974ca4ab0..c243cfde07626f8e7bc911e4aae862f014f77a09 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift
+@@ -2309,232 +2309,182 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+         }
+     }
+     
+-    public func animateTo(_ animateToFile: AnimateFileNodeDescription, animator: ControlledTransitionAnimator) {
+-        let duration: Double = 0.2
+-        
+-        animateToFile.node.alpha = 1.0
+-        if animateToFile.node.supernode == nil {
+-            self.supernode?.insertSubnode(animateToFile.node, belowSubnode: self)
++    // All parts of the player travel on the same list transition. During a
++    // reversal start at the visible geometry, not the previous destination.
++    private struct TranscriptMotion {
++        let animator: ControlledTransitionAnimator
++        let reversing: Bool
++
++        func move(layer: CALayer, from: CGPoint, to: CGPoint) {
++            let start = self.reversing ? (layer.presentation()?.position ?? from) : from
++            self.animator.animatePosition(layer: layer, from: start, to: to, completion: nil)
+         }
+-        
+-        self.alpha = 0.0
+-        self.layer.animateAlpha(from: 1.0, to: 0.0, duration: duration)
+-        
+-        animateToFile.waveformView?.layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.2, delay: 0.1)
+-        
+-        if let videoNode = self.videoNode, let targetNode = animateToFile.statusNode, let videoSnapshotView = videoNode.view.snapshotView(afterScreenUpdates: false) {
+-            videoSnapshotView.frame = videoNode.bounds
+-            videoNode.view.insertSubview(videoSnapshotView, at: 1)
+-            videoSnapshotView.alpha = 0.0
+-            videoSnapshotView.layer.animateAlpha(from: 1.0, to: 0.0, duration: duration, completion: { [weak videoSnapshotView] _ in
+-                videoSnapshotView?.removeFromSuperview()
+-            })
+-            
++
++        func scale(layer: CALayer, from: CGFloat, to: CGFloat) {
++            let start = self.reversing ? (layer.presentation()?.transform.m11 ?? from) : from
++            self.animator.animateScale(layer: layer, from: start, to: to, completion: nil)
++        }
++    }
++
++    private var transcriptRevision: UInt64 = 0
++    private var switchingTranscript = false
++
++    private func switchTranscript(_ file: ASDisplayNode, expanded: Bool, animator: ControlledTransitionAnimator) -> TranscriptMotion? {
++        let motion = TranscriptMotion(animator: animator, reversing: self.switchingTranscript)
++        self.transcriptRevision &+= 1
++        let revision = self.transcriptRevision
++        self.switchingTranscript = true
++        if expanded && file.supernode == nil {
++            file.layer.opacity = 0.0
++            self.supernode?.insertSubnode(file, belowSubnode: self)
++        }
++        self.isHidden = false
++        if !expanded {
++            self.canAttachContent = false
++        }
++
++        // Only crossfade the two roots. A snapshot of the video and additional
++        // fades/masks on the text and controls would render them twice.
++        let incoming: ASDisplayNode = expanded ? file : self
++        let outgoing: ASDisplayNode = expanded ? self : file
++        let finish: (Bool) -> Void = { [weak self, weak file] _ in
++            guard let self, self.transcriptRevision == revision else { return }
++            self.switchingTranscript = false
++            self.isHidden = expanded
++            self.canAttachContent = expanded
++            if !expanded { file?.removeFromSupernode() }
++        }
++        guard animator.duration > 0.0 else {
++            incoming.layer.removeAnimation(forKey: "opacity")
++            outgoing.layer.removeAnimation(forKey: "opacity")
++            incoming.layer.opacity = 1.0
++            outgoing.layer.opacity = 0.0
++            finish(true)
++            return nil
++        }
++        func fade(_ layer: CALayer, to alpha: CGFloat, completion: ((Bool) -> Void)?) {
++            if layer.opacity == Float(alpha) {
++                completion?(true)
++            } else if let legacy = animator as? ControlledTransition.LegacyAnimator {
++                legacy.transition.updateAlpha(layer: layer, alpha: alpha, beginWithCurrentState: true, completion: completion)
++            } else {
++                animator.updateAlpha(layer: layer, alpha: alpha, completion: completion)
++            }
++        }
++        fade(incoming.layer, to: 1.0, completion: nil)
++        fade(outgoing.layer, to: 0.0, completion: finish)
++        return motion
++    }
++
++    public func animateTo(_ animateToFile: AnimateFileNodeDescription, animator: ControlledTransitionAnimator) {
++        guard let motion = self.switchTranscript(animateToFile.node, expanded: true, animator: animator) else { return }
++
++        if let videoNode = self.videoNode, let targetNode = animateToFile.statusNode,
++           videoNode.bounds.width > 0.0, targetNode.frame.width > 0.0, self.imageScale > 0.0 {
+             let targetFrame = targetNode.view.convert(targetNode.bounds, to: self.view)
+-            animator.animatePosition(layer: videoNode.layer, from: videoNode.position, to: targetFrame.center, completion: { _ in
+-                self.isHidden = true
+-                self.canAttachContent = true
+-            })
++            motion.move(layer: videoNode.layer, from: videoNode.position, to: targetFrame.center)
+             let targetScale = targetNode.frame.width / videoNode.bounds.width
+-            animator.animateScale(layer: videoNode.layer, from: self.imageScale, to: targetScale, completion: nil)
+-            
+-            animator.animatePosition(layer: self.infoBackgroundNode.layer, from: self.infoBackgroundNode.position, to: targetFrame.center.offsetBy(dx: 0.0, dy: 19.0), completion: nil)
+-            animator.animateScale(layer: self.infoBackgroundNode.layer, from: 1.0, to: targetScale / self.imageScale, completion: nil)
+-            self.infoBackgroundNode.layer.animateAlpha(from: 1.0, to: 0.0, duration: duration)
+-            
++            motion.scale(layer: videoNode.layer, from: self.imageScale, to: targetScale)
++
++            motion.move(layer: self.infoBackgroundNode.layer, from: self.infoBackgroundNode.position, to: targetFrame.center.offsetBy(dx: 0.0, dy: 19.0))
++            motion.scale(layer: self.infoBackgroundNode.layer, from: 1.0, to: targetScale / self.imageScale)
++
+             if let playbackStatusNode = self.playbackStatusNode {
+-                animator.animatePosition(layer: playbackStatusNode.layer, from: playbackStatusNode.position, to: targetFrame.center, completion: nil)
+-                animator.animateScale(layer: playbackStatusNode.layer, from: 1.0, to: targetScale / self.imageScale, completion: nil)
+-                playbackStatusNode.layer.animateAlpha(from: 1.0, to: 0.0, duration: duration)
++                motion.move(layer: playbackStatusNode.layer, from: playbackStatusNode.position, to: targetFrame.center)
++                motion.scale(layer: playbackStatusNode.layer, from: 1.0, to: targetScale / self.imageScale)
+             }
+-            
++
+             let sourceFrame = self.view.convert(videoNode.frame, to: animateToFile.node.view)
+-            animator.animatePosition(layer: targetNode.layer, from: sourceFrame.center, to: targetNode.position, completion: nil)
++            motion.move(layer: targetNode.layer, from: sourceFrame.center, to: targetNode.position)
+             let sourceScale = (videoNode.bounds.width * self.imageScale) / targetNode.frame.width
+-            animator.animateScale(layer: targetNode.layer, from: sourceScale, to: 1.0, completion: nil)
+-            targetNode.layer.animateAlpha(from: 0.0, to: 1.0, duration: duration)
+-            
++            motion.scale(layer: targetNode.layer, from: sourceScale, to: 1.0)
++
+             let verticalDelta = (videoNode.position.y - targetFrame.center.y) * 2.0
+-            animator.animatePosition(layer: animateToFile.textClippingNode.layer, from: animateToFile.textClippingNode.position.offsetBy(dx: 0.0, dy: verticalDelta), to: animateToFile.textClippingNode.position, completion: nil)
+-            animateToFile.textClippingNode.layer.animateAlpha(from: 0.0, to: 1.0, duration: duration)
+-            
+-            if let maskImage = generateGradientImage(size: CGSize(width: 8.0, height: 10.0), colors: [UIColor.black, UIColor.black, UIColor.clear], locations: [0.0, 0.1, 1.0], direction: .vertical) {
+-                let textClippingFrame = animateToFile.textClippingNode.frame
+-                
+-                let maskView = UIImageView(image: maskImage.stretchableImage(withLeftCapWidth: 0, topCapHeight: 1))
+-                animateToFile.textClippingNode.view.mask = maskView
+-                
+-                maskView.frame = CGRect(origin: CGPoint(), size: CGSize(width: textClippingFrame.width, height: maskImage.size.height))
+-                let nodeTextClippingNode = animateToFile.textClippingNode
+-                animator.updateFrame(layer: maskView.layer, frame: CGRect(origin: CGPoint(), size: textClippingFrame.size), completion: { [weak maskView, weak nodeTextClippingNode] _ in
+-                    maskView?.removeFromSuperview()
+-                    nodeTextClippingNode?.view.mask = nil
+-                })
+-            }
++            motion.move(layer: animateToFile.textClippingNode.layer, from: animateToFile.textClippingNode.position.offsetBy(dx: 0.0, dy: verticalDelta), to: animateToFile.textClippingNode.position)
++
+         }
+-        
++
+         if let audioTranscriptionButton = self.audioTranscriptionButton, let targetAudioTranscriptionButton = animateToFile.audioTranscriptionButton {
+             let sourceFrame = audioTranscriptionButton.convert(audioTranscriptionButton.bounds, to: animateToFile.node.view)
+-            
+-            animator.animatePosition(layer: targetAudioTranscriptionButton.layer, from: sourceFrame.center, to: targetAudioTranscriptionButton.center, completion: nil)
+-            targetAudioTranscriptionButton.layer.animateAlpha(from: 0.0, to: 1.0, duration: duration)
+-            
++
++            motion.move(layer: targetAudioTranscriptionButton.layer, from: sourceFrame.center, to: targetAudioTranscriptionButton.center)
++
+             let targetFrame = targetAudioTranscriptionButton.convert(targetAudioTranscriptionButton.bounds, to: self.view)
+-            animator.animatePosition(layer: audioTranscriptionButton.layer, from: audioTranscriptionButton.center, to: targetFrame.center, completion: nil)
+-            audioTranscriptionButton.layer.animateAlpha(from: 1.0, to: 0.0, duration: duration)
++            motion.move(layer: audioTranscriptionButton.layer, from: audioTranscriptionButton.center, to: targetFrame.center)
+         }
+-        
++
+         let sourceDateFrame = self.dateAndStatusNode.view.convert(self.dateAndStatusNode.view.bounds, to: animateToFile.node.view)
+         let targetDateFrame = animateToFile.dateAndStatusNode.view.convert(animateToFile.dateAndStatusNode.view.bounds, to: self.view)
+-                        
+-        animator.animatePosition(layer: self.dateAndStatusNode.layer, from: self.dateAndStatusNode.position, to: CGPoint(x: targetDateFrame.maxX - self.dateAndStatusNode.frame.width / 2.0 + 2.0, y: targetDateFrame.midY - 7.0), completion: nil)
+-        animator.animatePosition(layer: animateToFile.dateAndStatusNode.layer, from: CGPoint(x: sourceDateFrame.maxX - animateToFile.dateAndStatusNode.frame.width / 2.0, y: sourceDateFrame.midY + 7.0), to: animateToFile.dateAndStatusNode.position, completion: nil)
+-        
+-        self.dateAndStatusNode.layer.animateAlpha(from: 1.0, to: 0.0, duration: duration)
+-        animateToFile.dateAndStatusNode.layer.animateAlpha(from: 0.0, to: 1.0, duration: duration - 0.05, delay: 0.05)
+-        
++
++        motion.move(layer: self.dateAndStatusNode.layer, from: self.dateAndStatusNode.position, to: CGPoint(x: targetDateFrame.maxX - self.dateAndStatusNode.frame.width / 2.0 + 2.0, y: targetDateFrame.midY - 7.0))
++        motion.move(layer: animateToFile.dateAndStatusNode.layer, from: CGPoint(x: sourceDateFrame.maxX - animateToFile.dateAndStatusNode.frame.width / 2.0, y: sourceDateFrame.midY + 7.0), to: animateToFile.dateAndStatusNode.position)
++
+         if let durationNode = self.durationNode, let durationBackgroundNode = self.durationBackgroundNode {
+             let sourceDurationFrame = durationNode.view.convert(durationNode.view.bounds, to: animateToFile.node.view)
+             let targetDurationFrame = animateToFile.fetchingTextNode.view.convert(animateToFile.fetchingTextNode.view.bounds, to: self.view)
+-            
++
+             let delta = CGPoint(x: targetDurationFrame.center.x - durationNode.position.x, y: targetDurationFrame.center.y - durationNode.position.y)
+-            animator.animatePosition(layer: durationNode.layer, from: durationNode.position, to: targetDurationFrame.center, completion: nil)
+-            animator.animatePosition(layer: durationBackgroundNode.layer, from: durationBackgroundNode.position, to: durationBackgroundNode.position.offsetBy(dx: delta.x, dy: delta.y), completion: nil)
+-            animator.animatePosition(layer: animateToFile.fetchingTextNode.layer, from: sourceDurationFrame.center, to: animateToFile.fetchingTextNode.position, completion: nil)
+-            
+-            durationNode.layer.animateAlpha(from: 1.0, to: 0.0, duration: duration)
+-            self.durationBackgroundNode?.layer.animateAlpha(from: 1.0, to: 0.0, duration: duration)
+-            
+-            animateToFile.fetchingTextNode.layer.animateAlpha(from: 0.0, to: 1.0, duration: duration - 0.05, delay: 0.05)
+-        }
+-        
+-        if let viaBotNode = self.viaBotNode {
+-            viaBotNode.layer.animateAlpha(from: 1.0, to: 0.0, duration: duration)
+-        }
+-        if let replyBackgroundContent = self.replyBackgroundContent {
+-            replyBackgroundContent.layer.animateAlpha(from: 1.0, to: 0.0, duration: duration)
+-        }
+-        if let forwardBackgroundContent = self.replyBackgroundContent {
+-            forwardBackgroundContent.layer.animateAlpha(from: 1.0, to: 0.0, duration: duration)
+-        }
+-        if let forwardInfoNode = self.forwardInfoNode {
+-            forwardInfoNode.layer.animateAlpha(from: 1.0, to: 0.0, duration: duration)
+-        }
+-        if let replyInfoNode = self.replyInfoNode {
+-            replyInfoNode.layer.animateAlpha(from: 1.0, to: 0.0, duration: duration)
++            motion.move(layer: durationNode.layer, from: durationNode.position, to: targetDurationFrame.center)
++            motion.move(layer: durationBackgroundNode.layer, from: durationBackgroundNode.position, to: durationBackgroundNode.position.offsetBy(dx: delta.x, dy: delta.y))
++            motion.move(layer: animateToFile.fetchingTextNode.layer, from: sourceDurationFrame.center, to: animateToFile.fetchingTextNode.position)
++
+         }
+     }
+-    
++
+     public func animateFrom(_ animateFromFile: AnimateFileNodeDescription, animator: ControlledTransitionAnimator) {
+-        let duration: Double = 0.2
+-        
+-        self.alpha = 1.0
+-        self.isHidden = false
+-        
+-        animateFromFile.node.alpha = 0.0
+-        let animateToFileNode = animateFromFile.node
+-        animateFromFile.node.layer.animateAlpha(from: 1.0, to: 0.0, duration: duration, completion: { [weak animateToFileNode] _ in
+-            animateToFileNode?.removeFromSupernode()
+-        })
+-        animateFromFile.waveformView?.layer.animateAlpha(from: 1.0, to: 0.0, duration: duration)
+-                
+-        if let videoNode = self.videoNode, let sourceNode = animateFromFile.statusNode {
+-            videoNode.layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.1)
+-                        
++        guard let motion = self.switchTranscript(animateFromFile.node, expanded: false, animator: animator) else { return }
++
++        if let videoNode = self.videoNode, let sourceNode = animateFromFile.statusNode,
++           videoNode.bounds.width > 0.0, sourceNode.frame.width > 0.0, self.imageScale > 0.0 {
+             let sourceFrame = sourceNode.view.convert(sourceNode.bounds, to: self.view)
+-            animator.animatePosition(layer: videoNode.layer, from: sourceFrame.center, to: videoNode.position, completion: nil)
++            motion.move(layer: videoNode.layer, from: sourceFrame.center, to: videoNode.position)
+             let sourceScale = sourceNode.frame.width / videoNode.bounds.width
+-            animator.animateScale(layer: videoNode.layer, from: sourceScale, to: self.imageScale, completion: nil)
+-            
+-            animator.animatePosition(layer: self.infoBackgroundNode.layer, from: sourceFrame.center.offsetBy(dx: 0.0, dy: 19.0), to: self.infoBackgroundNode.position, completion: nil)
+-            animator.animateScale(layer: self.infoBackgroundNode.layer, from: sourceScale / self.imageScale, to: 1.0, completion: nil)
+-            self.infoBackgroundNode.layer.animateAlpha(from: 0.0, to: 1.0, duration: duration)
+-            
++            motion.scale(layer: videoNode.layer, from: sourceScale, to: self.imageScale)
++
++            motion.move(layer: self.infoBackgroundNode.layer, from: sourceFrame.center.offsetBy(dx: 0.0, dy: 19.0), to: self.infoBackgroundNode.position)
++            motion.scale(layer: self.infoBackgroundNode.layer, from: sourceScale / self.imageScale, to: 1.0)
++
+             if let playbackStatusNode = self.playbackStatusNode {
+-                animator.animatePosition(layer: playbackStatusNode.layer, from: sourceFrame.center, to: playbackStatusNode.position, completion: nil)
+-                animator.animateScale(layer: playbackStatusNode.layer, from: sourceScale / self.imageScale, to: 1.0, completion: nil)
+-                playbackStatusNode.layer.animateAlpha(from: 0.0, to: 1.0, duration: duration)
++                motion.move(layer: playbackStatusNode.layer, from: sourceFrame.center, to: playbackStatusNode.position)
++                motion.scale(layer: playbackStatusNode.layer, from: sourceScale / self.imageScale, to: 1.0)
+             }
+-            
++
+             let targetFrame = self.view.convert(videoNode.frame, to: animateFromFile.node.view)
+-            animator.animatePosition(layer: sourceNode.layer, from: sourceNode.position, to: targetFrame.center, completion: nil)
++            motion.move(layer: sourceNode.layer, from: sourceNode.position, to: targetFrame.center)
+             let targetScale = (videoNode.bounds.width * self.imageScale) / sourceNode.frame.width
+-            animator.animateScale(layer: sourceNode.layer, from: 1.0, to: targetScale, completion: nil)
+-            sourceNode.layer.animateAlpha(from: 1.0, to: 0.0, duration: duration)
+-            
++            motion.scale(layer: sourceNode.layer, from: 1.0, to: targetScale)
++
+             let verticalDelta = (videoNode.position.y - sourceFrame.center.y) * 2.0
+-            animator.animatePosition(layer: animateFromFile.textClippingNode.layer, from: animateFromFile.textClippingNode.position, to: animateFromFile.textClippingNode.position.offsetBy(dx: 0.0, dy: verticalDelta), completion: nil)
+-            animateFromFile.textClippingNode.layer.animateAlpha(from: 1.0, to: 0.0, duration: duration)
+-            
+-            if let maskImage = generateGradientImage(size: CGSize(width: 8.0, height: 10.0), colors: [UIColor.black, UIColor.black, UIColor.clear], locations: [0.0, 0.1, 1.0], direction: .vertical) {
+-                let textClippingFrame = animateFromFile.textClippingNode.frame
+-                
+-                let maskView = UIImageView(image: maskImage.stretchableImage(withLeftCapWidth: 0, topCapHeight: 1))
+-                animateFromFile.textClippingNode.view.mask = maskView
+-                
+-                maskView.frame = CGRect(origin: CGPoint(), size: textClippingFrame.size)
+-                let animateFromFileTextClippingNode = animateFromFile.textClippingNode
+-                animator.updateFrame(layer: maskView.layer, frame: CGRect(origin: CGPoint(), size: CGSize(width: textClippingFrame.width, height: maskImage.size.height)), completion: { [weak maskView, weak animateFromFileTextClippingNode] _ in
+-                    maskView?.removeFromSuperview()
+-                    animateFromFileTextClippingNode?.view.mask = nil
+-                })
+-            }
++            motion.move(layer: animateFromFile.textClippingNode.layer, from: animateFromFile.textClippingNode.position, to: animateFromFile.textClippingNode.position.offsetBy(dx: 0.0, dy: verticalDelta))
++
+         }
+-                
++
+         if let audioTranscriptionButton = self.audioTranscriptionButton, let sourceAudioTranscriptionButton = animateFromFile.audioTranscriptionButton {
+-            audioTranscriptionButton.layer.animateAlpha(from: 0.0, to: 1.0, duration: duration)
+-            
+             let targetFrame = audioTranscriptionButton.convert(audioTranscriptionButton.bounds, to: animateFromFile.node.view)
+-            animator.animatePosition(layer: sourceAudioTranscriptionButton.layer, from: sourceAudioTranscriptionButton.center, to: targetFrame.center, completion: nil)
+-            sourceAudioTranscriptionButton.layer.animateAlpha(from: 1.0, to: 0.0, duration: duration)
+-            
++            motion.move(layer: sourceAudioTranscriptionButton.layer, from: sourceAudioTranscriptionButton.center, to: targetFrame.center)
++
+             let sourceFrame = sourceAudioTranscriptionButton.convert(sourceAudioTranscriptionButton.bounds, to: self.view)
+-            animator.animatePosition(layer: audioTranscriptionButton.layer, from: sourceFrame.center, to: audioTranscriptionButton.center, completion: nil)
++            motion.move(layer: audioTranscriptionButton.layer, from: sourceFrame.center, to: audioTranscriptionButton.center)
+         }
+-        
++
+         let sourceDateFrame = animateFromFile.dateAndStatusNode.view.convert(animateFromFile.dateAndStatusNode.view.bounds, to: self.view)
+         let targetDateFrame = self.dateAndStatusNode.view.convert(self.dateAndStatusNode.view.bounds, to: animateFromFile.node.view)
+-        
+-        animator.animatePosition(layer: self.dateAndStatusNode.layer, from: CGPoint(x: sourceDateFrame.maxX - self.dateAndStatusNode.frame.width / 2.0 + 2.0, y: sourceDateFrame.midY - 7.0), to: self.dateAndStatusNode.position, completion: nil)
+-        animator.animatePosition(layer: animateFromFile.dateAndStatusNode.layer, from: animateFromFile.dateAndStatusNode.position, to: CGPoint(x: targetDateFrame.maxX - animateFromFile.dateAndStatusNode.frame.width / 2.0, y: targetDateFrame.midY + 7.0), completion: nil)
+-        
+-        self.dateAndStatusNode.layer.animateAlpha(from: 0.0, to: 1.0, duration: duration)
+-        animateFromFile.dateAndStatusNode.layer.animateAlpha(from: 1.0, to: 0.0, duration: duration)
+-                
++
++        motion.move(layer: self.dateAndStatusNode.layer, from: CGPoint(x: sourceDateFrame.maxX - self.dateAndStatusNode.frame.width / 2.0 + 2.0, y: sourceDateFrame.midY - 7.0), to: self.dateAndStatusNode.position)
++        motion.move(layer: animateFromFile.dateAndStatusNode.layer, from: animateFromFile.dateAndStatusNode.position, to: CGPoint(x: targetDateFrame.maxX - animateFromFile.dateAndStatusNode.frame.width / 2.0, y: targetDateFrame.midY + 7.0))
++
+         if let durationNode = self.durationNode, let durationBackgroundNode = self.durationBackgroundNode {
+             let sourceDurationFrame = animateFromFile.fetchingTextNode.view.convert(animateFromFile.fetchingTextNode.view.bounds, to: self.view)
+             let targetDurationFrame = durationNode.view.convert(durationNode.view.bounds, to: animateFromFile.node.view)
+-            
++
+             let delta = CGPoint(x: sourceDurationFrame.center.x - durationNode.position.x, y: sourceDurationFrame.center.y - durationNode.position.y)
+-            animator.animatePosition(layer: durationNode.layer, from: sourceDurationFrame.center, to: durationNode.position, completion: nil)
+-            animator.animatePosition(layer: durationBackgroundNode.layer, from: durationBackgroundNode.position.offsetBy(dx: delta.x, dy: delta.y), to: durationBackgroundNode.position, completion: nil)
+-            animator.animatePosition(layer: animateFromFile.fetchingTextNode.layer, from: animateFromFile.fetchingTextNode.position, to: targetDurationFrame.center, completion: nil)
+-            
+-            durationNode.layer.animateAlpha(from: 0.0, to: 1.0, duration: duration)
+-            self.durationBackgroundNode?.layer.animateAlpha(from: 0.0, to: 1.0, duration: duration - 0.05, delay: 0.05)
+-            
+-            animateFromFile.fetchingTextNode.layer.animateAlpha(from: 1.0, to: 0.0, duration: duration)
+-        }
+-        
+-        if let viaBotNode = self.viaBotNode {
+-            viaBotNode.layer.animateAlpha(from: 0.0, to: 1.0, duration: duration)
+-        }
+-        if let replyBackgroundContent = self.replyBackgroundContent {
+-            replyBackgroundContent.layer.animateAlpha(from: 0.0, to: 1.0, duration: duration)
+-        }
+-        if let forwardBackgroundContent = self.forwardBackgroundContent {
+-            forwardBackgroundContent.layer.animateAlpha(from: 0.0, to: 1.0, duration: duration)
+-        }
+-        if let forwardInfoNode = self.forwardInfoNode {
+-            forwardInfoNode.layer.animateAlpha(from: 0.0, to: 1.0, duration: duration)
+-        }
+-        if let replyInfoNode = self.replyInfoNode {
+-            replyInfoNode.layer.animateAlpha(from: 0.0, to: 1.0, duration: duration)
++            motion.move(layer: durationNode.layer, from: sourceDurationFrame.center, to: durationNode.position)
++            motion.move(layer: durationBackgroundNode.layer, from: durationBackgroundNode.position.offsetBy(dx: delta.x, dy: delta.y), to: durationBackgroundNode.position)
++            motion.move(layer: animateFromFile.fetchingTextNode.layer, from: animateFromFile.fetchingTextNode.position, to: targetDurationFrame.center)
++
+         }
+-        
+-        self.canAttachContent = false
+     }
+-    
++
+     public func targetForStoryTransition(id: EngineStoryId) -> UIView? {
+         guard let item = self.item else {
+             return nil

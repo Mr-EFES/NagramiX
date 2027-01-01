@@ -83,6 +83,10 @@ class UIView {
 final class UIWindow: UIView {}
 
 class CALayer {
+    var opacity: Float = 1.0
+    var transform = Transform()
+    struct Transform { var m11: CGFloat = 1.0 }
+    var position: CGPoint { self.frame.center }
     var frame = CGRect.zero
     var presentationStart: CGRect?
     var bounds: CGRect {
@@ -166,7 +170,23 @@ class ASDisplayNode {
     var isUserInteractionEnabled = true
     init() {}
     func setViewBlock(_ create: () -> UIView) { self.view = create() }
-    func removeFromSupernode() { self.view.removeFromSuperview() }
+    var isHidden = false
+    var clipsToBounds = false
+    var position: CGPoint { self.layer.position }
+    private(set) weak var supernode: ASDisplayNode?
+    func addSubnode(_ node: ASDisplayNode) {
+        precondition(node.supernode == nil)
+        node.supernode = self
+        self.view.addSubview(node.view)
+    }
+    func insertSubnode(_ node: ASDisplayNode, belowSubnode sibling: ASDisplayNode) {
+        precondition(sibling.supernode === self)
+        self.addSubnode(node)
+    }
+    func removeFromSupernode() {
+        self.supernode = nil
+        self.view.removeFromSuperview()
+    }
 }
 
 struct PresentationThemeBubbleColor: Equatable {
@@ -341,8 +361,26 @@ class ControlledTransitionAnimator {
     var pendingSend: ((Bool) -> Void)?
     var defersCompletion = false
     var pendingResize: ((Bool) -> Void)?
+    private(set) var fades: [ObjectIdentifier] = []
+    private(set) var moves: [ObjectIdentifier: CGPoint] = [:]
+    private(set) var scales: [ObjectIdentifier: CGFloat] = [:]
+    func updateAlpha(layer: CALayer, alpha: CGFloat, completion: ((Bool) -> Void)?) {
+        guard layer.opacity != Float(alpha) else { return }
+        layer.opacity = Float(alpha)
+        self.fades.append(ObjectIdentifier(layer))
+        self.complete(completion)
+    }
+    func animatePosition(layer: CALayer, from: CGPoint, to: CGPoint, completion: ((Bool) -> Void)?) {
+        self.moves[ObjectIdentifier(layer)] = from
+        self.complete(completion)
+    }
+    func animateScale(layer: CALayer, from: CGFloat, to: CGFloat, completion: ((Bool) -> Void)?) {
+        precondition(from.isFinite && to.isFinite)
+        self.scales[ObjectIdentifier(layer)] = from
+        self.complete(completion)
+    }
     private var targetCenter: CGPoint?
-    private func complete(_ callback: ((Bool) -> Void)?) {
+    func complete(_ callback: ((Bool) -> Void)?) {
         guard let callback else { return }
         if self.defersCompletion {
             precondition(self.pendingResize == nil)
@@ -1268,6 +1306,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             bubbleless.checkOpacity(1.0)
             roundVideo.checkOpacity(0.78)
             let rows = [chat, outgoing, narrowPost, widePost]
+            checkTranscriptMotion(chat, opacity: 0.44, translucent: true)
             rows.forEach(checkMasks)
             rows.forEach(checkReactionResize)
             rows.forEach { checkOversizedSend($0, nativeGlass: false) }
@@ -1286,6 +1325,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             rows.forEach(checkTailRecovery)
             rows.forEach(checkFirstVisibleTail)
             rows.forEach(checkLiveTranscription)
+            checkTranscriptMotion(chat, opacity: 0, glass: true)
             rows.forEach(checkTranscriptFrames)
             rows.forEach(checkLongGlassResize)
             rows.forEach(checkReactionResize)
@@ -1341,6 +1381,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             checkPreferences(translucent: false, glass: false)
             chat.checkOpacity(1.0)
             widePost.checkOpacity(1.0)
+            checkTranscriptMotion(chat, opacity: 1)
             precondition(panel.transitionView.mask == nil)
             NagramiXTabSettings.update { $0.glassMessages = true }
 

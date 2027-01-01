@@ -2506,6 +2506,24 @@ def apply(source):
             or transcription_glass['outputs'].keys() != transcription_glass['inputs'].keys()):
         raise ValueError('Invalid message glass transcription checkpoint')
 
+    motion_patch = PORT / 'transcription-motion.patch'
+    motion = json.loads(motion_patch.with_suffix('.json').read_text())
+    chat_components = 'submodules/TelegramUI/Components/Chat/'
+    voice_node = chat_components + 'ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift'
+    video_node = chat_components + 'ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift'
+    video_bubble = chat_components + 'ChatMessageInstantVideoBubbleContentNode/Sources/ChatMessageInstantVideoBubbleContentNode.swift'
+    if (hashlib.sha256(motion_patch.read_bytes()).hexdigest() != motion['patch_sha256']
+            or motion['upstream_pin'] != plan['target_pin']
+            or motion['base_tree'] != transcription_glass['native_tree']
+            or motion['inputs'] != {
+                voice_node: retained_audio_plan['outputs'][voice_node],
+                video_node: round_result_plan['outputs'][video_node],
+                video_bubble: message_plan['outputs'][video_bubble],
+                bubble_item_path: glass_long_send['outputs'][bubble_item_path],
+            }
+            or motion['outputs'].keys() != motion['inputs'].keys()):
+        raise ValueError('Invalid transcription motion checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3836,6 +3854,14 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Message glass transcription output changed: {path}')
         verify_source_tree(transcription_glass_patch, transcription_glass, env)
+        for path, digest in motion['inputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Transcription motion input changed: {path}')
+        git('apply', '--cached', '--whitespace=error', str(motion_patch), env=env)
+        for path, digest in motion['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Transcription motion output changed: {path}')
+        verify_source_tree(motion_patch, motion, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

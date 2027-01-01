@@ -1,0 +1,18 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "0fca83f133dc2cc556b32db8c264f25e2b1feba1",
+  "native_tree": "2b034335ffe049cd2d2c2736638bd311749f61f8",
+  "patch_sha256": "e5ab1e53a116be4ee83be04f9a74a4762682b92b599613b67df41b4709e78ec7",
+  "inputs": {
+    "submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift": "2e0c97ae6b9b2d55229c28c2d5c6f48f71b84d9ef579deb560f937b3083179cf",
+    "submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift": "72cab1788c6140f8f2633c7f6f492aa69d170e4992fd3fc3e7af7c324e1fc29e",
+    "submodules/TelegramUI/Components/Chat/ChatMessageInstantVideoBubbleContentNode/Sources/ChatMessageInstantVideoBubbleContentNode.swift": "5c5002093df9d3bd698eca74dd9ac3c7265e87360e2e498157c847c33d73a75c",
+    "submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift": "e4829ceb4326bf2f690f3780a65184fc2e6f4fcec4ea64fde7b9bc26a32a3fa5"
+  },
+  "outputs": {
+    "submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift": "c13efbba92fda81456e4b23498d3f6758a5f107b45d6eccdd2ea6d55246d0c6c",
+    "submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift": "2eb2b1e71977abccf308883cb630d3b8a352a3085ee44edb84c80bec48697631",
+    "submodules/TelegramUI/Components/Chat/ChatMessageInstantVideoBubbleContentNode/Sources/ChatMessageInstantVideoBubbleContentNode.swift": "618971c5852e16b156c2c0a56e32a440eb320c26d3162588e652d039f6827113",
+    "submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift": "dde1efe2c52c8c05a48256c09f7b30b016c49ef1bb407fee13c35a539f0ed463"
+  }
+}

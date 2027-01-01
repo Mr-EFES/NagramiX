@@ -36,6 +36,7 @@ def validate(source, swiftc):
     tails = verify_stage_outputs(source, 'message-glass-tails')
     assert tails['inputs'] == final_layout['outputs']
     motion = verify_stage_outputs(source, 'message-glass-transcription')
+    transcript = verify_stage_outputs(source, 'transcription-motion')
     assert all(motion['inputs'][path] == digest for path, digest in tails['outputs'].items())
     assert plan['inputs'] == {path: prior['outputs'][path] for path in plan['outputs']}
     background_module = source / 'submodules/ChatMessageBackground'
@@ -100,6 +101,30 @@ def validate(source, swiftc):
     assert 'queue: .main' in observer
 
     fixture = (Path(__file__).with_name('tests') / 'NagramiXMessageTranslucency.swift').read_text()
+    voice = (chat / 'ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift').read_text()
+    video = (chat / 'ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift').read_text()
+    circle = (chat / 'ChatMessageInstantVideoBubbleContentNode/Sources/ChatMessageInstantVideoBubbleContentNode.swift').read_text()
+    assert 'let currentExpanded = strongSelf.isExpanded' in circle and 'if reused || currentExpanded != isExpanded' in circle
+    assert 'strongSelf.updateTranscript(' in voice and 'strongSelf.resetTranscript()' in voice
+    assert 'strongSelf.textNode.view.snapshotContentTree()' not in voice
+    assert 'self.textClippingNode.clipsToBounds = true' in voice
+    voice_motion = voice[voice.index('    private var transcriptTarget:'):voice.index('    private var isWaitingForCollapse:')]
+    video_motion = video[video.index('    public final class AnimateFileNodeDescription'):video.index('    public func targetForStoryTransition(')]
+    for body in (voice_motion, video_motion):
+        code = code_view(body)
+        assert not any(token in code for token in ('snapshot', '.animateAlpha(', 'removeAllAnimations('))
+    file_bridge = block(circle, 'extension ChatMessageInteractiveInstantVideoNode.AnimateFileNodeDescription {')
+    state = circle[circle.index('let currentExpanded = strongSelf.isExpanded'):
+                   circle.index('strongSelf.isExpanded = isExpanded') + len('strongSelf.isExpanded = isExpanded')]
+    change = block(circle, 'if reused || currentExpanded != isExpanded {')
+    clipping = block(bubble, 'if strongSelf.clippingNode.layer.bounds != backgroundFrame {')
+    harness = (Path(__file__).with_name('tests') / 'NagramiXTranscriptMotion.swift').read_text()
+    fixture += (harness.replace('// VOICE_MOTION', voice_motion)
+                .replace('// VIDEO_MOTION', video_motion.replace('public ', ''))
+                .replace('// VIDEO_BRIDGE', file_bridge)
+                .replace('// VIDEO_STATE', state)
+                .replace('// VIDEO_CHANGE', change)
+                .replace('// CLIP_MOTION', clipping))
     model = preferences_fixture(source).split('func snapshot(', 1)[0].replace('UserDefaults.standard', 'translucencyDefaults')
     render_background = block(background, 'public func setType(type: ChatMessageBackgroundType, highlighted:')
     assert 'hasWallpaper && !self.nagramiXUsesTranslucentFill && !self.nagramiXUsesGlass' in render_background
@@ -260,7 +285,7 @@ def validate(source, swiftc):
 
     swift_paths = (plan['outputs'].keys() | geometry['outputs'].keys() | reaction_footer['outputs'].keys()
                    | long_send['outputs'].keys() | surface_resize['outputs'].keys() | final_layout['outputs'].keys()
-                   | tails['outputs'].keys() | motion['outputs'].keys())
+                   | tails['outputs'].keys() | motion['outputs'].keys() | transcript['outputs'].keys())
     run([swiftc, '-frontend', '-parse', *(source / path for path in sorted(swift_paths) if path.endswith('.swift'))])
     with tempfile.TemporaryDirectory(prefix='nagramix-message-translucency-') as name:
         work = Path(name)
@@ -274,7 +299,7 @@ def validate(source, swiftc):
             suite = 'NagramiXMessageTranslucency-' + uuid.uuid4().hex
             for scenario in ('fresh', 'read-glass', 'read-translucent', 'read-off'):
                 run([binary, scenario, suite], env=env, timeout=30)
-            print(f'{mode}: long edits, expanding quotes, resize completion, per-frame transcript expansion/reversal on both list backends, native surface renewal, send completion, first-visible glass masks, equal-size tail changes, mask recovery, 280 outline combinations, chat and channel geometry, reaction resize, reuse, theme updates and cold settings passed', flush=True)
+            print(f'{mode}: long edits, expanding quotes, resize completion, voice and round-video transcript reversal in all three styles, both list backends, native surface renewal, send completion, first-visible glass masks, equal-size tail changes, mask recovery, 280 outline combinations, chat and channel geometry, reaction resize, reuse, theme updates and cold settings passed', flush=True)
 
 
 if __name__ == '__main__':
