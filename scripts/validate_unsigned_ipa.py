@@ -435,7 +435,8 @@ def expected_nagramix_catalogs(version: str | None = None, *, source_commit: str
                                  ('browser-tab-localization.json', ''),
                                  ('browser-protection-localization.json', ''), ('recording-editor-localization.json', ''),
                                  ('browser-compact-localization.json', ''), ('browser-bookmarks-localization.json', ''),
-                                 ('native-alert-layout-localization.json', ''), ('long-screenshot-precision-localization.json', '')]:
+                                 ('native-alert-layout-localization.json', ''), ('long-screenshot-precision-localization.json', ''),
+                                 ('long-screenshot-tabs-localization.json', '')]:
             path = 'ios/upstream_13_5/' + filename
             if source_commit is None:
                 labels = json.loads((ROOT / path).read_bytes())
@@ -446,6 +447,9 @@ def expected_nagramix_catalogs(version: str | None = None, *, source_commit: str
             if filename == 'news-tab-localization.json':
                 require(labels.keys() == {'NagramiX.Settings.Tabs.HideNews', 'NagramiX.Tabs.HideNewsAction'},
                         'Неполные подписи вкладки новостей')
+            if filename == 'long-screenshot-tabs-localization.json':
+                require(labels.keys() == {'NagramiX.LongScreenshot.Screen', 'NagramiX.LongScreenshot.FullPage'},
+                        'Неполные подписи вкладок длинного скриншота')
             if filename == 'native-alert-layout-localization.json':
                 key = 'NagramiX.Appearance.Reset.Info'
                 require(labels.keys() == {key} and labels[key] and labels[key].keys() <= codes,

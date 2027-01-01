@@ -15,6 +15,9 @@ private final class AnimatedAvatarSetView {
 private class View {
     var bounds = CGRect(x: 0, y: 0, width: 20, height: 20)
     let layer = CALayer()
+    var window: Bool? = true
+    var isHidden = false
+    func convert(_ bounds: CGRect, to: View) -> CGRect { bounds }
 }
 private final class ReactionIconView: View {
     var iconFrame: CGRect?
@@ -29,7 +32,98 @@ private struct UIImage {
     let scale: CGFloat
 }
 
+private struct Pixels {
+    let area: CGRect
+    var width: Int { Int(area.width) }
+    func cropping(to frame: CGRect) -> Pixels? {
+        guard area.contains(frame) && !frame.isEmpty else { return nil }
+        return Pixels(area: frame)
+    }
+}
+private extension UIImage {
+    enum Orientation { case up }
+    init(cgImage: Pixels, scale: CGFloat, orientation: Orientation) {
+        self.init(size: CGSize(width: cgImage.area.width / scale, height: cgImage.area.height / scale), scale: scale)
+    }
+    var cgImage: Pixels? {
+        Pixels(area: CGRect(x: 0, y: 0, width: size.width * scale, height: size.height * scale))
+    }
+}
+private struct EngineRawMessage {
+    let index: Int
+    var allowed = true
+    var media: [Int] = []
+    let stableVersion: UInt32 = 1
+}
+private enum NagramiXLongShotBridge {
+    static func allowed(_ message: EngineRawMessage) -> Bool { message.allowed }
+}
+private final class ChatMessageItemView {
+    struct Item { let content: [(EngineRawMessage, Int)] }
+    let view = View()
+    var item: Item?
+    init(_ message: EngineRawMessage, y: CGFloat, height: CGFloat) {
+        view.bounds = CGRect(x: 0, y: y, width: 390, height: height)
+        item = Item(content: [(message, 0)])
+    }
+}
+private final class ChatControllerImpl {
+    var nagramiXAllowsLongShot = true
+    let viewIfLoaded: View? = View()
+    var chatDisplayNode: ChatControllerImpl { self }
+    var historyNode: ChatControllerImpl { self }
+    let navigateButtons = View()
+    var rows: [ChatMessageItemView] = []
+    func forEachVisibleMessageItemNode(_ body: (ChatMessageItemView) -> Void) { rows.forEach(body) }
+}
+private enum ShotHierarchy {
+    static var captures = 0
+    static func image(_ view: View, scale: CGFloat, afterLayout: Bool) -> UIImage? {
+        precondition(afterLayout)
+        captures += 1
+        return UIImage(size: view.bounds.size, scale: scale)
+    }
+}
+
 // INSERT_READY
+
+private enum Capture {
+    static func canCaptureMedia(_ row: ChatMessageItemView, messages: [EngineRawMessage],
+                                in view: View, viewport: CGRect) -> Bool { true }
+    // INSERT_CAPTURE
+    static func check(_ scale: CGFloat) {
+        let chat = ChatControllerImpl()
+        chat.viewIfLoaded?.bounds = CGRect(x: 0, y: 0, width: 390, height: 844)
+        let viewport = CGRect(x: 0, y: 115, width: 390, height: 650)
+        let first = ChatMessageItemView(EngineRawMessage(index: 4), y: 90, height: 210)
+        let middle = ChatMessageItemView(EngineRawMessage(index: 5), y: 300, height: 300)
+        let video = ChatMessageItemView(EngineRawMessage(index: 6, media: [1]), y: 600, height: 400)
+        chat.rows = [video, middle, first]
+        var preview: UIImage?
+        func capture(_ index: Int, screen: Bool) -> [Int: ShotLiveRow] {
+            preview = nil
+            let rows = captureVisibleRows(in: chat, start: index, viewport: viewport, scale: scale,
+                                          includeTop: screen, screenPreview: &preview)
+            precondition(!chat.navigateButtons.isHidden)
+            return rows
+        }
+        let count = ShotHierarchy.captures
+        let live = capture(4, screen: true)
+        precondition(ShotHierarchy.captures == count + 1 && preview?.size.height == viewport.maxY)
+        precondition(live[4]?.image.size.height == 300 && live[5]?.image.size.height == 300)
+        precondition(live[6] == nil, "partial video must be reconstructed as one row")
+        let menu = capture(5, screen: false)
+        precondition(preview?.size.height == 465 && menu.count == 1 && menu[5] != nil)
+        precondition(capture(4, screen: false).isEmpty && preview == nil)
+        video.view.layer.sublayers = [InlineStickerItemLayer()]
+        precondition(capture(4, screen: true).count == 2 && preview == nil, "unresolved emoji needs the renderer")
+        let prior = ShotHierarchy.captures
+        chat.rows.append(ChatMessageItemView(EngineRawMessage(index: 3, allowed: false), y: 15, height: 70))
+        precondition(capture(4, screen: true).isEmpty && preview == nil)
+        precondition(capture(5, screen: false).isEmpty && preview == nil)
+        precondition(ShotHierarchy.captures == prior, "protected row behind translucent header")
+    }
+}
 
 @main
 private enum LongScreenshotReadyTests {
@@ -72,6 +166,7 @@ private enum LongScreenshotReadyTests {
         precondition(ready())
 
         for scale: CGFloat in [2, 3] {
+            Capture.check(scale)
             let pixel = 1 / scale
             let seam = ShotContinuation(height: 510, origin: -72 + 0.4 * pixel)
             let image = UIImage(size: CGSize(width: 390, height: 311), scale: scale)

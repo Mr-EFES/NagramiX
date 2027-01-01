@@ -458,7 +458,8 @@ class CatalogTests(unittest.TestCase):
                          'attachment-recording-localization.json', 'browser-tab-localization.json',
                          'browser-protection-localization.json', 'recording-editor-localization.json',
                          'browser-compact-localization.json', 'browser-bookmarks-localization.json',
-                         'native-alert-layout-localization.json', 'long-screenshot-precision-localization.json'):
+                         'native-alert-layout-localization.json', 'long-screenshot-precision-localization.json',
+                         'long-screenshot-tabs-localization.json'):
             for key, translations in json.loads((port / filename).read_text()).items():
                 for code, value in translations.items():
                     expected[code][key] = value
@@ -532,6 +533,8 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(expected['ru']['NagramiX.SettingsTransfer.Undo.Before'], 'До импорта')
         self.assertEqual(expected['ru']['NagramiX.SettingsTransfer.Undo.Confirm'], 'Вернуть настройки?')
         self.assertEqual(expected['ru']['NagramiX.LongScreenshot.Title'], 'Длинный скриншот')
+        self.assertEqual(expected['ru']['NagramiX.LongScreenshot.Screen'], 'Экран')
+        self.assertEqual(expected['ru']['NagramiX.LongScreenshot.FullPage'], 'Вся страница')
         self.assertEqual(expected['ru']['NagramiX.LongScreenshot.Continue'], 'Продолжить скриншот')
         self.assertEqual(expected['ru']['NagramiX.LongScreenshot.Menu'], 'Скриншот')
         self.assertEqual(expected['ru']['NagramiX.LongScreenshot.SavePhoto'], 'Сохранить в Фото')
@@ -555,7 +558,7 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(expected['ru']['NagramiX.Recording.Tab'], 'Видео экрана')
         self.assertEqual(expected['ru']['NagramiX.Recording.Private'], 'Только у меня')
         self.assertEqual(expected['ru']['NagramiX.Recording.Sent'], 'Отправлены')
-        self.assertTrue(all(len(values) == 1026 for values in expected.values()))
+        self.assertTrue(all(len(values) == 1028 for values in expected.values()))
         with self.archive(expected) as archive:
             self.assertEqual(validate_settings_localizations(archive, PREFIX, version, upstream_pin=PIN_135), 71)
         # Only the ZIP changes between these cases. Reuse the exact catalogs
@@ -578,6 +581,7 @@ class CatalogTests(unittest.TestCase):
                             'NagramiX.Browser.EnableBoth', 'NagramiX.Browser.FilterCount', 'NagramiX.Browser.DeleteBookmarkPrompt',
                             'NagramiX.Browser.AddEngine', 'NagramiX.Browser.QueryPattern', 'NagramiX.Browser.EditSite',
                             'NagramiX.LongScreenshot.Title', 'NagramiX.LongScreenshot.End', 'NagramiX.LongScreenshot.Menu',
+                            'NagramiX.LongScreenshot.Screen', 'NagramiX.LongScreenshot.FullPage',
                             'NagramiX.LongScreenshot.ResumePNG', 'NagramiX.LongScreenshot.Precise', 'NagramiX.LongScreenshot.Missing',
                             'NagramiX.LongScreenshot.SavePhoto', 'NagramiX.LongScreenshot.SaveParts',
                             'NagramiX.AlbumEditor.ReorderHint', 'NagramiX.AlbumEditor.Shuffle',

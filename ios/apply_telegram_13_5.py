@@ -2591,6 +2591,21 @@ def apply(source):
             or unified_shot['outputs'].keys() != unified_shot_paths):
         raise ValueError('Invalid unified long screenshot checkpoint')
 
+    tabs_patch = PORT / 'long-screenshot-tabs.patch'
+    tabs_plan = json.loads(tabs_patch.with_suffix('.json').read_text())
+    tabs_catalog = PORT / 'long-screenshot-tabs-localization.json'
+    tabs_labels = json.loads(tabs_catalog.read_bytes())
+    if (hashlib.sha256(tabs_patch.read_bytes()).hexdigest() != tabs_plan['patch_sha256']
+            or hashlib.sha256(tabs_catalog.read_bytes()).hexdigest() != tabs_plan['localization_sha256']
+            or tabs_plan['upstream_pin'] != plan['target_pin']
+            or tabs_plan['base_tree'] != unified_shot['native_tree']
+            or tabs_plan['inputs'] != {shot_scroll_path: unified_shot['outputs'][shot_scroll_path]}
+            or tabs_plan['outputs'].keys() != {shot_scroll_path}
+            or tabs_labels.keys() != {'NagramiX.LongScreenshot.Screen', 'NagramiX.LongScreenshot.FullPage'}
+            or any(t.keys() != language_codes or not all(v.strip() and '%' not in v for v in t.values())
+                   for t in tabs_labels.values())):
+        raise ValueError('Invalid long screenshot tabs checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3973,6 +3988,13 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Unified long screenshot output changed: {path}')
         verify_source_tree(unified_shot_patch, unified_shot, env)
+        if hashlib.sha256(git('show', ':' + shot_scroll_path, env=env)).hexdigest() != tabs_plan['inputs'][shot_scroll_path]:
+            raise ValueError('Long screenshot tabs input changed')
+        git('apply', '--cached', '--whitespace=error', str(tabs_patch), env=env)
+        append_catalog_labels(tabs_patch, tabs_labels, env)
+        if hashlib.sha256(git('show', ':' + shot_scroll_path, env=env)).hexdigest() != tabs_plan['outputs'][shot_scroll_path]:
+            raise ValueError('Long screenshot tabs output changed')
+        verify_source_tree(tabs_patch, tabs_plan, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

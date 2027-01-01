@@ -1,0 +1,992 @@
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift b/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift
+index 6f3859129549f27184e76676b6c4f16692d34597..108fbefc5e9c9a270ec151323e6c0d3250d65669 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift
+@@ -109,20 +109,6 @@ struct NagramiXShotRange<Key: Comparable> {
+         return (still ?? 0) < native
+     }
+ 
+-    // Slow at first contact. The clock (not the number of refreshes) controls acceleration.
+-    static func dragVelocity(at position: CGFloat, height: CGFloat, held: CGFloat = 0, fine: Bool = false) -> CGFloat {
+-        guard height > 0 else { return 0 }
+-        let edge = min(72, height / 4)
+-        let depth = max(0, min(1, (position - height + edge) / edge))
+-            - max(0, min(1, (edge - position) / edge))
+-        let ramp = min(1, max(0, (held - 0.4) / 1.8))
+-        return depth * (fine ? 24 : 96 + 744 * ramp * ramp)
+-    }
+-
+-    static func dragPosition(_ y: CGFloat, delta: CGFloat, fine: Bool, bounds: ClosedRange<CGFloat>) -> CGFloat {
+-        return min(bounds.upperBound, max(bounds.lowerBound, y + delta * (fine ? 0.2 : 1)))
+-    }
+-
+     static func selectedEdges(_ edges: [CGFloat], from first: Int, through last: Int) -> [CGFloat] {
+         guard first >= 0, first <= last, last < edges.count else { return [] }
+         let top = first == 0 ? 0 : edges[first - 1]
+@@ -696,8 +682,17 @@ private final class NagramiXShotJob {
+         }
+     }
+     private let snapshotScale: CGFloat
+-    private let screenEnd: EngineMessage.Index?
++    private let screenEnd: EngineMessage.Index
++    let screenPreview: UIImage?
++    let screenHeight: CGFloat
+     private(set) var screenSelection: Int?
++    // draw() sees the message before its PNG has reached disk. Never let
++    // the editor select a pending tile, even when switching tabs mid-write.
++    var initialEnd: Int? {
++        if let index = self.screenSelection, self.tiles.indices.contains(index) { return index }
++        if self.complete, !self.tiles.isEmpty { return self.tiles.count - 1 }
++        return nil
++    }
+     private let files: ShotFiles
+     private let history = MetaDisposable()
+     private static let ioQueueName = "NagramiX.LongScreenshot"
+@@ -733,15 +728,18 @@ private final class NagramiXShotJob {
+         let viewport = nagramiXShotViewport(in: chat)
+         var visible: ChatMessageItem?
+         var screenEnd: EngineMessage.Index?
++        var screenTop = fromScreen ? chat.view.bounds.minY : viewport.minY
+         chat.chatDisplayNode.historyNode.forEachVisibleMessageItemNode { row in
+             guard let item = row.item else { return }
+-            if fromScreen, row.view.convert(row.view.bounds, to: chat.view).intersects(viewport) {
++            let frame = row.view.convert(row.view.bounds, to: chat.view)
++            if frame.intersects(viewport) {
+                 for (message, _) in item.content where message.index >= start.index {
+                     screenEnd = max(screenEnd ?? message.index, message.index)
+                 }
+             }
+             if visible == nil { visible = item }
+             if item.content.contains(where: { $0.0.id == start.id }) {
++                if !fromScreen && frame.intersects(viewport) { screenTop = max(frame.minY, viewport.minY) }
+                 visible = item
+             }
+         }
+@@ -759,8 +757,12 @@ private final class NagramiXShotJob {
+         self.height = size.height
+         let scale = max(1, chat.view.traitCollection.displayScale)
+         self.snapshotScale = scale
+-        self.liveRows = Self.captureVisibleRows(in: chat, start: start.index, viewport: viewport, scale: scale, includeTop: fromScreen)
+-        self.screenEnd = screenEnd
++        var preview: UIImage?
++        self.liveRows = Self.captureVisibleRows(in: chat, start: start.index, viewport: viewport, scale: scale,
++                                               includeTop: fromScreen, screenPreview: &preview)
++        self.screenPreview = preview
++        self.screenHeight = preview?.size.height ?? max(1, viewport.maxY - screenTop)
++        self.screenEnd = screenEnd ?? start.index
+         if fromScreen, let history = chat.chatDisplayNode.historyNode.originalHistoryView,
+            !history.isLoading, !history.holeLater, history.laterId == nil,
+            let last = history.entries.last(where: { $0.message.id.namespace == Namespaces.Message.Cloud }),
+@@ -810,7 +812,7 @@ private final class NagramiXShotJob {
+     }
+ 
+     fileprivate static func captureVisibleRows(in chat: ChatControllerImpl, start: EngineMessage.Index, viewport: CGRect,
+-                                               scale: CGFloat, includeTop: Bool) -> [EngineMessage.Index: ShotLiveRow] {
++                                               scale: CGFloat, includeTop: Bool, screenPreview: inout UIImage?) -> [EngineMessage.Index: ShotLiveRow] {
+         guard chat.nagramiXAllowsLongShot, let view = chat.viewIfLoaded, view.window != nil,
+               viewport.width > 0, viewport.height > 0 else { return [:] }
+         var rows: [(frame: CGRect, messages: [EngineRawMessage], node: ChatMessageItemView)] = []
+@@ -852,6 +854,15 @@ private final class NagramiXShotJob {
+         guard let pixels = capture?.cgImage else { return [:] }
+ 
+         let firstTop = includeTop && first == 0 ? view.bounds.minY : max(viewport.minY, rows[first].frame.minY)
++        // Reuse the checked shutter capture. Do not fetch any history for
++        // this tab when all visible content was ready, even for a cut video.
++        if stop == rows.endIndex {
++            let frame = CGRect(x: 0, y: ((firstTop - view.bounds.minY) * scale).rounded(),
++                               width: CGFloat(pixels.width), height: ((viewport.maxY - firstTop) * scale).rounded())
++            if let crop = pixels.cropping(to: frame) {
++                screenPreview = UIImage(cgImage: crop, scale: scale, orientation: .up)
++            }
++        }
+         var top = firstTop
+         var result: [EngineMessage.Index: ShotLiveRow] = [:]
+         for index in first ..< stop {
+@@ -1212,8 +1223,13 @@ private final class NagramiXShotJob {
+         let nextGroup = self.rows.first
+         self.previousGroup = entries
+         // Select the full viewport even if we have to rebuild its last rows.
+-        if let screenEnd = self.screenEnd, entries.contains(where: { $0.index == screenEnd }) {
+-            self.screenSelection = self.tiles.count
++        if self.screenSelection == nil, let last = entries.last, last.index >= self.screenEnd {
++            if first.index > self.screenEnd {
++                // The original last message disappeared during history loading.
++                self.screenSelection = max(0, self.tiles.count - 1)
++            } else {
++                self.screenSelection = self.tiles.count
++            }
+         }
+         if let live = self.liveRows.removeValue(forKey: first.index),
+            live.matches(indices: entries.map { $0.index }, versions: entries.map { $0.message.stableVersion },
+@@ -1480,39 +1496,6 @@ private final class NagramiXShotJob {
+         }
+     }
+ 
+-    func exportPDF(count: Int, from first: Int, completion: @escaping (URL?) -> Void) {
+-        guard self.valid, first >= 0, count > 0, count <= self.tiles.count - first else { completion(nil); return }
+-        let rows = self.selection(first, count)
+-        let edges = rows.map { $0.frame.maxY }
+-        self.io.async { [files = self.files, width = self.width, stopped = self.stopped] in
+-            let url = files.folder.appendingPathComponent("NagramiX-" + UUID().uuidString + ".pdf")
+-            var ok = true
+-            do {
+-                let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: width, height: 6144))
+-                try renderer.writePDF(to: url) { context in
+-                    var start = rows.startIndex
+-                    while start < rows.endIndex {
+-                        let top = rows[start].frame.minY
+-                        let end = ShotRange.pageEnd(edges, from: start, to: rows.endIndex)
+-                        let bounds = CGRect(x: 0, y: 0, width: width, height: rows[end - 1].frame.maxY - top)
+-                        context.beginPage(withBounds: bounds, pageInfo: [:])
+-                        for row in rows[start ..< end] {
+-                            if stopped.with({ $0 }) { ok = false; return }
+-                            autoreleasepool {
+-                                guard let image = row.image() else { ok = false; return }
+-                                image.draw(in: row.frame.offsetBy(dx: 0, dy: -top))
+-                            }
+-                            if !ok { return }
+-                        }
+-                        start = end
+-                    }
+-                }
+-            } catch { ok = false }
+-            let result = ok ? url : nil
+-            DispatchQueue.main.async { completion(result) }
+-        }
+-    }
+-
+     func exportPNG(count: Int, from first: Int, completion: @escaping (URL?) -> Void) {
+         guard self.valid, first >= 0, count > 0, count <= self.tiles.count - first else { completion(nil); return }
+         let rows = self.selection(first, count)[...]
+@@ -1686,18 +1669,14 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+     private let done = UIButton(type: .system)
+     private let end = UIButton(type: .system)
+     private let titleLabel = UILabel()
+-    private let subtitle = UILabel()
+     private let scroller = UIScrollView()
+     private let stagingHost = UIView()
+     private let maskView = UIView()
+     private let line = UIView()
+-    private let upper = UIView()
+-    private let upperGrip = UIView()
+-    private let upperLine = UIView()
+-    private let upperShade = UIView()
++    private let tabs = UISegmentedControl()
++    private let screenImage = UIImageView()
+     private let minus = UIButton(type: .system)
+     private let plus = UIButton(type: .system)
+-    private let precision = UILabel()
+     private let progress = UILabel()
+     private let spinner = UIActivityIndicatorView(style: .medium)
+     private let zoom = UISegmentedControl()
+@@ -1706,29 +1685,18 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+     private var renderedRatio: CGFloat = 0
+     private var renderedWidth: CGFloat = 0
+     private var overview = false
+-    private var lastTimeLabelIndex: Int?
++    private var screenOnly: Bool { return self.tabs.selectedSegmentIndex == 0 }
+     private var selected = 0
+-    private var firstSelected = 0
+-    private var fine = false
+-    private var dragDistance: CGFloat = 0
+-    private var edgeTime: CGFloat = 0
+-    private var edgeDirection: CGFloat = 0
+     private var pendingStep = false
+-    private var reviewTop: CGFloat {
+-        return self.reviewing && self.firstSelected > 0 ? self.job.edges[self.firstSelected - 1] : 0
+-    }
++    private var positioned = false
++    private var pageOffset: CGFloat?
+     private var loadingEnd = false
+     private var reviewing = false
+     private var exporting = false
+-    private var adjusting = false
++    private var reportedFailure = false
+     private var restoring = false
+-    private var savedOffset: CGFloat = 0
+     private var ratio: CGFloat = 1
+     private var updateQueued = false
+-    private var dragTouchY: CGFloat?
+-    private var dragTickTime: CFTimeInterval?
+-    private lazy var dragAnimator = ConstantDisplayLinkAnimator { [weak self] in self?.dragTick() }
+-    private let time = DateFormatter()
+ 
+     init(_ job: NagramiXShotJob) {
+         self.job = job
+@@ -1746,17 +1714,11 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+         let theme = self.job.templateTheme
+         self.view.backgroundColor = theme.list.blocksBackgroundColor
+         self.view.tintColor = theme.list.itemAccentColor
+-        self.time.timeStyle = .short
+-        self.titleLabel.text = self.text("Title")
+         self.titleLabel.textColor = theme.list.itemPrimaryTextColor
+-        self.subtitle.textColor = theme.list.itemSecondaryTextColor
+         self.titleLabel.font = Font.semibold(17)
+-        self.subtitle.font = Font.regular(13)
+-        for label in [self.titleLabel, self.subtitle] {
+-            label.adjustsFontSizeToFitWidth = true
+-            label.minimumScaleFactor = 0.6
+-            label.textAlignment = .center
+-        }
++        self.titleLabel.adjustsFontSizeToFitWidth = true
++        self.titleLabel.minimumScaleFactor = 0.6
++        self.titleLabel.textAlignment = .center
+         for button in [self.back, self.done, self.end] {
+             button.titleLabel?.font = Font.regular(17)
+             button.titleLabel?.adjustsFontSizeToFitWidth = true
+@@ -1765,6 +1727,19 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+         self.done.titleLabel?.font = Font.semibold(17)
+         self.scroller.delegate = self
+         self.scroller.backgroundColor = theme.list.plainBackgroundColor
++        self.scroller.clipsToBounds = true
++        self.screenImage.image = self.job.screenPreview
++        self.screenImage.contentMode = .scaleAspectFit
++        self.screenImage.backgroundColor = theme.list.blocksBackgroundColor
++        self.tabs.insertSegment(withTitle: self.text("Screen"), at: 0, animated: false)
++        self.tabs.insertSegment(withTitle: self.text("FullPage"), at: 1, animated: false)
++        self.tabs.selectedSegmentIndex = 0
++        self.tabs.addTarget(self, action: #selector(self.tabChanged), for: .valueChanged)
++        for control in [self.tabs, self.zoom] {
++            control.selectedSegmentTintColor = theme.list.itemAccentColor
++            control.setTitleTextAttributes([.foregroundColor: theme.list.itemPrimaryTextColor], for: .normal)
++            control.setTitleTextAttributes([.foregroundColor: theme.list.itemCheckColors.foregroundColor], for: .selected)
++        }
+         self.scroller.contentInsetAdjustmentBehavior = .never
+         self.scroller.panGestureRecognizer.minimumNumberOfTouches = 1
+         self.scroller.showsVerticalScrollIndicator = false
+@@ -1774,24 +1749,6 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+         self.maskView.isUserInteractionEnabled = false
+         self.maskView.backgroundColor = UIColor.black.withAlphaComponent(0.62)
+         self.line.backgroundColor = theme.list.itemAccentColor
+-        self.upperShade.backgroundColor = self.maskView.backgroundColor
+-        self.upperShade.isUserInteractionEnabled = false
+-        self.upperLine.backgroundColor = theme.list.itemAccentColor
+-        self.upperLine.isUserInteractionEnabled = false
+-        self.upperGrip.backgroundColor = theme.list.itemAccentColor
+-        self.upperGrip.layer.cornerRadius = 4
+-        self.upper.addSubview(self.upperGrip)
+-        self.upper.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(self.drag(_:))))
+-        self.precision.text = self.text("Precise")
+-        self.precision.textColor = .white
+-        self.precision.backgroundColor = UIColor.black.withAlphaComponent(0.82)
+-        self.precision.font = Font.medium(14)
+-        self.precision.textAlignment = .center
+-        self.precision.adjustsFontSizeToFitWidth = true
+-        self.precision.layer.cornerRadius = 12
+-        self.precision.clipsToBounds = true
+-        self.precision.isUserInteractionEnabled = false
+-        self.precision.isHidden = true
+         self.progress.textAlignment = .center
+         self.progress.textColor = theme.list.itemSecondaryTextColor
+         self.progress.font = Font.regular(14)
+@@ -1808,11 +1765,12 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+         self.end.addTarget(self, action: #selector(self.toEnd), for: .touchUpInside)
+         self.zoom.insertSegment(withTitle: self.text("Width"), at: 0, animated: false)
+         self.zoom.insertSegment(withTitle: self.text("Fit"), at: 1, animated: false)
+-        self.zoom.selectedSegmentIndex = 0
++        self.zoom.selectedSegmentIndex = 1
+         self.zoom.addTarget(self, action: #selector(self.zoomChanged), for: .valueChanged)
+         self.spinner.color = theme.list.itemAccentColor
+-        for child in [self.scroller, self.maskView, self.upperShade, self.line, self.upperLine,
+-                      self.upper, self.precision, self.plus, self.minus, self.progress, self.back, self.done, self.end, self.titleLabel, self.subtitle, self.zoom, self.spinner] as [UIView] {
++        for child in [self.scroller, self.screenImage, self.maskView, self.line, self.plus, self.minus,
++                      self.progress, self.back, self.done, self.end, self.titleLabel,
++                      self.tabs, self.zoom, self.spinner] as [UIView] {
+             self.view.addSubview(child)
+         }
+         self.stagingHost.clipsToBounds = true
+@@ -1822,9 +1780,9 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+         self.job.stagingHost = self.stagingHost
+         self.spinner.startAnimating()
+         self.job.canDeferSnapshot = { [weak self] in
+-            guard let self, !self.loadingEnd, !self.reviewing else { return false }
++            guard let self, !self.screenOnly, !self.loadingEnd, !self.reviewing else { return false }
+             let view = self.scroller
+-            let moving = view.isTracking || view.isDecelerating || self.dragTouchY != nil
++            let moving = view.isTracking || view.isDecelerating
+             return moving && view.contentSize.height - view.bounds.maxY > view.bounds.height
+         }
+         self.job.onChange = { [weak self] in self?.scheduleUpdate() }
+@@ -1836,33 +1794,42 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+         self.changed()
+     }
+ 
+-    override func viewWillDisappear(_ animated: Bool) {
+-        self.stopDrag()
+-        super.viewWillDisappear(animated)
+-    }
+-
+     override func viewDidLayoutSubviews() {
+         super.viewDidLayoutSubviews()
+         let safe = self.view.bounds.inset(by: self.view.safeAreaInsets)
+         let side = min(116, max(72, safe.width * 0.23))
+         self.titleLabel.numberOfLines = 2
+-        self.back.frame = CGRect(x: safe.minX + 4, y: safe.minY + 5, width: side, height: 44)
++        self.back.frame = CGRect(x: safe.minX + 4, y: safe.minY + 5, width: self.reviewing ? side : 44, height: 44)
+         self.done.frame = CGRect(x: safe.maxX - side - 4, y: safe.minY + 5, width: side, height: 44)
+-        self.titleLabel.frame = CGRect(x: safe.minX + side + 8, y: safe.minY + 6, width: safe.width - side * 2 - 16, height: 31)
+-        self.subtitle.frame = CGRect(x: self.titleLabel.frame.minX, y: safe.minY + 35, width: self.titleLabel.frame.width, height: 16)
+-        let top = safe.minY + (self.reviewing ? 102 : 56)
+-        self.zoom.frame = CGRect(x: safe.midX - safe.width * 0.38, y: safe.minY + 57, width: safe.width * 0.76, height: 33)
++        self.titleLabel.frame = CGRect(x: safe.minX + side + 8, y: safe.minY + 5, width: safe.width - side * 2 - 16, height: 44)
++        let top = safe.minY + 103
++        self.tabs.frame = CGRect(x: safe.minX + 12, y: safe.minY + 56, width: safe.width - 24, height: 37)
++        self.zoom.frame = self.tabs.frame
+         self.minus.frame = CGRect(x: safe.minX + 12, y: safe.maxY - 52, width: 44, height: 44)
+         self.plus.frame = CGRect(x: safe.maxX - 56, y: safe.maxY - 52, width: 44, height: 44)
+         let w = min(safe.width - 128, max(154, self.end.intrinsicContentSize.width + 44))
+         self.end.frame = CGRect(x: safe.midX - w / 2, y: safe.maxY - 52, width: w, height: 44)
+         let sideWidth = (safe.width - w) / 2
+         self.progress.frame = CGRect(x: self.end.frame.maxX + 4, y: safe.maxY - 52, width: sideWidth - 8, height: 44)
+-        self.spinner.center = CGPoint(x: self.loadingEnd ? safe.minX + sideWidth / 2 : safe.midX, y: safe.maxY - 30)
++        self.spinner.center = CGPoint(x: self.loadingEnd ? safe.minX + sideWidth / 2 : safe.midX,
++                                      y: self.loadingEnd || self.exporting ? safe.maxY - 30 : (top + safe.maxY) / 2)
+         self.restoring = true
+-        self.scroller.frame = CGRect(x: safe.minX, y: top, width: safe.width, height: max(1, safe.maxY - top - (self.reviewing && !self.exporting ? 8 : 62)))
++        let footer: CGFloat = (self.screenOnly || self.reviewing) && !self.exporting ? 8 : 62
++        let area = CGRect(x: safe.minX, y: top, width: safe.width, height: max(1, safe.maxY - top - footer))
++        self.screenImage.frame = area.insetBy(dx: 14, dy: 0)
++        if self.screenOnly {
++            // If a visible attachment needed the renderer, fit just the
++            // original viewport. A rebuilt tall post must still be cropped.
++            let scale = min(max(1, area.width - 28) / self.job.width, area.height / self.job.screenHeight)
++            let size = CGSize(width: self.job.width * scale, height: self.job.screenHeight * scale)
++            self.scroller.frame = CGRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2,
++                                         width: size.width, height: size.height)
++        } else {
++            self.scroller.frame = area
++        }
+         self.stagingHost.frame = self.scroller.frame
+         self.resizeDocument()
++        self.restorePosition()
+         self.restoring = false
+         self.renderVisible()
+         self.boundary(animated: false)
+@@ -1893,31 +1860,73 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+ 
+     private func controls() {
+         let strings = self.job.strings
+-        self.titleLabel.text = self.reviewing ? strings.PeerInfo_PaneBotPreviews : self.text("Title")
+-        self.setButton(self.back, title: self.reviewing ? strings.Common_Back : strings.Common_Cancel,
+-                       icon: self.reviewing ? "chevron.backward" : nil)
+-        self.setButton(self.done, title: self.reviewing ? strings.Common_Save : strings.Common_Done, prominent: true)
+-        self.done.isEnabled = !self.job.tiles.isEmpty && !self.exporting && !self.loadingEnd
++        let editing = !self.screenOnly && self.positioned && self.job.valid
++        self.titleLabel.text = self.reviewing ? strings.PeerInfo_PaneBotPreviews : "NagramiX"
++        self.setButton(self.back, title: self.reviewing ? strings.Common_Back : "",
++                       icon: self.reviewing ? "chevron.backward" : "xmark")
++        self.back.accessibilityLabel = self.reviewing ? strings.Common_Back : strings.Common_Close
++        self.setButton(self.done, title: self.reviewing ? strings.Common_Save : strings.Common_Done, prominent: editing)
++        self.done.isEnabled = editing && !self.exporting && !self.loadingEnd && !self.pendingStep
+         self.back.isEnabled = !self.exporting
+         self.zoom.isHidden = !self.reviewing
++        self.tabs.isHidden = self.reviewing
++        self.screenImage.isHidden = self.job.screenPreview == nil || (!self.screenOnly && self.positioned)
++        self.scroller.isScrollEnabled = editing && !self.exporting
+         self.setButton(self.end, title: self.loadingEnd ? strings.nagramiXLocalized("NagramiX.ScreenRecording.Stop") : self.text("End"),
+                        icon: self.loadingEnd ? "stop.fill" : "arrow.down")
+-        self.end.isHidden = self.reviewing || self.job.failed || self.job.tiles.isEmpty
++        self.end.isHidden = self.reviewing || !editing
+         self.plus.isHidden = self.loadingEnd || self.end.isHidden
+-        self.minus.isHidden = self.loadingEnd || self.end.isHidden
++        self.minus.isHidden = self.plus.isHidden
+         self.progress.isHidden = !self.loadingEnd
+-        self.maskView.isHidden = self.reviewing || self.job.tiles.isEmpty || self.loadingEnd
+-        self.upper.isHidden = self.maskView.isHidden
+-        self.upperLine.isHidden = self.maskView.isHidden
+-        self.upperShade.isHidden = self.maskView.isHidden
++        self.maskView.isHidden = self.end.isHidden || self.loadingEnd
+         self.line.isHidden = self.maskView.isHidden
+-        if self.loadingEnd || self.exporting || self.job.tiles.isEmpty {
++        if self.loadingEnd || self.exporting || (self.job.initialEnd == nil && (!self.screenOnly || self.screenImage.isHidden) && !self.job.failed) {
+             self.spinner.startAnimating()
+         } else {
+             self.spinner.stopAnimating()
+         }
+     }
+ 
++    // Store offsets in document points. Switching to the non-scrollable
++    // screenshot or to review must never recompute the selected range.
++    private func rememberPosition() {
++        self.scroller.setContentOffset(self.scroller.contentOffset, animated: false)
++        if self.positioned && self.ratio > 0 {
++            self.pageOffset = self.scroller.contentOffset.y / self.ratio
++        }
++    }
++
++    private func restorePosition() {
++        if self.screenOnly {
++            self.scroller.contentOffset = .zero
++        } else if !self.reviewing, let offset = self.pageOffset {
++            let limit = max(0, self.scroller.contentSize.height - self.scroller.bounds.height)
++            self.scroller.contentOffset.y = max(0, min(limit, offset * self.ratio))
++            self.pageOffset = nil
++        }
++    }
++
++    @objc private func tabChanged() {
++        guard !self.reviewing, !self.exporting else { return }
++        self.restoring = true
++        if self.screenOnly {
++            self.rememberPosition()
++            if self.loadingEnd {
++                // Appending leaves the viewport stationary. Show the actual
++                // last included message when the user returns to Full Page.
++                self.pageOffset = max(0, self.job.edges[self.selected] - (self.scroller.bounds.height - self.margin) / self.ratio)
++            }
++            self.stopAppending()
++            self.pendingStep = false
++            self.job.request(0)
++        }
++        self.controls()
++        self.view.setNeedsLayout()
++        self.view.layoutIfNeeded()
++        self.restoring = false
++        self.changed()
++    }
++
+     private func scheduleUpdate() {
+         guard !self.updateQueued else { return }
+         self.updateQueued = true
+@@ -1931,17 +1940,37 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+     private func changed() {
+         guard self.viewIfLoaded?.window != nil else { return }
+         if self.job.failed {
++            // A speculative row may fail after the selected prefix was
++            // safely written. Offer that prefix only, never cross the gap.
+             self.loadingEnd = false
++            self.pendingStep = false
+             self.controls()
+-            self.error()
++            self.boundary(animated: false)
++            if !self.reportedFailure && self.presentedViewController == nil {
++                self.reportedFailure = true
++                self.error()
++            }
+             return
+         }
+         if self.reviewing { return }
+-        if !self.loadingEnd && !self.job.tiles.isEmpty && self.spinner.isAnimating {
+-            self.controls()
+-        }
++        if self.screenOnly && self.job.screenPreview != nil { return }
++        guard self.scroller.bounds.width > 0 else { return }
+         self.restoring = true
+         self.resizeDocument()
++        if let end = self.job.initialEnd {
++            if !self.screenOnly && !self.positioned {
++                self.selected = end
++                self.positioned = true
++                // Align to the shutter, not to the bottom of an arbitrarily
++                // tall post continuing below the original screen.
++                let visibleEnd = min(self.job.screenHeight, self.job.edges[end])
++                self.pageOffset = max(0, visibleEnd - (self.scroller.bounds.height - self.margin) / self.ratio)
++                self.restorePosition()
++                self.controls()
++            } else if self.screenOnly && self.spinner.isAnimating {
++                self.controls()
++            }
++        }
+         self.restoring = false
+         if self.loadingEnd {
+             self.selected = max(0, self.job.edges.count - 1)
+@@ -1952,18 +1981,11 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+                 self.stopAppending()
+                 self.revealEnd()
+             }
+-        } else if self.pendingStep && self.job.edges.count > self.selected + 1 {
++        } else if self.pendingStep && (self.job.edges.count > self.selected + 1 || self.job.complete) {
+             self.pendingStep = false
+-            self.selected += 1
++            self.selected = min(self.selected + 1, self.job.edges.count - 1)
++            self.controls()
+             self.revealEnd()
+-        } else if !self.adjusting {
+-            if let last = self.job.screenSelection, last < self.job.tiles.count {
+-                // Keep the shutter position even when a post spans several screens.
+-                self.selected = last
+-                self.adjusting = true
+-            } else {
+-                self.follow()
+-            }
+         }
+         self.renderVisible()
+         self.boundary(animated: false)
+@@ -1972,12 +1994,18 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+ 
+     private func resizeDocument() {
+         guard self.scroller.bounds.width > 0 else { return }
+-        let h = self.reviewing ? self.job.edges[self.selected] - self.reviewTop : (self.job.edges.last ?? 0)
++        let h: CGFloat
++        if self.screenOnly {
++            let end = self.job.initialEnd.map { self.job.edges[$0] } ?? (self.job.edges.last ?? 0)
++            h = min(self.job.screenHeight, end)
++        } else {
++            h = self.reviewing ? self.job.edges[self.selected] : (self.job.edges.last ?? 0)
++        }
+         self.ratio = self.scroller.bounds.width / self.job.width
+         if self.reviewing && self.zoom.selectedSegmentIndex == 1 && h > 0 {
+             self.ratio = min(self.ratio, self.scroller.bounds.height / h)
+         }
+-        let tail: CGFloat = self.reviewing ? 0 : self.margin
++        let tail: CGFloat = self.reviewing || self.screenOnly ? 0 : self.margin
+         self.scroller.contentSize = CGSize(width: self.scroller.bounds.width, height: h * self.ratio + tail)
+     }
+ 
+@@ -1985,13 +2013,18 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+ 
+     private func renderVisible() {
+         guard self.ratio > 0, !self.job.tiles.isEmpty else { return }
+-        let count = self.reviewing ? self.selected + 1 : self.job.tiles.count
++        if self.screenOnly && self.job.screenPreview != nil { return }
++        let count: Int
++        if self.screenOnly {
++            count = self.job.initialEnd.map { $0 + 1 } ?? self.job.tiles.count
++        } else {
++            count = self.reviewing ? self.selected + 1 : self.job.tiles.count
++        }
+         let fit = self.reviewing && self.zoom.selectedSegmentIndex == 1
+         let bounds = self.scroller.bounds
+-        let lower = self.reviewing ? self.firstSelected : 0
+-        let start = max(lower, ShotRange.boundary(self.job.edges, at: self.reviewTop + max(0, bounds.minY - 120) / self.ratio))
+-        let stop = min(count, ShotRange.boundary(self.job.edges, at: self.reviewTop + (bounds.maxY + 120) / self.ratio) + 2)
+-        let visible = fit ? (lower ..< count) : (min(start, stop) ..< stop)
++        let start = ShotRange.boundary(self.job.edges, at: max(0, bounds.minY - 120) / self.ratio)
++        let stop = min(count, ShotRange.boundary(self.job.edges, at: (bounds.maxY + 120) / self.ratio) + 2)
++        let visible = fit ? (0 ..< count) : (min(start, stop) ..< stop)
+         let resized = self.renderedRatio != self.ratio || self.renderedWidth != bounds.width
+         if !resized, self.visibleRange == visible, self.overview == fit { return }
+ 
+@@ -2006,9 +2039,9 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+             }
+         }
+         if fit {
+-            let edges = ShotRange.selectedEdges(self.job.edges, from: lower, through: self.selected)
++            let edges = ShotRange.selectedEdges(self.job.edges, from: 0, through: self.selected)
+             for range in ShotRange.strips(edges, count: edges.count, scale: self.ratio) {
+-                self.install((lower + range.lowerBound) ..< (lower + range.upperBound))
++                self.install(range)
+             }
+         } else {
+             for i in visible where self.images[i] == nil { self.install(i ..< (i + 1)) }
+@@ -2017,8 +2050,8 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+ 
+     private func install(_ range: Range<Int>) {
+         let start = range.lowerBound
+-        let y = (self.job.tiles[start].frame.minY - self.reviewTop) * self.ratio
+-        let bottom = (self.job.edges[range.upperBound - 1] - self.reviewTop) * self.ratio
++        let y = self.job.tiles[start].frame.minY * self.ratio
++        let bottom = self.job.edges[range.upperBound - 1] * self.ratio
+         let width = max(1, self.job.width * self.ratio)
+         let target = CGRect(x: (self.scroller.bounds.width - width) / 2, y: y, width: width, height: bottom - y)
+         let imageView = UIImageView(frame: target)
+@@ -2030,13 +2063,20 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+     private func prefetch() {
+         guard !self.reviewing, !self.job.failed, !self.job.complete, self.ratio > 0,
+               self.stagingHost.window != nil else { return }
++        if self.screenOnly && (self.job.screenPreview != nil || self.job.initialEnd != nil) { return }
++        if self.job.initialEnd == nil {
++            // Request a single group at a time until the last visible one
++            // has been written. Never speculate past the Screen tab.
++            self.job.request((self.job.edges.last ?? 0) + 1)
++            return
++        }
+         let viewport = self.scroller.bounds
+         if self.loadingEnd {
+             // Advance in bounded batches. Cancelling leaves the prepared prefix usable.
+             self.job.request((self.job.edges.last ?? 0) + max(1, viewport.height * 2 / self.ratio))
+             return
+         }
+-        let moving = self.scroller.isTracking || self.scroller.isDecelerating || self.dragTouchY != nil
++        let moving = self.scroller.isTracking || self.scroller.isDecelerating
+         let ahead = moving ? viewport.height * 2 : viewport.height * 1.5
+         self.job.request((viewport.maxY + ahead) / self.ratio)
+     }
+@@ -2048,33 +2088,19 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+         let y = (self.scroller.bounds.maxY - self.margin) / self.ratio
+         let i = ShotRange.boundary(self.job.edges, at: y)
+         let last = min(self.job.edges.count - 1, i + (y > self.job.edges[i] ? 1 : 0))
+-        self.selected = max(self.firstSelected, last)
++        self.selected = last
+     }
+ 
+     private func boundary(animated: Bool) {
+-        guard self.job.tiles.indices.contains(self.selected) else { return }
+-        let first = self.job.tiles[self.firstSelected]
+-        self.minus.isEnabled = self.selected > self.firstSelected
+-        self.plus.isEnabled = !self.pendingStep && (!self.job.complete || self.selected < self.job.tiles.count - 1)
+-        let last = self.job.tiles[self.selected]
+-        if self.lastTimeLabelIndex != self.selected || self.dragTouchY != nil {
+-            self.lastTimeLabelIndex = self.selected
+-            self.subtitle.text = self.time.string(from: first.date) + " – " + self.time.string(from: last.date)
+-        }
+-        self.end.isEnabled = self.loadingEnd || !self.job.complete || self.selected < self.job.tiles.count - 1
++        guard !self.screenOnly, self.positioned, self.job.tiles.indices.contains(self.selected) else { return }
++        self.minus.isEnabled = self.selected > 0
++        self.plus.isEnabled = !self.pendingStep && ((!self.job.complete && !self.job.failed) || self.selected < self.job.tiles.count - 1)
++        self.end.isEnabled = !self.job.failed && (self.loadingEnd || !self.job.complete || self.selected < self.job.tiles.count - 1)
+         if self.reviewing { return }
+         let frame = self.scroller.frame
+-        let topEdge = frame.minY + first.frame.minY * self.ratio - self.scroller.contentOffset.y
+-        let head = min(frame.maxY, max(frame.minY, self.dragTouchY ?? topEdge))
+-        let target = frame.minY + last.frame.maxY * self.ratio - self.scroller.contentOffset.y
++        let target = frame.minY + self.job.edges[self.selected] * self.ratio - self.scroller.contentOffset.y
+         let y = min(frame.maxY, max(frame.minY, target))
+         let changes = {
+-            self.upper.frame = CGRect(x: frame.midX - 32, y: max(frame.minY, head - 22), width: 64, height: 44)
+-            self.upperGrip.frame = CGRect(x: 12, y: max(0, head - self.upper.frame.minY - 4), width: 40, height: 8)
+-            self.upperLine.frame = CGRect(x: frame.minX, y: head, width: frame.width, height: 1.5)
+-            self.upperShade.frame = CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: head - frame.minY)
+-            let width = min(frame.width - 72, self.precision.intrinsicContentSize.width + 28)
+-            self.precision.frame = CGRect(x: frame.midX - width / 2, y: max(frame.minY + 4, head - 46), width: width, height: 32)
+             self.line.frame = CGRect(x: frame.minX, y: y - 0.75, width: frame.width, height: 1.5)
+             self.maskView.frame = CGRect(x: frame.minX, y: y, width: frame.width, height: frame.maxY - y)
+         }
+@@ -2084,21 +2110,22 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+     }
+ 
+     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+-        guard !self.reviewing else { return }
++        guard !self.screenOnly, self.positioned, !self.reviewing else { return }
++        let interrupted = self.loadingEnd
+         self.stopAppending()
+-        self.pendingStep = false
+-        self.adjusting = true
+-        self.follow()
++        if self.pendingStep {
++            self.pendingStep = false
++            self.controls()
++        }
++        if interrupted { self.follow() }
+         self.boundary(animated: false)
+     }
+ 
+     func scrollViewDidScroll(_ scrollView: UIScrollView) {
+-        guard !self.restoring else { return }
++        guard !self.restoring, !self.screenOnly else { return }
+         self.renderVisible()
+-        guard !self.reviewing, !self.loadingEnd else { return }
+-        if self.dragTouchY == nil && (scrollView.isDragging || scrollView.isDecelerating) {
+-            self.pendingStep = false
+-            self.adjusting = true
++        guard self.positioned, !self.reviewing, !self.loadingEnd else { return }
++        if scrollView.isDragging || scrollView.isDecelerating {
+             self.follow()
+         }
+         // Track the scroll position directly without restarting a snap animation on each row.
+@@ -2115,110 +2142,37 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+     }
+ 
+     @objc private func step(_ button: UIButton) {
+-        guard !self.reviewing, !self.loadingEnd, !self.job.tiles.isEmpty else { return }
+-        self.stopDrag()
+-        self.adjusting = true
++        guard !self.screenOnly, self.positioned, !self.reviewing, !self.loadingEnd else { return }
+         self.pendingStep = false
+         self.scroller.setContentOffset(self.scroller.contentOffset, animated: false)
+-        if button === self.plus && self.selected + 1 == self.job.tiles.count && !self.job.complete {
++        if button === self.plus && self.selected + 1 == self.job.tiles.count && !self.job.complete && !self.job.failed {
+             self.pendingStep = true
+             self.job.request(self.job.edges[self.selected] + self.scroller.bounds.height)
+         } else {
+-            self.selected = min(self.job.tiles.count - 1, max(self.firstSelected, self.selected + (button === self.plus ? 1 : -1)))
++            self.selected = min(self.job.tiles.count - 1, max(0, self.selected + (button === self.plus ? 1 : -1)))
+             self.revealEnd()
+         }
++        self.controls()
+         self.boundary(animated: true)
+     }
+ 
+     private func revealEnd() {
+         let y = self.job.edges[self.selected] * self.ratio
+         let bounds = self.scroller.bounds
+-        if y < bounds.minY + 44 || y > bounds.maxY - 44 {
+-            let target = max(0, min(self.scroller.contentSize.height - bounds.height, y - bounds.height + self.margin))
+-            let nearby = abs(bounds.minY - target) < bounds.height * 2
+-            self.scroller.setContentOffset(CGPoint(x: 0, y: target), animated: nearby && !UIAccessibility.isReduceMotionEnabled)
+-        }
+-    }
+-
+-    @objc private func drag(_ gesture: UIPanGestureRecognizer) {
+-        guard !self.job.tiles.isEmpty, !self.loadingEnd, !self.reviewing else { return }
+-        let frame = self.scroller.frame
+-        switch gesture.state {
+-        case .began, .changed:
+-            if gesture.state == .began {
+-                self.pendingStep = false
+-                self.scroller.setContentOffset(self.scroller.contentOffset, animated: false)
+-                self.dragDistance = 0
+-                self.dragTouchY = self.upperLine.frame.minY
+-                self.adjusting = true
+-                self.dragAnimator.isPaused = false
+-            }
+-            let translation = gesture.translation(in: self.view)
+-            self.fine = translation.x < -54
+-            self.precision.isHidden = !self.fine
+-            let y = ShotRange.dragPosition(self.dragTouchY ?? frame.minY, delta: translation.y - self.dragDistance,
+-                fine: self.fine, bounds: frame.minY ... frame.maxY)
+-            let last = frame.minY + self.job.edges[self.selected] * self.ratio - self.scroller.contentOffset.y
+-            self.dragTouchY = min(y, last - 1)
+-            self.dragDistance = translation.y
+-            self.updateDragSelection()
+-        case .ended, .cancelled, .failed:
+-            self.stopDrag()
+-            self.boundary(animated: true)
+-        default:
+-            break
+-        }
+-    }
+-
+-    private func stopDrag() {
+-        guard self.dragTouchY != nil else { return }
+-        self.dragTouchY = nil
+-        self.fine = false
+-        self.precision.isHidden = true
+-        self.edgeTime = 0
+-        self.edgeDirection = 0
+-        self.dragTickTime = nil
+-        self.dragAnimator.isPaused = true
+-    }
+-
+-    private func updateDragSelection() {
+-        guard let touch = self.dragTouchY, self.ratio > 0 else { return }
+-        let local = min(self.scroller.bounds.height, max(0, touch - self.scroller.frame.minY))
+-        let y = (self.scroller.contentOffset.y + local) / self.ratio
+-        let nearest = ShotRange.boundary(self.job.edges, at: y, nearest: true)
+-        self.firstSelected = y <= self.job.edges[0] / 2 ? 0 : min(self.selected, nearest + 1)
+-        self.boundary(animated: false)
+-        self.prefetch()
+-    }
+-
+-    private func dragTick() {
+-        guard let touch = self.dragTouchY else { return }
+-        let now = CACurrentMediaTime()
+-        defer { self.dragTickTime = now }
+-        if let last = self.dragTickTime {
+-            let velocity = ShotRange.dragVelocity(at: touch - self.scroller.frame.minY,
+-                height: self.scroller.bounds.height, held: self.edgeTime, fine: self.fine)
+-            let direction: CGFloat = velocity == 0 ? 0 : (velocity > 0 ? 1 : -1)
+-            self.edgeTime = direction != 0 && direction == self.edgeDirection ? self.edgeTime + CGFloat(min(now - last, 0.04)) : 0
+-            self.edgeDirection = direction
+-            let speed = velocity
+-            let current = self.scroller.contentOffset.y
+-            let bottom = max(0, self.scroller.contentSize.height - self.scroller.bounds.height)
+-            let target = min(bottom, max(0, current + speed * CGFloat(min(now - last, 0.04))))
+-            if target != current {
+-                self.scroller.setContentOffset(CGPoint(x: 0, y: target), animated: false)
+-            }
+-        }
+-        self.updateDragSelection()
++        let target = max(0, min(self.scroller.contentSize.height - bounds.height, y - bounds.height + self.margin))
++        let nearby = abs(bounds.minY - target) < bounds.height * 2
++        self.scroller.setContentOffset(CGPoint(x: 0, y: target), animated: nearby && !UIAccessibility.isReduceMotionEnabled)
+     }
+ 
+     @objc private func tapped(_ gesture: UITapGestureRecognizer) {
+-        guard !self.reviewing, !self.job.tiles.isEmpty, !self.loadingEnd else { return }
+-        self.adjusting = true
++        guard !self.screenOnly, self.positioned, !self.reviewing, !self.loadingEnd else { return }
+         let y = gesture.location(in: self.scroller).y / self.ratio
+         let i = ShotRange.boundary(self.job.edges, at: y)
+-        self.pendingStep = false
+-        self.selected = max(self.firstSelected, min(i + (y > self.job.edges[i] ? 1 : 0), self.job.edges.count - 1))
++        if self.pendingStep {
++            self.pendingStep = false
++            self.controls()
++        }
++        self.selected = min(i + (y > self.job.edges[i] ? 1 : 0), self.job.edges.count - 1)
+         self.boundary(animated: true)
+     }
+ 
+@@ -2231,16 +2185,14 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+     }
+ 
+     @objc private func toEnd() {
+-        guard !self.reviewing, !self.exporting, !self.job.failed, !self.job.tiles.isEmpty else { return }
++        guard !self.screenOnly, self.positioned, !self.reviewing, !self.exporting, !self.job.failed else { return }
+         if self.loadingEnd {
+             self.stopAppending()
+             self.revealEnd()
+             self.boundary(animated: false)
+             return
+         }
+-        self.stopDrag()
+         self.pendingStep = false
+-        self.adjusting = true
+         self.scroller.setContentOffset(self.scroller.contentOffset, animated: false)
+         self.loadingEnd = true
+         self.controls()
+@@ -2257,15 +2209,13 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+     }
+ 
+     @objc private func goBack() {
+-        self.stopDrag()
+         if self.reviewing {
++            self.scroller.setContentOffset(self.scroller.contentOffset, animated: false)
+             self.renderedRatio = 0
+             self.reviewing = false
+-            self.adjusting = true
+             self.controls()
+             self.view.setNeedsLayout()
+             self.view.layoutIfNeeded()
+-            self.scroller.contentOffset.y = self.savedOffset
+             self.boundary(animated: false)
+             self.prefetch()
+         } else {
+@@ -2275,17 +2225,15 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+     }
+ 
+     @objc private func advance() {
+-        guard !self.job.tiles.isEmpty, !self.exporting, !self.loadingEnd else { return }
++        guard !self.screenOnly, self.positioned, !self.pendingStep,
++              self.job.tiles.indices.contains(self.selected), !self.exporting, !self.loadingEnd else { return }
+         guard self.job.valid else { self.error(); return }
+         if !self.reviewing {
+-            self.stopDrag()
+-            self.scroller.setContentOffset(self.scroller.contentOffset, animated: false)
+-            self.pendingStep = false
++            self.rememberPosition()
+             self.visibleRange = nil
+             self.renderedRatio = 0
+-            self.savedOffset = self.scroller.contentOffset.y
+             self.reviewing = true
+-            self.zoom.selectedSegmentIndex = 0
++            self.zoom.selectedSegmentIndex = 1
+             self.job.request(0)
+             self.controls()
+             self.view.setNeedsLayout()
+@@ -2294,7 +2242,7 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+             return
+         }
+         guard self.presentedViewController == nil else { return }
+-        let missing = self.job.missing(in: self.firstSelected ... self.selected)
++        let missing = self.job.missing(in: 0 ... self.selected)
+         if !missing.isEmpty {
+             self.askAboutMissing(missing)
+             return
+@@ -2305,7 +2253,7 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+     private func askAboutMissing(_ indices: [Int]) {
+         let strings = self.job.strings
+         let alert = UIAlertController(title: self.text("Missing"), message: nil, preferredStyle: .alert)
+-        alert.addAction(UIAlertAction(title: strings.nagramiXLocalized("NagramiX.Archive.Storage.Retry"), style: .default) { [weak self] _ in
++        let retry = UIAlertAction(title: strings.nagramiXLocalized("NagramiX.Archive.Storage.Retry"), style: .default) { [weak self] _ in
+             guard let self else { return }
+             self.exporting(true)
+             self.job.retry(indices[...]) { [weak self] in
+@@ -2315,7 +2263,8 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+                 self.renderVisible()
+                 if !self.job.failed { self.advance() }
+             }
+-        })
++        }
++        if !self.job.failed { alert.addAction(retry) }
+         alert.addAction(UIAlertAction(title: strings.nagramiXLocalized("NagramiX.Stories.Anonymous.Continue"), style: .default) { [weak self] _ in
+             self?.showExport()
+         })
+@@ -2329,27 +2278,25 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+         let strings = self.job.strings
+         let menu = ShotExportSheet()
+         menu.heading = self.text("Title")
+-        menu.details = "PNG  ·  " + (self.subtitle.text ?? "")
++        menu.details = "PNG"
+         menu.accent = self.job.templateTheme.list.itemAccentColor
+         menu.closeLabel = strings.Common_Close
+         menu.add(strings.AttachmentMenu_SendAsFile, "paperplane", primary: true) { [weak self] in self?.exportPNG(to: .send) }
+         menu.add(self.text("SavePhoto"), "photo") { [weak self] in self?.exportPNG(to: .photos) }
+         menu.add(strings.Conversation_SaveToFiles, "folder") { [weak self] in self?.exportPNG(to: .files) }
+         menu.add(strings.Conversation_ContextMenuShare, "square.and.arrow.up") { [weak self] in self?.exportPNG(to: .share) }
+-        menu.add(strings.Common_Save + " (PDF)", "doc.richtext") { [weak self] in self?.exportPDF(share: false) }
+-        menu.add(strings.Conversation_ContextMenuShare + " (PDF)", "square.and.arrow.up") { [weak self] in self?.exportPDF(share: true) }
+         menu.add(strings.Common_Cancel, nil) {}
+         menu.modalPresentationStyle = .pageSheet
+         if let sheet = menu.sheetPresentationController {
+             if #available(iOS 16.0, *) {
+-                sheet.detents = [.custom { min($0.maximumDetentValue, 492) }, .large()]
++                sheet.detents = [.custom { min($0.maximumDetentValue, 400) }, .large()]
+             } else {
+                 sheet.detents = [.large()]
+             }
+             sheet.prefersGrabberVisible = true
+         }
+         self.present(menu, animated: true)
+-        self.job.load(self.firstSelected ..< min(self.selected + 1, self.firstSelected + 5), for: menu.preview)
++        self.job.load(0 ..< min(self.selected + 1, 5), for: menu.preview)
+     }
+ 
+     private func showPopover(_ controller: UIViewController) {
+@@ -2364,21 +2311,6 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+         self.view.setNeedsLayout()
+     }
+ 
+-    private func exportPDF(share: Bool) {
+-        self.exporting(true)
+-        let lease = self.job.exportFiles
+-        self.job.exportPDF(count: self.selected - self.firstSelected + 1, from: self.firstSelected) { [weak self] url in
+-            guard let self else { return }
+-            self.exporting(false)
+-            guard let url, self.job.valid else { self.error(); return }
+-            if share {
+-                self.shareFile(url, lease: lease)
+-            } else {
+-                self.present(UIDocumentPickerViewController(forExporting: [url], asCopy: true), animated: true)
+-            }
+-        }
+-    }
+-
+     private enum PNGDestination {
+         case send
+         case photos
+@@ -2389,11 +2321,11 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+     private func exportPNG(to destination: PNGDestination) {
+         self.exporting(true)
+         let lease = self.job.exportFiles
+-        self.job.exportPNG(count: self.selected - self.firstSelected + 1, from: self.firstSelected) { [weak self] url in
++        self.job.exportPNG(count: self.selected + 1, from: 0) { [weak self] url in
+             guard let self else { return }
+             guard let url, self.job.valid else {
+                 self.exporting(false)
+-                if case .photos = destination, self.job.valid, self.selected > self.firstSelected {
++                if case .photos = destination, self.job.valid, self.selected > 0 {
+                     self.offerPhotoFallback()
+                 } else {
+                     self.error()
+@@ -2410,7 +2342,7 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+                 self.exporting(false)
+                 self.present(UIDocumentPickerViewController(forExporting: [url], asCopy: true), animated: true)
+             case .photos:
+-                self.savePhotos([url], lease: lease, offerParts: self.selected > self.firstSelected)
++                self.savePhotos([url], lease: lease, offerParts: self.selected > 0)
+             }
+         }
+     }
+@@ -2452,7 +2384,7 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+             menu.addAction(UIAlertAction(title: self.text("SaveParts"), style: .default) { [weak self] _ in
+                 guard let self else { return }
+                 self.exporting(true)
+-                self.saveParts(from: self.firstSelected, files: [])
++                self.saveParts(from: 0, files: [])
+             })
+         }
+         menu.addAction(UIAlertAction(title: strings.Common_Cancel, style: .cancel))
+@@ -2461,7 +2393,7 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+     }
+ 
+     private func saveParts(from first: Int, files: [URL]) {
+-        let end = min(first + max(1, (self.selected - self.firstSelected + 1) / 2),
++        let end = min(first + max(1, (self.selected + 1) / 2),
+                       ShotRange.pageEnd(self.job.edges, from: first, to: self.selected + 1))
+         self.job.exportPNG(count: end - first, from: first) { [weak self] url in
+             guard let self else { return }
+@@ -2537,7 +2469,11 @@ private final class NagramiXShotEditor: UIViewController, UIScrollViewDelegate {
+         guard self.presentedViewController == nil else { return }
+         let alert = UIAlertController(title: self.text("Title"), message: self.text("Failed"), preferredStyle: .alert)
+         alert.addAction(UIAlertAction(title: self.job.strings.Common_OK, style: .default) { [weak self] _ in
+-            if self?.job.tiles.isEmpty == true { self?.goBack() }
++            guard let self else { return }
++            if !self.positioned || !self.job.valid {
++                self.job.cancel()
++                self.dismiss(animated: true)
++            }
+         })
+         alert.nagramiXPrepareText(for: self)
+         self.present(alert, animated: true)
