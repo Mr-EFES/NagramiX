@@ -2606,6 +2606,15 @@ def apply(source):
                    for t in tabs_labels.values())):
         raise ValueError('Invalid long screenshot tabs checkpoint')
 
+    captures_patch = PORT / 'apple-swift-captures.patch'
+    captures = json.loads(captures_patch.with_suffix('.json').read_text())
+    if (hashlib.sha256(captures_patch.read_bytes()).hexdigest() != captures['patch_sha256']
+            or captures['upstream_pin'] != plan['target_pin']
+            or captures['base_tree'] != tabs_plan['native_tree']
+            or captures['inputs'] != {protection_path: media_performance['outputs'][protection_path]}
+            or captures['outputs'].keys() != {protection_path}):
+        raise ValueError('Invalid browser rule queue capture checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -3995,6 +4004,12 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + shot_scroll_path, env=env)).hexdigest() != tabs_plan['outputs'][shot_scroll_path]:
             raise ValueError('Long screenshot tabs output changed')
         verify_source_tree(tabs_patch, tabs_plan, env)
+        if hashlib.sha256(git('show', ':' + protection_path, env=env)).hexdigest() != captures['inputs'][protection_path]:
+            raise ValueError('Browser rule queue capture input changed')
+        git('apply', '--cached', '--whitespace=error', str(captures_patch), env=env)
+        if hashlib.sha256(git('show', ':' + protection_path, env=env)).hexdigest() != captures['outputs'][protection_path]:
+            raise ValueError('Browser rule queue capture output changed')
+        verify_source_tree(captures_patch, captures, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

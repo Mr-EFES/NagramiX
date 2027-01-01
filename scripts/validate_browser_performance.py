@@ -23,6 +23,10 @@ def validate(source, swiftc):
     assert display.index('DispatchQueue.global') < display.index('hosts.sorted()') < display.index('DispatchQueue.main.async')
     assert display.index('self.revision == version') < display.index('self.domains = sorted')
     options = block(service, 'func setOptions(')
+    # Skip the default change closure in update's parameter list.
+    update = block(service.replace(' = { _ in })', ')'), 'func update(refresh:')
+    for operation in (options, update):
+        assert 'ruleQueue.async { [weak self, folder] in' in operation
     assert options.index('ruleQueue.async') < options.index('JSONEncoder()') < options.index('DispatchQueue.main.async')
     assert 'options: .atomic' in options
     fixture = Path(__file__).with_name('tests') / 'NagramiXBrowserRules.swift'

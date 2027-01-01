@@ -1,0 +1,22 @@
+diff --git a/submodules/BrowserUI/Sources/NagramiXBrowserProtection.swift b/submodules/BrowserUI/Sources/NagramiXBrowserProtection.swift
+index d65a955de51c4966050bfd2d2345ac1b80f7cce8..0e18579804335d21094a35ecdff067d11f222b74 100644
+--- a/submodules/BrowserUI/Sources/NagramiXBrowserProtection.swift
++++ b/submodules/BrowserUI/Sources/NagramiXBrowserProtection.swift
+@@ -349,7 +349,7 @@ public final class NagramiXBrowserProtection {
+         // durably written snapshot, so a failed toggle never changes live rules.
+         busy = true
+         notify()
+-        ruleQueue.async { [folder] in
++        ruleQueue.async { [weak self, folder] in
+             let saved: Bool
+             do {
+                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+@@ -395,7 +395,7 @@ public final class NagramiXBrowserProtection {
+         notify()
+         // Changes capture values only. Copy-on-write of an entire domain set
+         // and figuring out which tabs require a reload both stay off the UI.
+-        ruleQueue.async { [folder] in
++        ruleQueue.async { [weak self, folder] in
+             var next = previous
+             change(&next)
+             let hosts = previous.exceptions.symmetricDifference(next.exceptions)
