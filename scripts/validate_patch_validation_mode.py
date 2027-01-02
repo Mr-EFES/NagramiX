@@ -41,7 +41,9 @@ def check_workers(text):
     verify_tree = build.index('if [[ "$native_tree" != "$VERIFIED_NATIVE_TREE" ]]')
     assert build.index('      - *release_overlay\n') < verify_tree < compile_device
     assert 'ios/apply_overlay.py' not in build and 'apply_source_prefix.py' not in build
-    assert 'run: &base_overlay |' in checks and 'ios/apply_overlay.py' in checks
+    overlay = checks.split('      - name: Применить overlay NagramiX\n', 1)[1].split('      - name:', 1)[0]
+    assert '        run: |\n' in overlay and '          python3 ios/apply_overlay.py ' in overlay
+    assert '--source Telegram-iOS ' in overlay and '--legacy-source Telegram-overlay-input ' in overlay
     assert 'FIRST_STAGE: ${{ matrix.checkpoint }}' in checks
     assert 'apply_source_prefix.py --source Telegram-iOS --before "$FIRST_STAGE"' in checks
     matrix = re.search(r'^        checkpoint: \[(.+)\]$', checks, re.M).group(1).split(', ')

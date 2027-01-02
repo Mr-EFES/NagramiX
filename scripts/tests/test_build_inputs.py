@@ -46,6 +46,16 @@ class BuildInputsTests(unittest.TestCase):
 
     def test_sdk_checks_must_gate_packaging(self):
         for original, replacement in (
+            ("needs.source_checks.result == 'success'", "needs.source_checks.result != 'failure'"),
+            ("needs.apple_sdk_checks.result == 'skipped'", "true"),
+            ("inputs.checks_run_id != '' && !inputs.publish_release", "inputs.checks_run_id != ''"),
+            ("inputs.checks_run_id == '' && inputs.publish_release", "inputs.publish_release"),
+            ("inputs.artifact_run_id != '' || inputs.publish_release", "inputs.publish_release"),
+            ("          exit 1\n\n      - &checkout", "          exit 0\n\n      - &checkout"),
+            ("python3 scripts/verified_checks.py verify", "echo old-tree"),
+            ("            python3 scripts/check_upstreams.py --platform ios --require-current", "            echo old-base"),
+            ("python3 scripts/verified_checks.py record", "echo skipped"),
+            ("nagramix-checked-sdk-${{ github.run_attempt }}", "nagramix-checked-sdk"),
             ('needs: [preflight, source_checks, apple_sdk_checks]', 'needs: [preflight, source_checks]'),
             ('needs: [preflight, source_checks, apple_sdk_checks]', 'needs: [preflight, apple_sdk_checks]'),
             ('needs: [preflight, source_checks, apple_sdk_checks]', 'needs: [source_checks, apple_sdk_checks]'),
@@ -56,6 +66,7 @@ class BuildInputsTests(unittest.TestCase):
             ('if [[ "$native_tree" != "$VERIFIED_NATIVE_TREE" ]]; then', 'if false; then'),
         ):
             with self.subTest(original=original), self.assertRaises(SystemExit):
+                self.assertIn(original, self.workflow)
                 checks.workflow_contract(self.workflow.replace(original, replacement, 1))
 
     def test_wrong_case_refused(self):

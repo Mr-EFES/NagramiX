@@ -14,6 +14,11 @@ on:
         type: boolean
         required: false
         default: false
+      checks_run_id:
+        description: ID успешной проверки всех шести заданий того же main для тестового IPA без публикации
+        type: string
+        required: false
+        default: ""
       artifact_run_id:
         description: ID готовой сборки для публикации без повторной компиляции (пусто — собрать заново)
         type: string
@@ -53,7 +58,9 @@ permissions:
 
 jobs:
   preflight:
-    if: ${{ inputs.all_checks_only || (!inputs.sdk_checks_only && inputs.artifact_run_id == '') }}
+    if: >-
+      ${{ inputs.all_checks_only || (!inputs.sdk_checks_only && inputs.artifact_run_id == '' && inputs.checks_run_id == '') ||
+          (inputs.checks_run_id != '' && (inputs.sdk_checks_only || inputs.artifact_run_id != '' || inputs.publish_release || github.ref != 'refs/heads/main')) }}
     runs-on: xcode-27
     timeout-minutes: 180
     env: &apple_env
@@ -68,6 +75,12 @@ jobs:
         run: |
           test "$GITHUB_ACTOR" = "Mr-EFES"
           test "$GITHUB_TRIGGERING_ACTOR" = "Mr-EFES"
+
+      - name: Отклонить несовместимые параметры запуска
+        if: ${{ inputs.checks_run_id != '' }}
+        run: |
+          echo "::error::Параметр checks_run_id доступен только для тестового IPA из main. Отключите режимы проверки и публикацию, оставьте artifact_run_id пустым."
+          exit 1
 
       - &checkout
         name: Получить overlay NagramiX
@@ -93,6 +106,7 @@ jobs:
           python3 -m unittest discover -s scripts/tests -p test_pre_sdk_collection.py
           python3 scripts/validate_build_inputs.py --report "$RUNNER_TEMP/build-inputs.json"
           python3 -m unittest discover -s scripts/tests -p test_build_inputs.py
+          python3 -m unittest discover -s scripts/tests -p test_verified_checks.py
           python3 scripts/validate_release_build_mode.py
           python3 scripts/validate_patch_validation_mode.py
           python3 scripts/validate_owner_publication.py
@@ -267,7 +281,7 @@ jobs:
           retention-days: 7
 
   source_checks:
-    if: ${{ inputs.all_checks_only || (!inputs.sdk_checks_only && inputs.artifact_run_id == '') }}
+    if: ${{ inputs.checks_run_id == '' && (inputs.all_checks_only || (!inputs.sdk_checks_only && inputs.artifact_run_id == '')) }}
     runs-on: xcode-27
     timeout-minutes: 360
     strategy:
@@ -292,7 +306,7 @@ jobs:
 
       - name: Применить overlay NagramiX
         shell: bash
-        run: &base_overlay |
+        run: |
           export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
           export MACOSX_DEPLOYMENT_TARGET=13.0
           python3 ios/apply_overlay.py \
@@ -874,7 +888,7 @@ jobs:
           python3 Telegram-iOS/build-system/Make/PostboxImportCheck.py Telegram-iOS
 
   apple_sdk_checks:
-    if: ${{ inputs.all_checks_only || inputs.sdk_checks_only || inputs.artifact_run_id == '' }}
+    if: ${{ inputs.checks_run_id == '' && (inputs.all_checks_only || inputs.sdk_checks_only || inputs.artifact_run_id == '') }}
     outputs:
       native_tree: ${{ steps.verified_sources.outputs.native_tree }}
     runs-on: xcode-27
@@ -954,9 +968,33 @@ jobs:
           native_tree="$(git -C Telegram-iOS write-tree)"
           echo "native_tree=$native_tree" >> "$GITHUB_OUTPUT"
 
+      - name: Подготовить результат проверки SDK
+        if: ${{ inputs.all_checks_only && github.ref == 'refs/heads/main' }}
+        env:
+          VERIFIED_NATIVE_TREE: ${{ steps.verified_sources.outputs.native_tree }}
+          EXTENDED_TESTS: ${{ inputs.extended_patch_tests }}
+          SHARE_EXTENSION: ${{ inputs.include_share_extension }}
+        run: python3 scripts/verified_checks.py record
+
+      - name: Сохранить результат проверок SDK
+        if: ${{ inputs.all_checks_only && github.ref == 'refs/heads/main' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: nagramix-checked-sdk-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/verified-sdk.json
+          if-no-files-found: error
+          retention-days: 14
+
   build:
     needs: [preflight, source_checks, apple_sdk_checks]
-    if: ${{ !inputs.sdk_checks_only && !inputs.all_checks_only && inputs.artifact_run_id == '' }}
+    if: >-
+      ${{ !cancelled() && !inputs.sdk_checks_only && !inputs.all_checks_only && inputs.artifact_run_id == '' &&
+          ((inputs.checks_run_id == '' && needs.preflight.result == 'success' && needs.source_checks.result == 'success' && needs.apple_sdk_checks.result == 'success') ||
+           (inputs.checks_run_id != '' && !inputs.publish_release && github.ref == 'refs/heads/main' &&
+            needs.preflight.result == 'skipped' && needs.source_checks.result == 'skipped' && needs.apple_sdk_checks.result == 'skipped')) }}
+    permissions:
+      contents: read
+      actions: read
     outputs:
       version: ${{ steps.provenance.outputs.version }}
     runs-on: xcode-27
@@ -986,8 +1024,18 @@ jobs:
       - name: Сверить проверенные исходники SDK
         env:
           VERIFIED_NATIVE_TREE: ${{ needs.apple_sdk_checks.outputs.native_tree }}
+          CHECKS_RUN_ID: ${{ inputs.checks_run_id }}
+          EXTENDED_TESTS: ${{ inputs.extended_patch_tests }}
+          SHARE_EXTENSION: ${{ inputs.include_share_extension }}
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
+          set -euo pipefail
+          if [[ -n "$CHECKS_RUN_ID" ]]; then
+            VERIFIED_NATIVE_TREE="$(python3 scripts/verified_checks.py verify)"
+            python3 scripts/check_upstreams.py --platform ios --require-current
+            echo "Verified checks run: $CHECKS_RUN_ID" >> "$GITHUB_STEP_SUMMARY"
+          fi
           git -C Telegram-iOS diff --quiet --ignore-submodules=dirty
           native_tree="$(git -C Telegram-iOS write-tree)"
           if [[ "$native_tree" != "$VERIFIED_NATIVE_TREE" ]]; then
@@ -1101,6 +1149,8 @@ jobs:
 
       - name: Записать происхождение сборки
         id: provenance
+        env:
+          CHECKS_RUN_ID: ${{ inputs.checks_run_id }}
         shell: bash
         run: |
           upstream_sha="$(git -C Telegram-iOS rev-parse HEAD)"
@@ -1108,6 +1158,9 @@ jobs:
             "$NAGRAMIX_VERSION" "$GITHUB_SHA" "$upstream_sha" \
             "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > BUILD-PROVENANCE.txt
           cat "$RUNNER_TEMP/nagramix-dependencies.txt" >> BUILD-PROVENANCE.txt
+          if [[ -n "$CHECKS_RUN_ID" ]]; then
+            echo "Checks run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$CHECKS_RUN_ID" >> BUILD-PROVENANCE.txt
+          fi
           shasum -a 256 "${NAGRAMIX_ARTIFACT_STEM}-unsigned.ipa" > SHA256SUMS
           echo "version=$NAGRAMIX_VERSION" >> "$GITHUB_OUTPUT"
 
@@ -1125,7 +1178,7 @@ jobs:
   release:
     name: Проверить IPA для публикации Mr_EFES
     needs: build
-    if: ${{ always() && !cancelled() && !inputs.sdk_checks_only && !inputs.all_checks_only && inputs.publish_release && github.ref == 'refs/heads/main' && (needs.build.result == 'success' || inputs.artifact_run_id != '') }}
+    if: ${{ always() && !cancelled() && !inputs.sdk_checks_only && !inputs.all_checks_only && inputs.checks_run_id == '' && inputs.publish_release && github.ref == 'refs/heads/main' && (needs.build.result == 'success' || inputs.artifact_run_id != '') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

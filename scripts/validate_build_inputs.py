@@ -22,17 +22,23 @@ def check_apple_sdk_mode(text):
     jobs = dict(zip(parts[1::2], parts[2::2]))
     require(re.findall(r'^    if: (.+)$', jobs.get('release', ''), re.M) == [
                 "${{ always() && !cancelled() && !inputs.sdk_checks_only && !inputs.all_checks_only && "
-                "inputs.publish_release && github.ref == 'refs/heads/main' && "
+                "inputs.checks_run_id == '' && inputs.publish_release && github.ref == 'refs/heads/main' && "
                 "(needs.build.result == 'success' || inputs.artifact_run_id != '') }}"],
             'В режиме проверок нельзя публиковать IPA')
     sdk = jobs.get('apple_sdk_checks', '')
-    require(sdk.startswith("    if: ${{ inputs.all_checks_only || inputs.sdk_checks_only || inputs.artifact_run_id == '' }}\n")
+    require(sdk.startswith("    if: ${{ inputs.checks_run_id == '' && (inputs.all_checks_only || inputs.sdk_checks_only || inputs.artifact_run_id == '') }}\n")
             and '    runs-on: xcode-27\n' in sdk and '\n    needs:' not in sdk,
             'Проверка Apple SDK должна запускаться без зависимостей')
-    for name in ('preflight', 'source_checks'):
-        require(jobs[name].startswith("    if: ${{ inputs.all_checks_only || (!inputs.sdk_checks_only && inputs.artifact_run_id == '') }}\n")
-                and '\n    needs:' not in jobs[name],
-                'Проверки должны запускаться параллельно с Apple SDK, ошибка в задании ' + name)
+    preflight = jobs['preflight']
+    require(preflight.startswith("    if: >-\n"
+            "      ${{ inputs.all_checks_only || (!inputs.sdk_checks_only && inputs.artifact_run_id == '' && inputs.checks_run_id == '') ||\n"
+            "          (inputs.checks_run_id != '' && (inputs.sdk_checks_only || inputs.artifact_run_id != '' || inputs.publish_release || github.ref != 'refs/heads/main')) }}\n")
+            and '\n    needs:' not in preflight
+            and re.search(r"^        if: \$\{\{ inputs.checks_run_id != '' \}\}\n        run: \|\n          echo \"::error::.+\n          exit 1$", preflight, re.M),
+            'Preflight должен отклонять несовместимые параметры до остальных проверок')
+    require(jobs['source_checks'].startswith("    if: ${{ inputs.checks_run_id == '' && (inputs.all_checks_only || (!inputs.sdk_checks_only && inputs.artifact_run_id == '')) }}\n")
+            and '\n    needs:' not in jobs['source_checks'],
+            'Проверки исходников должны запускаться параллельно с Apple SDK')
     require('      max-parallel: 4\n' in jobs['source_checks']
             and '      fail-fast: false\n' in jobs['source_checks']
             and '        checkpoint: [foundation, wide_channel_post_consistency, recording_start_recovery, file_caption_wire_spacing]\n' in jobs['source_checks'],
@@ -41,15 +47,31 @@ def check_apple_sdk_mode(text):
     expected = ['*owner', '*checkout', '&release_upstream', '*credentials', '*telegram', '*dependencies',
                 '*upstream_version', '*xcode', '*node', '*native_inputs', '&release_overlay',
                 'name: Проверить интерфейс и хранилище на Apple Swift',
-                'name: Проверить итоговые исходники SDK', 'name: Зафиксировать проверенные исходники SDK']
+                'name: Проверить итоговые исходники SDK', 'name: Зафиксировать проверенные исходники SDK',
+                'name: Подготовить результат проверки SDK', 'name: Сохранить результат проверок SDK']
     require(step_headers == expected and 'native_tree: ${{ steps.verified_sources.outputs.native_tree }}' in sdk,
             'Задание Apple должно завершиться проверкой SDK и фиксацией дерева исходников')
+    require(sdk.count("if: ${{ inputs.all_checks_only && github.ref == 'refs/heads/main' }}") == 2
+            and 'python3 scripts/verified_checks.py record' in sdk
+            and 'name: nagramix-checked-sdk-${{ github.run_attempt }}' in sdk,
+            'Для проверок main нужно сохранить результат SDK')
     build = jobs['build']
-    require(build.startswith('    needs: [preflight, source_checks, apple_sdk_checks]\n'
-                             "    if: ${{ !inputs.sdk_checks_only && !inputs.all_checks_only && inputs.artifact_run_id == '' }}\n"),
+    def states(state):
+        return ' && '.join(f"needs.{key}.result == '{state}'"
+                           for key in ('preflight', 'source_checks', 'apple_sdk_checks'))
+    condition = " ".join(build.partition('    if: >-\n')[2].partition('    permissions:')[0].split())
+    require(build.startswith('    needs: [preflight, source_checks, apple_sdk_checks]\n    if: >-\n')
+            and condition == "${{ !cancelled() && !inputs.sdk_checks_only && !inputs.all_checks_only && inputs.artifact_run_id == '' && "
+            + "((inputs.checks_run_id == '' && " + states('success') + ") || "
+            + "(inputs.checks_run_id != '' && !inputs.publish_release && github.ref == 'refs/heads/main' && "
+            + states('skipped') + ")) }}",
             'Сборка IPA должна ждать все обязательные проверки')
     require('VERIFIED_NATIVE_TREE: ${{ needs.apple_sdk_checks.outputs.native_tree }}' in build
-            and 'if [[ "$native_tree" != "$VERIFIED_NATIVE_TREE" ]]; then' in build,
+            and 'CHECKS_RUN_ID: ${{ inputs.checks_run_id }}' in build
+            and ('if [[ -n "$CHECKS_RUN_ID" ]]; then\n'
+                 '            VERIFIED_NATIVE_TREE="$(python3 scripts/verified_checks.py verify)"\n'
+                 '            python3 scripts/check_upstreams.py --platform ios --require-current\n') in build
+            and build.index('verified_checks.py verify') < build.find('if [[ "$native_tree" != "$VERIFIED_NATIVE_TREE" ]]; then'),
             'Сборка IPA должна сверить проверенное дерево')
 
 
