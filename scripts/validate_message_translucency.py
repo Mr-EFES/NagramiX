@@ -40,6 +40,11 @@ def validate(source, swiftc):
     glass_mask = verify_stage_outputs(source, 'message-glass-mask')
     coverage = verify_stage_outputs(source, 'message-glass-coverage')
     sequence = verify_stage_outputs(source, 'message-glass-sequence')
+    shared = verify_stage_outputs(source, 'message-glass-shared-mask')
+    for stage, path in [(motion, 'submodules/Display/Source/ContainedViewLayoutTransition.swift'),
+                        (long_send, 'submodules/TelegramUI/Sources/ChatMessageTransitionNode.swift')]:
+        assert shared['inputs'][path] == stage['outputs'][path]
+        assert shared['outputs'][path] == stage['inputs'][path], 'Restore the stock animator and send routing'
     background_path = 'submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift'
     assert sequence['inputs'] == {background_path: coverage['outputs'][background_path]}
     assert coverage['outputs'].keys() == resize['outputs'].keys() | {
@@ -75,7 +80,7 @@ def validate(source, swiftc):
     assert 'allowsGlass: !usesCircularMask' in style_inputs
     assert 'strongSelf.backgroundWallpaperNode.setType(type: backgroundType' in bubble[update:]
     extraction = block(bubble, 'self.mainContextSourceNode.isExtractedToContextPreviewUpdated =')
-    assert 'self.backgroundWallpaperNode.setMaskMode(self.backgroundMaskMode, returningToChat: !isExtractedToContextPreview)' in extraction
+    assert 'self.backgroundWallpaperNode.setMaskMode(self.backgroundMaskMode)' in extraction
     assert 'let disablesComments = !hasInstantVideo' in bubble and 'let usesCircularMask = !disablesComments' in bubble
     assert bubble.index('?.releaseBubbleMasks()') < update
     assert bubble.count('video.updateBubbleMasks()') == 2
@@ -84,8 +89,8 @@ def validate(source, swiftc):
     assert bubble.count('strongSelf.backgroundWallpaperNode.updateFrame(backgroundFrame, animator: animation.animator)') == 1
     send_transition = (source / 'submodules/TelegramUI/Sources/ChatMessageTransitionNode.swift').read_text()
     send_entry = block(send_transition, 'private func beginAnimation(itemNode:')
-    keep_in_history = block(send_entry, 'if case .textInput = source, itemNode.nagramiXShouldKeepSendInHistory(')
-    assert send_entry.index(keep_in_history) < send_entry.index('contextSourceNode = itemNode.mainContextSourceNode')
+    assert 'nagramiXShouldKeepSendInHistory' not in bubble + send_entry
+    assert 'contextSourceNode = itemNode.mainContextSourceNode' in send_entry
     assert re.search(r'beginAnimation\(itemNode: itemNode, source: currentSource\)\s+initiated\(\)', send_transition)
     assert 'max(contentSize.width, headerSize.width) + layoutConstants.bubble.contentInsets.left + layoutConstants.bubble.contentInsets.right' in bubble
     text_node = (chat / 'ChatMessageTextBubbleContentNode/Sources/ChatMessageTextBubbleContentNode.swift').read_text()
@@ -176,16 +181,22 @@ def validate(source, swiftc):
         block(backdrop, 'public override init()'),
         block(backdrop, 'public override var frame:'),
         block(backdrop, 'public func setMaskMode('),
-        block(backdrop, 'private func maskFrame('),
+        block(backdrop, 'private func applyBackdropMask('),
+        block(backdrop, 'func installGlass('),
         backdrop[backdrop.index('private func updateGlassFrames('):backdrop.index('public func animateFrom(')],
         block(backdrop, 'public func animateFrom('),
         block(backdrop, 'public func setTearBands('),
     )).replace('public ', '')
     assert backdrop.count('self.view.mask = self.maskView') == 1
+    assert 'self.view.mask = nil' not in backdrop and 'self.clipsToBounds = false' not in backdrop
+    assert 'self.clipsToBounds = true' in block(backdrop, 'public override init()')
+    assert backdrop.count('self.maskView?.updateFrame(bounds.insetBy(dx: -maskInset, dy: -maskInset),') == 3
+    assert 'self.applyBackdropMask()' in block(backdrop, 'func installGlass(')
+    assert 'self.applyBackdropMask()' in block(backdrop, 'func updateContent(')
+    assert 'glass' not in block(backdrop, 'public func animateFrom(').lower()
     assert 'self.updateContent(type: type, backgroundNode: backgroundNode, typeUpdated: typeUpdated)' in render_backdrop
     glass_node = '\n'.join(block(background, marker) for marker in (
         'public enum ChatMessageBackgroundMergeType:', 'public enum ChatMessageBackgroundType:',
-        'private final class NagramiXGlassBubbleView:',
         'final class NagramiXGlassBubbleBackgroundNode:',
     ))
     build = (background_module / 'BUILD').read_text().split('testonly', 1)[0]
@@ -195,10 +206,9 @@ def validate(source, swiftc):
     tab_bar = (components / 'TabBarComponent/Sources/TabBarComponent.swift').read_text()
     material = (components / 'GlassBackgroundComponent/Sources/GlassBackgroundComponent.swift').read_text()
     assert 'LiquidLensView(kind: .externalContainer, backgroundTintColor: GlassBackgroundView.TintColor(kind: .untinted))' in tab_bar
-    assert 'public func update(size: CGSize, cornerRadii: CornerRadii, isDark: Bool, tintColor: TintColor, isInteractive: Bool = false, isVisible: Bool = true, transition: ComponentTransition)' in material
+    assert 'public func update(size: CGSize, cornerRadius: CGFloat, isDark: Bool, tintColor: TintColor, isInteractive: Bool = false, isVisible: Bool = true, transition: ComponentTransition)' in material
     assert 'UIGlassEffect(style: nativeTint.isClear ? .clear : .regular)' in material
-    # The host models this bounds guard. A layer-only resize used to skip the
-    # component's UIView frame setter on messages with unchanged corners.
+    # Other Telegram panels must keep their native resize and renewal paths.
     native_update = block(material, 'func update(size: CGSize, shape: Shape, isDark: Bool,')
     assert 'nativeView.bounds.size != size' in native_update
     assert 'nativeView.frame = CGRect(origin: CGPoint(), size: size)' in native_update
@@ -206,10 +216,22 @@ def validate(source, swiftc):
     assert 'let size = nativeParamsView.bounds.size' in renew
     assert 'nativeView.frame = CGRect(origin: CGPoint(), size: size)' in renew
     assert 'self.nativeView = nativeView' in renew
+    # A UIVisualEffectView cannot safely sit below a masked ancestor. Only
+    # bubbles opt into Telegram's layer-backed material. No global setting.
+    masked_panel = block(material, 'public final class MaskedGlassBackgroundView:')
+    setup = block(material, 'public override init(frame: CGRect)')
+    assert '!GlassBackgroundView.useCustomGlassImpl, Self.self != MaskedGlassBackgroundView.self' in setup
+    assert 'self.legacyView = LegacyGlassView(' in setup
+    assert 'GlassBackgroundView.useCustomGlassImpl =' not in background + masked_panel + setup
+    backing_frames = block(material, 'fileprivate func updateBackingFrames(')
+    assert 'apply(backdrop, bounds)' in backing_frames
+    assert 'apply(foreground.layer, expanded)' in backing_frames
+    assert 'let backdropLayer: CALayer?' in (components / 'GlassBackgroundComponent/Sources/LegacyGlassView.swift').read_text()
     update_panel = block(glass_node, 'func updatePanel(in bounds:')
-    assert update_panel.index('self.panel.update(') < update_panel.index('self.panel.renewNativeView()') < update_panel.index('self.updateMask(')
-    assert 'let panel = GlassBackgroundView()' in glass_node
+    assert update_panel.index('self.panel.updateMaterialFrames(') < update_panel.index('self.panel.update(')
+    assert 'let panel = MaskedGlassBackgroundView()' in glass_node
     assert 'tintColor: .init(kind: .untinted), isInteractive: false' in glass_node
+    assert '.mask =' not in code_view(glass_node)
     # Check the iOS comparison on synthetic scanlines even on hosts without UIKit.
     pixel_test = (background_module / 'Tests/NagramiXMessagePanelGlassTests.swift').read_text()
     measurement = '\n'.join(next(line.strip() for line in pixel_test.splitlines()
@@ -222,22 +244,27 @@ def validate(source, swiftc):
     assert 'testInteractiveGlassUsesTheListBoundsOnEverySample()' in pixel_test
     assert 'try self.checkVisibleEdges(image: settled' in pixel_test
     assert 'try self.checkVisibleEdges(image: image' in pixel_test
-    assert 'XCTAssertNil(moving.mask)' in pixel_test
+    assert 'XCTAssertTrue(backdrop.view.mask === mask)' in pixel_test
+    assert 'XCTAssertNil(glass.panel.mask)' in pixel_test
+    assert 'A glass rectangle overlaps a neighbouring message' in pixel_test
+    assert 'backdrop.updateFrame(target, animator: animator)' in pixel_test
+    assert 'mask.shapeView.layer' in pixel_test
     assert 'XCTAssertTrue(actual === stock)' in pixel_test
     assert 'testGlassFillsAWindowAfterScrollingALongMessage()' in pixel_test
     assert 'testOnlyTelegramMaskDefinesGlassCornersAndTail()' in pixel_test
     assert 'XCTAssertEqual(hasInk, tail,' in pixel_test
-    assert 'XCTAssertTrue(surface === previous)' in pixel_test and 'XCTAssertFalse(surface === previous,' in pixel_test
+    assert 'XCTAssertTrue(glass.panel.transitionView === previous)' in pixel_test
     assert 'oldHeight - scroll.bounds.height / 2' in pixel_test
-    assert 'previous.layer.frame = CGRect(origin: .zero, size: frame.size)' in pixel_test
+    assert 'glass.panel.layer.frame = NagramiXGlassBubbleBackgroundNode.materialFrame(' in pixel_test
     assert 'Glass missing behind the voice transcript' in pixel_test
     resize_cases = block(pixel_test, 'for (index, size) in sizes.enumerated()')
-    assert 'let reference = GlassBackgroundView()' in resize_cases
+    assert 'let reference = MaskedGlassBackgroundView()' in resize_cases
     assert 'Missing glass on the right after a live resize' in resize_cases
-    assert 'XCTAssertFalse(layer === surface.layer' in pixel_test
+    assert 'XCTAssertTrue(backdrop.clipsToBounds)' in resize_cases
     assert 'BubbleTearTailInsets' not in code_view(glass_node)
     glass_code = code_view(glass_node + '\n' + backdrop)
     assert all(symbol not in glass_code for symbol in (
+        'SharedDisplayLinkDriver', 'beginGlassResize', 'animateGlass', 'renewNativeView', 'onSample:',
         'UIViewPropertyAnimator', 'UIVisualEffectView', 'UIGlassEffect', 'messageBubbleImage',
         'makeFreeBackground', 'CAGradientLayer', 'NagramiXGlassRim', 'messageBubbleArguments', 'UIGraphicsImageRenderer', 'stretchableImage',
     ))
@@ -259,6 +286,11 @@ def validate(source, swiftc):
         for name in sorted(set(re.findall(r'graphics\.(\w+MaskImage)', mask_selector)))
     )
     initial_opacity = next(line.strip() for line in background.splitlines() if 'imageView.alpha = self.nagramiXFillOpacity' in line)
+    mask_code = block((background_module / 'Sources/ChatMessageBackgroundTear.swift').read_text(),
+                      'public final class BubbleBackdropMaskView: UIView')
+    mask_frames = '\n'.join(block(mask_code, 'func updateFrame(_ frame: CGRect, ' + method) for method in (
+        'animator: ControlledTransitionAnimator', 'transition: ContainedViewLayoutTransition', 'transition: CombinedTransition',
+    ))
     display = (source / 'submodules/Display/Source/ContainedViewLayoutTransition.swift').read_text()
     native = block(display, 'public final class NativeAnimator: ControlledTransitionAnimator')
     # Drive Telegram's actual property sampling and replacement logic. Swift
@@ -276,10 +308,11 @@ def validate(source, swiftc):
     methods = '\n'.join(block(native, name) for name in (
         'func merge(with other: NativeAnimator', 'public func finishAnimation()',
         'private func add(animation: ControlledTransitionProperty)',
-        'public func updateBounds(layer: CALayer, bounds: CGRect, onSample:',
-    )).replace('public ', '')
+        'public func updatePosition(layer: CALayer, position:', 'public func updateBounds(layer: CALayer, bounds:',
+        'public func updateFrame(layer: CALayer, frame:',
+    )).replace('public func finishAnimation()', 'func finishAnimation()').replace('public func ', 'override func ')
     assert 'animation.update(at: mappedFraction)' in block(native, 'public func setAnimationProgress(')
-    assert 'public func add(framesPerSecond: FramesPerSecond' in (source / 'submodules/Display/Source/DisplayLinkAnimator.swift').read_text()
+    assert 'onBoundsSample' not in display
     fixture = (fixture.replace('// SETTINGS_MODEL', model)
                .replace('// CONTROLLED_SAMPLES', samples)
                .replace('// NATIVE_ANIMATOR', methods)
@@ -289,17 +322,15 @@ def validate(source, swiftc):
                .replace('// GLASS_NODE', glass_node)
                .replace('// BUBBLE_GEOMETRY', bubble_geometry)
                .replace('// PANEL_API', panel_api)
+               .replace('// BACKING_FRAMES', backing_frames)
+               .replace('// MASKED_PANEL_CLASS', masked_panel.replace('public ', ''))
+               .replace('// MASK_FRAMES', mask_frames)
                .replace('// LINE_MEASUREMENT', measurement)
                .replace('// MASK_IMAGES', mask_images)
                .replace('// MASK_SELECTOR', mask_selector.replace('public func', 'func', 1))
                .replace('// SET_TYPE', render_backdrop.replace('public func', 'func', 1))
                .replace('// UPDATE_CONTENT', block(backdrop, 'func updateContent('))
                .replace('// UPDATE_FRAMES', update_frames)
-               .replace('// BUBBLE_SEND_POLICY', block(bubble, 'public func nagramiXShouldKeepSendInHistory(')
-                        .replace('public ', '').replace('self.backgroundWallpaperNode', 'self.backdrop'))
-               .replace('// SEND_ANIMATION_GATE', keep_in_history
-                        .replace('self.getContentAreaInScreenSpace().height', 'visibleHeight')
-                        .replace('return\n', 'return false\n'))
                .replace('// TEXT_FOOTER_MEASUREMENT', text_footer_measurement)
                .replace('// FOOTER_TYPES', footer_types)
                .replace('// FOOTER_LAYOUT', footer_layout)
@@ -308,7 +339,8 @@ def validate(source, swiftc):
 
     swift_paths = (plan['outputs'].keys() | geometry['outputs'].keys() | reaction_footer['outputs'].keys()
                    | long_send['outputs'].keys() | surface_resize['outputs'].keys() | final_layout['outputs'].keys()
-                   | tails['outputs'].keys() | motion['outputs'].keys() | transcript['outputs'].keys() | glass_mask['outputs'].keys())
+                   | tails['outputs'].keys() | motion['outputs'].keys() | transcript['outputs'].keys() | glass_mask['outputs'].keys()
+                   | shared['outputs'].keys())
     run([swiftc, '-frontend', '-parse', *(source / path for path in sorted(swift_paths) if path.endswith('.swift'))])
     with tempfile.TemporaryDirectory(prefix='nagramix-message-translucency-') as name:
         work = Path(name)
@@ -322,7 +354,7 @@ def validate(source, swiftc):
             suite = 'NagramiXMessageTranslucency-' + uuid.uuid4().hex
             for scenario in ('fresh', 'read-glass', 'read-translucent', 'read-off'):
                 run([binary, scenario, suite], env=env, timeout=30)
-            print(f'{mode}: long edits, expanding quotes, resize completion, eight consecutive voices, interrupted resize recovery, voice and round-video transcript reversal in all three styles, both list backends, native surface renewal, send completion, first-visible glass masks, equal-size tail changes, mask recovery, send, preview and delete sequences with one tail per group, video mask handoff, chat and channel geometry, reaction resize, reuse, theme updates and cold settings passed', flush=True)
+            print(f'{mode}: long edits, expanding quotes, resize completion, eight consecutive voices, interrupted resize recovery, voice and round-video transcript reversal in all three styles, both list backends, shared mask and material animation, standard send, first-visible glass masks, equal-size tail changes, mask recovery, send, preview and delete sequences with one tail per group, video mask handoff, chat and channel geometry, reaction resize, reuse, theme updates and cold settings passed', flush=True)
 
 
 if __name__ == '__main__':

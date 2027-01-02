@@ -21,29 +21,13 @@ class UIView {
     var frame: CGRect {
         get { self.layer.frame }
         set {
-            self.hadMaskDuringResize = self.mask != nil
             self.layer.frame = newValue
-            self.frameWrites += 1
         }
     }
-    private(set) var frameWrites = 0
-    private(set) var hadMaskDuringResize = false
-    private var needsLayout = false
-    private var laidOutSize = CGSize.zero
-    private(set) var sizeAtMaskInstall = CGSize.zero
-    // Native effects copy the mask at assignment. Mutating a retained view
-    // must not change this record without another assignment.
-    private(set) var copiedFrame: CGRect?
-    private(set) var copiedImage: UIImage?
-    var bounds: CGRect { CGRect(origin: .zero, size: self.frame.size) }
+    var bounds: CGRect { self.layer.bounds }
     private(set) var maskAssignments = 0
     var mask: UIView? {
-        didSet {
-            self.maskAssignments += 1
-            self.sizeAtMaskInstall = self.laidOutSize
-            self.copiedFrame = self.mask?.frame
-            self.copiedImage = (self.mask as? UIImageView)?.image
-        }
+        didSet { self.maskAssignments += 1 }
     }
     var alpha: CGFloat = 1.0
     var isUserInteractionEnabled = true
@@ -52,37 +36,16 @@ class UIView {
     var window: UIWindow? { self as? UIWindow ?? self.superview?.window }
 
     init(frame: CGRect = .zero) { self.frame = frame }
-    func setNeedsLayout() { self.needsLayout = true }
-    func layoutIfNeeded() {
-        if self.needsLayout {
-            self.laidOutSize = self.bounds.size
-            self.needsLayout = false
-        }
-    }
-    func didMoveToWindow() {}
-    func layoutSubviews() {}
     static func performWithoutAnimation(_ body: () -> Void) { body() }
 
     func addSubview(_ view: UIView) {
         view.superview = self
         self.subviews.append(view)
-        if self.window != nil {
-            view.notifyWindowChanged()
-        }
     }
 
     func removeFromSuperview() {
-        let wasInWindow = self.window != nil
         self.superview?.subviews.removeAll(where: { $0 === self })
         self.superview = nil
-        if wasInWindow {
-            self.notifyWindowChanged()
-        }
-    }
-
-    private func notifyWindowChanged() {
-        self.didMoveToWindow()
-        self.subviews.forEach { $0.notifyWindowChanged() }
     }
 }
 
@@ -103,12 +66,27 @@ class CALayer {
     var opacity: Float = 1.0
     var transform = Transform()
     struct Transform { var m11: CGFloat = 1.0 }
-    var position: CGPoint { self.frame.center }
-    var frame = CGRect.zero
+    var position = CGPoint.zero
+    var bounds = CGRect.zero
+    var frame: CGRect {
+        get { CGRect(x: self.position.x - self.bounds.width / 2, y: self.position.y - self.bounds.height / 2,
+                     width: self.bounds.width, height: self.bounds.height) }
+        set {
+            self.position = newValue.center
+            self.bounds = CGRect(origin: .zero, size: newValue.size)
+        }
+    }
     var presentationStart: CGRect?
-    var bounds: CGRect {
-        get { CGRect(origin: .zero, size: self.frame.size) }
-        set { self.frame.size = newValue.size }
+    // Read the values actually enqueued by Telegram's native list animator.
+    // The host has no render server to synthesize a presentation layer.
+    var sampledFrame: CGRect {
+        var size = self.bounds.size
+        var center = self.position
+        for animation in self.animations.values {
+            if animation.keyPath == "bounds" { size = (animation.toValue as! CGRect).size }
+            if animation.keyPath == "position" { center = animation.toValue as! CGPoint }
+        }
+        return CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2, width: size.width, height: size.height)
     }
     var displayed: CALayer?
     private var animations: [String: CABasicAnimation] = [:]
@@ -140,37 +118,54 @@ enum ComponentTransition { case immediate }
 
 // The host records the component boundary. Geometry, mask selection, tint
 // lookup and glass lifecycle come from the shipping Telegram sources.
-final class GlassBackgroundView: UIView {
+class GlassBackgroundView: UIView {
     // PANEL_API
     static var useCustomGlassImpl = false
-    private(set) var nativeView: UIView? = useCustomGlassImpl ? nil : UIView()
-    private(set) var renewals = 0
+    final class LegacyGlassView: UIView {
+        let backdropLayer: CALayer? = CALayer()
+    }
+    let nativeView: UIView?
+    let legacyView: LegacyGlassView? = LegacyGlassView()
+    let foregroundView: UIView? = UIView()
+    let shadowView: UIView? = UIView()
+    let maskContainerView = UIView()
 
-    func renewNativeView() {
-        precondition(self.nativeView != nil && self.nativeView?.mask == nil)
-        precondition(!self.bounds.isEmpty && self.nativeView?.bounds == self.bounds)
-        self.nativeView = UIView(frame: self.bounds)
-        self.renewals += 1
+    override init(frame: CGRect = .zero) {
+        self.nativeView = Self.self == MaskedGlassBackgroundView.self || GlassBackgroundView.useCustomGlassImpl ? nil : UIView()
+        super.init(frame: frame)
+    }
+
+    var materialLayers: [CALayer] {
+        [self.legacyView!.layer, self.legacyView!.backdropLayer!, self.foregroundView!.layer,
+         self.shadowView!.layer, self.maskContainerView.layer]
     }
 
     private(set) var updates = 0
     private(set) var radii: CornerRadii?
     private(set) var dark: Bool?
 
-    func update(size: CGSize, cornerRadii: CornerRadii, isDark: Bool, tintColor: TintColor,
+    // BACKING_FRAMES
+
+    func checkBackingFrames(_ bounds: CGRect, frame: (CALayer) -> CGRect) {
+        let expanded = bounds.insetBy(dx: -32, dy: -32)
+        precondition(frame(self.legacyView!.layer) == bounds && frame(self.legacyView!.backdropLayer!) == bounds)
+        precondition(frame(self.foregroundView!.layer) == expanded && frame(self.shadowView!.layer) == expanded)
+        precondition(frame(self.maskContainerView.layer) == CGRect(origin: .zero, size: expanded.size))
+    }
+
+    func update(size: CGSize, cornerRadius: CGFloat, isDark: Bool, tintColor: TintColor,
                 isInteractive: Bool, transition: ComponentTransition) {
-        if let nativeView, nativeView.bounds.size != size {
-            nativeView.frame = CGRect(origin: .zero, size: size)
-        }
         let effect = tintColor.nativeEffect(isDark: isDark)
         precondition(size == self.bounds.size && size == self.transitionView.bounds.size)
         precondition(!isInteractive && tintColor.kind == .untinted && tintColor.innerColor == nil)
         precondition(!effect.isClear && effect.color == nil)
-        self.radii = cornerRadii
+        self.radii = CornerRadii(radius: cornerRadius)
         self.dark = isDark
         self.updates += 1
     }
 }
+
+// MASKED_PANEL_CLASS
 
 class ASDisplayNode {
     private(set) var view = UIView()
@@ -186,7 +181,6 @@ class ASDisplayNode {
     }
     var isUserInteractionEnabled = true
     init() {}
-    func setViewBlock(_ create: () -> UIView) { self.view = create() }
     var isHidden = false
     var clipsToBounds = false
     var position: CGPoint { self.layer.position }
@@ -252,12 +246,6 @@ final class UIImage: NSObject {
     init(name: String) { self.name = name }
 }
 
-final class UIImageView: UIView {
-    enum Autoresizing { case flexibleWidth, flexibleHeight }
-    var autoresizingMask: Set<Autoresizing> = []
-    var image: UIImage?
-}
-
 final class PrincipalThemeEssentialGraphics {
     // MASK_IMAGES
 }
@@ -265,18 +253,12 @@ final class PrincipalThemeEssentialGraphics {
 private let maskInset: CGFloat = 1.0
 
 final class BubbleBackdropMaskView: UIView {
-    let shapeLayer = CALayer()
+    let shapeView = UIView()
+    override var frame: CGRect {
+        didSet { self.shapeView.frame = self.bounds }
+    }
     var image: UIImage?
-    func updateFrame(_ frame: CGRect, animator: ControlledTransitionAnimator) {
-        animator.updateFrame(layer: self.layer, frame: frame, completion: nil)
-        animator.updateFrame(layer: self.shapeLayer, frame: CGRect(origin: .zero, size: frame.size), completion: nil)
-    }
-    func updateFrame(_ frame: CGRect, transition: ContainedViewLayoutTransition) {
-        self.updateFrame(frame, animator: transition.animator)
-    }
-    func updateFrame(_ frame: CGRect, transition: CombinedTransition) {
-        self.updateFrame(frame, animator: transition.animator)
-    }
+    // MASK_FRAMES
 }
 
 // Model the Core Animation boundary only. The interpolator, bounds
@@ -301,7 +283,7 @@ final class CABasicAnimation: CAPropertyAnimation {
 
 // CONTROLLED_SAMPLES
 
-enum ControlledTransition {
+enum ListAnimator {
     final class NativeAnimator: ControlledTransitionAnimator {
         private var animations: [ControlledTransitionProperty] = []
         override var duration: Double { 0.3 }
@@ -312,19 +294,19 @@ enum ControlledTransition {
     }
 }
 
-final class SharedDisplayLinkDriver {
-    enum FramesPerSecond { case max }
-    final class Link {
-        var update: ((CGFloat) -> Void)?
-        func invalidate() { self.update = nil }
-    }
-    static let shared = SharedDisplayLinkDriver()
-    private(set) var link: Link?
-    func add(framesPerSecond: FramesPerSecond, _ update: @escaping (CGFloat) -> Void) -> Link {
-        let link = Link()
-        link.update = update
-        self.link = link
-        return link
+// Voice and video controls use an explicitly driven completion queue in
+// NagramiXTranscriptMotion.swift, independent of the list geometry tests.
+enum ControlledTransition {
+    final class NativeAnimator: ControlledTransitionAnimator {
+        override var duration: Double { 0.3 }
+        private let list = ListAnimator.NativeAnimator()
+        override func updateFrame(layer: CALayer, frame: CGRect, completion: ((Bool) -> Void)?) {
+            self.recordWrite(layer)
+            self.list.updateFrame(layer: layer, frame: frame, completion: nil)
+            self.complete(completion)
+        }
+        func sample(_ fraction: CGFloat) { self.list.sample(fraction) }
+        func finishAnimation() { self.list.finishAnimation() }
     }
 }
 
@@ -334,7 +316,6 @@ final class CoreListAnimator: ControlledTransitionAnimator {
 
 class ControlledTransitionAnimator {
     var duration: Double { 0.0 }
-    var pendingSend: ((Bool) -> Void)?
     var defersCompletion = false
     var pendingResize: ((Bool) -> Void)?
     private(set) var fades: [ObjectIdentifier] = []
@@ -382,8 +363,11 @@ class ControlledTransitionAnimator {
     }
 
     private(set) var writes: [ObjectIdentifier: Int] = [:]
-    func updateFrame(layer: CALayer, frame: CGRect, completion: ((Bool) -> Void)?) {
+    func recordWrite(_ layer: CALayer) {
         self.writes[ObjectIdentifier(layer), default: 0] += 1
+    }
+    func updateFrame(layer: CALayer, frame: CGRect, completion: ((Bool) -> Void)?) {
+        self.recordWrite(layer)
         layer.presentationStart = layer.frame
         layer.frame = frame
         self.complete(completion)
@@ -397,6 +381,9 @@ struct ContainedViewLayoutTransition {
     func updateFrame(layer: CALayer, frame: CGRect) {
         self.animator.updateFrame(layer: layer, frame: frame, completion: nil)
     }
+    func updateFrame(view: UIView, frame: CGRect) {
+        self.animator.updateFrame(layer: view.layer, frame: frame, completion: nil)
+    }
     func updateFrame(node: ASDisplayNode, frame: CGRect, completion: ((Bool) -> Void)?) {
         self.animator.updateFrame(layer: node.layer, frame: frame, completion: completion)
     }
@@ -405,13 +392,6 @@ struct ContainedViewLayoutTransition {
 struct CombinedTransition {
     let animator: ControlledTransitionAnimator
     var isAnimated: Bool { true }
-    func animateFrame(layer: CALayer, from: CGRect, completion: ((Bool) -> Void)? = nil) {
-        layer.presentationStart = from
-        if let completion {
-            precondition(self.animator.pendingSend == nil)
-            self.animator.pendingSend = completion
-        }
-    }
     func updateFrame(layer: CALayer, frame: CGRect, completion: ((Bool) -> Void)? = nil) {
         self.animator.updateFrame(layer: layer, frame: frame, completion: completion)
     }
@@ -482,41 +462,54 @@ final class ChatMessageBubbleBackdrop: ASDisplayNode {
     }
 
     func checkGlass(_ active: Bool, isDark: Bool) {
+        guard let mask = self.maskView else { preconditionFailure("Missing Telegram mask") }
+        precondition(self.clipsToBounds && self.view.mask === mask)
+        precondition(mask.frame == self.bounds.insetBy(dx: -1, dy: -1))
+        precondition(mask.shapeView.frame == mask.bounds)
         if active {
-            guard let panel = self.currentPanel(), let glass = self.currentGlass(), let mask = self.maskView else {
+            guard let panel = self.currentPanel(), let glass = self.currentGlass() else {
                 preconditionFailure("Missing glass")
             }
-            precondition(glass.alpha == 1 && glass.view.superview === self.view && glass.view.mask == nil)
-            precondition(self.view.mask == nil)
-            if panel.transitionView !== panel && self.tearBands.isEmpty && panel.transitionView.bounds.isEmpty {
-                precondition(panel.transitionView.mask == nil)
-            } else if panel.transitionView !== panel && self.tearBands.isEmpty {
-                guard let silhouette = panel.transitionView.mask as? UIImageView else {
-                    preconditionFailure("An effect must not copy the animated Telegram mask")
-                }
-                precondition(silhouette.image === mask.image && silhouette.frame == mask.frame,
-                             "The glass must match the current Telegram silhouette and reaction footer")
-                precondition(silhouette.autoresizingMask.isEmpty)
-                precondition(panel.transitionView.copiedFrame == mask.frame && panel.transitionView.copiedImage === mask.image)
-                precondition(panel.transitionView.sizeAtMaskInstall == panel.transitionView.bounds.size)
-                precondition(silhouette.subviews.isEmpty && silhouette.layer.presentationStart == nil)
-            } else {
-                precondition(panel.transitionView.mask === mask)
-            }
+            precondition(mask.image != nil && glass.alpha == 1 && glass.view.superview === self.view)
+            precondition(glass.view.mask == nil && panel.mask == nil && panel.transitionView === panel)
             precondition(!panel.isUserInteractionEnabled && !glass.isUserInteractionEnabled)
             precondition(self.view.subviews.count == 1 && glass.view.subviews.count == 1)
-            precondition(panel.superview === glass.view)
+            precondition(panel.superview === glass.view && glass.frame == self.bounds)
             if !self.bounds.isEmpty {
-                precondition(panel.dark == isDark)
-                precondition(panel.frame.contains(self.bounds.insetBy(dx: -1, dy: -1)))
-                precondition(panel.radii == .init(radius: 0))
-                precondition(mask.frame.offsetBy(dx: panel.frame.minX, dy: panel.frame.minY) ==
-                             self.bounds.insetBy(dx: -1, dy: -1))
+                precondition(panel.dark == isDark && panel.radii == .init(radius: 4))
+                precondition(panel.frame == NagramiXGlassBubbleBackgroundNode.materialFrame(in: self.bounds))
+                precondition(panel.frame.contains(mask.frame))
+                panel.checkBackingFrames(panel.bounds) { $0.frame }
             }
         } else {
-            precondition(self.currentGlass() == nil && self.view.mask === self.maskView)
-            precondition(self.maskView?.frame == self.bounds.insetBy(dx: -1, dy: -1))
+            precondition(self.currentGlass() == nil)
         }
+    }
+
+    // Use one invariant for every style, including the frame that overshoots
+    // the final size. A detached mask or a stationary silhouette fails even
+    // when the final model sizes match.
+    func checkSample(_ expected: CGRect, frame: (CALayer) -> CGRect) {
+        let mask = self.maskView!
+        let visible = CGRect(origin: .zero, size: expected.size)
+        let silhouette = visible.insetBy(dx: -1, dy: -1)
+        precondition(self.clipsToBounds && self.view.mask === mask && mask.image != nil)
+        precondition(frame(self.layer) == expected && frame(mask.layer) == silhouette)
+        precondition(frame(mask.shapeView.layer) == CGRect(origin: .zero, size: silhouette.size))
+        precondition(frame(self.backgroundContent!.layer) == visible && self.view.subviews.count == 1)
+        if let panel = self.currentPanel() {
+            precondition(panel.mask == nil && panel.transitionView === panel)
+            let material = NagramiXGlassBubbleBackgroundNode.materialFrame(in: visible)
+            precondition(frame(panel.layer) == material)
+            panel.checkBackingFrames(CGRect(origin: .zero, size: material.size), frame: frame)
+        }
+    }
+
+    var animatedLayers: [CALayer] {
+        let mask = self.maskView!
+        var layers = [self.layer, mask.layer, mask.shapeView.layer, self.backgroundContent!.layer]
+        if let panel = self.currentPanel() { layers += [panel.layer] + panel.materialLayers }
+        return layers
     }
 
     func currentGlass() -> ASDisplayNode? { self.backgroundContent as? NagramiXGlassBubbleBackgroundNode }
@@ -562,7 +555,6 @@ final class ChatMessageItemView {
     let allowsGlass: Bool
     let outgoing: Bool
     let wide: Bool
-    // BUBBLE_SEND_POLICY
 
     init(ids: [MessageId], isDark: Bool, hasBubbles: Bool = true, allowsGlass: Bool = true, outgoing: Bool = false, wide: Bool = false) {
         self.item = Item(content: ids.map { (Message(id: $0), false) })
@@ -664,41 +656,29 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
 }
 
 @main struct MessageTranslucencyTests {
-    enum SendSource { case textInput, mediaInput }
-
-    static func usesSendTransition(itemNode: ChatMessageItemView, source: SendSource, visibleHeight: CGFloat) -> Bool {
-        // SEND_ANIMATION_GATE
-        return true
-    }
-
-    static func checkOversizedSend(_ row: ChatMessageItemView, nativeGlass: Bool) {
+    static func checkOversizedSend(_ row: ChatMessageItemView) {
         let backdrop = row.backdrop
-        let height: CGFloat = 1100
-        let viewport: CGFloat = 340
-        backdrop.frame = CGRect(x: 12, y: 7, width: 320, height: height)
-        precondition(usesSendTransition(itemNode: row, source: .textInput, visibleHeight: viewport) != nativeGlass,
-                     "A tall native glass message must stay in the history while its text is sent")
-        for visibleHeight in [height, height + 1, 0] {
-            precondition(usesSendTransition(itemNode: row, source: .textInput, visibleHeight: visibleHeight))
+        let target = CGRect(x: 12, y: 7, width: 320, height: 1100)
+        backdrop.frame = target
+        let panel = backdrop.currentPanel()
+        let mask = backdrop.maskView
+        let composer = UIView(frame: CGRect(x: 64, y: 400, width: 241, height: 36))
+        let animator = ListAnimator.NativeAnimator()
+        backdrop.animateFrom(sourceView: composer, transition: CombinedTransition(animator: animator))
+        let start = CGRect(x: target.minX, y: composer.frame.minY, width: composer.bounds.width, height: composer.bounds.height)
+        for t: CGFloat in [0, 0.25, 0.5, 0.75, 1] {
+            animator.sample(t)
+            backdrop.checkSample(start.interpolate(with: target, fraction: t)) { $0.sampledFrame }
         }
-        precondition(usesSendTransition(itemNode: row, source: .mediaInput, visibleHeight: viewport))
-        if nativeGlass {
-            let panel = backdrop.currentPanel()!
-            let surface = panel.transitionView
-            let initial = surface.mask
-            let layouts = surface.frameWrites
-            let updates = panel.updates
-            for offset: CGFloat in [0, 380, 760, 200, 760] {
-                backdrop.frame = CGRect(x: 12, y: 7 - offset, width: 320, height: height)
-                precondition(panel.transitionView === surface && surface.mask === initial && panel.updates == updates && surface.frameWrites == layouts)
-                backdrop.checkGlass(true, isDark: row.isDark)
-            }
-            backdrop.frame.size.height = viewport
-            precondition(panel.transitionView !== surface && panel.transitionView.frameWrites == 1)
-            precondition(panel.transitionView.bounds.height == viewport + 16 && panel.transitionView.layer.presentationStart == nil,
-                         "Immediate native resize must update the UIKit view without a layer animation")
-            precondition(usesSendTransition(itemNode: row, source: .textInput, visibleHeight: viewport))
+        animator.finishAnimation()
+        let updates = panel?.updates
+        for offset: CGFloat in [0, 380, 760, 200, 760] {
+            backdrop.frame = target.offsetBy(dx: 0, dy: -offset)
+            precondition(backdrop.currentPanel() === panel && backdrop.view.mask === mask && panel?.updates == updates)
+            backdrop.checkGlass(panel != nil, isDark: row.isDark)
         }
+        backdrop.frame.size.height = 340
+        backdrop.checkGlass(panel != nil, isDark: row.isDark)
     }
 
     static func checkReactionResize(_ row: ChatMessageItemView) {
@@ -752,12 +732,8 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             for layer in [backdrop.layer, material!.layer] {
                 precondition(animator.writes[ObjectIdentifier(layer)] == 1)
             }
-            for layer in [mask!.layer, mask!.shapeLayer] {
-                if let panel, panel.transitionView !== panel {
-                    precondition(animator.writes[ObjectIdentifier(layer)] == nil)
-                } else {
-                    precondition(animator.writes[ObjectIdentifier(layer)] == 1)
-                }
+            for layer in [mask!.layer, mask!.shapeView.layer] {
+                precondition(animator.writes[ObjectIdentifier(layer)] == 1)
             }
             precondition(backdrop.frame == frame && backdrop.maskView === mask)
             precondition(material?.frame.size == frame.size && mask?.frame.size == frame.insetBy(dx: -1, dy: -1).size)
@@ -768,9 +744,6 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
                 precondition(panel.transitionView.bounds.size == panel.frame.size)
                 if index > 0 && index < 3 {
                     precondition(animator.writes[ObjectIdentifier(panel.layer)] == 1)
-                    if panel !== panel.transitionView {
-                        precondition(animator.writes[ObjectIdentifier(panel.transitionView.layer)] == nil)
-                    }
                 }
             }
         }
@@ -782,7 +755,6 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
         window.addSubview(backdrop.view)
         defer { backdrop.view.removeFromSuperview() }
         let panel = backdrop.currentPanel()!
-        precondition(panel.transitionView !== panel)
         let collapsed = CGRect(x: 192, y: 7, width: 172, height: 59)
         let short = CGRect(x: 54, y: 7, width: 310, height: 101)
         let wider = CGRect(x: 32, y: 7, width: 332, height: 101)
@@ -799,147 +771,109 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
                         collapsed, short, wider, collapsed, long, taller, long, collapsed, long, collapsed, short]
         for (index, rect) in sequence.enumerated() {
             row.render()
-            let oldSurface = panel.transitionView
-            let previous = oldSurface.mask
-            let before = panel.renewals
+            let mask = backdrop.view.mask
+            let before = panel.updates
             let animator = ControlledTransitionAnimator()
             switch index % 3 {
             case 0: backdrop.updateFrame(rect, animator: animator)
             case 1: backdrop.updateFrame(rect, transition: ContainedViewLayoutTransition(animator: animator))
             default: backdrop.updateFrame(rect, transition: CombinedTransition(animator: animator))
             }
-            let surface = panel.transitionView
-            precondition(surface !== oldSurface && panel.renewals == before + 1,
-                         "The old native surface survived a live edit or transcript resize")
-            precondition(previous != nil && oldSurface.mask == nil && surface.frameWrites == 1)
-            precondition(animator.writes[ObjectIdentifier(surface.layer)] == nil)
-            precondition(!surface.hadMaskDuringResize && surface.sizeAtMaskInstall == surface.bounds.size,
-                         "The old mask must be detached before resizing and replaced after layout")
-            precondition(surface.mask !== previous && surface.bounds.height == rect.height + 16)
-            precondition(surface.bounds.size == panel.frame.size && backdrop.frame == rect)
-            precondition(surface.mask?.frame.height == rect.height + 2 && surface.mask?.frame.width == rect.width + 2)
+            precondition(backdrop.frame == rect && backdrop.view.mask === mask)
+            precondition(panel.updates == before + 1)
             backdrop.checkGlass(true, isDark: row.isDark)
-            let installed = surface.mask
             row.render()
-            precondition(surface.mask === installed && panel.transitionView === surface && panel.renewals == before + 1)
-            precondition(surface.frameWrites == 1)
+            precondition(backdrop.view.mask === mask && backdrop.currentPanel() === panel && panel.updates == before + 1)
         }
     }
 
     static func checkTranscriptFrames(_ row: ChatMessageItemView) {
         let backdrop = row.backdrop
-        let glass = backdrop.currentGlass() as! NagramiXGlassBubbleBackgroundNode
-        let panel = glass.panel
-        let small = CGRect(x: 0, y: 0, width: 220, height: 84)
-        let full = CGRect(x: 0, y: 0, width: 338, height: 338)
-        let partial = CGRect(x: 0, y: 0, width: 338, height: 145)
+        let panel = backdrop.currentPanel()
+        let mask = backdrop.maskView!
+        let image = mask.image
+        let small = CGRect(x: 120, y: 15, width: 220, height: 84)
+        let full = CGRect(x: 2, y: 15, width: 338, height: 338)
+        let partial = CGRect(x: 2, y: 15, width: 338, height: 145)
         backdrop.frame = small
-        var surface: UIView { panel.transitionView }
-        func verify(_ visible: CGRect) {
-            let frame = NagramiXGlassBubbleBackgroundNode.materialFrame(in: visible)
-            precondition(glass.bounds == visible && panel.frame.origin == frame.origin && panel.frame.contains(frame))
-            precondition(surface.bounds == panel.bounds && backdrop.view.subviews.count == 1)
-            if glass.resize == nil || surface === panel {
-                precondition(panel.frame == frame)
-            }
-            if surface !== panel {
-                precondition(surface.sizeAtMaskInstall == surface.bounds.size, "Native glass mask installed before layout caught up with transcript")
-                precondition(surface.copiedFrame == backdrop.maskView?.frame && surface.copiedImage === backdrop.maskView?.image)
-            }
-            precondition(surface.mask?.frame == visible.insetBy(dx: -1, dy: -1)
-                .offsetBy(dx: -panel.frame.minX, dy: -panel.frame.minY))
-        }
         for native in [true, false] {
             for target in [full, small, partial, full, partial, small] {
-                let from = backdrop.bounds
-                let before = panel.renewals
-                let animator: ControlledTransitionAnimator = native ? ControlledTransition.NativeAnimator() : CoreListAnimator()
+                let from = backdrop.frame
+                let animator: ControlledTransitionAnimator = native ? ListAnimator.NativeAnimator() : CoreListAnimator()
                 animator.defersCompletion = true
                 var finished = 0
                 backdrop.updateFrame(target, animator: animator) { finished += 1 }
-                verify(from)
-                let trackingSurface = surface
-                let link = SharedDisplayLinkDriver.shared.link
-                backdrop.layer.displayed = CALayer()
+                let updates = panel?.updates
                 for step in 0 ... 33 {
-                    let fraction = CGFloat(step) / 32
-                    let visible = from.interpolate(with: target, fraction: fraction)
-                    if let animator = animator as? ControlledTransition.NativeAnimator {
-                        animator.sample(fraction)
+                    let t = CGFloat(step) / 32
+                    let visible = from.interpolate(with: target, fraction: t)
+                    if let animator = animator as? ListAnimator.NativeAnimator {
+                        animator.sample(t)
+                        backdrop.checkSample(visible) { $0.sampledFrame }
                     } else {
-                        backdrop.layer.displayed?.bounds = visible
-                        link!.update!(1 / 120)
+                        // Core List interpolates from the recorded start to the
+                        // model destination, without a separate material clock.
+                        backdrop.checkSample(visible) { layer in
+                            layer.presentationStart!.interpolate(with: layer.frame, fraction: t)
+                        }
                     }
-                    verify(visible)
-                    let updates = panel.updates
-                    let mask = surface.mask
                     row.render()
-                    verify(visible)
-                    precondition(panel.updates == updates && surface.mask === mask && finished == 0)
-                    precondition(surface === trackingSurface, "Do not replace the material on animation frames")
+                    precondition(backdrop.view.mask === mask && mask.image === image && finished == 0)
+                    precondition(backdrop.currentPanel() === panel && panel?.updates == updates)
                 }
-                if let animator = animator as? ControlledTransition.NativeAnimator {
+                if let animator = animator as? ListAnimator.NativeAnimator {
                     animator.finishAnimation()
                 } else {
                     animator.pendingResize!(true)
-                    precondition(link!.update == nil)
                 }
-                backdrop.layer.displayed = nil
-                precondition(finished == 1 && glass.resize == nil)
-                verify(target)
-                if surface !== panel {
-                    precondition(surface !== trackingSurface && trackingSurface.mask == nil)
-                    precondition(panel.renewals - before <= 2)
-                }
-                backdrop.checkGlass(true, isDark: row.isDark)
+                precondition(finished == 1 && backdrop.frame == target)
+                backdrop.checkGlass(panel != nil, isDark: row.isDark)
             }
         }
-        // Collapse before expansion finishes, reopen to the first target,
-        // then deliver the first completion late.
-        let first = ControlledTransition.NativeAnimator()
+
+        // Interrupt expansion twice. The next animator must start at the
+        // visible frames, with matching dimensions for both mask layers.
+        let layers = backdrop.animatedLayers
+        func capture() {
+            for layer in layers {
+                let visible = CALayer()
+                visible.frame = layer.sampledFrame
+                layer.displayed = visible
+            }
+        }
+        let first = ListAnimator.NativeAnimator()
         backdrop.updateFrame(full, animator: first)
         first.sample(0.5)
-        let mid = small.interpolate(with: full, fraction: 0.5)
-        backdrop.layer.displayed = CALayer()
-        backdrop.layer.displayed?.bounds = mid
-        let collapse = ControlledTransition.NativeAnimator()
+        capture()
+        let collapse = ListAnimator.NativeAnimator()
         backdrop.updateFrame(small, animator: collapse)
-        verify(mid)
+        collapse.merge(with: first, forceRestart: true)
+        backdrop.checkSample(small.interpolate(with: full, fraction: 0.5)) { $0.sampledFrame }
         collapse.sample(0.5)
+        capture()
         let quarter = small.interpolate(with: full, fraction: 0.25)
-        backdrop.layer.displayed?.bounds = quarter
-        let reopen = ControlledTransition.NativeAnimator()
+        let reopen = ListAnimator.NativeAnimator()
         backdrop.updateFrame(full, animator: reopen)
         reopen.merge(with: collapse, forceRestart: true)
         first.finishAnimation()
-        verify(quarter)
+        backdrop.checkSample(quarter) { $0.sampledFrame }
         reopen.sample(0.5)
-        verify(quarter.interpolate(with: full, fraction: 0.5))
+        backdrop.checkSample(quarter.interpolate(with: full, fraction: 0.5)) { $0.sampledFrame }
         reopen.finishAnimation()
-        verify(full)
-        backdrop.layer.displayed = nil
+        for layer in layers { layer.displayed = nil }
+        backdrop.checkSample(full) { $0.frame }
         let interrupted = CoreListAnimator()
         interrupted.defersCompletion = true
         backdrop.updateFrame(small, animator: interrupted)
-        let stale = SharedDisplayLinkDriver.shared.link!
         backdrop.frame = partial
         interrupted.pendingResize!(false)
-        precondition(stale.update == nil && glass.resize == nil)
-        precondition(panel.frame == NagramiXGlassBubbleBackgroundNode.materialFrame(in: partial))
+        backdrop.checkSample(partial) { $0.frame }
+        backdrop.checkGlass(panel != nil, isDark: row.isDark)
     }
 
     // Expand eight neighbouring voice notes in order. The last two stay
     // visible together while the list re-applies the earlier rows.
     static func checkVoiceSequence(glass: Bool) {
-        func drainMainQueue() {
-            var ready = false
-            DispatchQueue.main.async(execute: DispatchWorkItem { ready = true })
-            let deadline = Date(timeIntervalSinceNow: 2)
-            while !ready && Date() < deadline {
-                _ = RunLoop.main.run(mode: .default, before: deadline)
-            }
-            precondition(ready, "Main queue did not process pending glass updates")
-        }
         let widths: [CGFloat] = [286, 215, 228, 338, 334, 164, 338, 278]
         let heights: [CGFloat] = [265, 150, 185, 387, 246, 85, 390, 205]
         let window = UIWindow()
@@ -959,18 +893,15 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
         for i in rows.indices {
             let backdrop = rows[i].backdrop
             let target = CGRect(x: 0, y: 0, width: i == 5 ? 290 : 346, height: heights[i])
-            if glass {
-                var animator: ControlledTransition.NativeAnimator? = .init()
-                backdrop.updateFrame(target, animator: animator!)
-                animator!.sample(0.5)
-                if i % 2 == 0 { animator!.finishAnimation() }
-                // Otherwise discard the animator along with its bounds
-                // property, without a final sample or completion.
-                animator = nil
-                drainMainQueue()
-            } else {
-                backdrop.frame = target
-            }
+            let from = backdrop.frame
+            var animator: ListAnimator.NativeAnimator? = .init()
+            backdrop.updateFrame(target, animator: animator!)
+            animator!.sample(0.5)
+            backdrop.checkSample(from.interpolate(with: target, fraction: 0.5)) { $0.sampledFrame }
+            if i % 2 == 0 { animator!.finishAnimation() }
+            // Abandon every other resize without a final sample or completion.
+            animator = nil
+            backdrop.checkSample(target) { $0.sampledFrame }
             for j in rows.indices {
                 let current = rows[j].backdrop
                 current.render(type: types[j], theme: theme)
@@ -982,45 +913,21 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
                 current.checkGlass(glass, isDark: true)
             }
         }
-        guard glass else { return }
         let last = rows.last!.backdrop
-        let animator = CoreListAnimator()
-        animator.defersCompletion = true
-        last.updateFrame(CGRect(x: 0, y: 0, width: widths.last!, height: 62), animator: animator)
-        last.layer.displayed = CALayer()
-        let sampled = CGRect(x: 0, y: 0, width: 336, height: 180)
-        last.layer.displayed?.bounds = sampled
-        let link = SharedDisplayLinkDriver.shared.link!
-        link.update!(1 / 120)
-        // Core Animation can present the next, smaller rectangle before
-        // the next display-link tick. It must not cut off the sampled tail.
-        let next = CGRect(x: 0, y: 0, width: 330, height: 160)
-        last.layer.displayed?.bounds = next
-        let panel = last.currentPanel()!
-        let shape = panel.transitionView.copiedFrame!.offsetBy(dx: panel.frame.minX, dy: panel.frame.minY)
-        let visible = last.clipsToBounds ? shape.intersection(next) : shape
-        precondition(visible.contains(sampled), "Parent rectangle clipped the glass tail between display-link samples")
-        animator.pendingResize = nil
-        last.layer.displayed = nil
-        drainMainQueue()
-        precondition(last.clipsToBounds && link.update == nil)
-        last.checkGlass(true, isDark: true)
-
-        // A delayed cleanup for an abandoned expansion must not end a
-        // subsequent animation or remove its live Telegram mask.
-        let abandoned = CoreListAnimator()
-        abandoned.defersCompletion = true
-        last.updateFrame(sampled, animator: abandoned)
-        abandoned.pendingResize = nil
-        let newer = ControlledTransition.NativeAnimator()
-        last.updateFrame(next, animator: newer)
+        let collapsed = CGRect(x: 0, y: 0, width: widths.last!, height: 62)
+        let interrupted = CoreListAnimator()
+        interrupted.defersCompletion = true
+        last.updateFrame(collapsed, animator: interrupted)
+        interrupted.pendingResize = nil
+        last.checkSample(collapsed) { $0.frame }
+        let target = CGRect(x: 0, y: 0, width: 330, height: 160)
+        let newer = ListAnimator.NativeAnimator()
+        last.updateFrame(target, animator: newer)
         newer.sample(0.5)
-        let current = panel.transitionView.mask
-        drainMainQueue()
-        precondition(current != nil && panel.transitionView.mask === current && !last.clipsToBounds)
+        last.checkSample(collapsed.interpolate(with: target, fraction: 0.5)) { $0.sampledFrame }
         newer.finishAnimation()
-        precondition(last.clipsToBounds && last.bounds == next)
-        last.checkGlass(true, isDark: true)
+        precondition(last.maskView?.image === masks.last!)
+        last.checkGlass(glass, isDark: true)
     }
 
     static func checkLongGlassResize(_ row: ChatMessageItemView) {
@@ -1035,15 +942,16 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             return CGRect(x: 8, y: 120 - height / 2, width: 336, height: height)
         }
         backdrop.frame = rect(820)
-        let initial = panel.transitionView
         let target = rect(1170)
-        // Model a parent which has already resized the two layer bounds.
-        // The last size actually committed to UIKit is still the smaller one.
-        let frame = NagramiXGlassBubbleBackgroundNode.materialFrame(in: CGRect(origin: .zero, size: target.size))
-        panel.layer.frame = frame
-        initial.layer.frame = CGRect(origin: .zero, size: frame.size)
+        // The panel layer can already hold the destination, while the
+        // material sublayers have not been resized yet.
+        panel.layer.frame = NagramiXGlassBubbleBackgroundNode.materialFrame(in: CGRect(origin: .zero, size: target.size))
+        let count = panel.updates
         backdrop.frame = target
-        precondition(initial !== panel.transitionView, "Pre-sized layers hid a height-only edit")
+        precondition(panel.updates == count + 1)
+        backdrop.checkGlass(true, isDark: row.isDark)
+        let mask = backdrop.maskView
+        let assignments = backdrop.view.maskAssignments
         for i in 0 ..< 10 {
             for (step, height) in [CGFloat(820), 2400, 3980, 2400, 1170].enumerated() {
                 let target = rect(height)
@@ -1055,15 +963,15 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
                 case 1: backdrop.updateFrame(target, transition: ContainedViewLayoutTransition(animator: animator)) { completions += 1 }
                 default: backdrop.updateFrame(target, transition: CombinedTransition(animator: animator)) { completions += 1 }
                 }
-                let surface = panel.transitionView
-                let firstMask = surface.mask
-                precondition(completions == 0 && firstMask != nil)
-                // Simulate a clipped content layer or a stale internal mask copy at the end of the animation.
+                precondition(completions == 0 && backdrop.view.mask === mask)
+                backdrop.checkSample(target) { $0.frame }
+                // A stale content frame must be repaired on an immediate
+                // relayout, independently of any old completion callback.
                 glass.layer.frame.size.height = 300
+                backdrop.frame = target
                 animator.pendingResize!(true)
                 precondition(completions == 1 && backdrop.frame == target && glass.frame == backdrop.bounds)
-                precondition(panel.transitionView === surface && surface.mask !== firstMask)
-                precondition(surface.bounds.height == height + 16 && surface.mask?.bounds.height == height + 2)
+                precondition(backdrop.view.mask === mask && backdrop.view.maskAssignments == assignments)
                 backdrop.checkGlass(true, isDark: row.isDark)
             }
         }
@@ -1073,15 +981,14 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
         backdrop.updateFrame(rect(2400), animator: delayed)
         backdrop.frame = rect(850)
         backdrop.frame = rect(2400)
-        let newest = panel.transitionView.mask
         delayed.pendingResize!(true)
-        precondition(panel.transitionView.mask === newest)
+        backdrop.checkSample(rect(2400)) { $0.frame }
         let cancelled = ControlledTransitionAnimator()
         cancelled.defersCompletion = true
         backdrop.updateFrame(rect(1170), animator: cancelled)
-        let current = panel.transitionView.mask
         cancelled.pendingResize!(false)
-        precondition(panel.transitionView.mask === current)
+        precondition(backdrop.view.mask === mask && backdrop.view.maskAssignments == assignments)
+        backdrop.checkSample(rect(1170)) { $0.frame }
     }
 
     static func checkGlassSendAndReactions(_ row: ChatMessageItemView) {
@@ -1090,88 +997,57 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
         window.addSubview(backdrop.view)
         defer { backdrop.view.removeFromSuperview() }
         let panel = backdrop.currentPanel()!
-        var surface: UIView { panel.transitionView }
-        let glass = backdrop.currentGlass() as! NagramiXGlassBubbleBackgroundNode
         let mask = backdrop.maskView!
-        precondition(surface !== panel)
+        let assignments = backdrop.view.maskAssignments
         let composer = UIView(frame: CGRect(x: 64, y: 400, width: 241, height: 36))
         for height: CGFloat in [34, 56, 240, 368, 368, 34, 34] {
             let target = CGRect(x: 12, y: 7, width: 320, height: height)
             backdrop.frame = target
-            let original = surface.mask
             let count = panel.updates
-            let animator = ControlledTransitionAnimator()
+            let animator = ListAnimator.NativeAnimator()
+            let fades = backdrop.layer.fades
             backdrop.animateFrom(sourceView: composer, transition: CombinedTransition(animator: animator))
-            precondition(backdrop.frame == target && backdrop.layer.fades == 0,
-                         "Sending must not hide the glass or replace the final frame")
-            precondition(backdrop.layer.presentationStart?.size == composer.bounds.size)
-            precondition(glass.bounds == composer.bounds && surface.layer.presentationStart == nil)
-            let moving = surface
-            precondition(panel.updates <= count + 1 && surface.mask !== original)
-            let link = SharedDisplayLinkDriver.shared.link!
-            backdrop.layer.displayed = CALayer()
+            precondition(backdrop.frame == target && backdrop.layer.fades == fades + 1)
+            let start = CGRect(x: target.minX, y: composer.frame.minY, width: composer.bounds.width, height: composer.bounds.height)
             for step in 0 ... 32 {
-                let visible = composer.bounds.interpolate(with: backdrop.bounds, fraction: CGFloat(step) / 32)
-                backdrop.layer.displayed?.bounds = visible
-                link.update!(1 / 120)
-                precondition(glass.bounds == visible && panel.frame.contains(NagramiXGlassBubbleBackgroundNode.materialFrame(in: visible)))
-                precondition(surface === moving && surface.sizeAtMaskInstall == surface.bounds.size)
-                precondition(surface.copiedFrame == mask.frame && surface.copiedImage === mask.image)
-                precondition(surface.mask?.frame.offsetBy(dx: panel.frame.minX, dy: panel.frame.minY) == visible.insetBy(dx: -1, dy: -1))
-                precondition(backdrop.view.subviews.count == 1)
+                let t = CGFloat(step) / 32
+                animator.sample(t)
+                backdrop.checkSample(start.interpolate(with: target, fraction: t)) { $0.sampledFrame }
             }
-            backdrop.layer.displayed = nil
-            animator.pendingSend!(true)
-            precondition(link.update == nil && glass.resize == nil && surface.mask !== original && surface.bounds.size == panel.frame.size)
-            precondition(surface !== moving && moving.mask == nil && panel.updates <= count + 2)
+            animator.finishAnimation()
+            precondition(panel.updates <= count + 2 && backdrop.currentPanel() === panel)
             backdrop.checkGlass(true, isDark: row.isDark)
         }
-        let cancelled = ControlledTransitionAnimator()
-        let unchanged = surface.mask
-        backdrop.animateFrom(sourceView: composer, transition: CombinedTransition(animator: cancelled))
-        cancelled.pendingSend!(false)
-        precondition(surface.mask !== unchanged && glass.bounds == backdrop.bounds && glass.resize == nil)
-
         // Re-group while the message moves, then interrupt it with a new send.
-        let delayed = ControlledTransitionAnimator()
+        let delayed = ListAnimator.NativeAnimator()
         backdrop.animateFrom(sourceView: composer, transition: CombinedTransition(animator: delayed))
-        let staleLink = SharedDisplayLinkDriver.shared.link!
+        let original = mask.image
         backdrop.render(type: row.outgoing ? .outgoing(.Both) : .incoming(.Both),
                         theme: ChatPresentationThemeData(isDark: row.isDark))
-        let regrouped = surface.mask
-        precondition(regrouped != nil && regrouped !== unchanged)
-        let next = ControlledTransitionAnimator()
+        let regrouped = mask.image
+        precondition(regrouped != nil && regrouped !== original)
+        let next = ListAnimator.NativeAnimator()
         backdrop.animateFrom(sourceView: composer, transition: CombinedTransition(animator: next))
-        let latest = surface.mask
-        delayed.pendingSend!(true)
-        precondition(staleLink.update == nil && glass.resize != nil && surface.mask === latest)
-        precondition(surface.copiedImage === mask.image && surface.copiedFrame == mask.frame)
-        next.pendingSend!(true)
-        precondition((surface.mask as? UIImageView)?.image === mask.image && glass.resize == nil)
+        next.merge(with: delayed, forceRestart: true)
+        delayed.finishAnimation()
+        next.finishAnimation()
+        precondition(backdrop.view.mask === mask && mask.image === regrouped)
         backdrop.checkGlass(true, isDark: row.isDark)
         row.render()
-        // A cell can switch to glass while both live mask layers are still
-        // presenting the old text-only size. Never give these to the effect.
-        mask.layer.presentationStart = CGRect(x: -1, y: -1, width: 172, height: 36)
-        mask.shapeLayer.presentationStart = mask.layer.presentationStart
         for height: CGFloat in [34, 64, 34, 64, 102, 34, 64] {
-            let old = surface.mask
             let target = CGRect(x: 13, y: 7, width: 220, height: height)
             backdrop.updateFrame(target, animator: ControlledTransitionAnimator())
-            precondition(surface.mask !== old && surface.bounds.height == height + 16,
-                         "The old mask cannot be reused after resizing the reaction footer")
-            let installed = surface.mask
-            precondition(installed?.frame.height == height + 2)
+            precondition(panel.bounds.height == height + 16 && mask.bounds.height == height + 2)
             row.render()
-            precondition(surface.mask === installed && backdrop.currentPanel() === panel)
+            precondition(backdrop.view.mask === mask && backdrop.currentPanel() === panel)
             backdrop.checkGlass(true, isDark: row.isDark)
         }
         backdrop.setTearBands([CGRect(x: 0, y: 12, width: 200, height: 3)], animation: .None)
-        precondition(surface.mask === mask)
-        let torn = surface
+        precondition(backdrop.view.mask === mask)
         backdrop.frame.size.height += 30
-        precondition(surface === torn && surface.mask === mask)
+        precondition(backdrop.view.mask === mask && panel.mask == nil)
         backdrop.setTearBands([], animation: .None)
+        precondition(backdrop.view.maskAssignments == assignments)
         backdrop.checkGlass(true, isDark: row.isDark)
     }
 
@@ -1181,42 +1057,35 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
         let composer = UIView(frame: CGRect(x: 0, y: 440, width: 220, height: 36))
         let file = CGRect(x: 145, y: 8, width: 236, height: 105)
         backdrop.frame = file
-        // A media flight in the same window skips the text composer
-        // animation. Its copied mask can be stale even with identical bounds.
-        let extracted = panel.transitionView
-        let original = extracted.mask
-        backdrop.setMaskMode(true, returningToChat: false)
-        precondition(extracted.mask !== original && panel.transitionView === extracted)
-        backdrop.setMaskMode(true, returningToChat: true)
-        precondition(extracted.mask == nil && panel.transitionView !== extracted)
+        let mask = backdrop.view.mask
+        let original = backdrop.maskView?.image
+        let assignments = backdrop.view.maskAssignments
+        backdrop.setMaskMode(true)
+        backdrop.render(type: .outgoing(.Extracted), theme: .init(isDark: row.isDark))
+        precondition(backdrop.maskView?.image !== original)
+        backdrop.setMaskMode(true)
+        row.render()
+        precondition(backdrop.maskView?.image === original && backdrop.currentPanel() === panel)
         backdrop.checkGlass(true, isDark: row.isDark)
-
-        // The text input path can also resize the bubble during upload.
-        // Repeated progress layouts and keyboard moves must keep its mask.
-        let send = ControlledTransitionAnimator()
+        let send = ListAnimator.NativeAnimator()
         backdrop.animateFrom(sourceView: composer, transition: CombinedTransition(animator: send))
-        let link = SharedDisplayLinkDriver.shared.link!
-        let moving = panel.transitionView
-        backdrop.layer.displayed = CALayer()
+        let start = CGRect(x: file.minX, y: composer.frame.minY, width: composer.bounds.width, height: composer.bounds.height)
+        let count = panel.updates
         for step in 0 ... 32 {
-            let visible = composer.bounds.interpolate(with: backdrop.bounds, fraction: CGFloat(step) / 32)
-            backdrop.layer.displayed?.bounds = visible
-            link.update!(1 / 120)
+            let t = CGFloat(step) / 32
+            send.sample(t)
             row.render()
-            if step == 20 { backdrop.setMaskMode(true, returningToChat: true) }
+            if step == 20 { backdrop.setMaskMode(true) }
             backdrop.frame = file.offsetBy(dx: 0, dy: step > 18 ? 291 : 0)
-            precondition(panel.transitionView === moving && moving.sizeAtMaskInstall == moving.bounds.size)
-            precondition(moving.copiedImage === backdrop.maskView?.image)
-            precondition(moving.copiedFrame?.offsetBy(dx: panel.frame.minX, dy: panel.frame.minY) == visible.insetBy(dx: -1, dy: -1))
+            backdrop.checkSample(start.interpolate(with: file, fraction: t)) { $0.sampledFrame }
+            precondition(backdrop.view.mask === mask && backdrop.maskView?.image === original)
         }
-        backdrop.layer.displayed = nil
-        send.pendingSend!(true)
-        let final = panel.transitionView
-        precondition(final !== moving && moving.mask == nil && link.update == nil)
+        send.finishAnimation()
         for _ in 0 ..< 20 {
             row.render()
             backdrop.frame = file
-            precondition(panel.transitionView === final && final.maskAssignments == 1)
+            precondition(backdrop.currentPanel() === panel && panel.updates == count)
+            precondition(backdrop.view.maskAssignments == assignments)
             backdrop.checkGlass(true, isDark: row.isDark)
         }
     }
@@ -1236,32 +1105,20 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
         backdrop.render(type: type, theme: theme)
         precondition(mask.image === original && backdrop.currentPanel() === panel,
                      "Same-type reuse lost the Telegram tail mask and the entire glass background")
-        let current = panel.transitionView
-        if current !== panel {
-            let window = UIWindow()
-            window.addSubview(backdrop.view)
-            let host = backdrop.currentGlass()!.view
-            current.mask = nil
-            host.layoutSubviews()
-            precondition((current.mask as? UIImageView)?.image === original)
-            let restored = current.mask
-            for _ in 0 ..< 20 { host.layoutSubviews() }
-            precondition(current.mask === restored, "An unchanged screen must not continuously copy the mask")
-            mask.image = nil
-            host.layoutSubviews()
-            precondition(current.mask === restored, "Never install a blank template over a valid silhouette")
-            backdrop.render(type: type, theme: theme)
-            precondition(mask.image === original)
-            (current.mask as? UIImageView)?.image = UIImage(name: "wrong direction")
-            host.layoutSubviews()
-            precondition((current.mask as? UIImageView)?.image === original)
-            backdrop.view.removeFromSuperview()
-        }
+        let window = UIWindow()
+        window.addSubview(backdrop.view)
+        backdrop.view.mask = nil
+        backdrop.render(type: type, theme: theme)
+        precondition(backdrop.view.mask === mask && mask.image === original)
+        let assignments = backdrop.view.maskAssignments
+        for _ in 0 ..< 20 { backdrop.render(type: type, theme: theme) }
+        precondition(backdrop.view.maskAssignments == assignments)
+        mask.image = UIImage(name: "wrong direction")
+        backdrop.render(type: type, theme: theme)
+        precondition(mask.image === original)
+        backdrop.view.removeFromSuperview()
         backdrop.render(type: other, theme: theme)
-        if current !== panel {
-            precondition(panel.transitionView === current && (current.mask as? UIImageView)?.image !== original,
-                         "A mirrored tail must replace only the mask")
-        }
+        precondition(mask.image !== original && backdrop.view.mask === mask && backdrop.currentPanel() === panel)
         backdrop.checkGlass(true, isDark: row.isDark)
         backdrop.maskView = nil
         backdrop.render(type: other, theme: theme)
@@ -1288,18 +1145,16 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
         let withTail: ChatMessageBackgroundType = row.outgoing ? .outgoing(.Bottom) : .incoming(.Bottom)
         backdrop.render(type: grouped, theme: theme)
         backdrop.render(type: withTail, theme: theme)
-        let surface = backdrop.currentPanel()!.transitionView
-        let offscreen = surface.mask!
+        let offscreen = backdrop.maskView!
+        let image = offscreen.image
         let window = UIWindow()
         window.addSubview(backdrop.view)
-        let firstVisible = surface.mask!
-        precondition(firstVisible !== offscreen, "Rebind the current mask when UIKit attaches the effect")
+        precondition(backdrop.view.mask === offscreen && offscreen.image === image)
         backdrop.checkGlass(true, isDark: row.isDark)
         backdrop.render(type: withTail, theme: theme)
-        precondition(surface.mask === firstVisible, "A stable relayout must retain its visible mask")
-
+        precondition(backdrop.view.mask === offscreen && offscreen.image === image)
         backdrop.render(type: withTail, theme: ChatPresentationThemeData(isDark: !row.isDark))
-        precondition(surface.mask !== firstVisible, "A new effect needs its mask even when the image and frame match")
+        precondition(backdrop.view.mask === offscreen && offscreen.image === image)
         backdrop.checkGlass(true, isDark: !row.isDark)
         backdrop.view.removeFromSuperview()
         row.render()
@@ -1307,6 +1162,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
 
     static func checkCircleReuse() {
         let row = ChatMessageItemView(ids: [33], isDark: true, allowsGlass: false)
+        row.backdrop.frame = CGRect(x: 12, y: 7, width: 215, height: 215)
         let backdrop = row.backdrop
         let circle = CircleMaskProbe()
         circle.bubbleBackgroundNode = row.background
@@ -1438,7 +1294,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
         if let panel {
             let updates = panel.updates
             let scrolledSurface = panel.transitionView
-            let assignments = panel.transitionView.maskAssignments
+            let assignments = backdrop.view.maskAssignments
             let originalFrame = backdrop.frame
             for index in 0 ..< 100 {
                 backdrop.frame = originalFrame.offsetBy(dx: 0, dy: CGFloat(index) / 3)
@@ -1446,7 +1302,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             }
             backdrop.frame = originalFrame
             precondition(backdrop.currentPanel() === panel && panel.updates == updates)
-            precondition(panel.transitionView === scrolledSurface && panel.transitionView.maskAssignments == assignments)
+            precondition(panel.transitionView === scrolledSurface && backdrop.view.maskAssignments == assignments)
         }
     }
 
@@ -1485,7 +1341,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
                              backgroundNode: backdrop.wallpaper)
             let expected = bubbleMaskForType(type, graphics: graphics)!
             precondition(previous !== expected && backdrop.maskView?.image === expected)
-            precondition(backdrop.currentPanel() === panel && panel.radii == .init(radius: 0))
+            precondition(backdrop.currentPanel() === panel && panel.radii == .init(radius: 4))
             backdrop.checkGlass(true, isDark: row.isDark)
         }
         backdrop.render(type: type, theme: theme, maskMode: false)
@@ -1543,7 +1399,8 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             checkMessageGroup(glass: false)
             checkVoiceSequence(glass: false)
             rows.forEach(checkReactionResize)
-            rows.forEach { checkOversizedSend($0, nativeGlass: false) }
+            rows.forEach(checkTranscriptFrames)
+            rows.forEach(checkOversizedSend)
 
             NagramiXTabSettings.update { $0.glassMessages = true }
             checkPreferences(translucent: false, glass: true)
@@ -1568,7 +1425,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             rows.forEach(checkReactionResize)
             rows.forEach(checkGlassSendAndReactions)
             checkFileUpload(outgoing)
-            rows.forEach { checkOversizedSend($0, nativeGlass: true) }
+            rows.forEach(checkOversizedSend)
             for row in rows {
                 let backdrop = row.backdrop
                 let glass = backdrop.currentGlass()!
@@ -1612,7 +1469,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             checkReactionResize(fallback)
             checkTranscriptFrames(fallback)
             checkReusedRow(fallback)
-            checkOversizedSend(fallback, nativeGlass: false)
+            checkOversizedSend(fallback)
             GlassBackgroundView.useCustomGlassImpl = false
             checkReusedRow(widePost)
 
@@ -1621,6 +1478,9 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             chat.checkOpacity(1.0)
             widePost.checkOpacity(1.0)
             checkTranscriptMotion(chat, opacity: 1)
+            rows.forEach(checkTranscriptFrames)
+            rows.forEach(checkOversizedSend)
+            checkVoiceSequence(glass: false)
             checkMessageGroup(glass: false)
             precondition(panel.transitionView.mask == nil)
             NagramiXTabSettings.update { $0.glassMessages = true }

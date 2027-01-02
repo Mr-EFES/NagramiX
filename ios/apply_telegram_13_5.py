@@ -2689,6 +2689,26 @@ def apply(source):
             or complete_plan['outputs'].keys() != complete_inputs.keys()):
         raise ValueError('Invalid long screenshot export and viewer checkpoint')
 
+    shared_mask_patch = PORT / 'message-glass-shared-mask.patch'
+    shared_mask = json.loads(shared_mask_patch.with_suffix('.json').read_text())
+    glass_component = 'submodules/TelegramUI/Components/GlassBackgroundComponent/Sources/'
+    shared_inputs = {
+        **glass_coverage['outputs'],
+        **glass_sequence['outputs'],
+        bounds_source: transcription_glass['outputs'][bounds_source],
+        send_transition_path: glass_long_send['outputs'][send_transition_path],
+        glass_component + 'GlassBackgroundComponent.swift': '49edb7e87410a1eb52e7de7d7333338f88c24103e303374c1d409871ec6847b4',
+        glass_component + 'LegacyGlassView.swift': '48949eb87daa1dcbfb1f673d7e8fd4edffb67f4717d20f0489c931ef933e51e6',
+    }
+    if (hashlib.sha256(shared_mask_patch.read_bytes()).hexdigest() != shared_mask['patch_sha256']
+            or shared_mask['upstream_pin'] != plan['target_pin']
+            or shared_mask['base_tree'] != complete_plan['native_tree']
+            or shared_mask['inputs'] != shared_inputs
+            or shared_mask['outputs'].keys() != shared_inputs.keys()
+            or shared_mask['outputs'][bounds_source] != transcription_glass['inputs'][bounds_source]
+            or shared_mask['outputs'][send_transition_path] != glass_long_send['inputs'][send_transition_path]):
+        raise ValueError('Invalid shared message mask checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -4125,6 +4145,14 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Long screenshot output changed {path}')
         verify_source_tree(complete_patch, complete_plan, env)
+        for path, digest in shared_inputs.items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Unexpected message mask input {path}')
+        git('apply', '--cached', '--whitespace=error', str(shared_mask_patch), env=env)
+        for path, digest in shared_mask['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Message mask output changed {path}')
+        verify_source_tree(shared_mask_patch, shared_mask, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
