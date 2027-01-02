@@ -579,9 +579,25 @@ def validate_recording(source, swiftc, folder):
     check((source / 'submodules/SettingsUI/Sources/NagramiXSettingsController.swift').read_text())
     journal, media, capture, controls = [ui / 'Chat' / ('NagramiX' + name + '.swift') for name in
                                          ('RecordingJournal', 'RecordingMedia', 'ScreenRecording', 'RecordingUI')]
+    microphone_plan = verify_stage_outputs(source, 'recording-microphone')
+    assert microphone_plan['outputs'].keys() == {str(p.relative_to(source)) for p in (media, capture, controls)}
+    mic = block(media.read_text(), 'final class NXRecordingMicrophone:')
+    mic_button = block(controls.read_text(), 'func microphone(enabled:')
+    assert 'enabled ? .systemGreen : .label' in mic_button
+    assert 'enabled ? "mic.fill" : (pending ? "mic" : "mic.slash")' in mic_button
+    assert 'enabled ? [.button, .selected] : .button' in mic_button
     code = capture.read_text()
     assert code.count('.startCapture(') == 1
     assert 'recorder.isMicrophoneEnabled = false' in code and 'guard !busy, chat.nxCanRecord' in code
+    assert code.count('recorder.isMicrophoneEnabled') == 1
+    assert 'AVCaptureDevice.requestAccess(for: .audio)' in block(code, 'private func toggleMicrophone(')
+    assert 'self.checkMicrophone(now: now)' in block(code, 'private func installBar(')
+    assert 'disableMicrophone()' in block(code, 'private func stop(')
+    assert 'import TelegramAudio' in code and 'import SwiftSignalKit' in code
+    assert 'var audioSession: ManagedAudioSession' in (source / 'submodules/AccountContext/Sources/MediaManager.swift').read_text()
+    audio = (source / 'submodules/TelegramAudio/Sources/ManagedAudioSession.swift').read_text()
+    assert 'activate: @escaping (AudioSessionActivationState) -> Void' in audio
+    assert 'deactivate: @escaping (Bool) -> Signal<Void, NoError>' in audio
     assert 'stop(.call)' in block(code, 'func callObserver(')
     assert 'AVAudioSession.interruptionNotification' in code and 'RPRecordingErrorCode.activePhoneCall' in code
     assert 'spool.finish' in block(code, 'private func stop(')
@@ -654,21 +670,26 @@ def validate_recording(source, swiftc, folder):
     session = block(code, 'final class NXScreenRecording:')
     session = '\n'.join(line for line in session.splitlines()
                         if not line.strip().startswith(('let center = NotificationCenter.default', 'center.addObserver(')))
-    session = session.replace('@objc private func', 'func')
+    session = session.replace('@objc private func', 'func').replace('private func checkMicrophone(', 'func checkMicrophone(')
     harness = (ROOT / 'scripts/tests/NagramiXRecordingSession.swift').read_text()
-    session_test = journal.read_text() + '\n' + harness.replace('// NX_RECORDING_SESSION', session)
+    session_test = journal.read_text() + '\n' + harness.replace('// NX_RECORDING_MICROPHONE', mic).replace('// NX_RECORDING_SESSION', session)
     for result in execute(swiftc, folder, 'RecordingSession', session_test):
         print(result['mode'], result['output'], flush=True)
     media_harness = (ROOT / 'scripts/tests/NagramiXRecordingMedia.swift').read_text()
-    media_body = '\n'.join(line for line in media.read_text().splitlines() if not line.startswith('import '))
+    # The live input runs in RecordingSession above. Exercise the real writer
+    # and export with time-stamped buffers and deterministic clocks here.
+    media_body = '\n'.join(line for line in media.read_text().replace(mic, '').splitlines() if not line.startswith('import '))
     media_test = journal.read_text() + '\n' + media_harness.replace('// PRODUCTION_MEDIA', media_body)
     for result in execute(swiftc, folder, 'RecordingMedia', media_test):
         print(result['mode'], result['output'], flush=True)
     if sys.platform == 'darwin':
         sdk = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip()
+        button = folder / 'RecordingMicrophoneButton.swift'
+        button.write_text('import UIKit\n@MainActor final class RecordingMicrophoneButton {\n'
+                          'let sound = UIButton(type: .system)\n' + mic_button + '\n}\n')
         run([swiftc, '-swift-version', '5', '-parse-as-library', '-warnings-as-errors', '-typecheck',
              '-sdk', sdk, '-target', 'arm64-apple-ios15.0', '-module-cache-path', folder / 'ios-cache',
-             journal, media, model, render])
+             journal, media, model, render, button])
         print('Screen capture spool and export type-checked with iPhoneOS SDK', flush=True)
 
 

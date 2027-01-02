@@ -20,9 +20,85 @@ class CXCallObserver {
 let AVAudioSessionInterruptionTypeKey = "kind"
 class AVAudioSession {
     enum InterruptionType: UInt { case began = 1 }
-    static func sharedInstance() -> AVAudioSession { AVAudioSession() }
-    func requestRecordPermission(_ answer: (Bool) -> Void) { answer(true) }
 }
+typealias CMSampleBuffer = Int
+enum RPSampleBufferType { case video, audioApp, audioMic }
+enum AVMediaType { case audio }
+class AVCaptureDevice {
+    static var answer: ((Bool) -> Void)?
+    static func requestAccess(for type: AVMediaType, completionHandler: @escaping (Bool) -> Void) {
+        answer = completionHandler
+    }
+    static func `default`(for type: AVMediaType) -> AVCaptureDevice? { AVCaptureDevice() }
+}
+class AVCaptureDeviceInput { init(device: AVCaptureDevice) throws {} }
+class AVCaptureOutput {}
+class AVCaptureConnection {}
+protocol AVCaptureAudioDataOutputSampleBufferDelegate: AnyObject {
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection)
+}
+class AVCaptureAudioDataOutput: AVCaptureOutput {
+    weak var delegate: AVCaptureAudioDataOutputSampleBufferDelegate?
+    var queue: DispatchQueue?
+    func setSampleBufferDelegate(_ delegate: AVCaptureAudioDataOutputSampleBufferDelegate?, queue: DispatchQueue?) {
+        self.delegate = delegate
+        self.queue = queue
+    }
+    // Keep an already dispatched callback alive past stopRunning().
+    func delivery() -> (CMSampleBuffer) -> Void {
+        let target = delegate!, samples = queue!
+        return { sample in
+            samples.sync { target.captureOutput(self, didOutput: sample, from: AVCaptureConnection()) }
+        }
+    }
+}
+class AVCaptureSession {
+    static var active: AVCaptureAudioDataOutput?
+    var usesApplicationAudioSession = false
+    var automaticallyConfiguresApplicationAudioSession = true
+    var output: AVCaptureAudioDataOutput?
+    func canAddInput(_ input: AVCaptureDeviceInput) -> Bool { true }
+    func addInput(_ input: AVCaptureDeviceInput) {}
+    func canAddOutput(_ output: AVCaptureAudioDataOutput) -> Bool { true }
+    func addOutput(_ output: AVCaptureAudioDataOutput) { self.output = output }
+    func startRunning() {
+        precondition(usesApplicationAudioSession && !automaticallyConfiguresApplicationAudioSession)
+        DispatchQueue.main.async {
+            precondition(Self.active == nil)
+            Self.active = self.output
+        }
+    }
+    func stopRunning() {
+        precondition(output?.delegate == nil)
+        DispatchQueue.main.async {
+            precondition(Self.active === self.output)
+            Self.active = nil
+        }
+    }
+}
+class Disposable {
+    var disposed = false
+    func dispose() { precondition(!disposed); disposed = true }
+}
+class SessionProbe {
+    enum Kind { case record(speaker: Bool, video: Bool, withOthers: Bool) }
+    enum Result { case single(Void) }
+    var holders = [Disposable]()
+    var activate: ((Bool) -> Void)?
+    var deactivate: ((Bool) -> Result)?
+    func push(audioSessionType: Kind, once: Bool, activate: @escaping (Bool) -> Void,
+              deactivate: @escaping (Bool) -> Result) -> Disposable {
+        guard case .record(_, _, true) = audioSessionType, once else { preconditionFailure() }
+        self.activate = activate
+        self.deactivate = deactivate
+        let holder = Disposable()
+        holders.append(holder)
+        return holder
+    }
+}
+struct MediaManager { let audioSession = SessionProbe() }
+struct SharedContext { let mediaManager = MediaManager() }
+struct AccountContext { let sharedContext = SharedContext() }
 struct UIScreen { static let main = UIScreen(); var isCaptured = false }
 enum UIBackgroundTaskIdentifier { case invalid, ongoing }
 class UIApplication {
@@ -45,7 +121,9 @@ class RPScreenRecorder {
     var attempts = 0
     var onStart: ((Error?) -> Void)?
     var onStop: ((Error?) -> Void)?
-    func startCapture(handler: @escaping (Int, Int, Error?) -> Void, completionHandler: @escaping (Error?) -> Void) {
+    var onSample: ((CMSampleBuffer, RPSampleBufferType, Error?) -> Void)?
+    func startCapture(handler: @escaping (CMSampleBuffer, RPSampleBufferType, Error?) -> Void, completionHandler: @escaping (Error?) -> Void) {
+        onSample = handler
         attempts = 0
         onStart = completionHandler
         onStop = nil
@@ -61,10 +139,23 @@ class NXRecordingSpool {
     static var finishes = 0
     static var lastTake: NXRecordingJournal?
     let take: NXRecordingJournal
-    init(_ take: NXRecordingJournal) { self.take = take }
-    func append(_ buffer: Int, type: Int) -> Bool { true }
-    func setMicrophone(_ enabled: Bool) {}
+    static weak var current: NXRecordingSpool?
+    var id: Int?
+    var writes = [CMSampleBuffer]()
+    var appPackets = 0
+    init(_ take: NXRecordingJournal) { self.take = take; Self.current = self }
+    func append(_ buffer: CMSampleBuffer, type: RPSampleBufferType) -> Bool {
+        if type == .audioApp { appPackets += 1 }
+        return true
+    }
+    func setMicrophone(_ id: Int?) { self.id = id }
+    func appendMicrophone(_ buffer: CMSampleBuffer, id: Int) -> Bool {
+        guard self.id == id, buffer > 0 else { return false }
+        writes.append(buffer)
+        return true
+    }
     func finish(_ done: @escaping (Bool) -> Void) {
+        precondition(id == nil)
         Self.finishes += 1
         Self.lastTake = take
         try! Data("part".utf8).write(to: take.part(0))
@@ -94,7 +185,12 @@ class NXRecordingBar: View {
     var overrideUserInterfaceStyle = Style.dark
     var retryVisible = false
     func stopping(failed: Bool) { retryVisible = failed }
-    func microphone(enabled: Bool) {}
+    var live = false, pending = false
+    func microphone(enabled: Bool, pending: Bool = false) {
+        precondition(!enabled || !pending)
+        self.live = enabled
+        self.pending = pending
+    }
     func update(seconds: Int) {}
 }
 enum NXRecordingLibrary { static func changed() {} }
@@ -136,10 +232,16 @@ class ChatControllerImpl {
     struct Theme { var overallDarkAppearance = true }
     var viewIfLoaded: View? = View()
     var view: View { viewIfLoaded! }
-    func nxRecordingError() { preconditionFailure("unexpected recording error") }
+    let context = AccountContext()
+    var expectedError: Bool?
+    func nxRecordingError(microphoneDenied: Bool = false) {
+        precondition(expectedError == microphoneDenied, "unexpected recording error")
+        expectedError = nil
+    }
     func requestLayout(transition: Transition) {}
 }
 
+// NX_RECORDING_MICROPHONE
 // NX_RECORDING_SESSION
 
 @main struct RecordingSessionTests {
@@ -169,6 +271,92 @@ class ChatControllerImpl {
         }
         precondition(condition())
     }
+    static func checkMicrophone(_ session: NXScreenRecording, _ chat: ChatControllerImpl) {
+        let bar = chat.nagramiXRecordingBar!
+        let audio = chat.context.sharedContext.mediaManager.audioSession
+        let spool = NXRecordingSpool.current!
+        let recorder = RPScreenRecorder.shared()
+        func check(after delay: Double = 0) {
+            session.checkMicrophone(now: ProcessInfo.processInfo.systemUptime + delay)
+        }
+        func request() -> (Bool) -> Void {
+            AVCaptureDevice.answer = nil
+            bar.mic!()
+            precondition(!bar.live && bar.pending)
+            return AVCaptureDevice.answer!
+        }
+        func authorize() {
+            let count = audio.holders.count
+            request()(true)
+            wait { audio.holders.count == count + 1 }
+            precondition(!bar.live && bar.pending && spool.id == nil)
+        }
+        func start() -> (Int) -> Void {
+            authorize()
+            audio.activate!(true)
+            wait { AVCaptureSession.active != nil }
+            precondition(!recorder.isMicrophoneEnabled && spool.id != nil)
+            return AVCaptureSession.active!.delivery()
+        }
+        func off() {
+            wait { AVCaptureSession.active == nil && !bar.pending && !bar.live }
+            precondition(spool.id == nil && audio.holders.allSatisfy { $0.disposed })
+            precondition(recorder.isRecording && recorder.onStop == nil)
+        }
+        chat.expectedError = true
+        request()(false)
+        wait { chat.expectedError == nil }
+        off()
+        let delayed = request()
+        bar.mic!()
+        delayed(true)
+        authorize()
+        precondition(audio.holders.count == 1)
+        let staleActivation = audio.activate!
+        bar.mic!()
+        staleActivation(true)
+        off()
+
+        let old = start()
+        let oldID = spool.id
+        let oldDeactivation = audio.deactivate!
+        recorder.onSample!(1, .audioApp, nil)
+        old(0) // Simulate back pressure at the writer.
+        check()
+        precondition(spool.appPackets == 1 && spool.writes.isEmpty && !bar.live && bar.pending)
+        old(1)
+        check()
+        precondition(bar.live && !bar.pending && spool.writes == [1])
+        bar.mic!()
+        off()
+        let next = start()
+        precondition(spool.id != oldID)
+        old(2)
+        _ = oldDeactivation(false)
+        check()
+        precondition(!bar.live && spool.writes == [1])
+        next(3)
+        check()
+        precondition(bar.live && spool.writes == [1, 3])
+        _ = audio.deactivate!(false)
+        off()
+
+        let stalled = start()
+        stalled(4)
+        check()
+        precondition(bar.live)
+        check(after: 1.5)
+        precondition(!bar.live && bar.pending)
+        chat.expectedError = false
+        check(after: 4)
+        off()
+        precondition(chat.expectedError == nil)
+        let live = start()
+        live(5)
+        check()
+        precondition(bar.live && spool.writes == [1, 3, 4, 5])
+    }
+
     static func main() throws {
         checkClosingChatDuringRecovery()
         let chat = ChatControllerImpl()
@@ -205,13 +393,17 @@ class ChatControllerImpl {
                 expected = .call
             case .micAndBackground:
                 precondition(chat.view.subviews.isEmpty && chat.overlay?.subviews.count == 1)
-                chat.nagramiXRecordingBar?.mic?()
-                wait { recorder.isMicrophoneEnabled }
+                checkMicrophone(session, chat)
                 phone()
                 session.backgrounded()
+                wait { AVCaptureSession.active == nil }
+                precondition(chat.context.sharedContext.mediaManager.audioSession.holders.allSatisfy { $0.disposed })
                 expected = .call
             case .manual:
+                chat.nagramiXRecordingBar?.mic?()
+                let late = AVCaptureDevice.answer!
                 chat.nagramiXRecordingBar?.stop?()
+                late(true)
                 expected = .stopped
             case .background:
                 session.backgrounded()
@@ -225,6 +417,7 @@ class ChatControllerImpl {
             }
             wait { !NXScreenRecording.busy && UIApplication.shared.pending == 0 }
             precondition(!recorder.isMicrophoneEnabled && chat.nagramiXRecordingBar == nil && chat.overlay == nil)
+            precondition(AVCaptureSession.active == nil && chat.context.sharedContext.mediaManager.audioSession.holders.allSatisfy { $0.disposed })
             precondition(NXRecordingSpool.finishes == index + 1 && NXRecordingExport.exports == index + 1)
             precondition(chat.nxRecordingPresenter?.presentations == index + 1)
             let list = try NXRecordingJournal.list(in: root)
@@ -291,6 +484,7 @@ class ChatControllerImpl {
         precondition(NXRecordingSpool.finishes == prior + 1 && NXRecordingExport.exports == prior + 1)
         print("PASS: stop failure, visible controls, one automatic and explicit retry, stale success, confirmed closure")
         print("PASS: terminal notification before start, stale start, late delegate and missing stop callback")
+        print("PASS: mic consent, late permission, app-only sound, write confirmation, OFF/ON, stale callbacks, deactivation, stall and call cleanup")
         print("PASS: production coordinator with simulated call during startup, audio interruption, capture failure, microphone plus background, manual stop, background and duplicate callback")
     }
 }

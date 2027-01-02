@@ -2646,6 +2646,20 @@ def apply(source):
             or glass_sequence['outputs'].keys() != {message_glass_path}):
         raise ValueError('Invalid message glass sequence checkpoint')
 
+    mic_patch = PORT / 'recording-microphone.patch'
+    mic_plan = json.loads(mic_patch.with_suffix('.json').read_text())
+    recording_media = rec_chat + 'RecordingMedia.swift'
+    if (hashlib.sha256(mic_patch.read_bytes()).hexdigest() != mic_plan['patch_sha256']
+            or mic_plan['upstream_pin'] != plan['target_pin']
+            or mic_plan['base_tree'] != glass_sequence['native_tree']
+            or mic_plan['inputs'] != {
+                recording_media: rec_edit['outputs'][recording_media],
+                recording_session: rec_edit['outputs'][recording_session],
+                recording_ui: coverage['outputs'][recording_ui],
+            }
+            or mic_plan['outputs'].keys() != mic_plan['inputs'].keys()):
+        raise ValueError('Invalid screen recording microphone checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -4059,6 +4073,14 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + message_glass_path, env=env)).hexdigest() != glass_sequence['outputs'][message_glass_path]:
             raise ValueError('Message glass sequence output changed')
         verify_source_tree(glass_sequence_patch, glass_sequence, env)
+        for path, digest in mic_plan['inputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Screen recording microphone input changed: {path}')
+        git('apply', '--cached', '--whitespace=error', str(mic_patch), env=env)
+        for path, digest in mic_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Screen recording microphone output changed: {path}')
+        verify_source_tree(mic_patch, mic_plan, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

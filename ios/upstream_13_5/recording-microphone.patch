@@ -1,0 +1,332 @@
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingMedia.swift b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingMedia.swift
+index fa54ca74b99de203cf21d3136492b6dd7a13d95a..cd1f2cebec90d97ad4ddcfe08a1b263c847d6fb2 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingMedia.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingMedia.swift
+@@ -62,7 +62,11 @@ final class NXRecordingSpool {
+     private var current: Segment?
+     private var number = 0
+     private var accepting = true
+-    private var microphone = false
++    private var microphone: Int?
++    private var microphoneOffset = CMTime.invalid
++    private var lastMicrophone = CMTime.invalid
++    private var microphoneEnd = CMTime.invalid
++    private var lastVideoAt = 0.0
+     private var failed = false
+ 
+     init(_ take: NXRecordingJournal) {
+@@ -114,8 +118,45 @@ final class NXRecordingSpool {
+         }
+     }
+ 
+-    func setMicrophone(_ enabled: Bool) {
+-        queue.sync { microphone = enabled }
++    func setMicrophone(_ id: Int?) {
++        queue.async {
++            guard self.microphone != id else { return }
++            self.microphone = id
++            self.microphoneOffset = .invalid
++        }
++    }
++
++    // Audio capture and ReplayKit need not share an epoch. Anchor once per
++    // activation, then preserve PCM sample spacing across MOV boundaries.
++    func appendMicrophone(_ buffer: CMSampleBuffer, id: Int) -> Bool {
++        queue.sync {
++            guard accepting, microphone == id, let segment = current, segment.lastVideo.isNumeric,
++                  segment.writer.status == .writing, segment.mic.isReadyForMoreMediaData,
++                  CMSampleBufferDataIsReady(buffer), CMSampleBufferGetNumSamples(buffer) > 0 else { return false }
++            let source = CMSampleBufferGetPresentationTimeStamp(buffer)
++            let duration = CMSampleBufferGetDuration(buffer)
++            guard source.isNumeric, duration.isNumeric, duration > .zero else { return false }
++            var timing: CMSampleTimingInfo = .invalid
++            guard CMSampleBufferGetSampleTimingInfo(buffer, at: 0, timingInfoOut: &timing) == noErr else { return false }
++            if !microphoneOffset.isNumeric {
++                let elapsed = CMTime(seconds: max(0, ProcessInfo.processInfo.systemUptime - lastVideoAt), preferredTimescale: 60000)
++                var anchor = CMTimeAdd(segment.lastVideo, elapsed)
++                if microphoneEnd.isNumeric { anchor = max(anchor, microphoneEnd) }
++                microphoneOffset = CMTimeSubtract(anchor, source)
++            }
++            let time = CMTimeAdd(source, microphoneOffset)
++            guard time.isNumeric, time >= segment.start, !lastMicrophone.isNumeric || time > lastMicrophone else { return false }
++            timing.presentationTimeStamp = time
++            timing.decodeTimeStamp = .invalid
++            var timed: CMSampleBuffer?
++            guard CMSampleBufferCreateCopyWithNewTiming(allocator: nil, sampleBuffer: buffer, sampleTimingEntryCount: 1,
++                      sampleTimingArray: &timing, sampleBufferOut: &timed) == noErr,
++                  let timed, segment.mic.append(timed) else { return false }
++            lastMicrophone = time
++            microphoneEnd = CMTimeAdd(time, duration)
++            segment.end = max(segment.end, microphoneEnd)
++            return true
++        }
+     }
+ 
+     // Seal a short first checkpoint, then rotate independently playable files.
+@@ -152,15 +193,16 @@ final class NXRecordingSpool {
+                 switch type {
+                 case .video: input = segment.video
+                 case .audioApp: input = segment.app
+-                case .audioMic:
+-                    guard microphone else { return true }
+-                    input = segment.mic
++                case .audioMic: return true // Only the gated AVCapture input owns the mic track.
+                 @unknown default: return true
+                 }
+                 guard segment.writer.status == .writing else { throw NXRecordingError.writer }
+                 guard input.isReadyForMoreMediaData else { return true }
+                 guard input.append(buffer) else { throw NXRecordingError.writer }
+-                if type == .video { segment.lastVideo = time }
++                if type == .video {
++                    segment.lastVideo = time
++                    lastVideoAt = ProcessInfo.processInfo.systemUptime
++                }
+                 let duration = CMSampleBufferGetDuration(buffer)
+                 let step = duration.isNumeric && duration > .zero ? duration : CMTime(value: 1, timescale: 30)
+                 segment.end = max(segment.end, CMTimeAdd(time, step))
+@@ -200,6 +242,77 @@ final class NXRecordingSpool {
+     }
+ }
+ 
++// A mic can be added to an already running video without stopping ReplayKit.
++// Keep hardware start/stop off the UI and serialize successive activations.
++final class NXRecordingMicrophone: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
++    private static let control = DispatchQueue(label: "NagramiX.Recording.Microphone")
++    private static let samples = DispatchQueue(label: "NagramiX.Recording.Microphone.Samples", qos: .userInitiated)
++    private let spool: NXRecordingSpool
++    let id: Int
++    private let lock = NSLock()
++    private var cancelled = false
++    private var lastWrite: Double?
++    private var session: AVCaptureSession?
++    private var output: AVCaptureAudioDataOutput?
++
++    init(spool: NXRecordingSpool, id: Int) {
++        self.spool = spool
++        self.id = id
++        super.init()
++    }
++
++    var lastWriteAt: Double? {
++        lock.lock()
++        defer { lock.unlock() }
++        return lastWrite
++    }
++
++    private var isCancelled: Bool {
++        lock.lock()
++        defer { lock.unlock() }
++        return cancelled
++    }
++
++    func start() {
++        Self.control.async { [weak self] in
++            guard let self, !self.isCancelled, self.session == nil,
++                  let device = AVCaptureDevice.default(for: .audio),
++                  let input = try? AVCaptureDeviceInput(device: device) else { return }
++            let capture = AVCaptureSession()
++            capture.usesApplicationAudioSession = true
++            capture.automaticallyConfiguresApplicationAudioSession = false
++            guard capture.canAddInput(input) else { return }
++            capture.addInput(input)
++            let output = AVCaptureAudioDataOutput()
++            guard capture.canAddOutput(output), !self.isCancelled else { return }
++            capture.addOutput(output)
++            output.setSampleBufferDelegate(self, queue: Self.samples)
++            self.output = output
++            self.session = capture
++            capture.startRunning()
++        }
++    }
++
++    func stop() {
++        lock.lock()
++        cancelled = true
++        lock.unlock()
++        Self.control.async { [self] in
++            output?.setSampleBufferDelegate(nil, queue: nil)
++            session?.stopRunning()
++            output = nil
++            session = nil
++        }
++    }
++
++    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
++        guard !isCancelled, spool.appendMicrophone(sampleBuffer, id: id) else { return }
++        lock.lock()
++        lastWrite = ProcessInfo.processInfo.systemUptime
++        lock.unlock()
++    }
++}
++
+ enum NXRecordingExport {
+     static let queue = DispatchQueue(label: NXRecordingQueueNames.export, qos: .userInitiated)
+ 
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift
+index 9a2a4fcf68961c00e27a290b3fcfd2ea6e954edd..231f7fab2ee4459d83ba86da62c7a51b744eed25 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingUI.swift
+@@ -130,9 +130,10 @@ final class NXRecordingBar: UIView {
+ 
+     required init?(coder: NSCoder) { fatalError() }
+ 
+-    func microphone(enabled: Bool) {
+-        sound.setImage(UIImage(systemName: enabled ? "mic.fill" : "mic.slash", withConfiguration: UIImage.SymbolConfiguration(pointSize: 21)), for: .normal)
+-        sound.tintColor = enabled ? .systemBlue : .label
++    func microphone(enabled: Bool, pending: Bool = false) {
++        let symbol = enabled ? "mic.fill" : (pending ? "mic" : "mic.slash")
++        sound.setImage(UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 21)), for: .normal)
++        sound.tintColor = enabled ? .systemGreen : .label
+         sound.accessibilityTraits = enabled ? [.button, .selected] : .button
+     }
+ 
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXScreenRecording.swift b/submodules/TelegramUI/Sources/Chat/NagramiXScreenRecording.swift
+index 680fca25952f87508f6cdf4e54733fc706405806..fce5d2e2827f9a249553bb2eac0fc18ede6968e1 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXScreenRecording.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXScreenRecording.swift
+@@ -6,6 +6,8 @@ import ReplayKit
+ import Display
+ import AsyncDisplayKit
+ import TelegramCore
++import TelegramAudio
++import SwiftSignalKit
+ import TelegramPresentationData
+ import AccountContext
+ import ChatPresentationInterfaceState
+@@ -40,10 +42,10 @@ extension ChatControllerImpl {
+         return root
+     }
+ 
+-    func nxRecordingError() {
++    func nxRecordingError(microphoneDenied: Bool = false) {
+         let strings = presentationData.strings
+         let alert = UIAlertController(title: strings.nagramiXLocalized("NagramiX.ScreenRecording.Title"),
+-                                      message: strings.Login_UnknownError, preferredStyle: .alert)
++                                      message: microphoneDenied ? strings.AccessDenied_VideoMicrophone : strings.Login_UnknownError, preferredStyle: .alert)
+         alert.addAction(UIAlertAction(title: strings.Common_OK, style: .default))
+         nxRecordingPresenter?.present(alert, animated: true)
+     }
+@@ -82,7 +84,11 @@ final class NXScreenRecording: NSObject, RPScreenRecorderDelegate, CXCallObserve
+     private var gate = NXRecordingGate()
+     private var clock: Foundation.Timer?
+     private var background = UIBackgroundTaskIdentifier.invalid
+-    private var micOn = false
++    private var microphone: NXRecordingMicrophone?
++    private var microphoneSession: Disposable?
++    private var microphoneGeneration = 0
++    private var microphoneRequestedAt: Double?
++    private var microphoneLive = false
+     private var startedAt = 0.0
+     private var startResolved = false
+     private var declined = false
+@@ -264,31 +270,87 @@ final class NXScreenRecording: NSObject, RPScreenRecorderDelegate, CXCallObserve
+                 self.stop(.interrupted)
+                 return
+             }
+-            chat.nagramiXRecordingBar?.update(seconds: Int(ProcessInfo.processInfo.systemUptime - self.startedAt))
++            let now = ProcessInfo.processInfo.systemUptime
++            self.checkMicrophone(now: now)
++            chat.nagramiXRecordingBar?.update(seconds: Int(now - self.startedAt))
+         }
+         clock = timer
+         RunLoop.main.add(timer, forMode: .common)
+     }
+ 
+     private func toggleMicrophone() {
+-        guard !gate.stopped else { return }
+-        if micOn {
+-            applyMicrophone(false)
+-        } else {
+-            AVAudioSession.sharedInstance().requestRecordPermission { [weak self] granted in
+-                DispatchQueue.main.async {
+-                    guard let self, !self.gate.stopped else { return }
+-                    if granted { self.applyMicrophone(true) } else { self.chat?.nxRecordingError() }
++        guard Self.owner === self, gate.started, !gate.stopped else { return }
++        if microphone != nil {
++            disableMicrophone()
++            return
++        }
++        guard !hasCall, recorder.isRecording, chat?.nxCanRecord == true else { return }
++        microphoneGeneration += 1
++        let input = NXRecordingMicrophone(spool: spool, id: microphoneGeneration)
++        microphone = input
++        chat?.nagramiXRecordingBar?.microphone(enabled: false, pending: true)
++        AVCaptureDevice.requestAccess(for: .audio) { [weak self, weak input] granted in
++            DispatchQueue.main.async {
++                guard let self, let input, self.microphone === input, !self.gate.stopped else { return }
++                guard granted else {
++                    self.disableMicrophone()
++                    self.chat?.nxRecordingError(microphoneDenied: true)
++                    return
++                }
++                guard let chat = self.chat, chat.nxCanRecord, !self.hasCall, self.recorder.isRecording,
++                      UIApplication.shared.applicationState != .background else {
++                    self.disableMicrophone()
++                    return
+                 }
++                self.microphoneRequestedAt = ProcessInfo.processInfo.systemUptime
++                self.microphoneSession = chat.context.sharedContext.mediaManager.audioSession.push(
++                    audioSessionType: .record(speaker: true, video: false, withOthers: true), once: true,
++                    activate: { [weak self, weak input] _ in
++                        DispatchQueue.main.async {
++                            guard let self, let input, self.microphone === input, !self.gate.stopped,
++                                  !self.hasCall, self.recorder.isRecording, self.chat?.nxCanRecord == true,
++                                  UIApplication.shared.applicationState != .background else { return }
++                            self.spool.setMicrophone(input.id)
++                            input.start()
++                        }
++                    }, deactivate: { [weak self, weak input] _ in
++                        DispatchQueue.main.async {
++                            guard let self, let input, self.microphone === input else { return }
++                            self.disableMicrophone()
++                        }
++                        return .single(())
++                    })
+             }
+         }
+     }
+ 
+-    private func applyMicrophone(_ enabled: Bool) {
+-        recorder.isMicrophoneEnabled = enabled
+-        micOn = recorder.isMicrophoneEnabled && enabled
+-        spool.setMicrophone(micOn)
+-        chat?.nagramiXRecordingBar?.microphone(enabled: micOn)
++    private func checkMicrophone(now: Double) {
++        guard let input = microphone, let start = microphoneRequestedAt else { return }
++        let last = input.lastWriteAt
++        // A permission grant or an active session alone does not mean that
++        // audio reached the movie. Do not leave a stalled input green.
++        if now - (last ?? start) > 3.0 {
++            disableMicrophone()
++            chat?.nxRecordingError()
++            return
++        }
++        let live = last.map { now - $0 < 1.0 } ?? false
++        if microphoneLive != live {
++            microphoneLive = live
++            chat?.nagramiXRecordingBar?.microphone(enabled: live, pending: !live)
++        }
++    }
++
++    private func disableMicrophone() {
++        guard let input = microphone else { return }
++        microphone = nil
++        microphoneRequestedAt = nil
++        microphoneLive = false
++        spool.setMicrophone(nil)
++        input.stop()
++        microphoneSession?.dispose()
++        microphoneSession = nil
++        chat?.nagramiXRecordingBar?.microphone(enabled: false)
+     }
+ 
+     private func stop(_ event: NXRecordingJournal.Reason) {
+@@ -299,7 +361,7 @@ final class NXScreenRecording: NSObject, RPScreenRecorderDelegate, CXCallObserve
+         guard first else { return }
+         clock?.invalidate()
+         clock = nil
+-        if micOn { applyMicrophone(false) }
++        disableMicrophone()
+         chat?.nagramiXRecordingBar?.stopping(failed: false)
+         background = UIApplication.shared.beginBackgroundTask(withName: "NagramiX.Recording") { [weak self] in
+             self?.endBackground()
