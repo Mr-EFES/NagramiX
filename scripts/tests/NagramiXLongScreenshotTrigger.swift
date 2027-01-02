@@ -40,7 +40,7 @@ private final class NagramiXShotJob {
     let fromScreen: Bool
     var cancelled = false
     var valid: Bool { !cancelled && chat?.nagramiXAllowsLongShot == true && chat?.peerId == start.peerId }
-    init(_ chat: ChatControllerImpl, start: EngineRawMessage, fromScreen: Bool) {
+    init?(_ chat: ChatControllerImpl, start: EngineRawMessage, fromScreen: Bool = false) {
         self.chat = chat
         self.start = start
         self.fromScreen = fromScreen
@@ -68,6 +68,32 @@ private final class ChatControllerImpl {
     // INSERT_CHAT_METHODS
 }
 
+#if CONTEXT_ONLY
+@main
+private enum NagramiXLongShotBridge {
+    static func allowed(_ message: EngineRawMessage) -> Bool { message.index > 0 }
+
+    static func main() {
+        let chat = ChatControllerImpl()
+        let root = chat.window!.rootViewController!
+        let selected = EngineRawMessage(peerId: 42, index: 7)
+        chat.nagramiXAllowsLongShot = false
+        chat.nagramiXStartLongShot(from: selected)
+        chat.nagramiXAllowsLongShot = true
+        chat.onTop = false
+        chat.nagramiXStartLongShot(from: selected)
+        chat.onTop = true
+        chat.nagramiXStartLongShot(from: EngineRawMessage(peerId: 40, index: 7))
+        chat.nagramiXStartLongShot(from: EngineRawMessage(peerId: 42, index: -1))
+        precondition(chat.jobs == 0)
+        chat.nagramiXStartLongShot(from: selected)
+        chat.nagramiXStartLongShot(from: selected)
+        precondition(root.presentations == 1 && chat.jobs == 1)
+        precondition(root.presentedViewController?.job.start.index == 7)
+        print("Context menu only, selected message, stale chats, disabled setting, privacy and duplicate taps passed")
+    }
+}
+#else
 @main
 private final class NagramiXLongShotBridge {
     private weak var chat: ChatControllerImpl?
@@ -158,3 +184,4 @@ private final class NagramiXLongShotBridge {
         print("PASS: common editor, screenshot, menu, active scene, duplicate prevention, stale jobs and privacy")
     }
 }
+#endif

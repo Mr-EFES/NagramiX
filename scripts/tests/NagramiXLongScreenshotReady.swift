@@ -100,27 +100,31 @@ private enum Capture {
         let video = ChatMessageItemView(EngineRawMessage(index: 6, media: [1]), y: 600, height: 400)
         chat.rows = [video, middle, first]
         var preview: UIImage?
-        func capture(_ index: Int, screen: Bool) -> [Int: ShotLiveRow] {
+        func capture(_ index: Int, screenOnly: Bool = false) -> [Int: ShotLiveRow] {
             preview = nil
             let rows = captureVisibleRows(in: chat, start: index, viewport: viewport, scale: scale,
-                                          includeTop: screen, screenPreview: &preview)
+                                          screenPreview: &preview, screenOnly: screenOnly)
             precondition(!chat.navigateButtons.isHidden)
             return rows
         }
         let count = ShotHierarchy.captures
-        let live = capture(4, screen: true)
-        precondition(ShotHierarchy.captures == count + 1 && preview?.size.height == viewport.maxY)
-        precondition(live[4]?.image.size.height == 300 && live[5]?.image.size.height == 300)
-        precondition(live[6] == nil, "partial video must be reconstructed as one row")
-        let menu = capture(5, screen: false)
-        precondition(preview?.size.height == 465 && menu.count == 1 && menu[5] != nil)
-        precondition(capture(4, screen: false).isEmpty && preview == nil)
+        let menu = capture(5)
+        precondition(ShotHierarchy.captures == count + 1)
+        precondition(preview?.size == chat.viewIfLoaded?.bounds.size && preview?.scale == scale)
+        precondition(menu.count == 1 && menu[5]?.image.size.height == 300)
+        precondition(menu[6] == nil, "partial video must be reconstructed as one row")
+        precondition(capture(4).isEmpty && preview?.size.height == 844, "rebuild the clipped start, preserve Screen")
+        first.view.layer.sublayers = [InlineStickerItemLayer()]
+        precondition(capture(5).count == 1 && preview == nil, "earlier placeholder only blocks Screen")
+        first.view.layer.sublayers = nil
         video.view.layer.sublayers = [InlineStickerItemLayer()]
-        precondition(capture(4, screen: true).count == 2 && preview == nil, "unresolved emoji needs the renderer")
+        precondition(capture(5).count == 1 && preview == nil, "unresolved emoji needs the renderer")
+        video.view.layer.sublayers = nil
+        precondition(capture(5, screenOnly: true).isEmpty && preview?.size.height == 844)
         let prior = ShotHierarchy.captures
         chat.rows.append(ChatMessageItemView(EngineRawMessage(index: 3, allowed: false), y: 15, height: 70))
-        precondition(capture(4, screen: true).isEmpty && preview == nil)
-        precondition(capture(5, screen: false).isEmpty && preview == nil)
+        precondition(capture(5, screenOnly: true).isEmpty && preview == nil)
+        precondition(capture(5).isEmpty && preview == nil)
         precondition(ShotHierarchy.captures == prior, "protected row behind translucent header")
     }
 }

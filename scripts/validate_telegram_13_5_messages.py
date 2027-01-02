@@ -359,7 +359,7 @@ def validate_archive(source, swiftc):
     return results
 
 
-def validate_screenshot_controls(source, code, swiftc, folder):
+def validate_screenshot_controls(source, code, prior_editor, swiftc, folder):
     # Parsing Swift alone missed the deprecated fallback in the editor in build 328.
     editor = code.index('private final class NagramiXShotEditor:')
     start = code.index('    private let back =', editor)
@@ -377,7 +377,7 @@ def validate_screenshot_controls(source, code, swiftc, folder):
     assert 'self.scroll.contentSize = self.canvas.bounds.size' in viewer and 'self.updateVisible()' in viewer
     menu = (ROOT / 'scripts/tests/NagramiXLongScreenshotMenu.swift').read_text()
     menu = menu.replace('// INSERT_NAME_CHECK', block(opening, 'extension TelegramMediaFile {'))
-    menu = menu.replace('// INSERT_MENU', block(code, 'private enum PNGDestination {') + '\n' + block(code, 'private func screenMenu()'))
+    menu = menu.replace('// INSERT_MENU', block(code, 'private enum PNGDestination {') + '\n' + block(prior_editor, 'private func screenMenu()'))
     for result in execute(swiftc, folder, 'LongScreenshotMenu', menu):
         print(result['mode'], result['output'], flush=True)
     if sys.platform == 'darwin':
@@ -391,7 +391,7 @@ def validate_screenshot_controls(source, code, swiftc, folder):
         style = style.replace('Font.regular(15)', 'UIFont.systemFont(ofSize: 15)')
         sheet = block(code, 'private final class ShotExportSheet:')
         probe.write_text('\n'.join([
-            'import UIKit', 'import zlib', sheet, block(code, 'private final class ShotModeControl:'),
+            'import UIKit', 'import zlib', sheet,
             '@MainActor private final class ShotControls {', controls, style, '}',
             menu, (source / 'submodules/SSignalKit/SwiftSignalKit/Source/Atomic.swift').read_text(),
             block(code, 'private final class ShotPNGWriter {'), block(code, 'enum NXShotPNGReader {'), viewer
@@ -750,21 +750,29 @@ def validate_recording(source, swiftc, folder):
         print('Screen capture spool and export type-checked with iPhoneOS SDK', flush=True)
 
 
-def validate_screenshot_tabs(code, swiftc, folder):
-    fixture = (ROOT / 'scripts/tests/NagramiXLongScreenshotTabs.swift').read_text()
-    methods = '\n'.join(block(code, marker).replace('@objc ', '') for marker in (
-        'private var screenOnly:', 'private func rememberPosition()', 'private func restorePosition()',
-        '@objc private func tabChanged()', 'private func changed()', 'private func resizeDocument()',
-        'private var margin:', 'private func renderVisible()', 'private func install(_ range:',
-        'private func prefetch()', 'private func follow()', 'func scrollViewWillBeginDragging(',
+def validate_screenshot_editor(code, swiftc, folder, *, legacy=False):
+    name = 'LongScreenshotTabs' if legacy else 'LongScreenshotPreview'
+    fixture = (ROOT / 'scripts/tests/NagramiXLongScreenshotViewport.swift').read_text()
+    fixture += (ROOT / f'scripts/tests/NagramiX{name}.swift').read_text()
+    markers = (
+        'private func rememberPosition()', 'private func restorePosition()',
+        'private func changed()', 'private func resizeDocument()',
+        'private func renderVisible()', 'private func install(_ range:',
+        'private func prefetch()', 'private func follow()',
         'func scrollViewDidScroll(', 'func scrollViewDidEndDragging(', 'func scrollViewDidEndDecelerating(',
-        '@objc private func step(', 'private func revealEnd()', '@objc private func tapped(',
-        'private func stopAppending()', '@objc private func toEnd()', '@objc private func zoomChanged()',
-        '@objc private func goBack()', '@objc private func advance()'))
+        '@objc private func goBack()', '@objc private func advance()')
+    if legacy:
+        markers += ('private var screenOnly:', '@objc private func zoomChanged()',
+                    '@objc private func tabChanged()', 'private var margin:', 'func scrollViewWillBeginDragging(',
+                    '@objc private func step(', 'private func revealEnd()', '@objc private func tapped(',
+                    'private func stopAppending()', '@objc private func toEnd()')
+    else:
+        markers += ('@objc private func modeChanged()', '@objc private func toggleReviewZoom()')
+    methods = '\n'.join(block(code, marker).replace('@objc ', '') for marker in markers)
     fixture = fixture.replace('// INSERT_INITIAL_END', block(code, 'var initialEnd: Int?'))
-    fixture = fixture.replace('// INSERT_TAB_METHODS', methods)
+    fixture = fixture.replace('// INSERT_EDITOR_METHODS', methods)
     probe = LONG_SCREENSHOT_IMPORTS + block(code, 'struct NagramiXShotRange<') + '\n' + fixture
-    for result in execute(swiftc, folder, 'LongScreenshotTabs', probe):
+    for result in execute(swiftc, folder, name, probe):
         print(result['mode'], result['output'], flush=True)
 
 
@@ -820,6 +828,10 @@ def validate_long_screenshot(source, swiftc, folder):
             assert data.count(f'"{key}" = {json.dumps(value, ensure_ascii=False)};') == 1
     cache = verify_stage_outputs(source, 'long-screenshot-cache')
     complete = verify_stage_outputs(source, 'long-screenshot-complete')
+    preview_stage = verify_stage_outputs(source, 'long-screenshot-glass-preview')
+    prior_editor = peel_stages(source, env, {relative}, [
+        (preview_stage, PORT / 'long-screenshot-glass-preview.patch'),
+    ])[relative].decode()
     prior = peel_stages(source, env, {relative}, [
         (complete, PORT / 'long-screenshot-complete.patch'),
         (cache, PORT / 'long-screenshot-cache.patch'),
@@ -827,21 +839,27 @@ def validate_long_screenshot(source, swiftc, folder):
     ])[relative].decode()
     legacy = peel_stages(source, env, {relative}, [(unified, patch)])[relative].decode()
     validate_screenshot_timer(source, legacy, swiftc, folder)
-    for name in set(unified['outputs']) | set(complete['outputs']):
+    for name in set(unified['outputs']) | set(complete['outputs']) | set(preview_stage['outputs']):
         run([swiftc, '-frontend', '-parse', source / name])
-    bridge = block(code, 'final class NagramiXLongShotBridge:')
+    # The hardware trigger is exercised only on the preceding revision.
+    controller = (source / UI / 'ChatController.swift').read_text()
+    assert 'nagramiXLongShot' not in controller and 'NagramiXLongShotBridge(' not in controller
+    assert 'userDidTakeScreenshotNotification' not in code and 'NotificationCenter' not in code
+    assert 'fromScreen' not in code and 'enum NagramiXLongShotBridge {' in code
+    assert 'nagramiXStartLongShot(' in code and 'NagramiXShotJob(self, start: message)' in code
+    bridge = block(prior_editor, 'final class NagramiXLongShotBridge:')
     assert 'UIApplication.userDidTakeScreenshotNotification' in bridge
     assert 'UIApplication.didEnterBackgroundNotification' in bridge and 'UIScene.didActivateNotification' in bridge
     assert code.count('NagramiXShotJob(') == 1 and code.count('NagramiXShotEditor(') == 1
-    assert 'message.index < start.index' in block(code, 'private func firstVisible(')
+    assert 'message.index < start.index' in block(prior_editor, 'private func firstVisible(')
     assert 'unsafe ? nil : first' in bridge and 'chat.traceVisibility()' in bridge
     for retired in ('ShotResume', 'ShotSystemPDF', 'UIScreenshotService', 'ResumePNG', 'systemPDF',
                     'self.handle', 'self.grip', 'request(.greatestFiniteMagnitude)', 'freezePassingRows'):
         assert retired not in code, retired
     assert 'minimumNumberOfTouches = 1' in code and 'showsVerticalScrollIndicator = false' in code
-    assert 'self.stopAppending()' in block(code, 'func scrollViewWillBeginDragging(')
-    assert 'self.stopAppending()' in block(code, '@objc private func toEnd(')
-    assert 'self.job.request(0)' in block(code, 'private func stopAppending()')
+    assert 'self.stopAppending()' in block(prior_editor, 'func scrollViewWillBeginDragging(')
+    assert 'self.stopAppending()' in block(prior_editor, '@objc private func toEnd(')
+    assert 'self.job.request(0)' in block(prior_editor, 'private func stopAppending()')
     assert 'self.job.request(' not in bridge and 'Timer' not in bridge
     emoji = (source / 'submodules/TelegramUI/Components/EmojiTextAttachmentView/Sources/EmojiTextAttachmentView.swift').read_text()
     avatar = (source / 'submodules/AnimatedAvatarSetNode/Sources/AnimatedAvatarSetNode.swift').read_text()
@@ -849,10 +867,14 @@ def validate_long_screenshot(source, swiftc, folder):
     assert 'waitingForImage' in block(avatar, 'public var nagramiXReadyForScreenshot:')
     assert 'self.waitingForImage = true' in avatar and 'strongSelf.waitingForImage = false' in avatar
     trigger = (ROOT / 'scripts/tests/NagramiXLongScreenshotTrigger.swift').read_text()
-    chat_methods = '\n'.join(block(code, name) for name in (
+    chat_methods = '\n'.join(block(prior_editor, name) for name in (
         'func nagramiXStartLongShot(', 'fileprivate func nagramiXMakeLongShot(', 'fileprivate func nagramiXPresentLongShot('))
-    actions = '\n'.join(block(code, name).replace('@objc ', '') for name in (
+    actions = '\n'.join(block(prior_editor, name).replace('@objc ', '') for name in (
         '@objc private func captured()', '@objc private func refresh()', '@objc private func clear()', 'func invalidate()'))
+    context = trigger.replace('#if CONTEXT_ONLY', '#if true')
+    context = context.replace('// INSERT_CHAT_METHODS', block(code, 'func nagramiXStartLongShot('))
+    for result in execute(swiftc, folder, 'LongScreenshotContext', 'import Foundation\n' + context):
+        print(result['mode'], result['output'], flush=True)
     trigger = trigger.replace('// INSERT_CHAT_METHODS', chat_methods).replace('// INSERT_TRIGGER_METHODS', actions)
     for result in execute(swiftc, folder, 'LongScreenshotTrigger', 'import Foundation\n' + trigger):
         print(result['mode'], result['output'], flush=True)
@@ -862,7 +884,7 @@ def validate_long_screenshot(source, swiftc, folder):
     ready = ready.replace('// INSERT_CAPTURE', block(code, 'fileprivate static func captureVisibleRows('))
     for result in execute(swiftc, folder, 'LongScreenshotReady', LONG_SCREENSHOT_IMPORTS + ready):
         print(result['mode'], result['output'], flush=True)
-    validate_screenshot_controls(source, code, swiftc, folder)
+    validate_screenshot_controls(source, code, prior_editor, swiftc, folder)
     assert 'import Postbox' not in code
     aliases = (source / 'submodules/TelegramCore/Sources/TelegramEngine/Utils/EnginePostboxCoding.swift').read_text()
     for alias in ('EngineRawMessage', 'EngineMessageHistoryAnchorIndex', 'EngineRawMessageHistoryView', 'EngineRawMessageHistoryEntry'):
@@ -1049,8 +1071,11 @@ private final class TransformImageNode: ASDisplayNode {
     assert 'self.showExport()' in advance and 'self?.exportPNG(to: .photos)' in menu and 'self?.exportPNG(to: .files)' in menu
     prior_menu = block(prior, 'private func showExport()')
     assert '" (PDF)"' in prior_menu and 'self?.exportPDF(share: false)' in prior_menu
-    assert 'PDF' not in menu and menu.count('self?.exportPNG(to:') == 4 and menu.count('menu.add(') == 5
-    assert 'menu.details = "PNG"' in menu and 'menu.add(strings.Common_Cancel' in menu
+    assert 'PDF' not in menu and menu.count('self?.exportPNG(to:') == 4 and menu.count('menu.add(') == 4
+    assert 'menu.details = "PNG"' in menu and 'menu.closeLabel = strings.Common_Close' in menu
+    assert 'menu.modalPresentationStyle = .overFullScreen' in menu and 'prefersGrabberVisible' not in menu
+    assert 'UIGlassEffect(style: .regular)' in block(code, 'private final class ShotExportSheet:')
+    assert menu.index('to: .send') < menu.index('to: .photos') < menu.index('to: .files') < menu.index('to: .share')
     assert 'self?.exportPNG(to: .send)' in menu and 'self?.exportPNG(to: .share)' in menu
     assert 'try ShotPNGWriter.verify(' in png
     assert 'self.selection(first, count)' in png and 'self.selection(first, count)' in block(prior, 'func exportPDF(count:')
@@ -1064,7 +1089,7 @@ private final class TransformImageNode: ASDisplayNode {
     for result in execute(swiftc, folder, 'LongScreenshotSend', send_fixture):
         print(result['mode'], result['output'], flush=True)
     assert 'self.upper.addGestureRecognizer' in prior and 'self.scroller.panGestureRecognizer' in code
-    assert 'self.fine = translation.x < -54' in prior and 'self.pendingStep = true' in code
+    assert 'self.fine = translation.x < -54' in prior and 'self.pendingStep = true' in prior_editor
     validate_screenshot_png(code, swiftc, folder)
     assert 'self.io.async' in block(legacy, 'func exportSystemDocument(')
     assert 'self.prefetch()' in block(prior, 'private func updateDragSelection()')
@@ -1136,19 +1161,31 @@ private final class TransformImageNode: ASDisplayNode {
     for result in execute(swiftc, folder, 'LongScreenshotScroll', scroll_code):
         print(result['mode'], result['output'], flush=True)
     assert 'self.upper' not in code and 'UIPanGestureRecognizer(' not in code
-    assert 'self.line.isUserInteractionEnabled = false' in code
-    assert 'self.tabs.configure(self.text("Screen"), self.text("FullPage"), style: style)' in code
-    assert 'self.zoom.configure(self.text("Width"), self.text("Fit"), style: style)' in code
+    assert 'self.line.isUserInteractionEnabled = false' in prior_editor
+    assert 'self.tabs.configure(self.text("Screen"), self.text("FullPage"), style: style)' in prior_editor
+    assert 'self.zoom.configure(self.text("Width"), self.text("Fit"), style: style)' in prior_editor
     assert 'configuration = prominent ? .prominentGlass() : .glass()' in code
-    assert 'self.done.showsMenuAsPrimaryAction = self.screenOnly' in code
+    assert 'self.done.showsMenuAsPrimaryAction = self.screenOnly' in prior_editor
     assert 'self.job.exportScreenPNG(completion: deliver)' in code
-    assert 'self.tabs.selectedSegmentIndex = 0' in code and 'self.tabs.addTarget(self, action: #selector(self.tabChanged)' in code
-    assert 'self.tabs.isHidden = self.reviewing' in code and 'self.zoom.selectedSegmentIndex = 1' in advance
-    assert 'if fromScreen, row.view.convert' not in code and 'self.screenEnd = screenEnd ?? start.index' in code
+    assert 'self.tabs.selectedSegmentIndex = 0' in prior_editor and 'self.tabs.addTarget(self, action: #selector(self.tabChanged)' in prior_editor
+    assert 'self.tabs.isHidden = self.reviewing' in prior_editor and 'self.zoom.selectedSegmentIndex = 1' in prior_editor
+    editor = block(code, 'private final class NagramiXShotEditor:')
+    for removed in ('self.tabs', 'self.line', 'self.maskView', 'self.pendingStep', 'self.loadingEnd',
+                    'self.plus', 'self.minus', 'self.toEnd', 'self.tapped', 'UISlider', 'self.end.'):
+        assert removed not in editor, removed
+    assert 'self.modes.insertSegment(withTitle: self.text("Screen"), at: 0' in editor
+    assert 'self.modes.insertSegment(withTitle: self.text("FullPage"), at: 1' in editor
+    assert 'self.modes.selectedSegmentIndex = 1' in block(editor, 'override func viewDidLoad()')
+    assert 'self.modes.isHidden = self.reviewing' in editor and 'private var screenOnly = false' in editor
+    assert 'self.done.menu' not in editor and 'func screenMenu()' not in editor
+    assert 'self.scroller.showsHorizontalScrollIndicator = false' in editor
+    assert 'self.screenEnd = screenEnd ?? start.index' in code
     assert 'self.screenImage.image = self.job.screenPreview' in code
-    assert captured.index('guard safe') < captured.index('if stop == rows.endIndex') < captured.index('screenPreview = UIImage')
-    assert 'self.scroller.isScrollEnabled = editing' in code and 'self.restorePosition()' in code
-    validate_screenshot_tabs(code, swiftc, folder)
+    assert captured.index('guard safe') < captured.index('screenPreview = capture') < captured.index('let firstTop =')
+    assert 'let preview = self.screenPreview' in block(code, 'func exportScreenPNG(')
+    assert 'self.scroller.isScrollEnabled = !self.screenOnly' in editor and 'self.restorePosition()' in editor
+    validate_screenshot_editor(prior_editor, swiftc, folder, legacy=True)
+    validate_screenshot_editor(code, swiftc, folder)
     history = (ROOT / 'scripts/tests/NagramiXLongScreenshotHistory.swift').read_text()
     methods = block(code, 'func request(_ distance:') + '\n' + block(code, 'private func pump()')
     history_code = shared_source + history.replace('// METHODS', methods)

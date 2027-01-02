@@ -2726,6 +2726,19 @@ def apply(source):
             or voice_display['outputs'].keys() != voice_display_inputs.keys()):
         raise ValueError('Invalid voice transcript display checkpoint')
 
+    glass_preview_patch = PORT / 'long-screenshot-glass-preview.patch'
+    glass_preview = json.loads(glass_preview_patch.with_suffix('.json').read_text())
+    glass_preview_inputs = {
+        shot_file: complete_plan['outputs'][shot_file],
+        selection_path: rec_edit['outputs'][selection_path],
+    }
+    if (hashlib.sha256(glass_preview_patch.read_bytes()).hexdigest() != glass_preview['patch_sha256']
+            or glass_preview['upstream_pin'] != plan['target_pin']
+            or glass_preview['base_tree'] != voice_display['native_tree']
+            or glass_preview['inputs'] != glass_preview_inputs
+            or glass_preview['outputs'].keys() != glass_preview_inputs.keys()):
+        raise ValueError('Invalid long screenshot glass preview checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -4178,6 +4191,14 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Voice transcript display output changed {path}')
         verify_source_tree(voice_display_patch, voice_display, env)
+        for path, digest in glass_preview['inputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Unexpected screenshot editor input {path}')
+        git('apply', '--cached', '--whitespace=error', str(glass_preview_patch), env=env)
+        for path, digest in glass_preview['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Screenshot glass preview output changed {path}')
+        verify_source_tree(glass_preview_patch, glass_preview, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
