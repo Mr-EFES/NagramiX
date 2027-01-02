@@ -38,6 +38,10 @@ def validate(source, swiftc):
     motion = verify_stage_outputs(source, 'message-glass-transcription')
     transcript = verify_stage_outputs(source, 'transcription-motion')
     glass_mask = verify_stage_outputs(source, 'message-glass-mask')
+    coverage = verify_stage_outputs(source, 'message-glass-coverage')
+    assert coverage['outputs'].keys() == resize['outputs'].keys() | {
+        'submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift'
+    }
     assert glass_mask['base_tree'] == transcript['native_tree']
     assert all(glass_mask['inputs'][path] == motion['outputs'][path] for path in tails['outputs'])
     assert all(glass_mask['inputs'][path] == transcript['outputs'][path] for path in glass_mask['inputs'].keys() - tails['outputs'].keys())
@@ -67,6 +71,8 @@ def validate(source, swiftc):
     assert 'bubbleCorners: item.presentationData.chatBubbleCorners' in style_inputs
     assert 'allowsGlass: !usesCircularMask' in style_inputs
     assert 'strongSelf.backgroundWallpaperNode.setType(type: backgroundType' in bubble[update:]
+    extraction = block(bubble, 'self.mainContextSourceNode.isExtractedToContextPreviewUpdated =')
+    assert 'self.backgroundWallpaperNode.setMaskMode(self.backgroundMaskMode, returningToChat: !isExtractedToContextPreview)' in extraction
     assert 'let disablesComments = !hasInstantVideo' in bubble and 'let usesCircularMask = !disablesComments' in bubble
     assert bubble.index('?.releaseBubbleMasks()') < update
     assert bubble.count('video.updateBubbleMasks()') == 2
@@ -165,6 +171,7 @@ def validate(source, swiftc):
     render_backdrop = block(backdrop, 'public func setType(')
     update_frames = '\n'.join((
         block(backdrop, 'public override var frame:'),
+        block(backdrop, 'public func setMaskMode('),
         block(backdrop, 'private func maskFrame('),
         backdrop[backdrop.index('private func updateGlassFrames('):backdrop.index('public func animateFrom(')],
         block(backdrop, 'public func animateFrom('),
@@ -209,6 +216,9 @@ def validate(source, swiftc):
     assert 'animator.setAnimationProgress(0.5)' in pixel_test
     assert 'XCTAssertLessThan(delta, 4.0' in pixel_test
     assert 'testInteractiveGlassUsesTheListBoundsOnEverySample()' in pixel_test
+    assert 'try self.checkVisibleEdges(image: settled' in pixel_test
+    assert 'try self.checkVisibleEdges(image: image' in pixel_test
+    assert 'XCTAssertNil(moving.mask)' in pixel_test
     assert 'XCTAssertTrue(actual === stock)' in pixel_test
     assert 'testGlassFillsAWindowAfterScrollingALongMessage()' in pixel_test
     assert 'testOnlyTelegramMaskDefinesGlassCornersAndTail()' in pixel_test

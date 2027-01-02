@@ -2624,6 +2624,19 @@ def apply(source):
             or shot_cache['outputs'].keys() != {shot_scroll_path}):
         raise ValueError('Invalid long screenshot cache checkpoint')
 
+    glass_coverage_patch = PORT / 'message-glass-coverage.patch'
+    glass_coverage = json.loads(glass_coverage_patch.with_suffix('.json').read_text())
+    if (hashlib.sha256(glass_coverage_patch.read_bytes()).hexdigest() != glass_coverage['patch_sha256']
+            or glass_coverage['upstream_pin'] != plan['target_pin']
+            or glass_coverage['base_tree'] != shot_cache['native_tree']
+            or glass_coverage['inputs'] != {
+                message_glass_path: media_performance['outputs'][message_glass_path],
+                panel_test_path: glass_mask['outputs'][panel_test_path],
+                bubble_item_path: media_performance['outputs'][bubble_item_path],
+            }
+            or glass_coverage['outputs'].keys() != glass_coverage['inputs'].keys()):
+        raise ValueError('Invalid message glass coverage checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -4025,6 +4038,14 @@ def apply(source):
         if hashlib.sha256(git('show', ':' + shot_scroll_path, env=env)).hexdigest() != shot_cache['outputs'][shot_scroll_path]:
             raise ValueError('Long screenshot cache output changed')
         verify_source_tree(shot_cache_patch, shot_cache, env)
+        for path, digest in glass_coverage['inputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Message glass coverage input changed: {path}')
+        git('apply', '--cached', '--whitespace=error', str(glass_coverage_patch), env=env)
+        for path, digest in glass_coverage['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Message glass coverage output changed: {path}')
+        verify_source_tree(glass_coverage_patch, glass_coverage, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
