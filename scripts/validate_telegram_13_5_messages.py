@@ -976,7 +976,7 @@ def validate_long_screenshot(source, swiftc, folder):
     circles = circles.replace('// INSERT_STILL', '\n'.join(block(hierarchy, marker) for marker in (
         'static func protectedPlayer(', 'static func poster(', 'static func roundStill(')))
     circles = circles.replace('// INSERT_LOOKUP', block(code, 'private static func roundVideo('))
-    for result in execute(swiftc, folder, 'LongScreenshotCircles', circles):
+    for result in execute(swiftc, folder, 'LongScreenshotCircles', LONG_SCREENSHOT_IMPORTS + circles):
         print(result['mode'], result['output'], flush=True)
     assert 'drawHierarchy(in: view.bounds, afterScreenUpdates: false)' in hierarchy
     assert 'drawHierarchy(in: view.bounds, afterScreenUpdates: true)' in hierarchy

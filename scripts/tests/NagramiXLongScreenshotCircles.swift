@@ -1,5 +1,3 @@
-import Foundation
-
 // Host substitutes only the media player, node tree and Core Animation.
 private final class CGImage {
     let width: Int
