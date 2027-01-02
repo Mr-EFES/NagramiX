@@ -928,6 +928,101 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
         precondition(panel.frame == NagramiXGlassBubbleBackgroundNode.materialFrame(in: partial))
     }
 
+    // Expand eight neighbouring voice notes in order. The last two stay
+    // visible together while the list re-applies the earlier rows.
+    static func checkVoiceSequence(glass: Bool) {
+        func drainMainQueue() {
+            var ready = false
+            DispatchQueue.main.async(execute: DispatchWorkItem { ready = true })
+            let deadline = Date(timeIntervalSinceNow: 2)
+            while !ready && Date() < deadline {
+                _ = RunLoop.main.run(mode: .default, before: deadline)
+            }
+            precondition(ready, "Main queue did not process pending glass updates")
+        }
+        let widths: [CGFloat] = [286, 215, 228, 338, 334, 164, 338, 278]
+        let heights: [CGFloat] = [265, 150, 185, 387, 246, 85, 390, 205]
+        let window = UIWindow()
+        let theme = ChatPresentationThemeData(isDark: true)
+        let rows = widths.indices.map { ChatMessageItemView(ids: [200 + $0], isDark: true, outgoing: true) }
+        let types = widths.indices.map { i in
+            ChatMessageBackgroundType.outgoing(.init(top: i < rows.count - 1, bottom: i > 0, side: false))
+        }
+        let masks = rows.enumerated().map { i, row -> UIImage in
+            let backdrop = row.backdrop
+            window.addSubview(backdrop.view)
+            backdrop.frame = CGRect(x: 0, y: 0, width: widths[i], height: 62)
+            backdrop.render(type: types[i], theme: theme)
+            return backdrop.maskView!.image!
+        }
+        precondition(masks.last!.name == "chatMessageBackgroundOutgoingMergedBottomMaskImage")
+        for i in rows.indices {
+            let backdrop = rows[i].backdrop
+            let target = CGRect(x: 0, y: 0, width: i == 5 ? 290 : 346, height: heights[i])
+            if glass {
+                var animator: ControlledTransition.NativeAnimator? = .init()
+                backdrop.updateFrame(target, animator: animator!)
+                animator!.sample(0.5)
+                if i % 2 == 0 { animator!.finishAnimation() }
+                // Otherwise discard the animator along with its bounds
+                // property, without a final sample or completion.
+                animator = nil
+                drainMainQueue()
+            } else {
+                backdrop.frame = target
+            }
+            for j in rows.indices {
+                let current = rows[j].backdrop
+                current.render(type: types[j], theme: theme)
+                precondition(current.maskView?.image === masks[j])
+                precondition(current.bounds.height == (j <= i ? heights[j] : 62))
+                precondition(current.backgroundContent?.bounds == current.bounds,
+                             "The glass stayed at a player or intermediate size after the animator was discarded")
+                precondition(current.clipsToBounds)
+                current.checkGlass(glass, isDark: true)
+            }
+        }
+        guard glass else { return }
+        let last = rows.last!.backdrop
+        let animator = CoreListAnimator()
+        animator.defersCompletion = true
+        last.updateFrame(CGRect(x: 0, y: 0, width: widths.last!, height: 62), animator: animator)
+        last.layer.displayed = CALayer()
+        let sampled = CGRect(x: 0, y: 0, width: 336, height: 180)
+        last.layer.displayed?.bounds = sampled
+        let link = SharedDisplayLinkDriver.shared.link!
+        link.update!(1 / 120)
+        // Core Animation can present the next, smaller rectangle before
+        // the next display-link tick. It must not cut off the sampled tail.
+        let next = CGRect(x: 0, y: 0, width: 330, height: 160)
+        last.layer.displayed?.bounds = next
+        let panel = last.currentPanel()!
+        let shape = panel.transitionView.copiedFrame!.offsetBy(dx: panel.frame.minX, dy: panel.frame.minY)
+        let visible = last.clipsToBounds ? shape.intersection(next) : shape
+        precondition(visible.contains(sampled), "Parent rectangle clipped the glass tail between display-link samples")
+        animator.pendingResize = nil
+        last.layer.displayed = nil
+        drainMainQueue()
+        precondition(last.clipsToBounds && link.update == nil)
+        last.checkGlass(true, isDark: true)
+
+        // A delayed cleanup for an abandoned expansion must not end a
+        // subsequent animation or remove its live Telegram mask.
+        let abandoned = CoreListAnimator()
+        abandoned.defersCompletion = true
+        last.updateFrame(sampled, animator: abandoned)
+        abandoned.pendingResize = nil
+        let newer = ControlledTransition.NativeAnimator()
+        last.updateFrame(next, animator: newer)
+        newer.sample(0.5)
+        let current = panel.transitionView.mask
+        drainMainQueue()
+        precondition(current != nil && panel.transitionView.mask === current && !last.clipsToBounds)
+        newer.finishAnimation()
+        precondition(last.clipsToBounds && last.bounds == next)
+        last.checkGlass(true, isDark: true)
+    }
+
     static func checkLongGlassResize(_ row: ChatMessageItemView) {
         let backdrop = row.backdrop
         let window = UIWindow()
@@ -1446,6 +1541,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             checkTranscriptMotion(chat, opacity: 0.44, translucent: true)
             rows.forEach(checkMasks)
             checkMessageGroup(glass: false)
+            checkVoiceSequence(glass: false)
             rows.forEach(checkReactionResize)
             rows.forEach { checkOversizedSend($0, nativeGlass: false) }
 
@@ -1460,6 +1556,7 @@ private func reactionFooter(width: CGFloat, itemSizes: [CGSize], layoutSize: CGS
             roundVideo.checkOpacity(1.0)
             rows.forEach(checkMasks)
             checkMessageGroup(glass: true)
+            checkVoiceSequence(glass: true)
             checkContourVariants()
             checkCircleReuse()
             rows.forEach(checkTailRecovery)

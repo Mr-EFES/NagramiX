@@ -1,0 +1,112 @@
+diff --git a/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift b/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
+index adec1dfd0d9c5798c1f2a096af158e76c3621e8a..7c7c5a5ee0ab790d62d9a68b231ba323d1a556bd 100644
+--- a/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
++++ b/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
+@@ -678,6 +678,18 @@ final class NagramiXGlassBubbleBackgroundNode: ASDisplayNode, WallpaperBubbleBac
+     private weak var nativeMaskSource: BubbleBackdropMaskView?
+ 
+     final class Resize {
++        // The animation owns its completion. If a row loses the animation
++        // without a final sample, settle on the next main queue turn.
++        final class Completion {
++            var settle: (() -> Void)?
++
++            deinit {
++                if let settle = self.settle {
++                    DispatchQueue.main.async(execute: DispatchWorkItem(block: settle))
++                }
++            }
++        }
++
+         let target: CGSize
+         var visible: CGRect
+         var link: SharedDisplayLinkDriver.Link?
+@@ -901,7 +913,7 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+                     self.layoutGlass(glass, mask: mask, refreshMask: false)
+                     return
+                 }
+-                glass.resize = nil
++                self.endGlassResize(glass)
+             }
+             if let maskView = self.maskView {
+                 let maskFrame = self.maskFrame(in: self.bounds)
+@@ -951,7 +963,7 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+         self.updateTearBands(animation: animation)
+         if changed, let glass = self.backgroundContent as? NagramiXGlassBubbleBackgroundNode, let mask = self.maskView {
+             if glass.resize != nil {
+-                glass.resize = nil
++                self.endGlassResize(glass)
+                 self.layoutGlass(glass, mask: mask, refreshMask: true)
+             } else {
+                 glass.updateMask(mask, hasTears: !bands.isEmpty, force: true)
+@@ -1043,7 +1055,7 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+             return
+         }
+         if let glass = self.backgroundContent as? NagramiXGlassBubbleBackgroundNode {
+-            glass.resize = nil
++            self.endGlassResize(glass)
+             glass.panel.transitionView.mask = nil
+             self.maskView?.frame = self.bounds.insetBy(dx: -maskInset, dy: -maskInset)
+         }
+@@ -1132,11 +1144,21 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+         }
+     }
+ 
++    private func endGlassResize(_ glass: NagramiXGlassBubbleBackgroundNode) {
++        guard glass.resize != nil else { return }
++        glass.resize = nil
++        self.clipsToBounds = true
++    }
++
+     private func beginGlassResize(_ glass: NagramiXGlassBubbleBackgroundNode, target: CGSize,
+                                   followPresentation: Bool, completion: @escaping () -> Void) -> (sample: (CGRect) -> Void, finish: (Bool) -> Void) {
+         let resize = NagramiXGlassBubbleBackgroundNode.Resize(target: target, visible: glass.resize?.visible ?? self.bounds)
+         glass.resize = resize
+-        if let mask = self.maskView, self.nativeGlass != nil {
++        if let mask = self.maskView, mask.image != nil, !self.overrideMask, self.nativeGlass != nil {
++            // The parent can present a smaller rect one tick before the
++            // effect samples it. Let only the native Telegram silhouette
++            // clip the moving material, including the bottom tail.
++            self.clipsToBounds = false
+             UIView.performWithoutAnimation {
+                 self.layoutGlass(glass, mask: mask, refreshMask: false)
+             }
+@@ -1150,18 +1172,24 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+                 self.layoutGlass(glass, mask: mask, refreshMask: false)
+             }
+         }
+-        let finish: (Bool) -> Void = { [weak self, weak glass, weak resize] _ in
+-            defer { completion() }
++        let token = NagramiXGlassBubbleBackgroundNode.Resize.Completion()
++        token.settle = { [weak self, weak glass, weak resize] in
+             guard let self, let glass, let resize, glass.resize === resize, self.backgroundContent === glass else { return }
+             // An interrupted transition can have the same destination as a
+             // newer one. Only the owner may commit the final mask.
+-            glass.resize = nil
++            self.endGlassResize(glass)
+             if let mask = self.maskView {
+                 UIView.performWithoutAnimation {
+                     self.layoutGlass(glass, mask: mask, refreshMask: self.nativeGlass != nil)
+                 }
+             }
+         }
++        let finish: (Bool) -> Void = { _ in
++            guard let settle = token.settle else { return }
++            token.settle = nil
++            settle()
++            completion()
++        }
+         if followPresentation {
+             // CoreList and sends use CA animations. Follow its presentation instead
+             // of starting another spring with an independent duration.
+@@ -1222,7 +1250,9 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
+     }
+ 
+     private func updateMaskFrame(in bounds: CGRect, animate: (BubbleBackdropMaskView, CGRect) -> Void) {
+-        (self.backgroundContent as? NagramiXGlassBubbleBackgroundNode)?.resize = nil
++        if let glass = self.backgroundContent as? NagramiXGlassBubbleBackgroundNode {
++            self.endGlassResize(glass)
++        }
+         guard let mask = self.maskView else {
+             return
+         }

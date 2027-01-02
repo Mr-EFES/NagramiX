@@ -2637,6 +2637,15 @@ def apply(source):
             or glass_coverage['outputs'].keys() != glass_coverage['inputs'].keys()):
         raise ValueError('Invalid message glass coverage checkpoint')
 
+    glass_sequence_patch = PORT / 'message-glass-sequence.patch'
+    glass_sequence = json.loads(glass_sequence_patch.with_suffix('.json').read_text())
+    if (hashlib.sha256(glass_sequence_patch.read_bytes()).hexdigest() != glass_sequence['patch_sha256']
+            or glass_sequence['upstream_pin'] != plan['target_pin']
+            or glass_sequence['base_tree'] != glass_coverage['native_tree']
+            or glass_sequence['inputs'] != {message_glass_path: glass_coverage['outputs'][message_glass_path]}
+            or glass_sequence['outputs'].keys() != {message_glass_path}):
+        raise ValueError('Invalid message glass sequence checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -4046,6 +4055,10 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Message glass coverage output changed: {path}')
         verify_source_tree(glass_coverage_patch, glass_coverage, env)
+        git('apply', '--cached', '--whitespace=error', str(glass_sequence_patch), env=env)
+        if hashlib.sha256(git('show', ':' + message_glass_path, env=env)).hexdigest() != glass_sequence['outputs'][message_glass_path]:
+            raise ValueError('Message glass sequence output changed')
+        verify_source_tree(glass_sequence_patch, glass_sequence, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

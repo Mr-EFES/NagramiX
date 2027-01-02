@@ -39,6 +39,9 @@ def validate(source, swiftc):
     transcript = verify_stage_outputs(source, 'transcription-motion')
     glass_mask = verify_stage_outputs(source, 'message-glass-mask')
     coverage = verify_stage_outputs(source, 'message-glass-coverage')
+    sequence = verify_stage_outputs(source, 'message-glass-sequence')
+    background_path = 'submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift'
+    assert sequence['inputs'] == {background_path: coverage['outputs'][background_path]}
     assert coverage['outputs'].keys() == resize['outputs'].keys() | {
         'submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift'
     }
@@ -170,6 +173,7 @@ def validate(source, swiftc):
     backdrop = block(background, 'public final class ChatMessageBubbleBackdrop: ASDisplayNode')
     render_backdrop = block(backdrop, 'public func setType(')
     update_frames = '\n'.join((
+        block(backdrop, 'public override init()'),
         block(backdrop, 'public override var frame:'),
         block(backdrop, 'public func setMaskMode('),
         block(backdrop, 'private func maskFrame('),
@@ -318,7 +322,7 @@ def validate(source, swiftc):
             suite = 'NagramiXMessageTranslucency-' + uuid.uuid4().hex
             for scenario in ('fresh', 'read-glass', 'read-translucent', 'read-off'):
                 run([binary, scenario, suite], env=env, timeout=30)
-            print(f'{mode}: long edits, expanding quotes, resize completion, voice and round-video transcript reversal in all three styles, both list backends, native surface renewal, send completion, first-visible glass masks, equal-size tail changes, mask recovery, send, preview and delete sequences with one tail per group, video mask handoff, chat and channel geometry, reaction resize, reuse, theme updates and cold settings passed', flush=True)
+            print(f'{mode}: long edits, expanding quotes, resize completion, eight consecutive voices, interrupted resize recovery, voice and round-video transcript reversal in all three styles, both list backends, native surface renewal, send completion, first-visible glass masks, equal-size tail changes, mask recovery, send, preview and delete sequences with one tail per group, video mask handoff, chat and channel geometry, reaction resize, reuse, theme updates and cold settings passed', flush=True)
 
 
 if __name__ == '__main__':
