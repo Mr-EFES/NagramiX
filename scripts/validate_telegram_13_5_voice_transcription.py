@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from album_editor import verify_stage_outputs
 from retained_audio_on_device import previous_bytes as before_retained_audio
 from validate_local_copy_delivery import execute
 from validate_quick_format import block
@@ -67,6 +68,43 @@ func transition(_ audioTranscriptionState: State, _ transcribedText: Transcribed
     }
 }
 '''
+
+
+def display_fixture(source):
+    chat = source / 'submodules/TelegramUI/Components/Chat'
+    common = (chat / 'ChatMessageItemCommon/Sources/ChatMessageItemCommon.swift').read_text()
+    bubble = (chat / 'ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift').read_text()
+    caption = (chat / 'ChatMessageTextBubbleContentNode/Sources/ChatMessageTextBubbleContentNode.swift').read_text()
+    voice = (source / VOICE).read_text()
+    menu = (source / MENU).read_text()
+    fixture = (Path(__file__).with_name('tests') / 'NagramiXVoiceTranscriptDisplay.swift').read_text()
+    assert 'if animation.isAnimated && !replacedCaption {' in bubble
+    reuse = block(voice, 'if reusingMessage {')
+    assert 'strongSelf.resetTranscript()' in reuse
+    assert 'self.transcriptionDownloadMessageId == messageId' in voice
+    assert 'arguments.message.id == message.id' in block(voice, '    private func transcribe()')
+    assert 'nagramiXVoiceTranslationTargets(item.message, automatic: item.associatedData.translateToLanguage, inline: inlineTarget).caption' in caption
+    assert 'nagramiXVoiceTranslationTargets(arguments.message, automatic: arguments.associatedData.translateToLanguage, inline: inlineTarget).transcript' in voice
+    assert '|| nagramiXVoiceCaptionIsTranscript(arguments.message)' in voice
+    helpers = [block(common, marker).replace('public ', '', 1) for marker in (
+        'public enum TranscribedText:', 'private func nagramiXVoiceTranscriptForCaption(',
+        'public func nagramiXVoiceCaptionIsTranscript(', 'public func nagramiXVoiceTranslationTargets(',
+        'public func transcribedText(message:')]
+    helpers.append(block(voice, 'private func nagramiXDisplayedTranscription('))
+    for marker, code in {
+        'TRANSCRIPT_HELPERS': '\n'.join(helpers),
+        'CAPTION_SELECTION': bubble[bubble.index('var messageText = message.text'):bubble.index('var richText: RichTextMessageAttribute?')],
+        'CAPTION_HANDOFF': block(bubble, 'let replacedCaption = node is ChatMessageTextBubbleContentNode'),
+        'MENU_SELECTION': block(menu, 'for attribute in message.attributes {\n            if hasExpandedAudioTranscription,'),
+        'CACHED_TAP': block(voice, 'if nagramiXVoiceCaptionIsTranscript(message) ||'),
+        'VOICE_IDENTITY': voice[voice.index('let resetVoice ='):voice.index('var updatedAudioTranscriptionState:')],
+        'APPLY_REUSE': block(reuse, 'if isVoice && !isInstantVideo {'),
+        'STATE_TRANSITION': block(voice, 'switch (audioTranscriptionState, transcribedText)'),
+        'EXPANSION_GATE': next(line.strip() for line in voice.splitlines() if 'if let transcribedText = transcribedText, case .expanded =' in line),
+    }.items():
+        assert code.strip() and fixture.count('// ' + marker) == 1, marker
+        fixture = fixture.replace('// ' + marker, code)
+    return fixture
 
 
 def recognition_fixture(source):
@@ -200,14 +238,18 @@ func appleUsesFallback(fileOnly: Bool = false, onDeviceRound: Bool = false, reco
 
 def validate(source, swiftc):
     plan = checked_plan()
+    display = verify_stage_outputs(source, 'voice-transcript-display')
+    for path in display['outputs']:
+        subprocess.run([str(swiftc), '-frontend', '-parse', str(source / path)], check=True)
     for path, digest in plan['outputs'].items():
         assert hashlib.sha256(before_attachment_replacement(source, path)).hexdigest() == digest, path
         subprocess.run([str(swiftc), '-frontend', '-parse', str(source / path)], check=True)
     with tempfile.TemporaryDirectory(prefix='voice-transcription-followup-') as name:
         work = Path(name)
         runs = execute(swiftc, work, 'VoicePlaybackState', voice_fixture(source))
+        runs += execute(swiftc, work, 'VoiceTranscriptDisplay', display_fixture(source))
         runs += execute(swiftc, work, 'VoiceRecognitionRouting', recognition_fixture(source))
-    report = {'native_tree': plan['native_tree'], 'runs': runs, 'device': 'device_pending'}
+    report = {'native_tree': plan['native_tree'], 'display_tree': display['native_tree'], 'runs': runs, 'device': 'device_pending'}
     print(json.dumps(report, ensure_ascii=False), flush=True)
     return report
 

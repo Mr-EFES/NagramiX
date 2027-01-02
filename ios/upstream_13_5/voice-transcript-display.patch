@@ -1,0 +1,200 @@
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift
+index d6c2681e89b2e8981141a58fbbb378003231ce4d..b6bccab16a07df7ed7647ae6593f3efd4afeedb1 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift
+@@ -451,4 +451,7 @@ private func contentNodeMessagesAndClassesForItem(_ item: ChatMessageItem) -> ([
+         if let updatingMedia = itemAttributes.updatingMedia {
+             messageText = updatingMedia.text
++        } else if isFile && !item.presentationData.isPreview && nagramiXVoiceCaptionIsTranscript(message) {
++            // Decide before measuring neighbours, status and the bubble mask.
++            messageText = ""
+         }
+         
+@@ -5934,5 +5937,12 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+                     if index >= 0 && index < updatedContentNodes.count {
+                         let node = updatedContentNodes[index]
+-                        if animation.isAnimated {
++                        // If recognition just finished, the file now owns this text.
++                        // Fading the old caption over it would draw both for a frame.
++                        let replacedCaption = node is ChatMessageTextBubbleContentNode && contentNodeMessagesAndClasses.contains { candidate in
++                            candidate.1 == ChatMessageFileBubbleContentNode.self &&
++                            candidate.0.stableId == node.item?.message.stableId &&
++                            nagramiXVoiceCaptionIsTranscript(candidate.0)
++                        }
++                        if animation.isAnimated && !replacedCaption {
+                             node.animateRemovalFromBubble(0.2, completion: { [weak node] in
+                                 node?.removeFromSupernode()
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift
+index 97881ad8043d813570468873ee1a4a8bd7ad9bc6..16288b4d50f9ed816664cf4f23b5ba56bc8a5182 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift
+@@ -440,5 +440,5 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode, ASGestureRecog
+         self.transcriptionDownloadDisposable = (LocalMessageTranscription.shared.downloadProgress(messageId: messageId)
+         |> deliverOnMainQueue).startStrict(next: { [weak self] progress in
+-            guard let self, self.transcriptionDownloadProgress != progress else {
++            guard let self, self.transcriptionDownloadMessageId == messageId, self.transcriptionDownloadProgress != progress else {
+                 return
+             }
+@@ -620,5 +620,5 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode, ASGestureRecog
+         }
+ 
+-        if NagramiXTranscriptionRuntime.hasArchivedTranscript(message, context: context, expanded: self.hasExpandedAudioTranscription) {
++        if nagramiXVoiceCaptionIsTranscript(message) || NagramiXTranscriptionRuntime.hasArchivedTranscript(message, context: context, expanded: self.hasExpandedAudioTranscription) {
+             if case .expanded = self.audioTranscriptionState { self.audioTranscriptionState = .collapsed }
+             else { self.audioTranscriptionState = .expanded }
+@@ -704,5 +704,5 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode, ASGestureRecog
+                     self.transcribeDisposable = (LocalMessageTranscription.shared.transcribe(context: context, message: EngineMessage(message))
+                     |> deliverOnMainQueue).startStrict(next: { [weak self] outcome in
+-                        guard let strongSelf = self else {
++                        guard let strongSelf = self, strongSelf.message?.id == message.id else {
+                             return
+                         }
+@@ -755,5 +755,5 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode, ASGestureRecog
+                     self.transcribeDisposable = (signal
+                     |> deliverOnMainQueue).startStrict(next: { [weak self] result in
+-                        guard let strongSelf = self, let arguments = strongSelf.arguments else {
++                        guard let strongSelf = self, let arguments = strongSelf.arguments, arguments.message.id == message.id else {
+                             return
+                         }
+@@ -766,5 +766,5 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode, ASGestureRecog
+                         }
+                     }, completed: { [weak self] in
+-                        guard let strongSelf = self else {
++                        guard let strongSelf = self, strongSelf.message?.id == message.id else {
+                             return
+                         }
+@@ -883,8 +883,8 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode, ASGestureRecog
+         
+         let currentMessage = self.message
+-        let audioTranscriptionState = self.audioTranscriptionState
+-        let isRequestActive = self.transcribeDisposable != nil
+-        let forcedAudioTranscriptionText = self.forcedAudioTranscriptionText
+-        let transcriptionDownloadProgress = self.transcriptionDownloadProgress
++        let previousState = self.audioTranscriptionState
++        let previousRequestActive = self.transcribeDisposable != nil
++        let previousForcedText = self.forcedAudioTranscriptionText
++        let previousDownloadProgress = self.transcriptionDownloadProgress
+         
+         return { [weak self] arguments in
+@@ -1082,4 +1082,12 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode, ASGestureRecog
+                 let textFont = arguments.presentationData.messageFont
+                 var textString: NSAttributedString?
++                // Measure the first frame with the new voice's state. The round
++                // video parent supplies its own state before the first layout.
++                let resetVoice = isVoice && !isInstantVideo && currentMessage != nil &&
++                    (currentMessage?.id != arguments.message.id || currentFile?.fileId != arguments.file.fileId)
++                let audioTranscriptionState = resetVoice ? .collapsed : previousState
++                let isRequestActive = !resetVoice && previousRequestActive
++                let forcedAudioTranscriptionText = resetVoice ? nil : previousForcedText
++                let transcriptionDownloadProgress = resetVoice ? nil : previousDownloadProgress
+                 var updatedAudioTranscriptionState: AudioTranscriptionButtonComponent.TranscriptionState?
+                 
+@@ -1115,5 +1123,5 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode, ASGestureRecog
+                 
+                 let retainedAudio = NagramiXTranscriptionRuntime.showsRetainedTranscriptionButton(arguments.message, isPreview: arguments.presentationData.isPreview)
+-                if !arguments.presentationData.isPreview && (retainedAudio || NagramiXTranscriptionRuntime.handles(arguments.message, context: arguments.context)) {
++                if !arguments.presentationData.isPreview && (retainedAudio || NagramiXTranscriptionRuntime.handles(arguments.message, context: arguments.context) || nagramiXVoiceCaptionIsTranscript(arguments.message)) {
+                     displayTranscribe = true
+                 }
+@@ -1160,5 +1168,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode, ASGestureRecog
+                             textString = modifiedString
+                         } else {
+-                            if let translateToLanguage = arguments.associatedData.translateToLanguage, !text.isEmpty && arguments.incoming {
++                            let inlineTarget = arguments.message.text.isEmpty ? nil : nagramiXInlineTranslationTarget(arguments.message)
++                            let transcriptLanguage = nagramiXVoiceTranslationTargets(arguments.message, automatic: arguments.associatedData.translateToLanguage, inline: inlineTarget).transcript
++                            if let translateToLanguage = transcriptLanguage, !text.isEmpty && arguments.incoming {
+                                 isTranslating = true
+                                 for attribute in arguments.message.attributes {
+@@ -1464,10 +1474,15 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode, ASGestureRecog
+                             strongSelf.context = arguments.context
+                             strongSelf.presentationData = arguments.presentationData
+-                            let reusingMessage = strongSelf.message != nil && strongSelf.message?.id != arguments.message.id
++                            let reusingMessage = resetVoice || (strongSelf.message != nil && strongSelf.message?.id != arguments.message.id)
+                             if reusingMessage {
++                                if isVoice && !isInstantVideo {
++                                    strongSelf.audioTranscriptionState = .collapsed
++                                    strongSelf.forcedAudioTranscriptionText = nil
++                                    strongSelf.transcriptionDownloadMessageId = nil
++                                }
+                                 strongSelf.resetTranscript()
+                                 if textString == nil { let _ = textApply() }
+                             }
+-                            if strongSelf.message?.id != arguments.message.id {
++                            if reusingMessage || strongSelf.message == nil {
+                                 strongSelf.nagramiXTranscriptionDisposable.set(nil); strongSelf.nagramiXTranscribingId = nil
+                                 strongSelf.transcribeDisposable?.dispose()
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageItemCommon/Sources/ChatMessageItemCommon.swift b/submodules/TelegramUI/Components/Chat/ChatMessageItemCommon/Sources/ChatMessageItemCommon.swift
+index fc189879a35d85e3062325cfed36bd934f9a6b10..9908807e9efaa7f2c966fa4d8121da7bf6e8b922 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageItemCommon/Sources/ChatMessageItemCommon.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageItemCommon/Sources/ChatMessageItemCommon.swift
+@@ -209,4 +209,47 @@ public enum TranscribedText: Equatable {
+ }
+ 
++/// The same voice note can carry both a caption and a saved transcription.
++/// Keep both in the message. Only a completed result can own a matching caption.
++private func nagramiXVoiceTranscriptForCaption(_ message: EngineRawMessage) -> String? {
++    guard !message.text.isEmpty, message.media.count == 1,
++          let file = message.media.first as? TelegramMediaFile, file.isVoice, !file.isInstantVideo,
++          message.id.namespace == Namespaces.Message.Cloud, !nagramiXIsTemporaryMessage(message),
++          let result = message.attributes.first(where: { $0 is AudioTranscriptionMessageAttribute }) as? AudioTranscriptionMessageAttribute,
++          !result.isPending, result.error == nil, !result.text.isEmpty else {
++        return nil
++    }
++    return result.text
++}
++
++public func nagramiXVoiceCaptionIsTranscript(_ message: EngineRawMessage) -> Bool {
++    guard let text = nagramiXVoiceTranscriptForCaption(message),
++          !message.attributes.contains(where: {
++              $0 is RichTextMessageAttribute || $0 is InvertMediaMessageAttribute ||
++              $0 is TypingDraftMessageAttribute || $0 is RestrictedContentMessageAttribute ||
++              ($0 as? TextEntitiesMessageAttribute)?.entities.isEmpty == false
++          }) else {
++        return false
++    }
++    // A provider can wrap the same sentence differently. Preserve case,
++    // punctuation and repetitions within the speech itself.
++    if text == message.text {
++        return text.contains(where: { !$0.isWhitespace })
++    }
++    let words = text.split(whereSeparator: { $0.isWhitespace })
++    return !words.isEmpty && words.elementsEqual(message.text.split(whereSeparator: { $0.isWhitespace }))
++}
++
++/// Both providers use a single TranslationMessageAttribute. An inline translation
++/// belongs to the caption. An untagged result cannot describe two different texts.
++public func nagramiXVoiceTranslationTargets(_ message: EngineRawMessage, automatic: String?, inline: String?) -> (caption: String?, transcript: String?) {
++    guard automatic != nil || inline != nil, nagramiXVoiceTranscriptForCaption(message) != nil else {
++        return (inline ?? automatic, automatic)
++    }
++    if nagramiXVoiceCaptionIsTranscript(message) {
++        return (nil, inline ?? automatic)
++    }
++    return (inline, nil)
++}
++
+ public func transcribedText(message: EngineMessage) -> TranscribedText? {
+     for attribute in message.attributes {
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageTextBubbleContentNode/Sources/ChatMessageTextBubbleContentNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageTextBubbleContentNode/Sources/ChatMessageTextBubbleContentNode.swift
+index 75abcb0335a1254ef0a038d5e2b54761bd854f05..e57094c89becc270f76c607d5761c41d6a2e8157 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageTextBubbleContentNode/Sources/ChatMessageTextBubbleContentNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageTextBubbleContentNode/Sources/ChatMessageTextBubbleContentNode.swift
+@@ -425,5 +425,5 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
+                     
+                     let inlineTarget = nagramiXInlineTranslationTarget(item.message)
+-                    let translateToLanguage = inlineTarget ?? item.associatedData.translateToLanguage
++                    let translateToLanguage = nagramiXVoiceTranslationTargets(item.message, automatic: item.associatedData.translateToLanguage, inline: inlineTarget).caption
+                     var isSummarized = false
+                     if item.controllerInteraction.summarizedMessageIds.contains(item.message.id) {
+diff --git a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+index bc340e3a754fc6f90313d59acb576b05026abb30..c500abeb24ffbdf4ac81900fe59fc2c19efafc1f 100644
+--- a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
++++ b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+@@ -1446,4 +1446,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+         for attribute in message.attributes {
+             if hasExpandedAudioTranscription, let attribute = attribute as? AudioTranscriptionMessageAttribute {
++                if messages.count == 1 && nagramiXVoiceCaptionIsTranscript(message) {
++                    break
++                }
+                 if !messageText.isEmpty {
+                     messageText.append("\n")

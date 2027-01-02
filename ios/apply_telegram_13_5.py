@@ -2709,6 +2709,23 @@ def apply(source):
             or shared_mask['outputs'][send_transition_path] != glass_long_send['inputs'][send_transition_path]):
         raise ValueError('Invalid shared message mask checkpoint')
 
+    voice_display_patch = PORT / 'voice-transcript-display.patch'
+    voice_display = json.loads(voice_display_patch.with_suffix('.json').read_text())
+    caption_node = chat_components + 'ChatMessageTextBubbleContentNode/Sources/ChatMessageTextBubbleContentNode.swift'
+    voice_display_inputs = {
+        chat_components + 'ChatMessageItemCommon/Sources/ChatMessageItemCommon.swift': '1e3afdf13ed3058960f9a2338b66a2325a6fc1979a2b32c7a6bf07777c7726f6',
+        bubble_item_path: shared_mask['outputs'][bubble_item_path],
+        voice_node: motion['outputs'][voice_node],
+        caption_node: message_geometry['outputs'][caption_node],
+        shot_menu_path: complete_plan['outputs'][shot_menu_path],
+    }
+    if (hashlib.sha256(voice_display_patch.read_bytes()).hexdigest() != voice_display['patch_sha256']
+            or voice_display['upstream_pin'] != plan['target_pin']
+            or voice_display['base_tree'] != shared_mask['native_tree']
+            or voice_display['inputs'] != voice_display_inputs
+            or voice_display['outputs'].keys() != voice_display_inputs.keys()):
+        raise ValueError('Invalid voice transcript display checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -4153,6 +4170,14 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Message mask output changed {path}')
         verify_source_tree(shared_mask_patch, shared_mask, env)
+        for path, digest in voice_display_inputs.items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Unexpected voice transcript display input {path}')
+        git('apply', '--cached', '--whitespace=error', str(voice_display_patch), env=env)
+        for path, digest in voice_display['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Voice transcript display output changed {path}')
+        verify_source_tree(voice_display_patch, voice_display, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
