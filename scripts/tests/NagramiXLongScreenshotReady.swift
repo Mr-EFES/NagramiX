@@ -78,7 +78,7 @@ private final class ChatControllerImpl {
 }
 private enum ShotHierarchy {
     static var captures = 0
-    static func image(_ view: View, scale: CGFloat, afterLayout: Bool) -> UIImage? {
+    static func image(_ view: View, scale: CGFloat, afterLayout: Bool, roundVideos: [ObjectIdentifier: CALayer]) -> UIImage? {
         precondition(afterLayout)
         captures += 1
         return UIImage(size: view.bounds.size, scale: scale)
@@ -89,7 +89,7 @@ private enum ShotHierarchy {
 
 private enum Capture {
     static func canCaptureMedia(_ row: ChatMessageItemView, messages: [EngineRawMessage],
-                                in view: View, viewport: CGRect) -> Bool { true }
+                                in view: View, viewport: CGRect, roundVideos: inout [ObjectIdentifier: CALayer]) -> Bool { true }
     // INSERT_CAPTURE
     static func check(_ scale: CGFloat) {
         let chat = ChatControllerImpl()

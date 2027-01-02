@@ -99,7 +99,7 @@ private final class MediaTest {
     private let snapshotScale: CGFloat = 3
     private var reads: [Int] = []
     private var cached: Set<Int> = [160, 320, 640, 720, 1280]
-    private func completedResourcePath(id: Int) -> String? {
+    private func completedResourcePath(id: Int, pathExtension: String? = nil) -> String? {
         reads.append(id)
         return cached.contains(id) ? "/fixture/\(id)" : nil
     }
@@ -136,6 +136,13 @@ private final class MediaTest {
         precondition(images.map { $0.ready } == [true, true, true, false, false])
         let small = TelegramMediaImage([160])
         precondition(!mediaPreviews([.init(id: 7, media: [small])])[0].ready)
+        let posterOnly = TelegramMediaFile(isVideo: true, isInstantVideo: true,
+            previewRepresentations: [.init(160)], resource: .init(id: 4096))
+        let poster = mediaPreviews([.init(id: 10, media: [posterOnly])])[0]
+        precondition(poster.ready && poster.thumbnail?.cgImage == 160)
+        let withCover = TelegramMediaFile(isVideo: true, isInstantVideo: true,
+            previewRepresentations: [.init(320)], resource: .init(id: 4096), videoCover: small)
+        precondition(mediaPreviews([.init(id: 11, media: [withCover])])[0].thumbnail?.cgImage == 320)
         let covered = TelegramMediaFile(isVideo: true, previewRepresentations: [.init(320)], resource: .init(id: 720))
         precondition(mediaPreviews([.init(id: 8, media: [covered])])[0].thumbnail?.cgImage == 720)
         let remoteMovie = TelegramMediaFile(isVideo: true, previewRepresentations: [.init(240), .init(800)],

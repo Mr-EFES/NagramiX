@@ -22,5 +22,13 @@ private final class ShotRowProbe {
 
     private func fail() {}
     private func pump() {}
+    private var screenHeight: CGFloat { self.height }
+    private var screenPreview: UIImage? { self.background }
+    private var initialEnd: Int? { self.tiles.indices.last }
+    private var valid: Bool { !self.cancelled }
+    private func selection(_ first: Int, _ count: Int) -> [ShotTile] {
+        Array(self.tiles[first ..< first + count])
+    }
+    // INSERT_SCREEN
     // INSERT_WRITE_ROW
 }

@@ -359,7 +359,7 @@ def validate_archive(source, swiftc):
     return results
 
 
-def validate_screenshot_controls(code, swiftc, folder):
+def validate_screenshot_controls(source, code, swiftc, folder):
     # Parsing Swift alone missed the deprecated fallback in the editor in build 328.
     editor = code.index('private final class NagramiXShotEditor:')
     start = code.index('    private let back =', editor)
@@ -367,6 +367,19 @@ def validate_screenshot_controls(code, swiftc, folder):
     assert 'UIActivityIndicatorView(style: .medium)' in controls
     assert 'UIActivityIndicatorView(style: .white)' not in controls
     assert 'self.spinner.color = theme.list.itemAccentColor' in code
+    opening = (source / UI / 'OpenChatMessage.swift').read_text()
+    route = block(opening, 'func openChatMessageImpl(')
+    assert 'file.nxIsLongShotPNG' in route and 'NagramiXLongShotBridge.allowed(params.message)' in route
+    assert '!params.copyProtected' in route and 'resource.lease(fileName:' in route
+    assert 'NXShotPNGViewer(source:' in route and 'openStandardChatMessage(params)' in route
+    viewer = block(opening, 'private final class NXShotPNGViewer:')
+    assert 'NXShotPNGReader.read(' in viewer and 'input' in viewer and 'defer { resource.release() }' in viewer
+    assert 'self.scroll.contentSize = self.canvas.bounds.size' in viewer and 'self.updateVisible()' in viewer
+    menu = (ROOT / 'scripts/tests/NagramiXLongScreenshotMenu.swift').read_text()
+    menu = menu.replace('// INSERT_NAME_CHECK', block(opening, 'extension TelegramMediaFile {'))
+    menu = menu.replace('// INSERT_MENU', block(code, 'private enum PNGDestination {') + '\n' + block(code, 'private func screenMenu()'))
+    for result in execute(swiftc, folder, 'LongScreenshotMenu', menu):
+        print(result['mode'], result['output'], flush=True)
     if sys.platform == 'darwin':
         sdk = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip()
         probe = folder / 'LongScreenshotControls.swift'
@@ -377,7 +390,12 @@ def validate_screenshot_controls(code, swiftc, folder):
         style = style.replace('Font.semibold(15)', 'UIFont.systemFont(ofSize: 15, weight: .semibold)')
         style = style.replace('Font.regular(15)', 'UIFont.systemFont(ofSize: 15)')
         sheet = block(code, 'private final class ShotExportSheet:')
-        probe.write_text('import UIKit\n' + sheet + '\n@MainActor private final class ShotControls {\n' + controls + style + '\n}\n')
+        probe.write_text('\n'.join([
+            'import UIKit', 'import zlib', sheet, block(code, 'private final class ShotModeControl:'),
+            '@MainActor private final class ShotControls {', controls, style, '}',
+            menu, (source / 'submodules/SSignalKit/SwiftSignalKit/Source/Atomic.swift').read_text(),
+            block(code, 'private final class ShotPNGWriter {'), block(code, 'enum NXShotPNGReader {'), viewer
+        ]))
         subprocess.run([swiftc, '-swift-version', '5', '-parse-as-library', '-warnings-as-errors', '-typecheck',
                         '-sdk', sdk, '-target', 'arm64-apple-ios15.0', '-module-cache-path', folder / 'ios-cache',
                         probe], check=True)
@@ -447,7 +465,8 @@ def validate_panorama(path):
 def validate_screenshot_png(code, swiftc, folder):
     fixture = (ROOT / 'scripts/tests/NagramiXLongScreenshotPNG.swift').read_text()
     path = folder / 'ScreenshotPNG.swift'
-    path.write_text('import Foundation\nimport zlib\n' + block(code, 'private final class ShotPNGWriter {') + '\n' + fixture)
+    path.write_text('import Foundation\nimport zlib\n' + block(code, 'private final class ShotPNGWriter {')
+                    + '\n' + block(code, 'enum NXShotPNGReader {') + '\n' + fixture)
     module = []
     if sys.platform == 'linux':
         zlib_module = folder / 'zlib'
@@ -800,13 +819,15 @@ def validate_long_screenshot(source, swiftc, folder):
             data = (source / f'submodules/NagramiXCore/Resources/{language}.lproj/Localizable.strings').read_text()
             assert data.count(f'"{key}" = {json.dumps(value, ensure_ascii=False)};') == 1
     cache = verify_stage_outputs(source, 'long-screenshot-cache')
+    complete = verify_stage_outputs(source, 'long-screenshot-complete')
     prior = peel_stages(source, env, {relative}, [
+        (complete, PORT / 'long-screenshot-complete.patch'),
         (cache, PORT / 'long-screenshot-cache.patch'),
         (tabs, PORT / 'long-screenshot-tabs.patch'),
     ])[relative].decode()
     legacy = peel_stages(source, env, {relative}, [(unified, patch)])[relative].decode()
     validate_screenshot_timer(source, legacy, swiftc, folder)
-    for name in unified['outputs']:
+    for name in set(unified['outputs']) | set(complete['outputs']):
         run([swiftc, '-frontend', '-parse', source / name])
     bridge = block(code, 'final class NagramiXLongShotBridge:')
     assert 'UIApplication.userDidTakeScreenshotNotification' in bridge
@@ -841,7 +862,7 @@ def validate_long_screenshot(source, swiftc, folder):
     ready = ready.replace('// INSERT_CAPTURE', block(code, 'fileprivate static func captureVisibleRows('))
     for result in execute(swiftc, folder, 'LongScreenshotReady', LONG_SCREENSHOT_IMPORTS + ready):
         print(result['mode'], result['output'], flush=True)
-    validate_screenshot_controls(code, swiftc, folder)
+    validate_screenshot_controls(source, code, swiftc, folder)
     assert 'import Postbox' not in code
     aliases = (source / 'submodules/TelegramCore/Sources/TelegramEngine/Utils/EnginePostboxCoding.swift').read_text()
     for alias in ('EngineRawMessage', 'EngineMessageHistoryAnchorIndex', 'EngineRawMessageHistoryView', 'EngineRawMessageHistoryEntry'):
@@ -885,7 +906,12 @@ def validate_long_screenshot(source, swiftc, folder):
     assert 'NagramiX.LongScreenshot.Menu' in menu
     icon = block(menu, 'return generateImage(CGSize(width: 26, height: 26), rotatedContext: { size, context in')
     assert icon.splitlines()[1].strip() == 'context.clear(CGRect(origin: .zero, size: size))'
-    assert 'context.setStrokeColor(theme.contextMenu.primaryColor.cgColor)' in icon
+    assert 'context.setStrokeColor(UIColor.white.cgColor)' in icon
+    assert 'nxLongScreenshotMenuIcon()?.withTintColor(theme.contextMenu.primaryColor' in menu
+    files = (ROOT / 'scripts/tests/NagramiXLongScreenshotFiles.swift').read_text()
+    files = files.replace('// INSERT_LONG_SHOT_SAVE', block(menu, 'private extension ChatControllerImpl {'))
+    for result in execute(swiftc, folder, 'LongShotFiles', files):
+        print(result['mode'], result['output'], flush=True)
     wallpaper = block((source / UI / 'ChatControllerNode.swift').read_text(), 'func nagramiXDrawScreenshotWallpaper(')
     assert 'snow.isHidden = true' in wallpaper and 'snow.isHidden = wasHidden' in wallpaper
     assert 'mediaPreviews(entries)' in code and 'CGImageSourceCreateThumbnailAtIndex' in code
@@ -935,12 +961,23 @@ def validate_long_screenshot(source, swiftc, folder):
             < publish.index('self.onChange?()'))
     assert 'loaded.holeLater' in code and 'loaded.laterId == nil' in code
     captured = block(code, 'fileprivate static func captureVisibleRows(')
-    assert 'ShotHierarchy.image(view, scale: scale, afterLayout: true)' in captured
+    assert 'ShotHierarchy.image(view, scale: scale, afterLayout: true, roundVideos: roundVideos)' in captured
     assert captured.index('buttons.isHidden = true') < captured.index('ShotHierarchy.image(')
     assert 'defer { buttons.isHidden = hidden }' in captured and 'ShotContentReadiness.ready(' in captured
     assert 'Self.canCaptureMedia(' in captured and 'guard first < stop' in captured
     assert captured.index('guard safe') < captured.index('ShotHierarchy.image(')
     hierarchy = block(code, 'private enum ShotHierarchy')
+    assert 'guard !box.isEmpty, !self.protectedPlayer(player)' in hierarchy
+    assert 'current(player.layer) ?? self.poster(player)?.cgImage' in hierarchy
+    assert 'parent.insertSublayer(still, above: layer)' in hierarchy
+    assert 'roundVideos.values.allSatisfy' in hierarchy
+    assert 'let still = ShotHierarchy.roundStill(' in block(code, 'private static func canCaptureMedia(')
+    circles = (ROOT / 'scripts/tests/NagramiXLongScreenshotCircles.swift').read_text()
+    circles = circles.replace('// INSERT_STILL', '\n'.join(block(hierarchy, marker) for marker in (
+        'static func protectedPlayer(', 'static func poster(', 'static func roundStill(')))
+    circles = circles.replace('// INSERT_LOOKUP', block(code, 'private static func roundVideo('))
+    for result in execute(swiftc, folder, 'LongScreenshotCircles', circles):
+        print(result['mode'], result['output'], flush=True)
     assert 'drawHierarchy(in: view.bounds, afterScreenUpdates: false)' in hierarchy
     assert 'drawHierarchy(in: view.bounds, afterScreenUpdates: true)' in hierarchy
     assert hierarchy.index('!video.preventsCapture') < hierarchy.index('video.sampleBufferRenderer.displayedPixelBuffer()')
@@ -964,6 +1001,7 @@ def validate_long_screenshot(source, swiftc, folder):
         'import UIKit', (source / 'submodules/SSignalKit/SwiftSignalKit/Source/Atomic.swift').read_text(),
         block(code, 'private struct ShotContinuation:'), block(code, 'private struct ShotTile {'),
         block(code, 'private final class ShotFiles {'), row_fixture.replace('// INSERT_WRITE_ROW', writer)
+        .replace('// INSERT_SCREEN', block(code, 'func exportScreenPNG('))
     ]))
     run([swiftc, '-frontend', '-parse', row_probe])
     if sys.platform == 'darwin':
@@ -972,7 +1010,18 @@ def validate_long_screenshot(source, swiftc, folder):
         probe = folder / 'LongScreenshotLiveSDK.swift'
         probe.write_text('import AVFoundation\nimport CoreImage\nimport UIKit\nimport PDFKit\n'
                          + block(legacy, 'struct NagramiXShotRange<') + '\nprivate typealias ShotRange = NagramiXShotRange<Int>\n'
-                         + system + '\n' + hierarchy + '\nprivate enum ShotPDF {\n'
+                         + system + '\n' + '''
+private class ASDisplayNode {
+    let layer = CALayer()
+    var isHidden = false
+    var alpha: CGFloat = 1
+    var subnodes: [ASDisplayNode]?
+}
+private final class TransformImageNode: ASDisplayNode {
+    var image: UIImage?
+    var captureProtected = false
+}
+''' + hierarchy + '\nprivate enum ShotPDF {\n'
                          + block(legacy, 'private static func replacingPrefix(') + '\n}\n')
         subprocess.run([swiftc, '-swift-version', '5', '-parse-as-library', '-warnings-as-errors', '-typecheck',
                         '-sdk', sdk, '-target', 'arm64-apple-ios15.0', '-module-cache-path', folder / 'ios-cache',
@@ -1005,7 +1054,7 @@ def validate_long_screenshot(source, swiftc, folder):
     assert 'self?.exportPNG(to: .send)' in menu and 'self?.exportPNG(to: .share)' in menu
     assert 'try ShotPNGWriter.verify(' in png
     assert 'self.selection(first, count)' in png and 'self.selection(first, count)' in block(prior, 'func exportPDF(count:')
-    assert 'self.saveParts(from: 0' in code and 'self.job.exportPNG(count: self.selected + 1, from: 0)' in code
+    assert 'self.saveParts(from: 0' in code and 'self.job.exportPNG(count: self.selected + 1, from: 0, completion: deliver)' in code
     assert 'self.job.missing(in: 0 ... self.selected)' in advance
     send = block(code, 'private func sendDocument(')
     assert 'mimeType: "image/png"' in send and 'copyResourceDataSynchronously' in send
@@ -1088,8 +1137,11 @@ def validate_long_screenshot(source, swiftc, folder):
         print(result['mode'], result['output'], flush=True)
     assert 'self.upper' not in code and 'UIPanGestureRecognizer(' not in code
     assert 'self.line.isUserInteractionEnabled = false' in code
-    assert 'self.tabs.insertSegment(withTitle: self.text("Screen"), at: 0' in code
-    assert 'self.tabs.insertSegment(withTitle: self.text("FullPage"), at: 1' in code
+    assert 'self.tabs.configure(self.text("Screen"), self.text("FullPage"), style: style)' in code
+    assert 'self.zoom.configure(self.text("Width"), self.text("Fit"), style: style)' in code
+    assert 'configuration = prominent ? .prominentGlass() : .glass()' in code
+    assert 'self.done.showsMenuAsPrimaryAction = self.screenOnly' in code
+    assert 'self.job.exportScreenPNG(completion: deliver)' in code
     assert 'self.tabs.selectedSegmentIndex = 0' in code and 'self.tabs.addTarget(self, action: #selector(self.tabChanged)' in code
     assert 'self.tabs.isHidden = self.reviewing' in code and 'self.zoom.selectedSegmentIndex = 1' in advance
     assert 'if fromScreen, row.view.convert' not in code and 'self.screenEnd = screenEnd ?? start.index' in code

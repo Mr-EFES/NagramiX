@@ -1,0 +1,16 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "ebaa86f1b685adc7cb7df7b84b40c84529c94df9",
+  "native_tree": "36bff131ade118036a75ecb64e5e74c56cd693df",
+  "patch_sha256": "e316a0a4af964e29666fea1ab41c067273a8d72ee4a1645faa9af2b8fd4ca7c4",
+  "inputs": {
+    "submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift": "fb5c3e34746a2ecccd87e3d75a3320458d0787fb8744e0a7c58a7dde2af4ae09",
+    "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift": "aedbdffd3c469058b67ca0504fb78a452e2935717af53cf4fb533471e687f9ea",
+    "submodules/TelegramUI/Sources/OpenChatMessage.swift": "5a93412199c84980560c3a375c5c2b8c71b97bb7f47d24c77cd1ba1624f48c68"
+  },
+  "outputs": {
+    "submodules/TelegramUI/Sources/Chat/NagramiXLongScreenshot.swift": "3308e7153cc1981f05dfdc6073b3990410fb145d319a12ef6ff42c5233f2f62f",
+    "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift": "903cad255079520cadf753dba0af15801dc14e053bd8fb95f71e12fd511ac9e5",
+    "submodules/TelegramUI/Sources/OpenChatMessage.swift": "8b7e72125a71fae0bdd11d238ec963c1f3daec60085f99f2d628b2276263dcaf"
+  }
+}

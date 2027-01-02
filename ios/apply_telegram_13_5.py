@@ -2675,6 +2675,20 @@ def apply(source):
             or any(set(values) != language_codes or not all(values.values()) for values in controls_labels.values())):
         raise ValueError('Invalid recording editor controls checkpoint')
 
+    complete_patch = PORT / 'long-screenshot-complete.patch'
+    complete_plan = json.loads(complete_patch.with_suffix('.json').read_text())
+    complete_inputs = {
+        shot_scroll_path: shot_cache['outputs'][shot_scroll_path],
+        shot_menu_path: shot_setting['outputs'][shot_menu_path],
+        'submodules/TelegramUI/Sources/OpenChatMessage.swift': '5a93412199c84980560c3a375c5c2b8c71b97bb7f47d24c77cd1ba1624f48c68',
+    }
+    if (hashlib.sha256(complete_patch.read_bytes()).hexdigest() != complete_plan['patch_sha256']
+            or complete_plan['upstream_pin'] != plan['target_pin']
+            or complete_plan['base_tree'] != controls_plan['native_tree']
+            or complete_plan['inputs'] != complete_inputs
+            or complete_plan['outputs'].keys() != complete_inputs.keys()):
+        raise ValueError('Invalid long screenshot export and viewer checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -4103,6 +4117,14 @@ def apply(source):
             raise ValueError('Recording editor controls output changed')
         append_catalog_labels(controls_patch, controls_labels, env)
         verify_source_tree(controls_patch, controls_plan, env)
+        for path, digest in complete_inputs.items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Unexpected long screenshot input {path}')
+        git('apply', '--cached', '--whitespace=error', str(complete_patch), env=env)
+        for path, digest in complete_plan['outputs'].items():
+            if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
+                raise ValueError(f'Long screenshot output changed {path}')
+        verify_source_tree(complete_patch, complete_plan, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.
