@@ -51,7 +51,7 @@ def stages():
                  'message-glass-transcription', 'transcription-motion', 'message-glass-mask',
                  'launch-chat-performance', 'media-performance', 'browser-home-buttons', 'chat-folder-bar',
                  'long-screenshot-unified', 'long-screenshot-tabs', 'apple-swift-captures', 'long-screenshot-cache',
-                 'message-glass-coverage', 'message-glass-sequence', 'recording-microphone'):
+                 'message-glass-coverage', 'message-glass-sequence', 'recording-microphone', 'recording-controls'):
         patch = PORT / (name + '.patch')
         plan = json.loads(patch.with_suffix('.json').read_text())
         assert plan['upstream_pin'] == previous['upstream_pin']

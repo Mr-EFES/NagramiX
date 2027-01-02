@@ -1,0 +1,13 @@
+{
+  "upstream_pin": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "base_tree": "0a91a03ac08a6c346ebda636b694270ca45a4722",
+  "native_tree": "ebaa86f1b685adc7cb7df7b84b40c84529c94df9",
+  "patch_sha256": "513c7a4bf2927af38c02e7aa0488c0b98cf4a35084f26f6a5d9762223d943459",
+  "localization_sha256": "6927527f0d1a8f65ed37192956f1e6cc2cfbad1f6540f562b8e6a4ec37d7e699",
+  "inputs": {
+    "submodules/TelegramUI/Sources/Chat/NagramiXRecordingEditor.swift": "5cb866b40983cd0d00566af9f5aa23335486d0a4976e0cc78184bb410988a744"
+  },
+  "outputs": {
+    "submodules/TelegramUI/Sources/Chat/NagramiXRecordingEditor.swift": "37929c535e6b918534aaf5f492d9b8122bc432dad82cb497e9b0df5117740f06"
+  }
+}

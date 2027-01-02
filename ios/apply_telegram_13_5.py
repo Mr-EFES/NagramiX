@@ -2660,6 +2660,21 @@ def apply(source):
             or mic_plan['outputs'].keys() != mic_plan['inputs'].keys()):
         raise ValueError('Invalid screen recording microphone checkpoint')
 
+    controls_patch = PORT / 'recording-controls.patch'
+    controls_plan = json.loads(controls_patch.with_suffix('.json').read_text())
+    controls_catalog = PORT / 'recording-controls-localization.json'
+    controls_labels = json.loads(controls_catalog.read_text())
+    recording_editor = rec_chat + 'RecordingEditor.swift'
+    if (hashlib.sha256(controls_patch.read_bytes()).hexdigest() != controls_plan['patch_sha256']
+            or hashlib.sha256(controls_catalog.read_bytes()).hexdigest() != controls_plan['localization_sha256']
+            or controls_plan['upstream_pin'] != plan['target_pin']
+            or controls_plan['base_tree'] != mic_plan['native_tree']
+            or controls_plan['inputs'] != {recording_editor: media_performance['outputs'][recording_editor]}
+            or controls_plan['outputs'].keys() != controls_plan['inputs'].keys()
+            or controls_labels.keys() != {'NagramiX.Recording.RestoreSound'}
+            or any(set(values) != language_codes or not all(values.values()) for values in controls_labels.values())):
+        raise ValueError('Invalid recording editor controls checkpoint')
+
     source_trees = json.loads((PORT / 'source-tree-checkpoints.json').read_text())
 
     def git(*args, env=None, data=None):
@@ -4081,6 +4096,13 @@ def apply(source):
             if hashlib.sha256(git('show', ':' + path, env=env)).hexdigest() != digest:
                 raise ValueError(f'Screen recording microphone output changed: {path}')
         verify_source_tree(mic_patch, mic_plan, env)
+        if hashlib.sha256(git('show', ':' + recording_editor, env=env)).hexdigest() != controls_plan['inputs'][recording_editor]:
+            raise ValueError('Unexpected recording editor controls input')
+        git('apply', '--cached', '--whitespace=error', str(controls_patch), env=env)
+        if hashlib.sha256(git('show', ':' + recording_editor, env=env)).hexdigest() != controls_plan['outputs'][recording_editor]:
+            raise ValueError('Recording editor controls output changed')
+        append_catalog_labels(controls_patch, controls_labels, env)
+        verify_source_tree(controls_patch, controls_plan, env)
         # macOS and Linux can encode the generated PNGs differently. Add the
         # icons after checking the source trees. CI still compares the complete
         # native tree, including these assets, before compiling.

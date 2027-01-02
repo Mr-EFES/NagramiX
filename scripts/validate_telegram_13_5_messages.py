@@ -571,6 +571,31 @@ def validate_recording(source, swiftc, folder):
     assert hashlib.sha256(catalog.read_bytes()).hexdigest() == editing['localization_sha256']
     editor_labels = json.loads(catalog.read_text())
     assert len(editor_labels) == 10 and all(set(values) == languages and all(values.values()) for values in editor_labels.values())
+    controls_plan = verify_stage_outputs(source, 'recording-controls')
+    controls_catalog = catalog.with_name('recording-controls-localization.json')
+    assert hashlib.sha256(controls_catalog.read_bytes()).hexdigest() == controls_plan['localization_sha256']
+    captions = json.loads(controls_catalog.read_text())
+    assert captions.keys() == {'NagramiX.Recording.RestoreSound'}
+    restore = captions['NagramiX.Recording.RestoreSound']
+    assert set(restore) == languages and restore['ru'] == 'Вернуть звук' and all(restore.values())
+    editor_labels.update(captions)
+    editor_file = ui / 'Chat/NagramiXRecordingEditor.swift'
+    assert controls_plan['outputs'].keys() == {str(editor_file.relative_to(source))}
+    editor = editor_file.read_text()
+    geometry = block(editor, 'private enum NXRecordingControlLayout')
+    volume = block(editor, 'private extension NXRecordingEdit')
+    panel = block(editor, 'private final class NXRecordingSoundPanel:')
+    header = block(editor, 'private func headerButton(')
+    title = block(editor, 'private func fitHeaderTitle(')
+    assert 'fitHeaderTitle(in: header.title)' in editor and 'words.allSatisfy' in title
+    assert '.prominentGlass()' in header and '.glass()' in header and '.filled()' in header
+    assert 'config.cornerStyle = .capsule' in header
+    assert 'headerButton(strings.Common_Cancel, prominent: false)' in editor
+    assert 'headerButton(strings.Common_Done, prominent: true)' in editor
+    assert 'slider(edit.audibleVolume)' in editor and 'editor.player.isMuted = editor.edit.silent' in editor
+    assert 'strings.Conversation_Mute' in editor and 'strings.nagramiXLocalized("NagramiX.Recording.RestoreSound")' in editor
+    assert 'level.frame = frames.level' in panel and 'silent ? restore : mute' in panel
+    assert 'silent ? "speaker.slash" : "speaker.wave.2"' in panel and 'for: .valueChanged' in panel
     for language in languages:
         catalog_file = (source / f'submodules/NagramiXCore/Resources/{language}.lproj/Localizable.strings').read_text()
         for key, translations in editor_labels.items():
@@ -645,7 +670,8 @@ def validate_recording(source, swiftc, folder):
     tester = (ROOT / 'scripts/tests/NagramiXRecordingEdit.swift').read_text()
     tester = tester.replace('// TRANSFER_CALLBACKS', block(display, 'private func saveVideo(') + '\n' +
                             block(display, 'private func finishTransfer('))
-    for result in execute(swiftc, folder, 'RecordingEdit', model.read_text() + '\n' + journal.read_text() + '\n' + tester):
+    edit_test = '\n'.join((model.read_text(), journal.read_text(), geometry, volume, tester))
+    for result in execute(swiftc, folder, 'RecordingEdit', edit_test):
         print(result['mode'], result['output'], flush=True)
     share = (ROOT / 'scripts/tests/NagramiXRecordingShare.swift').read_text()
     # Compile the actual dismiss and cancel closures together. Parsing the UI
@@ -687,9 +713,21 @@ def validate_recording(source, swiftc, folder):
         button = folder / 'RecordingMicrophoneButton.swift'
         button.write_text('import UIKit\n@MainActor final class RecordingMicrophoneButton {\n'
                           'let sound = UIButton(type: .system)\n' + mic_button + '\n}\n')
+        # Use the SDK's real button configurations, symbol and slider APIs.
+        # The isolated UIKit check has no Telegram Display font manager.
+        buttons = folder / 'RecordingEditorControls.swift'
+        controls_source = '\n'.join(('import UIKit', geometry, volume, panel,
+                                      '@MainActor final class NXRecordingEditor {',
+                                      'private let titleText = UILabel()',
+                                      'private var fittedTitle: String?',
+                                      'private var reviewing = false', title, header, '}'))
+        for weight, size in (('medium', '15'), ('medium', '16'), ('semibold', '16'), ('semibold', 'size')):
+            controls_source = controls_source.replace(f'Font.{weight}({size})',
+                                                      f'UIFont.systemFont(ofSize: {size}, weight: .{weight})')
+        buttons.write_text(controls_source)
         run([swiftc, '-swift-version', '5', '-parse-as-library', '-warnings-as-errors', '-typecheck',
              '-sdk', sdk, '-target', 'arm64-apple-ios15.0', '-module-cache-path', folder / 'ios-cache',
-             journal, media, model, render, button])
+             journal, media, model, render, button, buttons])
         print('Screen capture spool and export type-checked with iPhoneOS SDK', flush=True)
 
 

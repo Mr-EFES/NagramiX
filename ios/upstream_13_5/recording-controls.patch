@@ -1,0 +1,290 @@
+diff --git a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingEditor.swift b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingEditor.swift
+index 2fd7c272967563e213cd5417112cd18c389fb7e6..39ca168bb330f88fd73686435386136e06cd7851 100644
+--- a/submodules/TelegramUI/Sources/Chat/NagramiXRecordingEditor.swift
++++ b/submodules/TelegramUI/Sources/Chat/NagramiXRecordingEditor.swift
+@@ -96,6 +96,118 @@ private final class NXFilmstrip: UIView {
+     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { drag(touches, first: false, ended: true) }
+ }
+ 
++// Keep the title centered and reserve the percentage column even at 0%.
++private enum NXRecordingControlLayout {
++    static func header(in column: CGRect, buttonWidth: CGFloat, rtl: Bool) -> (cancel: CGRect, title: CGRect, done: CGRect) {
++        let side = min(floor(column.width * 0.30), max(88, ceil(buttonWidth)))
++        let left = CGRect(x: column.minX, y: column.minY, width: side, height: 44)
++        let right = left.offsetBy(dx: column.width - side, dy: 0)
++        let title = CGRect(x: left.maxX + 6, y: column.minY, width: max(0, right.minX - left.maxX - 12), height: 44)
++        return rtl ? (right, title, left) : (left, title, right)
++    }
++
++    static func sound(in bounds: CGRect, buttonWidth: CGFloat, valueWidth: CGFloat, rtl: Bool) -> (action: CGRect, value: CGRect, level: CGRect) {
++        let row = min(44, bounds.height / 2)
++        let content = bounds.insetBy(dx: 14, dy: bounds.height / 2 - row)
++        let number = max(56, ceil(valueWidth))
++        let width = min(max(152, ceil(buttonWidth)), max(0, content.width - number - 8))
++        let action = CGRect(x: rtl ? content.maxX - width : content.minX, y: content.minY, width: width, height: row)
++        let value = CGRect(x: rtl ? content.minX : content.maxX - number, y: content.minY, width: number, height: row)
++        let level = CGRect(x: content.minX, y: action.maxY, width: content.width, height: row)
++        return (action, value, level)
++    }
++}
++
++private extension NXRecordingEdit {
++    var audibleVolume: Float { silent ? 0 : volume }
++
++    static func volumePercent(_ level: Float) -> Int {
++        level == 0 ? 0 : min(100, max(1, Int((level * 100).rounded())))
++    }
++
++    mutating func toggleSound() {
++        muted = !silent
++        if !muted && volume == 0 { volume = 1 }
++    }
++
++    mutating func setSoundLevel(_ value: Float) {
++        volume = value
++        muted = false
++    }
++}
++
++private final class NXRecordingSoundPanel: UIView {
++    let action = UIButton(type: .system)
++    private let value = UILabel()
++    private let level: UISlider
++    private let mute: String
++    private let restore: String
++    private let buttonWidth: CGFloat
++    private var showingSilentState: Bool?
++
++    init(level: UISlider, mute: String, restore: String) {
++        self.level = level
++        self.mute = mute
++        self.restore = restore
++        let font = Font.medium(15)
++        let widths = [mute, restore].map { ($0 as NSString).size(withAttributes: [.font: font]).width }
++        // Reserve the wider title, speaker symbol and both insets in either state.
++        self.buttonWidth = max(widths[0], widths[1]) + 58
++        super.init(frame: .zero)
++        var config = UIButton.Configuration.tinted()
++        config.cornerStyle = .capsule
++        config.baseBackgroundColor = .systemBlue
++        config.baseForegroundColor = .systemBlue
++        config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 10)
++        config.imagePlacement = .leading
++        config.imagePadding = 7
++        config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 17)
++        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { input in
++            var attributes = input
++            attributes.font = font
++            return attributes
++        }
++        action.configuration = config
++        value.font = UIFont.monospacedDigitSystemFont(ofSize: 17, weight: .medium)
++        value.textColor = .white
++        value.isAccessibilityElement = false
++        level.minimumTrackTintColor = .systemBlue
++        level.addAction(UIAction { [weak self] _ in self?.updateLevel() }, for: .valueChanged)
++        addSubview(action)
++        addSubview(value)
++        addSubview(level)
++        updateLevel()
++    }
++
++    required init?(coder: NSCoder) { fatalError() }
++
++    private func updateLevel() {
++        let silent = level.value == 0
++        value.text = String(NXRecordingEdit.volumePercent(level.value)) + "%"
++        level.accessibilityValue = value.text
++        guard showingSilentState != silent else { return }
++        showingSilentState = silent
++        var config = action.configuration
++        config?.title = silent ? restore : mute
++        config?.image = UIImage(systemName: silent ? "speaker.slash" : "speaker.wave.2")
++        action.configuration = config
++        action.titleLabel?.numberOfLines = 1
++        action.titleLabel?.adjustsFontSizeToFitWidth = true
++        action.titleLabel?.minimumScaleFactor = 0.75
++        action.accessibilityLabel = config?.title
++    }
++
++    override func layoutSubviews() {
++        super.layoutSubviews()
++        let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
++        let frames = NXRecordingControlLayout.sound(in: bounds, buttonWidth: buttonWidth, valueWidth: value.intrinsicContentSize.width, rtl: rtl)
++        action.frame = frames.action
++        value.textAlignment = rtl ? .left : .right
++        value.frame = frames.value
++        level.frame = frames.level
++    }
++}
++
+ final class NXRecordingEditor: UIViewController {
+     private enum Tool: Int { case trim, sound, crop, blur, markup }
+     private let strings: PresentationStrings
+@@ -119,7 +231,8 @@ final class NXRecordingEditor: UIViewController {
+     private let canvas = UIView()
+     private let guide = CAShapeLayer()
+     private let shade = CAShapeLayer()
+-    private let header = UIStackView()
++    private var cancelButton: UIButton!
++    private var doneButton: UIButton!
+     private let transport = UIStackView()
+     private let tools = UIStackView()
+     private let options = UIStackView()
+@@ -127,6 +240,7 @@ final class NXRecordingEditor: UIViewController {
+     private let reviewSlider = UISlider()
+     private let time = UILabel()
+     private let titleText = UILabel()
++    private var fittedTitle: String?
+     private let indicator = UIActivityIndicatorView(style: .large)
+     private var play: UIButton!
+     private var front: UIButton!
+@@ -183,10 +297,62 @@ final class NXRecordingEditor: UIViewController {
+         return button
+     }
+ 
++    // UILabel's automatic shrinking only fits a single line reliably.
++    private func fitHeaderTitle(in frame: CGRect) {
++        let text = titleText.text ?? ""
++        guard frame != titleText.frame || fittedTitle != text else { return }
++        fittedTitle = text
++        let words = text.split(whereSeparator: { $0.isWhitespace })
++        let limit = CGSize(width: frame.width, height: .greatestFiniteMagnitude)
++        var size: CGFloat = reviewing ? 15 : 17
++        var font = Font.semibold(size)
++        while size > 11 {
++            let attributes: [NSAttributedString.Key: Any] = [.font: font]
++            let height = (text as NSString).boundingRect(with: limit, options: [.usesLineFragmentOrigin, .usesFontLeading],
++                attributes: attributes, context: nil).height
++            if ceil(height) <= frame.height && height <= ceil(font.lineHeight * 2),
++               words.allSatisfy({ (String($0) as NSString).size(withAttributes: attributes).width <= frame.width }) {
++                break
++            }
++            size -= 1
++            font = Font.semibold(size)
++        }
++        if titleText.font != font { titleText.font = font }
++        titleText.frame = frame
++    }
++
++    private func headerButton(_ title: String, prominent: Bool, action: @escaping (NXRecordingEditor) -> Void) -> UIButton {
++        let button = UIButton(type: .system)
++        var config: UIButton.Configuration
++        if #available(iOS 26.0, *) {
++            config = prominent ? .prominentGlass() : .glass()
++        } else {
++            config = .filled()
++            config.background.strokeWidth = 1
++            config.background.strokeColor = UIColor.white.withAlphaComponent(0.16)
++        }
++        config.cornerStyle = .capsule
++        config.baseBackgroundColor = prominent ? .systemBlue : UIColor(white: 0.22, alpha: 0.9)
++        config.baseForegroundColor = .white
++        config.title = title
++        config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 10)
++        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { input in
++            var attributes = input
++            attributes.font = prominent ? Font.semibold(16) : Font.medium(16)
++            return attributes
++        }
++        button.configuration = config
++        button.titleLabel?.numberOfLines = 1
++        button.titleLabel?.adjustsFontSizeToFitWidth = true
++        button.titleLabel?.minimumScaleFactor = 0.75
++        button.addAction(UIAction { [weak self] _ in if let self { action(self) } }, for: .touchUpInside)
++        return button
++    }
++
+     override func viewDidLoad() {
+         super.viewDidLoad()
+         view.backgroundColor = UIColor(white: 0.035, alpha: 1)
+-        for stack in [header, tools, options, transport] {
++        for stack in [tools, options, transport] {
+             stack.spacing = 3
+             stack.distribution = .fillEqually
+             stack.layer.cornerRadius = 16
+@@ -194,16 +360,18 @@ final class NXRecordingEditor: UIViewController {
+         }
+         options.axis = .vertical
+         for stack in [options, tools] { stack.backgroundColor = UIColor(white: 0.13, alpha: 0.88) }
+-        titleText.font = Font.semibold(17)
+-        titleText.adjustsFontSizeToFitWidth = true
++        titleText.numberOfLines = 2
++        titleText.lineBreakMode = .byWordWrapping
+         titleText.textAlignment = .center
+-        header.addArrangedSubview(button(strings.Common_Cancel) { editor in
++        cancelButton = headerButton(strings.Common_Cancel, prominent: false) { editor in
+             editor.player.pause()
+             if editor.reviewing { editor.reviewing = false; editor.refresh() }
+             else { editor.updates.cancel(); editor.dismiss(animated: true) }
+-        })
+-        header.addArrangedSubview(titleText)
+-        header.addArrangedSubview(button(strings.Common_Done) { $0.done() })
++        }
++        doneButton = headerButton(strings.Common_Done, prominent: true) { $0.done() }
++        view.addSubview(cancelButton)
++        view.addSubview(titleText)
++        view.addSubview(doneButton)
+         let titles = [strings.nagramiXLocalized("NagramiX.Recording.Trim"), strings.GroupInfo_Sound,
+                       strings.VoiceOver_MediaEditor_Crop, strings.Story_Editor_Blur_Title, strings.Paint_Draw]
+         let symbols = ["scissors", "speaker.wave.2", "crop", "drop", "pencil.tip"]
+@@ -278,15 +446,21 @@ final class NXRecordingEditor: UIViewController {
+         let rect = view.bounds.inset(by: view.safeAreaInsets).insetBy(dx: 10, dy: 0)
+         let landscape = rect.height < 500 && rect.width > rect.height
+         let column = landscape ? CGRect(x: rect.midX, y: rect.minY, width: rect.width / 2, height: rect.height) : rect
+-        header.frame = CGRect(x: column.minX, y: column.minY, width: column.width, height: 44)
++        let buttonWidth = max(cancelButton.intrinsicContentSize.width, doneButton.intrinsicContentSize.width) + 10
++        let header = NXRecordingControlLayout.header(in: column, buttonWidth: buttonWidth,
++            rtl: view.effectiveUserInterfaceLayoutDirection == .rightToLeft)
++        cancelButton.frame = header.cancel
++        doneButton.frame = header.done
++        fitHeaderTitle(in: header.title)
+         strip.frame = CGRect(x: column.minX, y: column.maxY - 60, width: column.width, height: 60)
+         reviewSlider.frame = strip.frame.insetBy(dx: 14, dy: 0)
+         transport.frame = CGRect(x: column.minX, y: strip.frame.minY - 42, width: column.width, height: 42)
+         tools.frame = CGRect(x: column.minX, y: transport.frame.minY - 54, width: column.width, height: 52)
+-        let h: CGFloat = min(landscape ? 98 : 118, CGFloat(options.arrangedSubviews.count) * 39)
++        let soundHeight = min(96, max(0, tools.frame.minY - header.title.maxY - 9))
++        let h: CGFloat = tool == .sound ? soundHeight : min(landscape ? 98 : 118, CGFloat(options.arrangedSubviews.count) * 39)
+         options.frame = CGRect(x: column.minX, y: tools.frame.minY - h - 5, width: column.width, height: h)
+         let available = landscape ? CGRect(x: rect.minX, y: rect.minY, width: rect.width / 2 - 8, height: rect.height)
+-            : CGRect(x: rect.minX, y: header.frame.maxY, width: rect.width, height: (reviewing ? transport.frame.minY : options.frame.minY) - header.frame.maxY - 4)
++            : CGRect(x: rect.minX, y: header.title.maxY, width: rect.width, height: (reviewing ? transport.frame.minY : options.frame.minY) - header.title.maxY - 4)
+         canvas.frame = AVMakeRect(aspectRatio: reviewing ? edit.pixels(size).size : size, insideRect: available)
+         video.frame = canvas.bounds
+         indicator.center = view.center
+@@ -510,21 +684,20 @@ final class NXRecordingEditor: UIViewController {
+             label.text = nxTime(Int(a)) + "   →   " + nxTime(Int(b)) + "     ·     " + nxTime(Int(b - a))
+             row([label, button(strings.Notifications_Reset) { e in e.checkpoint(); e.edit.trim = e.full; e.commit() }])
+         case .sound:
+-            let sound = button(strings.Conversation_Mute, edit.silent ? "speaker.slash.fill" : "speaker.wave.2", on: edit.silent) { e in
+-                e.checkpoint()
+-                e.edit.muted = !e.edit.silent
+-                if !e.edit.muted && e.edit.volume == 0 { e.edit.volume = 1 }
+-                e.commit()
++            let level = slider(edit.audibleVolume) { editor, volume in
++                editor.edit.setSoundLevel(volume)
++                editor.player.isMuted = editor.edit.silent
+             }
+-            let value = UILabel()
+-            value.text = String(Int((edit.silent ? 0 : edit.volume) * 100)) + "%"
+-            let level = slider(edit.volume) { e, v in
+-                e.edit.volume = v
+-                e.edit.muted = false
+-                e.player.isMuted = false
+-                value.text = String(Int(v * 100)) + "%"
+-            }
+-            row([sound, level, value], equal: false)
++            level.accessibilityLabel = strings.GroupInfo_Sound
++            let panel = NXRecordingSoundPanel(level: level, mute: strings.Conversation_Mute,
++                restore: strings.nagramiXLocalized("NagramiX.Recording.RestoreSound"))
++            panel.action.addAction(UIAction { [weak self] _ in
++                guard let self else { return }
++                self.checkpoint()
++                self.edit.toggleSound()
++                self.commit()
++            }, for: .touchUpInside)
++            options.addArrangedSubview(panel)
+         case .crop:
+             let ratios: [CGFloat?] = [nil, 9.0 / 16.0, 4.0 / 5.0, 1]
+             let labels = [strings.VoiceOver_MediaEditor_AspectRatio, "9:16", "4:5", "1:1"]

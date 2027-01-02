@@ -47,7 +47,55 @@ private enum NXScreenRecording {
 }
 
 @main struct NXRecordingEditTests {
+    private static func checkControls() {
+        // Includes a short landscape column, small iPhones, and wide split views.
+        for width: CGFloat in [274, 300, 355, 370, 373, 410, 748] {
+            for rtl in [false, true] {
+                let column = CGRect(x: 19, y: 44, width: width, height: 320)
+                for requested: CGFloat in [64, 98, 222] {
+                    let header = NXRecordingControlLayout.header(in: column, buttonWidth: requested, rtl: rtl)
+                    precondition(header.cancel.size == header.done.size && header.title.midX == column.midX)
+                    precondition((header.cancel.midX > header.done.midX) == rtl)
+                    for button in [header.cancel, header.done] {
+                        precondition(column.contains(button) && button.height >= 44 && button.width >= 44)
+                        precondition(!button.intersects(header.title))
+                    }
+                }
+                for height: CGFloat in [80, 88, 96] {
+                    let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+                    for requested: CGFloat in [153, 241] {
+                        let row = NXRecordingControlLayout.sound(in: bounds, buttonWidth: requested, valueWidth: 51, rtl: rtl)
+                        for item in [row.action, row.value, row.level] {
+                            precondition(bounds.contains(item) && item.height >= min(44, height / 2))
+                        }
+                        precondition(row.value.width >= 51 && row.action.width >= 153)
+                        precondition((row.action.midX > row.value.midX) == rtl)
+                        precondition(!row.action.intersects(row.value))
+                        precondition(row.action.maxY <= row.level.minY && row.value.maxY <= row.level.minY)
+                        precondition(row.level.minX == 14 && row.level.maxX == width - 14)
+                    }
+                }
+            }
+        }
+        var edit = NXRecordingEdit(trim: 0 ... 17.35)
+        edit.setSoundLevel(0.37)
+        let beforeMute = edit
+        edit.toggleSound()
+        precondition(edit.silent && edit.volume == 0.37 && edit.audibleVolume == 0)
+        edit.toggleSound()
+        precondition(edit == beforeMute && NXRecordingEdit.volumePercent(edit.audibleVolume) == 37)
+        edit.toggleSound()
+        edit.setSoundLevel(0.8)
+        precondition(!edit.silent && edit.audibleVolume == 0.8)
+        edit.setSoundLevel(0)
+        precondition(edit.silent && NXRecordingEdit.volumePercent(edit.audibleVolume) == 0)
+        edit.toggleSound()
+        precondition(!edit.silent && NXRecordingEdit.volumePercent(edit.audibleVolume) == 100)
+        print("Recording controls: centered actions, two audio rows, LTR/RTL, mute, restore and live slider OK")
+    }
+
     static func main() throws {
+        checkControls()
         let original = NXRecordingEdit(trim: 0 ... 24)
         var edit = original
         edit.trim = NXRecordingEdit.drag(edit.trim, start: true, to: 3, within: original.trim)
